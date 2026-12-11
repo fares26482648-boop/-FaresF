@@ -1,0 +1,3994 @@
+import * as THREE from 'three';
+import {
+  addMicroNoise,
+  createAsphaltTextures,
+  createBillboardTexture,
+  createBorderGateSignTexture,
+  createBuildingMaterial,
+  createCheckpointSignTexture,
+  createDesertTerrainTexture,
+  createFuelBrandTexture,
+  createGovernorateSignTexture,
+  createGravelShoulderTextures,
+  createGuardrailSteelTextures,
+  createHighwaySignTexture,
+  createMudPlasterMaterial,
+  createOldVillageMaterial,
+  createPyramidStoneTextures,
+  createRuralBrickMaterial,
+  createShopMaterial,
+  createSidewalkTexture,
+  createTempleSandstoneTextures,
+  createTerrainNormalMap,
+  createThatchRoofMaterial,
+  createTollSignTexture,
+  createVolumetricBeamTexture,
+  createWaterNormalMap,
+  createWeatheredConcreteTextures,
+  makeCanvasTex,
+} from './textures';
+import {
+  BORDER_LINE_Z,
+  EGYPT_GOVERNORATES,
+  EGYPT_LIBYA_BORDER_X,
+  EGYPT_ROADS,
+  evalFlyoverDeckY,
+  getBlueNileCenterX,
+  getDeltaDamiettaX,
+  getDeltaRosettaX,
+  getEgyptTerrainHeight,
+  getMedCoastZ,
+  getMinRoadDistance,
+  getNearestGovernorate,
+  getNileCenterX,
+  getRedSeaCoastX,
+  getSuezCanalX,
+  getWhiteNileCenterX,
+  isWaterAt,
+  RING_FLYOVERS,
+  STREET_RACE_END_Z,
+  STREET_RACE_START_Z,
+  STREET_RACE_X,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z,
+} from './egyptData';
+
+export interface BuildingCollider {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  h: number;
+}
+
+export interface LampItem {
+  x: number;
+  z: number;
+  rot: number;
+  hx: number;
+  hz: number;
+  st: number;
+  sec: number;
+  loc: number;
+}
+
+interface FallingLamp {
+  i: number;
+  t: number;
+  fx: number;
+  fz: number;
+  landed: number;
+  on: boolean;
+}
+
+export interface FuelStationZone {
+  x: number;
+  z: number;
+  radius: number;
+  nameAr: string;
+}
+
+export interface CheckpointZone {
+  x: number;
+  z: number;
+  nameAr: string;
+  speedLimit: number;
+}
+
+export interface CityWorld {
+  solids: Record<string, BuildingCollider[]>;
+  fuelStations: FuelStationZone[];
+  checkpoints: CheckpointZone[];
+  update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => void;
+  checkLampHit: (
+    px: number,
+    pz: number,
+    sv: number,
+    vx: number,
+    vz: number,
+    onImpact: (scale: number) => void
+  ) => { vx: number; vz: number; hit: boolean };
+  setDayNightState: (nightBlend: number, goldenBlend: number) => void;
+  setDrawDistance: (mode: 'short' | 'medium' | 'far') => void;
+  setTextureAnisotropy: (aniso: number) => void;
+  dispose: () => void;
+}
+
+function mergeGeos(items: [THREE.BufferGeometry, THREE.Matrix4][]): THREE.BufferGeometry {
+  let count = 0;
+  const gs = items.map(([geo, mat]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    g.applyMatrix4(mat);
+    count += g.attributes.position.count;
+    return g;
+  });
+  const P = new Float32Array(count * 3);
+  const N = new Float32Array(count * 3);
+  const U = new Float32Array(count * 2);
+  let offset = 0;
+  for (const g of gs) {
+    P.set(g.attributes.position.array, offset * 3);
+    N.set(g.attributes.normal.array, offset * 3);
+    U.set(g.attributes.uv.array, offset * 2);
+    offset += g.attributes.position.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+
+const mat4 = (
+  x: number,
+  y: number,
+  z: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  sx = 1,
+  sy = sx,
+  sz = sx
+) =>
+  new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz)
+  );
+
+function buildRiverRibbon(
+  zStart: number,
+  zEnd: number,
+  steps: number,
+  halfWidthFn: (z: number) => number,
+  centerXFn: (z: number) => number,
+  yLevel: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const z = zStart + (zEnd - zStart) * t;
+    const cx = centerXFn(z);
+    const hw = halfWidthFn(z);
+    positions.push(cx - hw, yLevel, z, cx + hw, yLevel, z);
+    normals.push(0, 1, 0, 0, 1, 0);
+    uvs.push(0, t * 44, 1, t * 44);
+    if (i < steps) {
+      const b = i * 2;
+      indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function buildCityWorld(
+  scene: THREE.Scene,
+  softGlowTex: THREE.CanvasTexture,
+  anisotropy: number,
+  createPoliceCruiser?: () => { group: THREE.Object3D; dispose: () => void }
+): CityWorld {
+  const disposables: { dispose: () => void }[] = [];
+  const track = <T extends { dispose: () => void }>(d: T): T => {
+    disposables.push(d);
+    return d;
+  };
+
+  let seed = 42;
+  const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const uTime = { value: 0 };
+  const uReflectionBoost = { value: 1.0 };
+  let drawDistMode: 'short' | 'medium' | 'far' = 'far';
+  const anisoTextures: THREE.Texture[] = [];
+  const trackAniso = <T extends THREE.Texture>(tex: T): T => {
+    track(tex);
+    anisoTextures.push(tex);
+    return tex;
+  };
+  const freezeStatic = <T extends THREE.Object3D>(obj: T): T => {
+    obj.updateMatrix();
+    obj.updateMatrixWorld(true);
+    obj.matrixAutoUpdate = false;
+    obj.matrixWorldAutoUpdate = false;
+    return obj;
+  };
+  const distanceGroups: { obj: THREE.Object3D; x: number; z: number }[] = [];
+
+  const WORLD_SPAN_X = WORLD_MAX_X - WORLD_MIN_X;
+  const WORLD_SPAN_Z = WORLD_MAX_Z - WORLD_MIN_Z;
+  const SECTORS_X = 10;
+  const SECTORS_Z = 10;
+  const TOTAL_SECTORS = SECTORS_X * SECTORS_Z;
+  const sectorGroups: THREE.Group[] = Array.from({ length: TOTAL_SECTORS }, () => {
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    g.matrixWorldAutoUpdate = false;
+    scene.add(g);
+    return g;
+  });
+  const sectorCenters: { x: number; z: number }[] = [];
+  for (let sx = 0; sx < SECTORS_X; sx++) {
+    for (let sz = 0; sz < SECTORS_Z; sz++) {
+      sectorCenters.push({
+        x: WORLD_MIN_X + (sx + 0.5) * (WORLD_SPAN_X / SECTORS_X),
+        z: WORLD_MIN_Z + (sz + 0.5) * (WORLD_SPAN_Z / SECTORS_Z),
+      });
+    }
+  }
+  const getSectorFromPos = (x: number, z: number) => {
+    const sx = THREE.MathUtils.clamp(Math.floor(((x - WORLD_MIN_X) / WORLD_SPAN_X) * SECTORS_X), 0, SECTORS_X - 1);
+    const sz = THREE.MathUtils.clamp(Math.floor(((z - WORLD_MIN_Z) / WORLD_SPAN_Z) * SECTORS_Z), 0, SECTORS_Z - 1);
+    return sx * SECTORS_Z + sz;
+  };
+
+  // 1. Sculpted Multi-Biome Egypt + Sudan + Libya Terrain (Sahara, Jebel Akhdar, Jebel Nafusa, Fezzan, Nile Delta, Savanna, Darfur)
+  const terrainNormal = trackAniso(createTerrainNormalMap(anisotropy));
+  terrainNormal.repeat.set(360, 380);
+  const terrainDetailTex = trackAniso(createDesertTerrainTexture(anisotropy));
+
+  {
+    const segsX = 240;
+    const segsZ = 260;
+    const tGeo = new THREE.PlaneGeometry(18200, 20200, segsX, segsZ);
+    tGeo.rotateX(-Math.PI / 2);
+    tGeo.translate(-3100, 0, 3500);
+    const pos = tGeo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+
+    const colDelta = new THREE.Color('#42682f');
+    const colDeltaCrop = new THREE.Color('#577a3b');
+    const colWestSand = new THREE.Color('#d2a66a');
+    const colWestDuneCrest = new THREE.Color('#e4c694');
+    const colFezzanSand = new THREE.Color('#cf9858');
+    const colAkhdarGreen = new THREE.Color('#476e35');
+    const colNafusaLimestone = new THREE.Color('#b69e7c');
+    const colSudanSand = new THREE.Color('#c8985a');
+    const colDarfurRedSoil = new THREE.Color('#9f603d');
+    const colSavannaGrass = new THREE.Color('#667736');
+    const colCoastSand = new THREE.Color('#dfcaa0');
+    const colSinaiRock = new THREE.Color('#a86848');
+    const colRedRock = new THREE.Color('#91694b');
+    const colPeakCap = new THREE.Color('#cbb192');
+    const colRiverBed = new THREE.Color('#192c34');
+    const tmp = new THREE.Color();
+    const tmpFarm = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const h = getEgyptTerrainHeight(x, z);
+      pos.setY(i, h);
+
+      if (h < -0.6) {
+        tmp.copy(colRiverBed);
+      } else {
+        const medDist = z - getMedCoastZ(x);
+        const redDist = z > -1160 && z < 8450 ? getRedSeaCoastX(z) - x : 999;
+
+        if (x > 2050 && z < -480) {
+          tmp.copy(colWestSand).lerp(colSinaiRock, THREE.MathUtils.clamp(h / 135 + 0.18, 0, 1));
+        } else if (x > 960 && z > -480 && z < 8450) {
+          tmp.copy(colWestSand).lerp(colRedRock, THREE.MathUtils.clamp(h / 120 + 0.15, 0, 1));
+        } else if (x > -6750 && x < -5450 && z > -3550 && z < -2550) {
+          // Jebel Akhdar Mediterranean Green Highlands (Cyrenaica, Libya)
+          const hillMix = THREE.MathUtils.clamp(0.45 + h / 110, 0, 0.92);
+          tmp.copy(colCoastSand).lerp(colAkhdarGreen, hillMix);
+        } else if (x < -9100 && z > -2950 && z < -1250) {
+          // Jebel Nafusa Limestone Escarpment (Tripolitania, Libya)
+          tmp.copy(colWestSand).lerp(colNafusaLimestone, THREE.MathUtils.clamp(0.32 + h / 110, 0, 0.88));
+        } else if (x < -5600 && z > -2100 && z < 4600) {
+          // Fezzan & Ubari Great Sand Sea Dunes
+          const duneCrest = 0.5 + 0.5 * Math.sin(x * 0.0075 + z * 0.0055);
+          const heightSun = THREE.MathUtils.clamp(h / 32, 0, 0.58);
+          tmp.copy(colFezzanSand).lerp(colWestDuneCrest, THREE.MathUtils.clamp(duneCrest * 0.45 + heightSun, 0, 0.88));
+        } else if (z > 7600 && x < -1400) {
+          // Darfur & West Kordofan terracotta ironstone soil + Jebel Marra massif
+          const savannaMix = THREE.MathUtils.clamp((z - 8400) / 2600, 0, 0.42);
+          tmp.copy(colSudanSand).lerp(colDarfurRedSoil, THREE.MathUtils.clamp(0.45 + h / 140, 0, 0.92));
+          tmp.lerp(colSavannaGrass, savannaMix);
+        } else if (z > 8300) {
+          // Central/Southern Sudan Savanna plains
+          const savFactor = THREE.MathUtils.clamp((z - 8300) / 2800, 0, 0.72);
+          tmp.copy(colSudanSand).lerp(colSavannaGrass, savFactor);
+        } else {
+          const duneCrest = 0.5 + 0.5 * Math.sin(x * 0.0085 + z * 0.0062);
+          const heightSun = THREE.MathUtils.clamp(h / 28, 0, 0.55);
+          tmp.copy(colWestSand).lerp(colWestDuneCrest, THREE.MathUtils.clamp(duneCrest * 0.42 + heightSun, 0, 0.85));
+        }
+
+        // Lush green Nile Delta triangle & Egypt + Sudan Nile Valley fertile farmland mosaic
+        let greenFactor = 0;
+        if (z < -1420 && z >= getMedCoastZ(x) && x > -1800 && x < 1800) {
+          const rx = getDeltaRosettaX(z) - 130;
+          const dx = getDeltaDamiettaX(z) + 130;
+          if (x > rx && x < dx) {
+            const edgeFade = Math.min((x - rx) / 180, (dx - x) / 180, 1);
+            greenFactor = Math.max(greenFactor, edgeFade * 0.94);
+          }
+        } else if (z >= -1420 && z <= 8100 && x > -1500) {
+          const nx = getNileCenterX(z);
+          const bankDist = Math.abs(x - nx);
+          const stripW = z < -680 ? 280 : z < 4450 ? 175 : 135;
+          if (bankDist < stripW) {
+            greenFactor = Math.max(greenFactor, (1 - bankDist / stripW) * 0.88);
+          }
+        } else if (z > 8100 && z <= 11650 && x > -1500) {
+          const bDist = Math.abs(x - getBlueNileCenterX(z));
+          const wDist = Math.abs(x - getWhiteNileCenterX(z));
+          if (bDist < 170) greenFactor = Math.max(greenFactor, (1 - bDist / 170) * 0.88);
+          if (wDist < 170) greenFactor = Math.max(greenFactor, (1 - wDist / 170) * 0.88);
+          // Gezira irrigated agricultural heartland between Blue and White Nile
+          const bx = getBlueNileCenterX(z);
+          const wx = getWhiteNileCenterX(z);
+          if (z < 9800 && x > wx && x < bx) {
+            greenFactor = Math.max(greenFactor, 0.68);
+          }
+        }
+
+        // Fayoum, Siwa, Kharga, Kassala & Libya Tripoli/Benghazi/Ubari/Kufra Oasis pockets
+        if (Math.hypot(x + 750, z + 250) < 260) greenFactor = Math.max(greenFactor, 0.8);
+        if (Math.hypot(x + 4040, z + 2120) < 220) greenFactor = Math.max(greenFactor, 0.84);
+        if (Math.hypot(x + 2840, z - 2460) < 210) greenFactor = Math.max(greenFactor, 0.7);
+        if (Math.hypot(x - 2480, z - 8320) < 280) greenFactor = Math.max(greenFactor, 0.72);
+        if (Math.hypot(x + 9860, z - 1780) < 230 || Math.hypot(x + 9480, z - 1740) < 220) {
+          greenFactor = Math.max(greenFactor, 0.76);
+        }
+        if (Math.hypot(x + 6250, z - 2950) < 230) greenFactor = Math.max(greenFactor, 0.68);
+        if (medDist >= 0 && medDist < 340 && ((x < -8950 && x > -10850) || (x < -5900 && x > -7150))) {
+          greenFactor = Math.max(greenFactor, (1 - medDist / 340) * 0.65);
+        }
+
+        if (greenFactor > 0) {
+          const cropMix = ((Math.floor(x / 72) + Math.floor(z / 64)) & 3) === 0 ? 0.65 : 0.15;
+          tmpFarm.copy(colDelta).lerp(colDeltaCrop, cropMix);
+          tmp.lerp(tmpFarm, greenFactor);
+        }
+
+        // Warm beach sand along Mediterranean (Egypt & Libya Gulf of Sidra) & Red Sea coasts
+        if (medDist >= 0 && medDist < 240) {
+          tmp.lerp(colCoastSand, (1 - medDist / 240) * 0.85);
+        } else if (redDist >= 0 && redDist < 220 && (x < 2800 || z > -480)) {
+          tmp.lerp(colCoastSand, (1 - redDist / 220) * 0.8);
+        }
+
+        // Sunlit mountain ridge caps
+        if (h > 85) {
+          tmp.lerp(colPeakCap, THREE.MathUtils.clamp((h - 85) / 150, 0, 0.65));
+        }
+      }
+
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+
+    tGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    tGeo.computeVertexNormals();
+
+    const terrainMat = track(
+      new THREE.MeshStandardMaterial({
+        map: terrainDetailTex,
+        normalMap: terrainNormal,
+        normalScale: new THREE.Vector2(1.55, 1.55),
+        vertexColors: true,
+        roughness: 0.88,
+        metalness: 0.03,
+      })
+    );
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        'varying vec3 vTerrainWPos;\nvarying vec3 vTerrainWNrm;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vTerrainWPos = transformed;
+           vTerrainWNrm = normalize(objectNormal);`
+        );
+      shader.fragmentShader =
+        `varying vec3 vTerrainWPos;
+         varying vec3 vTerrainWNrm;
+         float terHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+         float terNoise(vec2 p) {
+           vec2 i = floor(p);
+           vec2 f = fract(p);
+           f = f * f * (3.0 - 2.0 * f);
+           return mix(mix(terHash(i), terHash(i + vec2(1.0, 0.0)), f.x),
+                      mix(terHash(i + vec2(0.0, 1.0)), terHash(i + vec2(1.0, 1.0)), f.x), f.y);
+         }\n` +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float macroN = terNoise(vTerrainWPos.xz * 0.012);
+             float detailN = terNoise(vTerrainWPos.xz * 0.22);
+             float slope = 1.0 - clamp(vTerrainWNrm.y, 0.0, 1.0);
+             // Break up texture tiling across Sahara & Nile plains with minimal ALU
+             diffuseColor.rgb *= 0.85 + macroN * 0.24 + (detailN - 0.5) * 0.14;
+             // Sedimentary sandstone/limestone rock strata on mountain & escarpment slopes
+             float strata = 0.5 + 0.5 * sin(vTerrainWPos.y * 0.68 + macroN * 3.8);
+             vec3 rockTint = mix(vec3(0.42, 0.34, 0.26), vec3(0.68, 0.57, 0.44), strata);
+             diffuseColor.rgb = mix(diffuseColor.rgb, rockTint, smoothstep(0.10, 0.38, slope) * 0.72);
+             // Damp alluvial/coastal shoreline darkening near water level
+             float wetBank = smoothstep(0.65, -0.35, vTerrainWPos.y) * step(-0.55, vTerrainWPos.y);
+             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.64, wetBank * 0.65);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+             float gritR = terNoise(vTerrainWPos.xz * 0.45);
+             float wetBankR = smoothstep(0.45, -0.30, vTerrainWPos.y);
+             roughnessFactor = clamp(mix(0.80 + gritR * 0.16, 0.28, wetBankR * 0.65), 0.22, 0.96);`
+          );
+    };
+    const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
+    terrainMesh.receiveShadow = true;
+    scene.add(freezeStatic(terrainMesh));
+  }
+
+  // 2. Animated Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
+  const waterNormal = trackAniso(createWaterNormalMap(anisotropy));
+  const createWaterMaterial = (baseHex: number, shallowHex: string) => {
+    const mat = track(
+      new THREE.MeshStandardMaterial({
+        color: baseHex,
+        normalMap: waterNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.08,
+        metalness: 0.76,
+        envMapIntensity: 2.5,
+      })
+    );
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = uTime;
+      shader.vertexShader =
+        'uniform float uTime;\nvarying vec3 vWorldW;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vec4 wpW = modelMatrix * vec4(transformed, 1.0);
+           vWorldW = wpW.xyz;
+           transformed.y += sin(wpW.x * 0.04 + uTime * 1.6) * 0.16
+                          + cos(wpW.z * 0.05 + uTime * 1.25) * 0.14;`
+        );
+      shader.fragmentShader =
+        'uniform float uTime;\nvarying vec3 vWorldW;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float waveTone = 0.5 + 0.5 * sin(vWorldW.x * 0.045 + vWorldW.z * 0.035 + uTime * 1.3);
+             diffuseColor.rgb = mix(${shallowHex}, diffuseColor.rgb, 0.45 + waveTone * 0.28);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+             float glint = sin(vWorldW.x * 0.38 + uTime * 2.5) * cos(vWorldW.z * 0.42 - uTime * 2.1);
+             roughnessFactor = clamp(roughnessFactor + glint * 0.03, 0.04, 0.18);`
+          );
+    };
+    return mat;
+  };
+
+  const seaMat = createWaterMaterial(0x0b7aa8, 'vec3(0.06, 0.62, 0.72)');
+  const nileMat = createWaterMaterial(0x0b5f82, 'vec3(0.05, 0.48, 0.56)');
+
+  // Mediterranean Sea (covering Egypt, Libya & Gulf of Sidra)
+  const medSea = new THREE.Mesh(track(new THREE.PlaneGeometry(18400, 4800, 140, 28)), seaMat);
+  medSea.rotation.x = -Math.PI / 2;
+  medSea.position.set(-3100, -0.52, -5250);
+  scene.add(freezeStatic(medSea));
+
+  // Red Sea & Gulf of Suez (extended south past Port Sudan & Suakin to z = 8500)
+  const redSeaSouth = new THREE.Mesh(track(new THREE.PlaneGeometry(4800, 10800, 44, 64)), seaMat);
+  redSeaSouth.rotation.x = -Math.PI / 2;
+  redSeaSouth.position.set(4750, -0.52, 4200);
+  scene.add(freezeStatic(redSeaSouth));
+
+  const gulfSuez = new THREE.Mesh(track(new THREE.PlaneGeometry(1400, 2500, 28, 36)), seaMat);
+  gulfSuez.rotation.x = -Math.PI / 2;
+  gulfSuez.position.set(2520, -0.52, -80);
+  scene.add(freezeStatic(gulfSuez));
+
+  // Nile River Main Channel (Egypt -> Wadi Halfa -> Dongola -> Khartoum Al-Mogran) + Blue & White Nile + Delta
+  const nileMainGeo = track(
+    buildRiverRibbon(
+      -1420,
+      8110,
+      175,
+      (z) => (z > 4320 && z < 5080 ? 105 : z >= 5080 ? 44 : 46),
+      (z) => getNileCenterX(z),
+      -0.48
+    )
+  );
+  scene.add(freezeStatic(new THREE.Mesh(nileMainGeo, nileMat)));
+
+  const blueNileGeo = track(buildRiverRibbon(8090, 11650, 72, () => 36, (z) => getBlueNileCenterX(z), -0.48));
+  scene.add(freezeStatic(new THREE.Mesh(blueNileGeo, nileMat)));
+
+  const whiteNileGeo = track(buildRiverRibbon(8090, 11650, 72, () => 42, (z) => getWhiteNileCenterX(z), -0.48));
+  scene.add(freezeStatic(new THREE.Mesh(whiteNileGeo, nileMat)));
+
+  const rosettaGeo = track(buildRiverRibbon(-3840, -1420, 54, () => 30, (z) => getDeltaRosettaX(z), -0.48));
+  scene.add(freezeStatic(new THREE.Mesh(rosettaGeo, nileMat)));
+
+  const damiettaGeo = track(buildRiverRibbon(-3840, -1420, 54, () => 30, (z) => getDeltaDamiettaX(z), -0.48));
+  scene.add(freezeStatic(new THREE.Mesh(damiettaGeo, nileMat)));
+
+  const canalGeo = track(buildRiverRibbon(-3840, -1160, 56, () => 42, (z) => getSuezCanalX(z), -0.48));
+  scene.add(freezeStatic(new THREE.Mesh(canalGeo, seaMat)));
+
+  // Lake Qarun (Fayoum), Siwa Salt Lake & Ubari Desert Oasis Lake (بحيرة قبرعون - ليبيا)
+  const qarun = new THREE.Mesh(track(new THREE.CircleGeometry(130, 30)), nileMat);
+  qarun.rotation.x = -Math.PI / 2;
+  qarun.scale.set(1.5, 0.72, 1);
+  qarun.position.set(-940, -0.44, -385);
+  scene.add(freezeStatic(qarun));
+
+  const siwaLake = new THREE.Mesh(track(new THREE.CircleGeometry(105, 26)), seaMat);
+  siwaLake.rotation.x = -Math.PI / 2;
+  siwaLake.scale.set(1.4, 0.85, 1);
+  siwaLake.position.set(-4220, -0.44, -2160);
+  scene.add(freezeStatic(siwaLake));
+
+  const ubariLake = new THREE.Mesh(track(new THREE.CircleGeometry(88, 26)), seaMat);
+  ubariLake.rotation.x = -Math.PI / 2;
+  ubariLake.scale.set(1.25, 0.88, 1);
+  ubariLake.position.set(-9860, -0.44, 1780);
+  scene.add(freezeStatic(ubariLake));
+
+  // Mediterranean Shoreline Animated Surf Strip (follows Egypt, Gulf of Sidra & Libya coastline)
+  const surfMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xf2fbff,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    })
+  );
+  const surfGeo = track(
+    (() => {
+      const steps = 110;
+      const posArr: number[] = [];
+      const uvArr: number[] = [];
+      const idxArr: number[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = -11200 + t * 15600;
+        const z = getMedCoastZ(x);
+        posArr.push(x, 0.04, z - 7, x, 0.04, z + 7);
+        uvArr.push(t * 90, 0, t * 90, 1);
+        if (i < steps) {
+          const b = i * 2;
+          idxArr.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+      g.setIndex(idxArr);
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+      return g;
+    })()
+  );
+  const surfStrip = new THREE.Mesh(surfGeo, surfMat);
+  scene.add(surfStrip);
+
+  // 3. Wide Multi-Lane Egyptian Highways + Jersey Medians + Toll Gates + Rest Stations + Billboards
+  const {
+    map: roadMapBase,
+    roughnessMap: roadRoughBase,
+    normalMap: roadNormalBase,
+    intersectionMap,
+  } = createAsphaltTextures(anisotropy);
+  trackAniso(roadMapBase);
+  trackAniso(roadRoughBase);
+  trackAniso(roadNormalBase);
+  trackAniso(intersectionMap);
+
+  const {
+    map: concreteMap,
+    normalMap: concreteNorm,
+  } = createWeatheredConcreteTextures(anisotropy);
+  trackAniso(concreteMap);
+  trackAniso(concreteNorm);
+  const {
+    map: guardrailMap,
+    normalMap: guardrailNorm,
+  } = createGuardrailSteelTextures(anisotropy);
+  trackAniso(guardrailMap);
+  trackAniso(guardrailNorm);
+  const {
+    map: shoulderMap,
+    normalMap: shoulderNorm,
+  } = createGravelShoulderTextures(anisotropy);
+  trackAniso(shoulderMap);
+  trackAniso(shoulderNorm);
+
+  const injectWetAsphaltShader = (mat: THREE.MeshStandardMaterial, baseRough: number, isStrip = true) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRefl = uReflectionBoost;
+      shader.vertexShader =
+        'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vWorldRoadPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vRoadStripUv = uv;`
+        );
+      shader.fragmentShader =
+        `uniform float uRefl;
+         varying vec3 vWorldRoadPos;
+         varying vec2 vRoadStripUv;
+         float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+         float roadNoise(vec2 p) {
+           vec2 i = floor(p);
+           vec2 f = fract(p);
+           f = f * f * (3.0 - 2.0 * f);
+           return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), f.x),
+                      mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
+         }
+         float puddleMask(vec2 wp, float wetSpread) {
+           float n = roadNoise(wp * 0.045) * 0.65 + roadNoise(wp * 0.12) * 0.35;
+           return smoothstep(0.62 - wetSpread, 0.80 - wetSpread * 0.55, n);
+         }\n` +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float reflAmt = clamp(uRefl, 0.0, 1.0);
+             float wetSpreadC = clamp((uRefl - 1.0) * 0.34, 0.0, 0.24);
+             float macroWear = roadNoise(vWorldRoadPos.xz * 0.022) * 0.6 + roadNoise(vWorldRoadPos.xz * 0.11) * 0.4;
+             float fineAggregate = roadNoise(vWorldRoadPos.xz * 2.4);
+             // World-space macro aggregate & bitumen patch variation eliminates tile repetition
+             diffuseColor.rgb *= 0.88 + macroWear * 0.18 + (fineAggregate - 0.5) * 0.08;
+             ${
+               isStrip
+                 ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
+                    float edgeSand = smoothstep(0.43, 0.498, edgeDist) * (0.55 + 0.45 * roadNoise(vWorldRoadPos.xz * 0.25));
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.48, 0.35), edgeSand * 0.48);`
+                 : ''
+             }
+             float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
+             diffuseColor.rgb *= mix(1.0, 0.72, pMaskCol);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+             float reflAmtR = clamp(uRefl, 0.0, 1.0);
+             float wetSpreadR = clamp((uRefl - 1.0) * 0.34, 0.0, 0.24);
+             float macroWearR = roadNoise(vWorldRoadPos.xz * 0.05);
+             float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
+             float wetMin = uRefl > 1.05 ? 0.022 : 0.068;
+             float dryRough = clamp(roughnessFactor * (0.90 + macroWearR * 0.22), 0.26, 0.92);
+             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.66, wetMin, pMaskR), reflAmtR);`
+          );
+    };
+  };
+
+  const roadMap = trackAniso(roadMapBase.clone());
+  roadMap.repeat.set(1, 1);
+  roadMap.needsUpdate = true;
+  const roadRough = trackAniso(roadRoughBase.clone());
+  roadRough.repeat.set(1, 1);
+  roadRough.needsUpdate = true;
+  const roadNormal = trackAniso(roadNormalBase.clone());
+  roadNormal.repeat.set(1, 1);
+  roadNormal.needsUpdate = true;
+
+  const roadMat = track(
+    new THREE.MeshStandardMaterial({
+      map: roadMap,
+      roughnessMap: roadRough,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.62,
+      metalness: 0.22,
+      envMapIntensity: 2.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  injectWetAsphaltShader(roadMat, 0.62, true);
+
+  type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
+
+  const junctionSet = new Map<string, { x: number; z: number; r: number }>();
+  const sectorRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const roadStudPositions: [number, number][] = [];
+  const guardrailTransforms: [number, number, number][] = [];
+  const jerseyBarrierTransforms: [number, number, number][] = [];
+  const chevronPostTransforms: [number, number, number][] = [];
+
+  const LP: LampItem[] = [];
+  const LG: Record<string, number[]> = {};
+  const sectorLampIndices: number[][] = Array.from({ length: TOTAL_SECTORS }, () => []);
+
+  const makeShoulderRibbon = (halfW: number, segLen: number, side: 1 | -1) => {
+    const g = new THREE.PlaneGeometry(3.8, segLen + 2.0);
+    g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const lx = p.getX(i);
+      const isOuter = (side > 0 && lx > 0) || (side < 0 && lx < 0);
+      p.setY(i, isOuter ? -0.22 : 0.055);
+    }
+    g.translate(side * (halfW + 1.65), 0, 0);
+    g.computeVertexNormals();
+    const uv = g.attributes.uv;
+    const repY = Math.max(1, segLen / 18);
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
+    return g;
+  };
+
+  for (const r of EGYPT_ROADS) {
+    const dx = r.x2 - r.x1;
+    const dz = r.z2 - r.z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) continue;
+    const angle = Math.atan2(dx, dz);
+    const nx = dz / len;
+    const nz = -dx / len;
+
+    junctionSet.set(`${Math.round(r.x1)},${Math.round(r.z1)}`, { x: r.x1, z: r.z1, r: r.width * 0.72 });
+    junctionSet.set(`${Math.round(r.x2)},${Math.round(r.z2)}`, { x: r.x2, z: r.z2, r: r.width * 0.72 });
+
+    // Subdivide highways every ~400m across 10x10 sectors for crisp UV tiling & fast frustum culling
+    const subSegs = Math.max(1, Math.ceil(len / 400));
+    const subLen = len / subSegs;
+    for (let s = 0; s < subSegs; s++) {
+      const tMid = (s + 0.5) / subSegs;
+      const mx = r.x1 + dx * tMid;
+      const mz = r.z1 + dz * tMid;
+      const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+      g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv;
+      const repY = subLen / 22;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setY(i, uv.getY(i) * repY);
+      }
+      const sec = getSectorFromPos(mx, mz);
+      sectorRoads[sec].push([g, mat4(mx, 0.08, mz, 0, angle, 0)]);
+
+      if (!isWaterAt(mx, mz)) {
+        const hw = r.width * 0.5;
+        sectorShoulders[sec].push([makeShoulderRibbon(hw, subLen, 1), mat4(mx, 0, mz, 0, angle, 0)]);
+        sectorShoulders[sec].push([makeShoulderRibbon(hw, subLen, -1), mat4(mx, 0, mz, 0, angle, 0)]);
+
+        if (r.kind === 'urban' && subLen > 60) {
+          const curbLen = subLen - 34;
+          if (curbLen > 12) {
+            const curbMatL = mat4(mx - nx * (hw + 0.16), 0.14, mz - nz * (hw + 0.16), 0, angle, 0);
+            const curbMatR = mat4(mx + nx * (hw + 0.16), 0.14, mz + nz * (hw + 0.16), 0, angle, 0);
+            sectorCurbs[sec].push([new THREE.BoxGeometry(0.34, 0.22, curbLen), curbMatL]);
+            sectorCurbs[sec].push([new THREE.BoxGeometry(0.34, 0.22, curbLen), curbMatR]);
+          }
+        }
+      }
+    }
+
+    const overWater = (wx: number, wz: number) => isWaterAt(wx, wz);
+
+    // 5 tracks of glowing Cat's-Eye Studs scaled across wide multi-lane highways
+    for (let d = 32; d < len - 32; d += 34) {
+      const px = r.x1 + (dx / len) * d;
+      const pz = r.z1 + (dz / len) * d;
+      roadStudPositions.push([px, pz]);
+      const innerLaneW = r.width * 0.16;
+      const outerLaneW = r.width * 0.34;
+      roadStudPositions.push([px + nx * innerLaneW, pz + nz * innerLaneW]);
+      roadStudPositions.push([px - nx * innerLaneW, pz - nz * innerLaneW]);
+      roadStudPositions.push([px + nx * outerLaneW, pz + nz * outerLaneW]);
+      roadStudPositions.push([px - nx * outerLaneW, pz - nz * outerLaneW]);
+    }
+
+    // Center Concrete Jersey Median Barriers along inter-city desert & coastal highways (clear of race lane & urban hubs)
+    if (r.kind === 'desert' || r.kind === 'coastal') {
+      for (let d = 120; d < len - 120; d += 22) {
+        // Leave clean periodic crossover openings every ~198m
+        if (Math.floor(d / 22) % 9 === 0) continue;
+        const px = r.x1 + (dx / len) * d;
+        const pz = r.z1 + (dz / len) * d;
+        if (overWater(px, pz)) continue;
+        if (Math.abs(px - STREET_RACE_X) < 30 && pz >= STREET_RACE_END_Z - 60 && pz <= STREET_RACE_START_Z + 60) {
+          continue;
+        }
+        const { gov, dist: gDist } = getNearestGovernorate(px, pz);
+        if (gDist < gov.radius + 75) continue;
+        jerseyBarrierTransforms.push([px, pz, angle]);
+      }
+    }
+
+    // Highway Steel Guardrails, Chevron Posts & Street Lamps
+    const lampStep = 108;
+    for (let d = 52; d < len - 52; d += lampStep) {
+      const px = r.x1 + (dx / len) * d;
+      const pz = r.z1 + (dz / len) * d;
+      const side = ((Math.round(d / lampStep) % 2) * 2 - 1) as 1 | -1;
+      const lx = px + nx * side * (r.width * 0.515);
+      const lz = pz + nz * side * (r.width * 0.515);
+      if (!overWater(lx, lz)) {
+        const rot = Math.atan2(-(nx * side), nz * side);
+        const sec = getSectorFromPos(lx, lz);
+        const loc = sectorLampIndices[sec].length;
+        const globalIdx = LP.length;
+        sectorLampIndices[sec].push(globalIdx);
+        const k = `${Math.floor(lx / 30)},${Math.floor(lz / 30)}`;
+        (LG[k] = LG[k] || []).push(globalIdx);
+        LP.push({
+          x: lx,
+          z: lz,
+          rot,
+          hx: lx + Math.cos(rot) * 2.05,
+          hz: lz - Math.sin(rot) * 2.05,
+          st: 0,
+          sec,
+          loc,
+        });
+      }
+      if ((r.kind === 'coastal' || r.kind === 'desert') && d > 110 && d < len - 110) {
+        for (const sgn of [-1, 1]) {
+          const gx = px + nx * sgn * (r.width * 0.53);
+          const gz = pz + nz * sgn * (r.width * 0.53);
+          if (!overWater(gx, gz)) {
+            guardrailTransforms.push([gx, gz, angle]);
+            if (Math.round(d / lampStep) % 2 === 0) {
+              const cx = px + nx * sgn * (r.width * 0.565);
+              const cz = pz + nz * sgn * (r.width * 0.565);
+              chevronPostTransforms.push([cx, cz, angle + (sgn > 0 ? 0 : Math.PI)]);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const shoulderMat = track(
+    new THREE.MeshStandardMaterial({
+      map: shoulderMap,
+      normalMap: shoulderNorm,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughness: 0.92,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    })
+  );
+  const curbConcreteMat = track(
+    new THREE.MeshStandardMaterial({
+      map: concreteMap,
+      normalMap: concreteNorm,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.84,
+      metalness: 0.04,
+    })
+  );
+
+  for (let s = 0; s < TOTAL_SECTORS; s++) {
+    const sg = sectorGroups[s];
+    if (sectorRoads[s].length) {
+      const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
+      rm.receiveShadow = true;
+      sg.add(freezeStatic(rm));
+    }
+    if (sectorShoulders[s].length) {
+      const shm = new THREE.Mesh(track(mergeGeos(sectorShoulders[s])), shoulderMat);
+      shm.receiveShadow = true;
+      sg.add(freezeStatic(shm));
+    }
+    if (sectorCurbs[s].length) {
+      const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbConcreteMat);
+      cm.receiveShadow = true;
+      sg.add(freezeStatic(cm));
+    }
+  }
+
+  // Smooth Asphalt Roundabout Junction Discs
+  {
+    const juncMat = track(
+      new THREE.MeshStandardMaterial({
+        map: intersectionMap,
+        normalMap: roadNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.58,
+        metalness: 0.2,
+        envMapIntensity: 1.75,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    injectWetAsphaltShader(juncMat, 0.60, false);
+    const juncGeos: GeoList = [];
+    const baseDisc = new THREE.CircleGeometry(1, 22);
+    baseDisc.rotateX(-Math.PI / 2);
+    junctionSet.forEach(({ x, z, r }) => {
+      juncGeos.push([baseDisc, mat4(x, 0.1, z, 0, 0, 0, r, 1, r)]);
+    });
+    baseDisc.dispose();
+    if (juncGeos.length) {
+      const jm = new THREE.Mesh(track(mergeGeos(juncGeos)), juncMat);
+      jm.receiveShadow = true;
+      scene.add(freezeStatic(jm));
+    }
+  }
+
+  // Animated Urban Intersection Traffic Signals (إشارات المرور الذكية بالمدن)
+  const tlRedMatA = track(new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1e22, emissiveIntensity: 3.4, roughness: 0.25 }));
+  const tlAmberMatA = track(new THREE.MeshStandardMaterial({ color: 0x3b2404, emissive: 0xffaa00, emissiveIntensity: 0.1, roughness: 0.25 }));
+  const tlGreenMatA = track(new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 0.1, roughness: 0.25 }));
+  const tlRedMatB = track(new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1e22, emissiveIntensity: 0.1, roughness: 0.25 }));
+  const tlAmberMatB = track(new THREE.MeshStandardMaterial({ color: 0x3b2404, emissive: 0xffaa00, emissiveIntensity: 0.1, roughness: 0.25 }));
+  const tlGreenMatB = track(new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 3.4, roughness: 0.25 }));
+  {
+    const tlSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
+    for (const r of EGYPT_ROADS) {
+      if (r.kind !== 'urban') continue;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 60) continue;
+      const angle = Math.atan2(dx, dz);
+      const nx = dz / len;
+      const nz = -dx / len;
+      const ends: [number, number, number][] = [
+        [r.x1 + (dx / len) * 26, r.z1 + (dz / len) * 26, angle],
+        [r.x2 - (dx / len) * 26, r.z2 - (dz / len) * 26, angle + Math.PI],
+      ];
+      for (const [ex, ez, erot] of ends) {
+        const px = ex + nx * (r.width * 0.53);
+        const pz = ez + nz * (r.width * 0.53);
+        if (isWaterAt(px, pz)) continue;
+        if (tlSpots.some((s) => (s.x - px) * (s.x - px) + (s.z - pz) * (s.z - pz) < 34 * 34)) continue;
+        tlSpots.push({ x: px, z: pz, rot: erot, phaseB: tlSpots.length % 2 === 1 });
+        if (tlSpots.length >= 72) break;
+      }
+      if (tlSpots.length >= 72) break;
+    }
+
+    if (tlSpots.length > 0) {
+      const tlMastMat = track(new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.42, metalness: 0.78 }));
+      const tlMastGeo = track(
+        mergeGeos([
+          [new THREE.CylinderGeometry(0.14, 0.19, 6.2, 7), mat4(0, 3.1, 0)],
+          [new THREE.CylinderGeometry(0.09, 0.11, 4.4, 6), mat4(-2.0, 5.95, 0, 0, 0, Math.PI / 2)],
+          [new THREE.BoxGeometry(0.55, 1.48, 0.46), mat4(-3.4, 5.42, 0)],
+          [new THREE.BoxGeometry(0.42, 0.85, 0.34), mat4(0, 3.3, 0)],
+        ])
+      );
+      const bulbGeo = track(new THREE.SphereGeometry(0.145, 8, 6));
+      const tlObj = new THREE.Object3D();
+      const tlMastI = new THREE.InstancedMesh(tlMastGeo, tlMastMat, tlSpots.length);
+      tlMastI.castShadow = false;
+      const phaseASpots = tlSpots.filter((s) => !s.phaseB);
+      const phaseBSpots = tlSpots.filter((s) => s.phaseB);
+
+      tlSpots.forEach((s, idx) => {
+        tlObj.position.set(s.x, 0, s.z);
+        tlObj.rotation.set(0, s.rot, 0);
+        tlObj.updateMatrix();
+        tlMastI.setMatrixAt(idx, tlObj.matrix);
+      });
+      tlMastI.computeBoundingSphere();
+      scene.add(freezeStatic(tlMastI));
+
+      const addPhaseBulbs = (spots: typeof tlSpots, rMat: THREE.MeshStandardMaterial, aMat: THREE.MeshStandardMaterial, gMat: THREE.MeshStandardMaterial) => {
+        if (!spots.length) return;
+        const rI = new THREE.InstancedMesh(bulbGeo, rMat, spots.length);
+        const aI = new THREE.InstancedMesh(bulbGeo, aMat, spots.length);
+        const gI = new THREE.InstancedMesh(bulbGeo, gMat, spots.length);
+        const localOff = new THREE.Vector3();
+        spots.forEach((s, idx) => {
+          const cos = Math.cos(s.rot);
+          const sin = Math.sin(s.rot);
+          const setBulb = (inst: THREE.InstancedMesh, ly: number) => {
+            localOff.set(-3.4, ly, 0.24);
+            const wx = s.x + localOff.x * cos + localOff.z * sin;
+            const wz = s.z - localOff.x * sin + localOff.z * cos;
+            tlObj.position.set(wx, ly, wz);
+            tlObj.rotation.set(0, s.rot, 0);
+            tlObj.updateMatrix();
+            inst.setMatrixAt(idx, tlObj.matrix);
+          };
+          setBulb(rI, 5.84);
+          setBulb(aI, 5.42);
+          setBulb(gI, 5.0);
+        });
+        [rI, aI, gI].forEach((inst) => {
+          inst.computeBoundingSphere();
+          scene.add(freezeStatic(inst));
+        });
+      };
+      addPhaseBulbs(phaseASpots, tlRedMatA, tlAmberMatA, tlGreenMatA);
+      addPhaseBulbs(phaseBSpots, tlRedMatB, tlAmberMatB, tlGreenMatB);
+    }
+  }
+
+  // Authentic Sloped F-Shape Precast Concrete Jersey Median Barriers (InstancedMesh)
+  if (jerseyBarrierTransforms.length) {
+    const jShape = new THREE.Shape();
+    jShape.moveTo(-0.36, 0);
+    jShape.lineTo(0.36, 0);
+    jShape.lineTo(0.36, 0.10);
+    jShape.lineTo(0.18, 0.34);
+    jShape.lineTo(0.12, 0.86);
+    jShape.lineTo(-0.12, 0.86);
+    jShape.lineTo(-0.18, 0.34);
+    jShape.lineTo(-0.36, 0.10);
+    jShape.closePath();
+    const jerseyGeo = track(
+      new THREE.ExtrudeGeometry(jShape, {
+        depth: 11.8,
+        bevelEnabled: false,
+      })
+    );
+    jerseyGeo.translate(0, 0, -5.9);
+    jerseyGeo.computeVertexNormals();
+    const jI = new THREE.InstancedMesh(jerseyGeo, curbConcreteMat, jerseyBarrierTransforms.length);
+    const jCapGeo = track(new THREE.BoxGeometry(0.28, 0.06, 11.6).translate(0, 0.88, 0));
+    const jCapMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.32,
+        roughness: 0.36,
+      })
+    );
+    const jCapI = new THREE.InstancedMesh(jCapGeo, jCapMat, jerseyBarrierTransforms.length);
+    const jObj = new THREE.Object3D();
+    jerseyBarrierTransforms.forEach(([bx, bz, ba], idx) => {
+      jObj.position.set(bx, 0.06, bz);
+      jObj.rotation.set(0, ba, 0);
+      jObj.updateMatrix();
+      jI.setMatrixAt(idx, jObj.matrix);
+      jCapI.setMatrixAt(idx, jObj.matrix);
+    });
+    jI.instanceMatrix.needsUpdate = true;
+    jCapI.instanceMatrix.needsUpdate = true;
+    jI.castShadow = true;
+    jI.receiveShadow = true;
+    jI.computeBoundingSphere();
+    jCapI.computeBoundingSphere();
+    scene.add(freezeStatic(jI), freezeStatic(jCapI));
+  }
+
+  // Highway Galvanized W-Beam Steel Guardrails (InstancedMesh)
+  if (guardrailTransforms.length) {
+    const railGeo = track(
+      mergeGeos([
+        [new THREE.BoxGeometry(0.10, 0.30, 18), mat4(0, 0.58, 0)],
+        [new THREE.BoxGeometry(0.14, 0.08, 18), mat4(0, 0.68, 0)],
+        [new THREE.BoxGeometry(0.14, 0.08, 18), mat4(0, 0.48, 0)],
+        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, -6)],
+        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, 0)],
+        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, 6)],
+      ])
+    );
+    const railMat = track(
+      new THREE.MeshStandardMaterial({
+        map: guardrailMap,
+        normalMap: guardrailNorm,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughness: 0.36,
+        metalness: 0.82,
+        envMapIntensity: 1.55,
+      })
+    );
+    const railI = new THREE.InstancedMesh(railGeo, railMat, guardrailTransforms.length);
+    const rObj = new THREE.Object3D();
+    guardrailTransforms.forEach(([gx, gz, ga], idx) => {
+      rObj.position.set(gx, 0.05, gz);
+      rObj.rotation.set(0, ga, 0);
+      rObj.updateMatrix();
+      railI.setMatrixAt(idx, rObj.matrix);
+    });
+    railI.instanceMatrix.needsUpdate = true;
+    railI.computeBoundingSphere();
+    scene.add(freezeStatic(railI));
+  }
+
+  // Roadside Reflective Chevron / Kilometre Marker Posts
+  if (chevronPostTransforms.length) {
+    const postGeo = track(new THREE.BoxGeometry(0.18, 1.15, 0.18).translate(0, 0.58, 0));
+    const postMat = track(new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.45 }));
+    const bandGeo = track(new THREE.BoxGeometry(0.21, 0.20, 0.21).translate(0, 0.96, 0));
+    const bandMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xff6b1a,
+        emissive: 0xff5a00,
+        emissiveIntensity: 0.7,
+        roughness: 0.25,
+      })
+    );
+    const pInst = new THREE.InstancedMesh(postGeo, postMat, chevronPostTransforms.length);
+    const bInst = new THREE.InstancedMesh(bandGeo, bandMat, chevronPostTransforms.length);
+    const cObj = new THREE.Object3D();
+    chevronPostTransforms.forEach(([cx, cz, ca], idx) => {
+      cObj.position.set(cx, 0.02, cz);
+      cObj.rotation.set(0, ca, 0);
+      cObj.updateMatrix();
+      pInst.setMatrixAt(idx, cObj.matrix);
+      bInst.setMatrixAt(idx, cObj.matrix);
+    });
+    pInst.computeBoundingSphere();
+    bInst.computeBoundingSphere();
+    scene.add(freezeStatic(pInst), freezeStatic(bInst));
+  }
+
+  // Cat's-Eye Studs (InstancedMesh)
+  {
+    const studGeo = track(new THREE.BoxGeometry(0.15, 0.035, 0.19));
+    const studMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd27a,
+        emissive: 0xffb240,
+        emissiveIntensity: 0.95,
+        roughness: 0.2,
+      })
+    );
+    const studs = new THREE.InstancedMesh(studGeo, studMat, roadStudPositions.length);
+    const dObj = new THREE.Object3D();
+    roadStudPositions.forEach(([x, z], i) => {
+      dObj.position.set(x, 0.095, z);
+      dObj.updateMatrix();
+      studs.setMatrixAt(i, dObj.matrix);
+    });
+    studs.instanceMatrix.needsUpdate = true;
+    studs.computeBoundingSphere();
+    scene.add(freezeStatic(studs));
+  }
+
+  // Wide 54m Overhead Egyptian Highway Gantries + 27 Governorate Totems + Toll Plazas + 12 Fuel Stations + 9 Police Checkpoints + Billboards
+  const trimSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.32, metalness: 0.85 }));
+  const registerBuildingCollider = (bx: number, bz: number, hw: number, hd: number, h: number) => {
+    const col: BuildingCollider = { x: bx, z: bz, hw, hd, h };
+    const cx0 = Math.floor((bx - hw) / 80);
+    const cx1 = Math.floor((bx + hw) / 80);
+    const cz0 = Math.floor((bz - hd) / 80);
+    const cz1 = Math.floor((bz + hd) / 80);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const key = `${cx},${cz}`;
+        if (!solids[key]) solids[key] = [];
+        solids[key].push(col);
+      }
+    }
+  };
+  const solids: Record<string, BuildingCollider[]> = {};
+  const fuelStations: FuelStationZone[] = [];
+  const checkpoints: CheckpointZone[] = [];
+  const policeBeaconRedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0xff1e2d,
+      emissiveIntensity: 6.0,
+      roughness: 0.14,
+    })
+  );
+  const policeBeaconBlueMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x2563eb,
+      emissiveIntensity: 0.4,
+      roughness: 0.14,
+    })
+  );
+
+  {
+    const gantryGeo = track(
+      mergeGeos([
+        [new THREE.CylinderGeometry(0.26, 0.32, 9.2, 8).translate(-18.2, 4.6, 0), mat4(0, 0, 0)],
+        [new THREE.CylinderGeometry(0.26, 0.32, 9.2, 8).translate(18.2, 4.6, 0), mat4(0, 0, 0)],
+        [new THREE.BoxGeometry(37.0, 0.52, 0.52), mat4(0, 8.9, 0)],
+        [new THREE.BoxGeometry(37.0, 0.34, 0.34), mat4(0, 7.8, 0)],
+      ])
+    );
+    const signBoardGeo = track(new THREE.BoxGeometry(15.5, 3.1, 0.22).translate(0, 8.4, 0.32));
+
+    const regionalSigns: { ar: string; en: string; spots: [number, number, number][] }[] = [
+      {
+        ar: 'الطريق الدائري ▲   محور روض الفرج ◄   القاهرة الجديدة ►',
+        en: 'CAIRO RING ROAD  ·  ROD EL FARAG  ·  NEW CAIRO',
+        spots: [[-340, -1380, Math.PI / 2], [630, -1000, 0], [-320, -600, Math.PI / 2], [-310, -820, 0.18]],
+      },
+      {
+        ar: 'مطروح ◄   الإسكندرية ▲   بورسعيد ►',
+        en: 'MATROUH  ·  ALEXANDRIA  ·  PORT SAID',
+        spots: [[-2500, -3520, Math.PI / 2], [-810, -3440, Math.PI / 2], [1250, -3500, Math.PI / 2]],
+      },
+      {
+        ar: 'أهرامات الجيزة ◄   القاهرة ▲   السويس ►',
+        en: 'GIZA PYRAMIDS  ·  CAIRO  ·  SUEZ',
+        spots: [[160, -580, 0], [160, -1420, 0], [-940, -2250, -0.35], [650, -1100, 1.37]],
+      },
+      {
+        ar: 'شرم الشيخ ◄   الغردقة ▲   السويس',
+        en: 'SHARM EL SHEIKH  ·  HURGHADA  ·  RED SEA',
+        spots: [[3164, -868, 1.22], [2500, 415, 0.27], [2840, 2120, 0.16]],
+      },
+      {
+        ar: 'الأقصر ▲   أسوان والسد العالي ▼   الخارجة ►',
+        en: 'LUXOR  ·  ASWAN HIGH DAM  ·  NEW VALLEY',
+        spots: [[160, 810, 0], [160, 2050, 0], [280, 3700, -0.07], [-1750, 1050, -0.85]],
+      },
+      {
+        ar: 'وادي حلفا ◄   الخرطوم ▲   بورتسودان ►',
+        en: 'WADI HALFA  ·  KHARTOUM  ·  PORT SUDAN',
+        spots: [[240, 4560, 0], [-140, 5500, 0], [110, 7200, 0]],
+      },
+      {
+        ar: 'دنقلا ◄   مروي والأهرامات ▲   عطبرة ►',
+        en: 'DONGOLA  ·  MEROWE PYRAMIDS  ·  ATBARA',
+        spots: [[550, 7050, 0.36], [540, 7780, -0.32], [2200, 7265, 1.52]],
+      },
+      {
+        ar: 'أم درمان ◄   الخرطوم والمقرن ▲   ود مدني ►',
+        en: 'OMDURMAN  ·  KHARTOUM AL-MOGRAN  ·  WAD MADANI',
+        spots: [[240, 8100, -1.23], [610, 8560, 0.44], [-1480, 9220, 1.25], [-2900, 9450, 0.08]],
+      },
+      {
+        ar: 'طرابلس ▲   الخمس ولبدة ◄   مصراتة ►',
+        en: 'TRIPOLI  ·  LEPTIS MAGNA  ·  MISRATA',
+        spots: [[-9750, -3480, 1.32], [-9270, -3340, 1.26], [-8530, -3020, 1.15]],
+      },
+      {
+        ar: 'بنغازي ◄   الجبل الأخضر ▲   طبرق والسلوم ►',
+        en: 'BENGHAZI  ·  JEBEL AKHDAR  ·  TUBRUQ',
+        spots: [[-6680, -3380, -1.21], [-5500, -3470, 1.46], [-7510, -2650, 1.33]],
+      },
+      {
+        ar: 'سرت ◄   سبها وأوباري ▼   الكفرة ►',
+        en: 'SIRTE  ·  SEBHA & UBARI  ·  KUFRA OASIS',
+        spots: [[-9195, -860, 0.39], [-8965, 1330, -0.9], [-6615, 215, 0.13]],
+      },
+    ];
+
+    const allSpots = regionalSigns.flatMap((r) => r.spots);
+    const gantryI = new THREE.InstancedMesh(gantryGeo, trimSteelMat, allSpots.length);
+    const dObj = new THREE.Object3D();
+    allSpots.forEach(([gx, gz, grot], idx) => {
+      dObj.position.set(gx, 0, gz);
+      dObj.rotation.set(0, grot, 0);
+      dObj.updateMatrix();
+      gantryI.setMatrixAt(idx, dObj.matrix);
+    });
+    gantryI.computeBoundingSphere();
+    scene.add(freezeStatic(gantryI));
+
+    for (const reg of regionalSigns) {
+      const tex = track(createHighwaySignTexture(anisotropy, reg.ar, reg.en));
+      const mat = track(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.48,
+          roughness: 0.3,
+        })
+      );
+      const inst = new THREE.InstancedMesh(signBoardGeo, mat, reg.spots.length);
+      reg.spots.forEach(([gx, gz, grot], idx) => {
+        dObj.position.set(gx, 0, gz);
+        dObj.rotation.set(0, grot, 0);
+        dObj.updateMatrix();
+        inst.setMatrixAt(idx, dObj.matrix);
+      });
+      inst.computeBoundingSphere();
+      scene.add(freezeStatic(inst));
+    }
+
+    // Governorate Welcome Pylon Totems (clear of scaled highways)
+    const totemPylonGeo = track(new THREE.BoxGeometry(0.4, 5.0, 0.4));
+    const totemBoardGeo = track(new THREE.BoxGeometry(6.8, 1.65, 0.20));
+    const totems = new THREE.InstancedMesh(totemPylonGeo, trimSteelMat, EGYPT_GOVERNORATES.length * 2);
+    EGYPT_GOVERNORATES.forEach((gov, idx) => {
+      const tx = gov.x + 24;
+      const tz = gov.z + 24;
+      dObj.position.set(tx - 2.9, 2.5, tz);
+      dObj.rotation.set(0, 0, 0);
+      dObj.updateMatrix();
+      totems.setMatrixAt(idx * 2, dObj.matrix);
+      dObj.position.set(tx + 2.9, 2.5, tz);
+      dObj.updateMatrix();
+      totems.setMatrixAt(idx * 2 + 1, dObj.matrix);
+
+      const gTex = track(createGovernorateSignTexture(gov.nameAr, gov.cityAr, anisotropy));
+      const gMat = track(
+        new THREE.MeshStandardMaterial({
+          map: gTex,
+          emissiveMap: gTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.48,
+          roughness: 0.3,
+        })
+      );
+      const sign = new THREE.Mesh(totemBoardGeo, gMat);
+      sign.position.set(tx, 4.5, tz);
+      scene.add(freezeStatic(sign));
+    });
+    totems.computeBoundingSphere();
+    scene.add(freezeStatic(totems));
+
+    // 4 Iconic Egyptian Highway Toll Plazas (بوابات الرسوم المصرية) calibrated to 1:1 highway scale
+    const tollSpots: [number, number, number, string, string][] = [
+      [-820, -1910, -0.34, 'بوابة رسوم طريق القاهرة - الإسكندرية', 'CAIRO - ALEX DESERT TOLL PLAZA'],
+      [980, -1170, 1.37, 'بوابة رسوم طريق القاهرة - السويس', 'CAIRO - SUEZ EXPRESS TOLL PLAZA'],
+      [-2360, -3525, 1.51, 'بوابة الساحل الشمالي والعلمين', 'NORTH COAST ALAMEIN GATE'],
+      [160, 120, 0, 'بوابة طريق الصعيد الصحراوي الحر', 'UPPER EGYPT EXPRESSWAY GATE'],
+    ];
+    const tollBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x0c345a, roughness: 0.35, metalness: 0.65 }));
+    const tollGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.25, metalness: 0.85 }));
+    const tollBoothMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 }));
+
+    for (const [tx, tz, trot, tAr, tEn] of tollSpots) {
+      const grp = new THREE.Group();
+      grp.position.set(tx, 0, tz);
+      grp.rotation.y = trot;
+
+      const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(38, 1.2, 8.0)), tollBlueMat);
+      canopy.position.set(0, 6.2, 0);
+      canopy.castShadow = true;
+      grp.add(canopy);
+
+      const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(38.4, 0.32, 8.3)), tollGoldMat);
+      trimBand.position.set(0, 6.95, 0);
+      grp.add(trimBand);
+
+      const tTex = track(createTollSignTexture(tAr, tEn, anisotropy));
+      const tSignMat = track(
+        new THREE.MeshStandardMaterial({
+          map: tTex,
+          emissiveMap: tTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
+        })
+      );
+      const tBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(17.5, 2.2, 0.20)), tSignMat);
+      tBoardF.position.set(0, 8.1, 3.9);
+      grp.add(tBoardF);
+      const tBoardB = tBoardF.clone();
+      tBoardB.position.z = -3.9;
+      tBoardB.rotation.y = Math.PI;
+      grp.add(tBoardB);
+
+      // Shoulder toll booths at ±17.4m so central 32m road stays completely open & unobstructed!
+      for (const sx of [-17.4, 17.4]) {
+        const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 6.2, 6.5)), tollBoothMat);
+        pillar.position.set(sx, 3.1, 0);
+        pillar.castShadow = true;
+        grp.add(pillar);
+        const boothGlass = new THREE.Mesh(
+          track(new THREE.BoxGeometry(2.25, 1.6, 4.4)),
+          track(new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x38bdf8, emissiveIntensity: 0.45 }))
+        );
+        boothGlass.position.set(sx, 2.7, 0);
+        grp.add(boothGlass);
+      }
+      scene.add(freezeStatic(grp));
+    }
+
+    // 6 Open International Border Archway Portals: Egypt ⇄ Sudan, Egypt ⇄ Libya, Libya ⇄ Sudan
+    const borderArchMat = track(new THREE.MeshStandardMaterial({ color: 0x0f2744, roughness: 0.32, metalness: 0.68 }));
+    const borderGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.24, metalness: 0.86 }));
+    const borderEmeraldMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x10b981, emissiveIntensity: 0.85, roughness: 0.25 })
+    );
+
+    const borderSignSpecs: {
+      gates: [number, number, number][];
+      ar: string;
+      en: string;
+      left: 'egypt' | 'sudan' | 'libya';
+      right: 'egypt' | 'sudan' | 'libya';
+    }[] = [
+      {
+        gates: [
+          [-140, BORDER_LINE_Z, 0],
+          [240, BORDER_LINE_Z, 0],
+          [3094, BORDER_LINE_Z, 0.036],
+        ],
+        ar: 'معبر مصر ⇄ السودان الحدودي المفتوح',
+        en: 'EGYPT ⇄ SUDAN OPEN INTERNATIONAL BORDER',
+        left: 'egypt',
+        right: 'sudan',
+      },
+      {
+        gates: [
+          [EGYPT_LIBYA_BORDER_X, -3460, Math.PI / 2],
+          [EGYPT_LIBYA_BORDER_X, -2199, -1.706],
+        ],
+        ar: 'معبر مصر ⇄ ليبيا الحدودي المفتوح',
+        en: 'EGYPT ⇄ LIBYA OPEN INTERNATIONAL BORDER',
+        left: 'egypt',
+        right: 'libya',
+      },
+      {
+        gates: [[-5124, BORDER_LINE_Z, 0.535]],
+        ar: 'معبر ليبيا ⇄ السودان الحدودي المفتوح',
+        en: 'LIBYA ⇄ SUDAN OPEN SAHARA BORDER',
+        left: 'libya',
+        right: 'sudan',
+      },
+    ];
+
+    for (const spec of borderSignSpecs) {
+      const bTex = track(createBorderGateSignTexture(spec.ar, spec.en, anisotropy, spec.left, spec.right));
+      const bSignMat = track(
+        new THREE.MeshStandardMaterial({
+          map: bTex,
+          emissiveMap: bTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.68,
+          roughness: 0.25,
+        })
+      );
+      for (const [bx, bz, brot] of spec.gates) {
+        const bGrp = new THREE.Group();
+        bGrp.position.set(bx, 0, bz);
+        bGrp.rotation.y = brot;
+
+        const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(40, 1.35, 9.2)), borderArchMat);
+        canopy.position.set(0, 7.6, 0);
+        canopy.castShadow = true;
+        bGrp.add(canopy);
+
+        const trim = new THREE.Mesh(track(new THREE.BoxGeometry(40.5, 0.42, 9.6)), borderGoldMat);
+        trim.position.set(0, 8.42, 0);
+        bGrp.add(trim);
+
+        const openStripF = new THREE.Mesh(track(new THREE.BoxGeometry(34, 0.24, 0.28)), borderEmeraldMat);
+        openStripF.position.set(0, 6.85, 4.55);
+        bGrp.add(openStripF);
+        const openStripB = openStripF.clone();
+        openStripB.position.z = -4.55;
+        bGrp.add(openStripB);
+
+        const signF = new THREE.Mesh(track(new THREE.BoxGeometry(22.0, 3.8, 0.26)), bSignMat);
+        signF.position.set(0, 10.6, 4.4);
+        bGrp.add(signF);
+        const signB = signF.clone();
+        signB.position.z = -4.4;
+        signB.rotation.y = Math.PI;
+        bGrp.add(signB);
+
+        for (const sx of [-19.2, 19.2]) {
+          const col = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 8.2, 7.6)), tollBoothMat);
+          col.position.set(sx, 4.1, 0);
+          col.castShadow = true;
+          bGrp.add(col);
+          registerBuildingCollider(
+            bx + Math.cos(brot) * sx,
+            bz - Math.sin(brot) * sx,
+            1.4,
+            4.0,
+            8.2
+          );
+        }
+        scene.add(freezeStatic(bGrp));
+      }
+    }
+
+    const resolveRoadPoint = (roadId: string, tVal: number) => {
+      const r = EGYPT_ROADS.find((item) => item.id === roadId);
+      if (!r) return null;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      const angle = Math.atan2(dx, dz);
+      const nx = dz / len;
+      const nz = -dx / len;
+      const cx = r.x1 + dx * tVal;
+      const cz = r.z1 + dz * tVal;
+      return { r, angle, nx, nz, cx, cz };
+    };
+
+    // 28 Illuminated Roadside Fuel & Service Stations across Egypt, Sudan & Libya
+    const fuelSpecs: { id: string; t: number; side: 1 | -1; nameAr: string }[] = [
+      { id: 'ring_north_w', t: 0.48, side: -1, nameAr: 'محطة بنزين الدائري الشمالي' },
+      { id: 'ring_south_e', t: 0.16, side: 1, nameAr: 'محطة بنزين الدائري - المنيب' },
+      { id: 'ring_west_n', t: 0.62, side: -1, nameAr: 'محطة بنزين محور المريوطية' },
+      { id: 'cairo_alex_desert', t: 0.28, side: 1, nameAr: 'محطة بنزين القاهرة - الإسكندرية' },
+      { id: 'cairo_alex_desert', t: 0.72, side: -1, nameAr: 'محطة بنزين وادي النطرون' },
+      { id: 'cairo_suez', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق السويس' },
+      { id: 'nile_spine_n', t: 0.52, side: 1, nameAr: 'محطة بنزين بني سويف السريع' },
+      { id: 'nile_spine_s', t: 0.3, side: 1, nameAr: 'محطة بنزين أسيوط الصحراوي' },
+      { id: 'nile_spine_s', t: 0.72, side: -1, nameAr: 'محطة بنزين قنا السريع' },
+      { id: 'coast_alamein', t: 0.45, side: 1, nameAr: 'محطة بنزين العلمين الساحلي' },
+      { id: 'redsea_hurghada', t: 0.5, side: -1, nameAr: 'محطة بنزين طريق البحر الأحمر' },
+      { id: 'luxor_aswan_2', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق أسوان' },
+      // Sudan Fuel & Service Stations
+      { id: 'border_argeen_south', t: 0.35, side: 1, nameAr: 'محطة وقود معبر أرقين المفتوح' },
+      { id: 'dongola_merowe', t: 0.45, side: -1, nameAr: 'محطة وقود دنقلا - مروي' },
+      { id: 'tahaddi_khartoum', t: 0.55, side: 1, nameAr: 'محطة وقود طريق التحدي - شندي' },
+      { id: 'atbara_portsudan', t: 0.48, side: -1, nameAr: 'محطة وقود هيا - بورتسودان' },
+      { id: 'portsudan_kassala', t: 0.45, side: 1, nameAr: 'محطة وقود سواكن - كسلا' },
+      { id: 'khartoum_madani', t: 0.5, side: -1, nameAr: 'محطة وقود الجزيرة - ود مدني' },
+      { id: 'omdurman_obeid', t: 0.48, side: 1, nameAr: 'محطة وقود طريق الصادرات - بارا' },
+      { id: 'obeid_fasher', t: 0.52, side: -1, nameAr: 'محطة وقود الإنقاذ الغربي - دارفور' },
+      // Libya Fuel & Service Stations
+      { id: 'coast_lby_derna', t: 0.46, side: 1, nameAr: 'محطة وقود طبرق - درنة الساحلي' },
+      { id: 'coast_lby_benghazi', t: 0.52, side: -1, nameAr: 'محطة وقود المرج - بنغازي' },
+      { id: 'coast_lby_sirte', t: 0.5, side: 1, nameAr: 'محطة وقود البريقة - خليج سرت' },
+      { id: 'coast_lby_misrata', t: 0.48, side: -1, nameAr: 'محطة وقود سرت - مصراتة' },
+      { id: 'coast_lby_tripoli', t: 0.55, side: 1, nameAr: 'محطة وقود القره بوللي - طرابلس' },
+      { id: 'gharyan_sebha', t: 0.48, side: -1, nameAr: 'محطة وقود الشويرف - فزان' },
+      { id: 'sebha_ubari', t: 0.48, side: 1, nameAr: 'محطة وقود سبها - أوباري' },
+      { id: 'ajdabiya_kufra', t: 0.5, side: -1, nameAr: 'محطة وقود جالو - الكفرة' },
+    ];
+
+    const stationShopMat = track(createShopMaterial(anisotropy));
+    const canopyMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.28 }));
+    const stationGreenMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x10b981, emissiveIntensity: 0.75, roughness: 0.28 })
+    );
+    const fuelBayPadMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x064e3b,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.55,
+        roughness: 0.4,
+      })
+    );
+    const fuelSignTex = track(createFuelBrandTexture('محطة بنزين مصر · 95 / 92', 'تزويد وقود + شحن نيترو فوري', anisotropy));
+    const fuelSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: fuelSignTex,
+        emissiveMap: fuelSignTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.75,
+        roughness: 0.28,
+      })
+    );
+    const pumpMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 }));
+    const stationBlockedSpots: [number, number][] = [];
+
+    for (const fs of fuelSpecs) {
+      const rp = resolveRoadPoint(fs.id, fs.t);
+      if (!rp) continue;
+      const stationOffset = rp.r.width * 0.5 + 13.5;
+      const sx = rp.cx + rp.nx * fs.side * stationOffset;
+      const sz = rp.cz + rp.nz * fs.side * stationOffset;
+      if (isWaterAt(sx, sz)) continue;
+
+      const srot = rp.angle + (fs.side < 0 ? Math.PI : 0);
+      const stGrp = new THREE.Group();
+      stGrp.position.set(sx, 0, sz);
+      stGrp.rotation.y = srot;
+
+      // Asphalt forecourt pad bridging right up to the road shoulder
+      const pad = new THREE.Mesh(
+        track(new THREE.BoxGeometry(24, 0.20, 30)),
+        track(new THREE.MeshStandardMaterial({ color: 0x3f4956, roughness: 0.85 }))
+      );
+      pad.position.set(0, 0.10, 0);
+      pad.receiveShadow = true;
+      stGrp.add(pad);
+
+      // Highlighted Emerald Green Refuel Bay on the road-facing side (-7.5m local X)
+      const bayLocalX = -7.5;
+      const refuelBay = new THREE.Mesh(track(new THREE.PlaneGeometry(7.0, 18)), fuelBayPadMat);
+      refuelBay.rotation.x = -Math.PI / 2;
+      refuelBay.position.set(bayLocalX, 0.22, 0);
+      stGrp.add(refuelBay);
+
+      // Glowing perimeter strip
+      const bayTrim = new THREE.Mesh(track(new THREE.BoxGeometry(0.36, 0.14, 18)), stationGreenMat);
+      bayTrim.position.set(bayLocalX - 3.35, 0.22, 0);
+      stGrp.add(bayTrim);
+
+      // Convenience store & cafe building set back at +7.0m local X
+      const store = new THREE.Mesh(track(new THREE.BoxGeometry(8.0, 4.0, 16.0)), stationShopMat);
+      store.position.set(7.0, 2.1, 0);
+      store.castShadow = store.receiveShadow = true;
+      stGrp.add(store);
+
+      // Lit forecourt canopy spanning refuel island (-4.5m)
+      const roof = new THREE.Mesh(track(new THREE.BoxGeometry(11.5, 0.72, 20)), canopyMat);
+      roof.position.set(-4.5, 4.9, 0);
+      roof.castShadow = true;
+      stGrp.add(roof);
+      const fascia = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.45, 20.3)), stationGreenMat);
+      fascia.position.set(-4.5, 5.35, 0);
+      stGrp.add(fascia);
+
+      const canopyBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 1.45, 11.5)), fuelSignMat);
+      canopyBoard.position.set(-10.4, 5.1, 0);
+      stGrp.add(canopyBoard);
+
+      for (const pz of [-5.5, 5.5]) {
+        const col = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 4.9, 0.55)), canopyMat);
+        col.position.set(-2.4, 2.45, pz);
+        stGrp.add(col);
+        const pump = new THREE.Mesh(track(new THREE.BoxGeometry(0.85, 1.75, 1.25)), pumpMat);
+        pump.position.set(-2.4, 0.98, pz + 2.0);
+        stGrp.add(pump);
+      }
+
+      // Tall illuminated roadside fuel totem facing traffic
+      const totem = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 8.8, 2.8)), stationGreenMat);
+      totem.position.set(-10.6, 4.4, -12.0);
+      stGrp.add(totem);
+
+      scene.add(freezeStatic(stGrp));
+      distanceGroups.push({ obj: stGrp, x: sx, z: sz });
+
+      // World position of the drive-through emerald refuel bay (shoulder-adjacent)
+      const padWorldX = rp.cx + rp.nx * fs.side * (rp.r.width * 0.5 + 4.5);
+      const padWorldZ = rp.cz + rp.nz * fs.side * (rp.r.width * 0.5 + 4.5);
+      fuelStations.push({ x: padWorldX, z: padWorldZ, radius: 19, nameAr: fs.nameAr });
+      stationBlockedSpots.push([sx, sz]);
+
+      // Collider strictly around back shop building & columns so driving onto refuel bay is seamless!
+      const storeWorldX = sx + Math.cos(srot) * 7.0;
+      const storeWorldZ = sz - Math.sin(srot) * 7.0;
+      registerBuildingCollider(storeWorldX, storeWorldZ, 5.2, 9.0, 5.5);
+    }
+
+    // 26 Police Checkpoints & Speed Radars across Egypt, Sudan & Libya
+    const checkpointSpecs: { id: string; t: number; nameAr: string; limit: number }[] = [
+      { id: 'ring_north_e', t: 0.52, nameAr: 'رادار الطريق الدائري · شبرا', limit: 110 },
+      { id: 'ring_east_s', t: 0.52, nameAr: 'رادار الدائري · القاهرة الجديدة', limit: 110 },
+      { id: 'ring_south_w', t: 0.5, nameAr: 'رادار الدائري · المريوطية', limit: 110 },
+      { id: 'ring_north_w', t: 0.48, nameAr: 'رادار الدائري · محور 26 يوليو', limit: 110 },
+      { id: 'cairo_downtown_e', t: 0.36, nameAr: 'رادار كورنيش القاهرة · وسط البلد', limit: 95 },
+      { id: 'cairo_giza_axis', t: 0.46, nameAr: 'رادار محور الأهرامات · الجيزة', limit: 100 },
+      { id: 'cairo_alex_desert', t: 0.48, nameAr: 'رادار الإسكندرية الصحراوي', limit: 120 },
+      { id: 'cairo_suez', t: 0.34, nameAr: 'رادار طريق السويس · مدينتي', limit: 120 },
+      { id: 'cairo_suez', t: 0.72, nameAr: 'كمين طريق السويس الحر', limit: 120 },
+      { id: 'nile_spine_n', t: 0.28, nameAr: 'رادار طريق الصعيد الحر', limit: 120 },
+      { id: 'nile_spine_s', t: 0.52, nameAr: 'كمين محور سوهاج', limit: 120 },
+      { id: 'coast_alamein', t: 0.62, nameAr: 'رادار العلمين الدولي', limit: 120 },
+      { id: 'redsea_hurghada', t: 0.5, nameAr: 'رادار البحر الأحمر · الغردقة', limit: 120 },
+      { id: 'luxor_aswan_1', t: 0.5, nameAr: 'كمين الأقصر - أسوان', limit: 110 },
+      // Sudan Police Radars
+      { id: 'sheryan_shamal_s', t: 0.48, nameAr: 'رادار شريان الشمال · دنقلا', limit: 120 },
+      { id: 'tahaddi_khartoum', t: 0.32, nameAr: 'رادار طريق التحدي · عطبرة', limit: 120 },
+      { id: 'khartoum_mogran_bridge', t: 0.5, nameAr: 'رادار كوبري المقرن · الخرطوم', limit: 90 },
+      { id: 'atbara_portsudan', t: 0.68, nameAr: 'رادار بورتسودان السريع', limit: 120 },
+      { id: 'khartoum_madani', t: 0.62, nameAr: 'كمين ود مدني · الجزيرة', limit: 110 },
+      { id: 'obeid_fasher', t: 0.35, nameAr: 'رادار دارفور · طريق الإنقاذ', limit: 120 },
+      // Libya Police Radars
+      { id: 'coast_lby_benghazi', t: 0.38, nameAr: 'رادار بنغازي السريع', limit: 120 },
+      { id: 'coast_lby_sirte', t: 0.62, nameAr: 'رادار خليج سرت الساحلي', limit: 120 },
+      { id: 'coast_lby_tripoli', t: 0.42, nameAr: 'رادار طرابلس · الخمس السريع', limit: 110 },
+      { id: 'tripoli_gharyan', t: 0.5, nameAr: 'بوابة غريان · الجبل الغربي', limit: 110 },
+      { id: 'ajdabiya_kufra', t: 0.62, nameAr: 'رادار واحات الكفرة وجالو', limit: 120 },
+      { id: 'kufra_el_fasher', t: 0.48, nameAr: 'دورية الصحراء الكبرى · العوينات', limit: 120 },
+    ];
+
+    const policeWhiteMat = track(
+      new THREE.MeshPhysicalMaterial({ color: 0xf4f7fb, roughness: 0.08, metalness: 0.58, clearcoat: 1.0, clearcoatRoughness: 0.02 })
+    );
+    const policeNavyMat = track(new THREE.MeshStandardMaterial({ color: 0x0b244e, roughness: 0.28, metalness: 0.55 }));
+    const policeGlassMat = track(
+      new THREE.MeshPhysicalMaterial({ color: 0x091322, roughness: 0.04, metalness: 0.25, clearcoat: 1.0 })
+    );
+    const policeSilverMat = track(new THREE.MeshStandardMaterial({ color: 0xdbe3ed, roughness: 0.2, metalness: 0.88 }));
+    const policeHeadMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 1.8 })
+    );
+    const policeTailMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x450000, emissive: 0xff1e22, emissiveIntensity: 1.6 })
+    );
+    const coneOrangeMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xff6b1a, emissive: 0xff5a00, emissiveIntensity: 0.45, roughness: 0.35 })
+    );
+    const barrierRedMat = track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }));
+    const barrierWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
+    const darkRubberMat = track(new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.85 }));
+
+    for (const cp of checkpointSpecs) {
+      const rp = resolveRoadPoint(cp.id, cp.t);
+      if (!rp || isWaterAt(rp.cx, rp.cz)) continue;
+
+      const grp = new THREE.Group();
+      grp.position.set(rp.cx, 0, rp.cz);
+      grp.rotation.y = rp.angle;
+
+      const archSpan = rp.r.width + 4.2;
+      const halfSpan = archSpan * 0.5;
+
+      // Overhead Police Arch (clear of all road lanes!)
+      const cpArchGeo = track(
+        mergeGeos([
+          [new THREE.CylinderGeometry(0.28, 0.34, 8.4, 8).translate(-halfSpan, 4.2, 0), mat4(0, 0, 0)],
+          [new THREE.CylinderGeometry(0.28, 0.34, 8.4, 8).translate(halfSpan, 4.2, 0), mat4(0, 0, 0)],
+          [new THREE.BoxGeometry(archSpan + 0.8, 0.58, 0.58), mat4(0, 7.9, 0)],
+          [new THREE.BoxGeometry(archSpan + 0.8, 0.34, 0.34), mat4(0, 6.8, 0)],
+        ])
+      );
+      const archMesh = new THREE.Mesh(cpArchGeo, policeNavyMat);
+      archMesh.castShadow = true;
+      grp.add(archMesh);
+
+      const cpTex = track(createCheckpointSignTexture('كمين شرطة · مرور مصر', `${cp.nameAr} · RADAR ${cp.limit}`, anisotropy));
+      const cpSignMat = track(
+        new THREE.MeshStandardMaterial({
+          map: cpTex,
+          emissiveMap: cpTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.65,
+          roughness: 0.28,
+        })
+      );
+      const cpBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(16.5, 2.9, 0.25)), cpSignMat);
+      cpBoardF.position.set(0, 7.45, 0.38);
+      grp.add(cpBoardF);
+      const cpBoardB = cpBoardF.clone();
+      cpBoardB.position.z = -0.38;
+      cpBoardB.rotation.y = Math.PI;
+      grp.add(cpBoardB);
+
+      // Dual Red/Blue Gantry Strobe Beacons
+      for (const bx of [-8.5, 0, 8.5]) {
+        const bRed = new THREE.Mesh(track(new THREE.BoxGeometry(0.78, 0.32, 0.58)), policeBeaconRedMat);
+        bRed.position.set(bx - 0.44, 8.42, 0);
+        grp.add(bRed);
+        const bBlue = new THREE.Mesh(track(new THREE.BoxGeometry(0.78, 0.32, 0.58)), policeBeaconBlueMat);
+        bBlue.position.set(bx + 0.44, 8.42, 0);
+        grp.add(bBlue);
+      }
+
+      // Shoulder Inspection Booth, Radar Mast, Jersey Barriers, Cones & Parked Egyptian Police Patrol Cruisers
+      const shoulderBoothX = halfSpan + 3.4;
+      const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.6, 3.1, 4.6)), policeWhiteMat);
+      booth.position.set(shoulderBoothX, 1.55, 0);
+      booth.castShadow = booth.receiveShadow = true;
+      grp.add(booth);
+      const boothTrim = new THREE.Mesh(track(new THREE.BoxGeometry(4.1, 0.56, 5.1)), policeNavyMat);
+      boothTrim.position.set(shoulderBoothX, 3.25, 0);
+      grp.add(boothTrim);
+
+      // Radar Speed Camera Mast on opposite shoulder
+      const radarMast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.20, 4.8, 8)), trimSteelMat);
+      radarMast.position.set(-halfSpan - 2.2, 2.4, -5);
+      grp.add(radarMast);
+      const radarBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.85, 0.72, 1.1)), policeWhiteMat);
+      radarBox.position.set(-halfSpan - 2.2, 4.75, -4.65);
+      grp.add(radarBox);
+
+      // Shoulder safety cones & red/white Jersey inspection lanes
+      const coneGeo = track(new THREE.ConeGeometry(0.26, 0.72, 10));
+      const parkedX = rp.r.width * 0.415;
+      for (const sgn of [-1, 1]) {
+        for (let ci = -2; ci <= 2; ci++) {
+          const cone = new THREE.Mesh(coneGeo, coneOrangeMat);
+          cone.position.set(sgn * (rp.r.width * 0.46), 0.36, ci * 7.5);
+          grp.add(cone);
+        }
+        for (const bz of [-11, 11]) {
+          const jBar = new THREE.Mesh(
+            track(new THREE.BoxGeometry(0.72, 0.92, 5.4)),
+            bz < 0 ? barrierRedMat : barrierWhiteMat
+          );
+          jBar.position.set(sgn * (rp.r.width * 0.475), 0.46, bz);
+          grp.add(jBar);
+        }
+
+        // Full AAA Sculpted Parked Egyptian Police Interceptor Cruiser (zero boxy primitives!)
+        if (createPoliceCruiser) {
+          const cruiser = createPoliceCruiser();
+          cruiser.group.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
+          cruiser.group.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
+          grp.add(cruiser.group);
+          disposables.push({ dispose: cruiser.dispose });
+        } else {
+          const pCar = new THREE.Group();
+          pCar.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
+          pCar.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
+          const lowerBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.90, 0.54, 4.55)), policeWhiteMat);
+          lowerBody.position.y = 0.50;
+          lowerBody.castShadow = true;
+          pCar.add(lowerBody);
+          const cabinGlass = new THREE.Mesh(track(new THREE.BoxGeometry(1.52, 0.42, 2.05)), policeGlassMat);
+          cabinGlass.position.set(0, 1.02, 0.12);
+          pCar.add(cabinGlass);
+          grp.add(pCar);
+        }
+      }
+
+      scene.add(freezeStatic(grp));
+      distanceGroups.push({ obj: grp, x: rp.cx, z: rp.cz });
+      checkpoints.push({ x: rp.cx, z: rp.cz, nameAr: cp.nameAr, speedLimit: cp.limit });
+      stationBlockedSpots.push([rp.cx, rp.cz]);
+
+      const boothWorldX = rp.cx + Math.cos(rp.angle) * shoulderBoothX;
+      const boothWorldZ = rp.cz - Math.sin(rp.angle) * shoulderBoothX;
+      registerBuildingCollider(boothWorldX, boothWorldZ, 2.6, 3.0, 4.2);
+    }
+
+    // Large Illuminated Highway Billboards across Egypt, Sudan & Libya
+    const billboardAds: [string, string, string, string, string][] = [
+      ['اكتشف روعة مصر', 'طرق مفتوحة عبر 27 محافظة', '#0b2545', '#134074', '#f59e0b'],
+      ['الساحل الشمالي · العلمين', 'أجمل شواطئ البحر المتوسط', '#06394c', '#0e7490', '#38bdf8'],
+      ['الخرطوم والمقرن · السودان', 'ملتقى النيلين والحدود المفتوحة', '#0b3b2c', '#14532d', '#fbbf24'],
+      ['أهرامات مروي وبورتسودان', 'تاريخ النوبة وشواطئ البحر الأحمر', '#3b1c0a', '#7c2d12', '#eab308'],
+      ['طرابلس وبنغازي · ليبيا', 'عروس المتوسط والحدود المفتوحة', '#142c1a', '#064e3b', '#ef4444'],
+      ['لبدة الكبرى وأوباري · الصحراء', 'آثار الحضارات وبحيرات فزان', '#2e1e0c', '#713f12', '#facc15'],
+    ];
+    const billboardSpots: [number, number, number][] = [];
+    const bbRoadIds = [
+      'coast_alamein',
+      'coast_delta_e',
+      'cairo_alex_desert',
+      'cairo_suez',
+      'nile_spine_n',
+      'nile_spine_s',
+      'redsea_hurghada',
+      'sinai_south',
+      'luxor_aswan_1',
+      'ring_north_w',
+      'ring_east_s',
+      'border_argeen_south',
+      'tahaddi_khartoum',
+      'atbara_portsudan',
+      'khartoum_madani',
+      'omdurman_obeid',
+      'obeid_fasher',
+      'coast_lby_derna',
+      'coast_lby_benghazi',
+      'coast_lby_sirte',
+      'coast_lby_misrata',
+      'coast_lby_tripoli',
+      'gharyan_sebha',
+      'ajdabiya_kufra',
+    ];
+    for (const id of bbRoadIds) {
+      const r = EGYPT_ROADS.find((item) => item.id === id);
+      if (!r) continue;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const nx = dz / len;
+      const nz = -dx / len;
+      for (const t of [0.33, 0.67]) {
+        const side = t < 0.5 ? 1 : -1;
+        const off = r.width * 0.5 + 15;
+        const bx = r.x1 + dx * t + nx * side * off;
+        const bz = r.z1 + dz * t + nz * side * off;
+        if (
+          !isWaterAt(bx, bz) &&
+          getMinRoadDistance(bx, bz).dist >= 12 &&
+          !stationBlockedSpots.some(([sx, sz]) => Math.hypot(bx - sx, bz - sz) < 75)
+        ) {
+          billboardSpots.push([bx, bz, angle]);
+        }
+      }
+    }
+    const bbPillarGeo = track(new THREE.CylinderGeometry(0.28, 0.34, 8.2, 8));
+    const bbBoardGeo = track(new THREE.BoxGeometry(13.5, 4.9, 0.35));
+    const bbMats = billboardAds.map(([h1, h2, bg1, bg2, acc]) => {
+      const tex = track(createBillboardTexture(h1, h2, bg1, bg2, acc, anisotropy));
+      return track(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
+        })
+      );
+    });
+    const bbPillarInst = new THREE.InstancedMesh(bbPillarGeo, trimSteelMat, billboardSpots.length * 2);
+    billboardSpots.forEach(([bx, bz, brot], idx) => {
+      const rx = Math.cos(brot) * 4.0;
+      const rz = -Math.sin(brot) * 4.0;
+      dObj.position.set(bx - rx, 4.1, bz - rz);
+      dObj.rotation.set(0, brot, 0);
+      dObj.updateMatrix();
+      bbPillarInst.setMatrixAt(idx * 2, dObj.matrix);
+      dObj.position.set(bx + rx, 4.1, bz + rz);
+      dObj.updateMatrix();
+      bbPillarInst.setMatrixAt(idx * 2 + 1, dObj.matrix);
+
+      const board = new THREE.Mesh(bbBoardGeo, bbMats[idx % bbMats.length]);
+      board.position.set(bx, 9.2, bz);
+      board.rotation.y = brot;
+      board.castShadow = true;
+      scene.add(freezeStatic(board));
+      distanceGroups.push({ obj: board, x: bx, z: bz });
+    });
+    bbPillarInst.computeBoundingSphere();
+    scene.add(freezeStatic(bbPillarInst));
+  }
+
+  // 4. Bridges Across Nile, Delta Branches & Suez Canal (10km Scale, Wide 36m Decks & Cable Pylons)
+  {
+    const bridgeStoneMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xd0c2a8,
+        map: concreteMap,
+        normalMap: concreteNorm,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughness: 0.78,
+      })
+    );
+    const bridgeSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x263442, roughness: 0.32, metalness: 0.82 }));
+    const bridgeCableMat = track(new THREE.MeshStandardMaterial({ color: 0xd8e2ec, roughness: 0.28, metalness: 0.85 }));
+    const bridgeStoneGeos: GeoList = [];
+    const bridgeSteelGeos: GeoList = [];
+    const bridgeCableGeos: GeoList = [];
+
+    const addBridgeAt = (bx: number, bz: number, spanW: number, deckHalfW = 16.5, rotY = 0, tallPylon = false) => {
+      const hw = spanW * 0.5;
+      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), mat4(bx, 0.52, bz - deckHalfW, 0, rotY)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), mat4(bx, 0.52, bz + deckHalfW, 0, rotY)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), mat4(bx - hw * 0.42, -1.4, bz, 0, rotY)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), mat4(bx + hw * 0.42, -1.4, bz, 0, rotY)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), mat4(bx, 1.85, bz - deckHalfW, 0, rotY)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), mat4(bx, 1.85, bz + deckHalfW, 0, rotY)]);
+      if (tallPylon) {
+        for (const ox of [-hw * 0.32, hw * 0.32]) {
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), mat4(bx + ox, 17, bz - deckHalfW - 0.9, 0, rotY)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), mat4(bx + ox, 17, bz + deckHalfW + 0.9, 0, rotY)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.2, 2.2, deckHalfW * 2 + 3.8), mat4(bx + ox, 32, bz, 0, rotY)]);
+          // Diagonal steel suspension cables radiating from pylon top
+          for (const sideZ of [-deckHalfW - 0.7, deckHalfW + 0.7]) {
+            for (const cOff of [-18, -11, 11, 18]) {
+              const cabLen = Math.hypot(cOff, 29);
+              const cabAng = Math.atan2(cOff, 29);
+              bridgeCableGeos.push([
+                new THREE.CylinderGeometry(0.09, 0.09, cabLen, 5),
+                mat4(bx + ox + cOff * 0.5, 16.5, bz + sideZ, 0, rotY, -cabAng),
+              ]);
+            }
+          }
+        }
+      }
+    };
+
+    addBridgeAt(345, -1000, 118, 13.2, 0, true); // Cairo Tahya Misr / Qasr El Nil Bridge
+    addBridgeAt(337, -1380, 126, 17.4, 0, true); // Rod El Farag Cairo Ring Bridge
+    addBridgeAt(363, -600, 118, 17.4, 0, true); // El Monib Cairo Ring Bridge
+    addBridgeAt(386, -250, 110, 14.5, 0, false); // Beni Suef Nile Bridge
+    addBridgeAt(572, 2500, 112, 14.5, 0, false); // Qena Nile Bridge
+    addBridgeAt(1930, -1340, 124, 17.6, 0, true); // Suez Canal Peace Bridge (El Salam)
+    addBridgeAt(1880, -3500, 114, 15.2, 0, false); // Port Said Canal Crossing
+    addBridgeAt(850, -3500, 94, 15.2, 0, false); // Damietta Nile Bridge
+    addBridgeAt(-510, -3540, 96, 15.2, 0, false); // Rosetta Nile Bridge
+    addBridgeAt(335, 4320, 168, 14.5, 0, false); // Aswan High Dam Crest Bridge
+    // Sudan Nile, Blue Nile & White Nile Bridges
+    addBridgeAt(getNileCenterX(5540), 5540, 128, 13.5, -0.42, false); // Wadi Halfa - Dongola Nile Bridge
+    addBridgeAt(getNileCenterX(6170), 6170, 118, 14.0, 0.66, false); // Dongola - Karima Nile Bridge
+    addBridgeAt(275, 8108, 134, 15.0, -0.34, true); // Khartoum Al-Mogran Confluence Bridge
+    addBridgeAt(getBlueNileCenterX(9050), 9050, 114, 13.0, -0.58, false); // Wad Madani Hantoub Blue Nile Bridge
+    addBridgeAt(getWhiteNileCenterX(9350), 9350, 118, 13.0, -0.58, false); // Kosti White Nile Bridge
+    addBridgeAt(getBlueNileCenterX(9850), 9850, 112, 13.0, 0.31, false); // Sennar Blue Nile Crossing
+
+    const bStone = new THREE.Mesh(track(mergeGeos(bridgeStoneGeos)), bridgeStoneMat);
+    bStone.castShadow = bStone.receiveShadow = true;
+    scene.add(freezeStatic(bStone));
+    const bSteel = new THREE.Mesh(track(mergeGeos(bridgeSteelGeos)), bridgeSteelMat);
+    bSteel.castShadow = true;
+    scene.add(freezeStatic(bSteel));
+    if (bridgeCableGeos.length) {
+      scene.add(freezeStatic(new THREE.Mesh(track(mergeGeos(bridgeCableGeos)), bridgeCableMat)));
+    }
+  }
+
+  // 4B. Ring Road Elevated Flyover Viaducts (كوبري الطريق الدائري العلوي)
+  {
+    const flyDeckMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xa4acb6,
+        map: concreteMap,
+        normalMap: concreteNorm,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.82,
+      })
+    );
+    const flyWallMat = track(curbConcreteMat);
+    const flyRoadGeos: GeoList = [];
+    const flyDeckGeos: GeoList = [];
+    const flyWallGeos: GeoList = [];
+
+    for (const f of RING_FLYOVERS) {
+      const step = 10;
+      const fz = f.fixedCoord;
+      for (let x0 = f.start; x0 < f.end; x0 += step) {
+        const x1 = Math.min(f.end, x0 + step);
+        const segLen = x1 - x0;
+        const xMid = (x0 + x1) * 0.5;
+        const y0 = evalFlyoverDeckY(f, x0, fz).y;
+        const y1 = evalFlyoverDeckY(f, x1, fz).y;
+        const yMid = (y0 + y1) * 0.5;
+        const slopeAng = Math.atan2(y1 - y0, segLen);
+        const hyp = Math.hypot(segLen, y1 - y0);
+
+        const rg = new THREE.PlaneGeometry(f.width, hyp + 0.16);
+        rg.rotateX(-Math.PI / 2);
+        rg.rotateY(Math.PI / 2);
+        const uv = rg.attributes.uv;
+        const repY = hyp / 22;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
+        flyRoadGeos.push([rg, mat4(xMid, yMid + 0.08, fz, 0, 0, slopeAng)]);
+
+        if (yMid > 1.2) {
+          flyDeckGeos.push([
+            new THREE.BoxGeometry(hyp + 0.25, 1.3, f.width + 0.8),
+            mat4(xMid, yMid - 0.65, fz, 0, 0, slopeAng),
+          ]);
+        } else {
+          flyDeckGeos.push([
+            new THREE.BoxGeometry(hyp + 0.25, Math.max(0.4, yMid + 0.2), f.width + 1.4),
+            mat4(xMid, (yMid - 0.1) * 0.5, fz, 0, 0, slopeAng),
+          ]);
+        }
+
+        const wallOffZ = f.width * 0.5 - 0.25;
+        flyWallGeos.push([
+          new THREE.BoxGeometry(hyp + 0.18, 0.95, 0.55),
+          mat4(xMid, yMid + 0.48, fz - wallOffZ, 0, 0, slopeAng),
+        ]);
+        flyWallGeos.push([
+          new THREE.BoxGeometry(hyp + 0.18, 0.95, 0.55),
+          mat4(xMid, yMid + 0.48, fz + wallOffZ, 0, 0, slopeAng),
+        ]);
+      }
+
+      // Reinforced concrete support piers (clear of x=-40 and x=160 crossing avenues!)
+      for (let px = f.start + f.rampLen; px <= f.end - f.rampLen; px += 36) {
+        if (Math.abs(px - -40) < 24 || Math.abs(px - 160) < 26) continue;
+        const deckY = evalFlyoverDeckY(f, px, fz).y;
+        if (deckY < 2.6) continue;
+        const capH = 1.4;
+        const pierH = deckY - 1.2 - capH;
+        if (pierH > 0.5) {
+          flyDeckGeos.push([new THREE.CylinderGeometry(1.05, 1.2, pierH, 12), mat4(px, pierH * 0.5, fz - f.width * 0.24)]);
+          flyDeckGeos.push([new THREE.CylinderGeometry(1.05, 1.2, pierH, 12), mat4(px, pierH * 0.5, fz + f.width * 0.24)]);
+        }
+        flyDeckGeos.push([new THREE.BoxGeometry(2.4, capH, f.width * 0.78), mat4(px, deckY - 1.2 - capH * 0.5, fz)]);
+      }
+    }
+
+    if (flyRoadGeos.length) {
+      const fr = new THREE.Mesh(track(mergeGeos(flyRoadGeos)), roadMat);
+      fr.receiveShadow = true;
+      scene.add(freezeStatic(fr));
+    }
+    if (flyDeckGeos.length) {
+      const fd = new THREE.Mesh(track(mergeGeos(flyDeckGeos)), flyDeckMat);
+      fd.castShadow = fd.receiveShadow = true;
+      scene.add(freezeStatic(fd));
+    }
+    if (flyWallGeos.length) {
+      const fw = new THREE.Mesh(track(mergeGeos(flyWallGeos)), flyWallMat);
+      fw.castShadow = fw.receiveShadow = true;
+      scene.add(freezeStatic(fw));
+    }
+  }
+
+  // 5. All 27 Governorate Hubs — Upgraded High-Detail Multi-Tier Architecture
+  const buildingMaterials = [
+    ['#d9c5a3', 0], // 0: Cairo Cream Sandstone
+    ['#c8ad86', 0], // 1: Upper Egypt Limestone
+    ['#345773', 1], // 2: Curtain Glass Blue
+    ['#e8dec9', 0], // 3: Mediterranean White Stucco
+    ['#263746', 1], // 4: Dark Steel Glass
+    ['#86aec0', 1], // 5: Coastal Azure Glass
+    ['#b87858', 2], // 6: Terracotta Nile Brick
+  ].map(([hex, st]) => track(createBuildingMaterial(hex as string, st as number, anisotropy)));
+
+  const shopMat = track(createShopMaterial(anisotropy));
+  const sidewalkTex = track(createSidewalkTexture(anisotropy));
+  const swMat = track(
+    new THREE.MeshStandardMaterial({
+      map: sidewalkTex,
+      normalMap: roadNormalBase,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.84,
+    })
+  );
+
+  const bGeo = (w: number, h: number, d: number) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const u = g.attributes.uv;
+    const tw = Math.max(1, Math.round(w / 9));
+    const td = Math.max(1, Math.round(d / 9));
+    const th = Math.max(1, Math.round(h / 19.5));
+    for (let i = 0; i < 24; i++) {
+      const f = i >> 2;
+      const su = f < 2 ? td : f > 3 ? tw : 0;
+      const sv = f > 1 && f < 4 ? 0 : th;
+      u.setXY(i, u.getX(i) * su, u.getY(i) * sv);
+    }
+    return g;
+  };
+  const shopGeo = (w: number, d: number) => {
+    const g = new THREE.BoxGeometry(w + 0.36, 3.8, d + 0.36);
+    const u = g.attributes.uv;
+    const tw = Math.max(1, Math.round(w / 5));
+    const td = Math.max(1, Math.round(d / 5));
+    for (let i = 0; i < 24; i++) {
+      const f = i >> 2;
+      const su = f < 2 ? td : f > 3 ? tw : 0;
+      const sv = f > 1 && f < 4 ? 0 : 1;
+      u.setXY(i, u.getX(i) * su, u.getY(i) * sv);
+    }
+    return g;
+  };
+  const cylTowerGeo = (r: number, h: number, segs: number) => {
+    const g = new THREE.CylinderGeometry(r, r * 1.04, h, segs, 1);
+    const u = g.attributes.uv;
+    const tw = Math.max(2, Math.round((r * 6.28) / 9));
+    const th = Math.max(1, Math.round(h / 19.5));
+    for (let i = 0; i < u.count; i++) {
+      u.setXY(i, u.getX(i) * tw, u.getY(i) * th);
+    }
+    return g;
+  };
+  const zeroUv = (g: THREE.BufferGeometry) => {
+    const u = g.attributes.uv;
+    for (let i = 0; i < u.count; i++) u.setXY(i, 0.5, 0.003);
+    return g;
+  };
+
+  const sectorBuildings: GeoList[][] = Array.from({ length: TOTAL_SECTORS }, () =>
+    buildingMaterials.map(() => [])
+  );
+  const sectorShops: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorTrim: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorPads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const beacons: number[] = [];
+  const palms: [number, number][] = [];
+  const oaks: [number, number][] = [];
+
+  const placedBuildings: { x: number; z: number; r: number }[] = [];
+  const canPlaceAt = (bx: number, bz: number, clearR: number) => {
+    if (
+      bx < WORLD_MIN_X + 140 ||
+      bx > WORLD_MAX_X - 140 ||
+      bz < WORLD_MIN_Z + 140 ||
+      bz > WORLD_MAX_Z - 140
+    ) {
+      return false;
+    }
+    if (isWaterAt(bx, bz)) return false;
+    const { dist } = getMinRoadDistance(bx, bz);
+    if (dist < clearR + 10) return false;
+    // Protect Giza Pyramids, Egypt Landmarks, Open Borders, Sudan Monuments & Libya Landmarks
+    if (Math.hypot(bx + 1540, bz + 20) < 840) return false;
+    if (Math.hypot(bx - 260, bz + 885) < 55) return false; // Cairo Tower
+    if (Math.hypot(bx + 1280, bz + 3720) < 62) return false; // Bibliotheca Alexandrina
+    if (Math.hypot(bx - 635, bz - 3160) < 92) return false; // Luxor Karnak Temple
+    if (Math.abs(bz - BORDER_LINE_Z) < 65) return false; // Open Egypt-Sudan & Libya-Sudan Border Arches
+    if (Math.abs(bx - EGYPT_LIBYA_BORDER_X) < 65 && bz < 1000) return false; // Open Egypt-Libya Border Arches
+    if (Math.hypot(bx - 585, bz - 6890) < 230) return false; // Meroe Royal Pyramids
+    if (Math.hypot(bx - 405, bz - 8115) < 75) return false; // Khartoum Corinthia Tower & Al-Mogran Spire
+    if (Math.hypot(bx - 3290, bz - 7220) < 85) return false; // Port Sudan Harbor Lighthouse
+    if (Math.hypot(bx + 9940, bz + 3600) < 85) return false; // Tripoli Red Castle & Waterfront Skyline
+    if (Math.hypot(bx + 9390, bz + 3320) < 130) return false; // Leptis Magna Roman Ruins
+    if (Math.hypot(bx + 6920, bz + 3420) < 65) return false; // Benghazi Jilyana Lighthouse
+    for (const p of placedBuildings) {
+      if (Math.hypot(bx - p.x, bz - p.z) < clearR + p.r + 5) return false;
+    }
+    return true;
+  };
+
+  for (const gov of EGYPT_GOVERNORATES) {
+    let placed = 0;
+    let attempts = 0;
+    const secIdx = getSectorFromPos(gov.x, gov.z);
+    while (placed < gov.blocks && attempts < gov.blocks * 14) {
+      attempts++;
+      const ang = rand() * Math.PI * 2;
+      const rad = 44 + rand() * (gov.radius - 48);
+      const bx = gov.x + Math.cos(ang) * rad;
+      const bz = gov.z + Math.sin(ang) * rad;
+      const w = 13 + rand() * (gov.hubKind === 'capital' ? 11 : 8);
+      const d = 13 + rand() * (gov.hubKind === 'capital' ? 11 : 8);
+      const clearR = Math.hypot(w, d) * 0.56;
+      if (!canPlaceAt(bx, bz, clearR)) continue;
+
+      placed++;
+      placedBuildings.push({ x: bx, z: bz, r: clearR });
+      const h = 14 + Math.pow(rand(), 1.35) * (gov.maxHeight * 0.85 - 14);
+      const v = gov.paletteIndices[Math.floor(rand() * gov.paletteIndices.length)];
+      const archShape = rand();
+
+      // Ground sidewalk plinth + subtle curb trim (0.22m realistic curb)
+      sectorPads[secIdx].push([new THREE.BoxGeometry(w + 5.5, 0.22, d + 5.5), mat4(bx, 0.11, bz)]);
+
+      if (archShape < 0.24 && h > 36) {
+        // Sculpted modern glass cylinder tower with multi-ring facade fins & podium
+        const radCyl = Math.min(w, d) * 0.48;
+        const glassIdx = v % 2 === 0 ? 2 : 5;
+        sectorBuildings[secIdx][glassIdx].push([cylTowerGeo(radCyl, h, 16), mat4(bx, 0.22 + h / 2, bz)]);
+        sectorBuildings[secIdx][0].push([bGeo(w, 6, d), mat4(bx, 0.22 + 3.0, bz)]);
+        sectorTrim[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(radCyl * 0.98, radCyl * 1.03, 0.9, 16)),
+          mat4(bx, 0.22 + h * 0.55, bz),
+        ]);
+        sectorTrim[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(radCyl * 0.72, radCyl * 0.96, 3.2, 16)),
+          mat4(bx, 0.22 + h + 1.6, bz),
+        ]);
+      } else if (h > 54 && archShape < 0.68) {
+        // 3-tier Setback Skyscraper with Mechanical Crown Penthouse
+        const t1 = h * 0.52;
+        const t2 = h * 0.32;
+        const t3 = h * 0.16;
+        sectorBuildings[secIdx][v].push([bGeo(w, t1, d), mat4(bx, 0.22 + t1 / 2, bz)]);
+        sectorBuildings[secIdx][v].push([bGeo(w * 0.8, t2, d * 0.8), mat4(bx, 0.22 + t1 + t2 / 2, bz)]);
+        sectorBuildings[secIdx][v].push([bGeo(w * 0.62, t3, d * 0.62), mat4(bx, 0.22 + t1 + t2 + t3 / 2, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w + 0.7, 0.85, d + 0.7)), mat4(bx, 0.22 + t1, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.84, 0.8, d * 0.84)), mat4(bx, 0.22 + t1 + t2, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.66, 0.9, d * 0.66)), mat4(bx, 0.22 + h + 0.45, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.34, 3.6, d * 0.34)), mat4(bx, 0.22 + h + 2.2, bz)]);
+      } else {
+        // Crisp Architectural Block with Parapet Roof, Architectural Side Fins & Penthouse Box
+        sectorBuildings[secIdx][v].push([bGeo(w, h, d), mat4(bx, 0.22 + h / 2, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w + 0.7, 0.85, d + 0.7)), mat4(bx, 0.22 + h + 0.42, bz)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.42, 2.5, d * 0.42)), mat4(bx, 0.22 + h + 1.65, bz)]);
+        if (h > 32) {
+          // Vertical architectural facade pilaster fins
+          sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(0.55, h, 0.55)), mat4(bx + w * 0.5, 0.22 + h * 0.5, bz + d * 0.5)]);
+          sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(0.55, h, 0.55)), mat4(bx - w * 0.5, 0.22 + h * 0.5, bz - d * 0.5)]);
+        }
+      }
+
+      sectorShops[secIdx].push([shopGeo(w, d), mat4(bx, 0.22 + 1.9, bz)]);
+      if (h > 50) {
+        sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.12, 0.20, 10, 6)), mat4(bx, 0.22 + h + 7.2, bz)]);
+        beacons.push(bx, 0.22 + h + 12.2, bz);
+      }
+
+      registerBuildingCollider(bx, bz, w * 0.5, d * 0.5, h);
+    }
+
+    const treeGoal = gov.hubKind === 'oasis' ? 32 : 18;
+    for (let t = 0; t < treeGoal; t++) {
+      const ta = rand() * Math.PI * 2;
+      const tr = 34 + rand() * (gov.radius * 0.96);
+      const tx = gov.x + Math.cos(ta) * tr;
+      const tz = gov.z + Math.sin(ta) * tr;
+      if (isWaterAt(tx, tz)) continue;
+      if (getMinRoadDistance(tx, tz).dist < 10) continue;
+      if (placedBuildings.some((b) => Math.hypot(tx - b.x, tz - b.z) < b.r + 5)) continue;
+      if (gov.hubKind === 'nile' && rand() < 0.45) {
+        oaks.push([tx, tz]);
+      } else {
+        palms.push([tx, tz]);
+      }
+    }
+  }
+
+  for (let s = 0; s < TOTAL_SECTORS; s++) {
+    const sg = sectorGroups[s];
+    sectorBuildings[s].forEach((arr, idx) => {
+      if (!arr.length) return;
+      const m = new THREE.Mesh(track(mergeGeos(arr)), buildingMaterials[idx]);
+      m.castShadow = m.receiveShadow = true;
+      sg.add(freezeStatic(m));
+    });
+    if (sectorShops[s].length) {
+      const sm = new THREE.Mesh(track(mergeGeos(sectorShops[s])), shopMat);
+      sm.receiveShadow = true;
+      sg.add(freezeStatic(sm));
+    }
+    if (sectorTrim[s].length) {
+      const tm = new THREE.Mesh(track(mergeGeos(sectorTrim[s])), trimSteelMat);
+      tm.castShadow = tm.receiveShadow = true;
+      sg.add(freezeStatic(tm));
+    }
+    if (sectorPads[s].length) {
+      const pm = new THREE.Mesh(track(mergeGeos(sectorPads[s])), swMat);
+      pm.receiveShadow = true;
+      sg.add(freezeStatic(pm));
+    }
+  }
+
+  // 5B. Authentic Egyptian Rural Villages & Old Heritage Architecture (بيوت ريفية بالطوب الأحمر وبيوت قديمة بالطوب اللبن والقباب)
+  {
+    const ruralBrickMat = track(createRuralBrickMaterial(anisotropy));
+    const oldVillageMat = track(createOldVillageMaterial(anisotropy));
+    const mudPlasterMat = track(createMudPlasterMaterial('#c4aa82', anisotropy));
+    const oldAdobeMat = track(createMudPlasterMaterial('#9c7d56', anisotropy));
+    const dirtYardMat = track(createMudPlasterMaterial('#7a6549', anisotropy));
+    const oldTimberMat = track(new THREE.MeshStandardMaterial({ color: 0x473322, roughness: 0.90 }));
+    const concreteMat = track(new THREE.MeshStandardMaterial({ color: 0x8d8b84, roughness: 0.88 }));
+    const clayPotMat = track(new THREE.MeshStandardMaterial({ color: 0x9b5438, roughness: 0.86 }));
+    const tankBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4d73, roughness: 0.55 }));
+    const thatchRoofMat = track(createThatchRoofMaterial(anisotropy));
+
+    const brickHouseGeo = (w: number, h: number, d: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      const u = g.attributes.uv;
+      const tw = Math.max(1, Math.round(w / 6.5));
+      const td = Math.max(1, Math.round(d / 6.5));
+      const th = Math.max(1, Math.round(h / 5.2));
+      for (let i = 0; i < 24; i++) {
+        const f = i >> 2;
+        const su = f < 2 ? td : f > 3 ? tw : 0;
+        const sv = f > 1 && f < 4 ? 0 : th;
+        u.setXY(i, u.getX(i) * su, u.getY(i) * sv);
+      }
+      return g;
+    };
+
+    const ruralBrickGeos: GeoList = [];
+    const oldVillageGeos: GeoList = [];
+    const mudDomeGeos: GeoList = [];
+    const adobeWallGeos: GeoList = [];
+    const timberGeos: GeoList = [];
+    const concreteGeos: GeoList = [];
+    const yardGeos: GeoList = [];
+    const clayGeos: GeoList = [];
+    const tankGeos: GeoList = [];
+    const thatchGeos: GeoList = [];
+
+    const ruralVillages: { name: string; x: number; z: number; radius: number; houses: number; oldRatio: number; qatati?: boolean }[] = [
+      { name: 'كرداسة والريف الغربي', x: -720, z: -1160, radius: 135, houses: 18, oldRatio: 0.52 },
+      { name: 'قرية سقارة التراثية', x: 75, z: -480, radius: 130, houses: 16, oldRatio: 0.65 },
+      { name: 'قرى أشمون بالمنوفية', x: -45, z: -1830, radius: 145, houses: 20, oldRatio: 0.45 },
+      { name: 'ميت غمر والدلتا', x: 460, z: -2220, radius: 145, houses: 20, oldRatio: 0.48 },
+      { name: 'كفر الزيات وقرى النيل', x: -380, z: -2680, radius: 140, houses: 18, oldRatio: 0.45 },
+      { name: 'قرية تونس بالفيوم', x: -910, z: -200, radius: 130, houses: 16, oldRatio: 0.72 },
+      { name: 'قرى بني سويف الريفية', x: 120, z: 140, radius: 135, houses: 16, oldRatio: 0.55 },
+      { name: 'ملوي وقرى الصعيد', x: 300, z: 790, radius: 145, houses: 18, oldRatio: 0.62 },
+      { name: 'دشنا وقنا الريفية', x: 380, z: 2180, radius: 140, houses: 16, oldRatio: 0.68 },
+      // Sudan Rural Villages & Traditional Qatati Circular Thatched Villages
+      { name: 'قرى النوبة ووادي حلفا', x: 95, z: 5380, radius: 145, houses: 18, oldRatio: 0.75 },
+      { name: 'قرى دنقلا والولاية الشمالية', x: -240, z: 6260, radius: 145, houses: 18, oldRatio: 0.7 },
+      { name: 'قرى شندي والبجراوية', x: 520, z: 7560, radius: 145, houses: 18, oldRatio: 0.65, qatati: true },
+      { name: 'قرى مشروع الجزيرة الخضراء', x: 920, z: 9240, radius: 160, houses: 20, oldRatio: 0.62, qatati: true },
+      { name: 'قرى كردفان وبارا', x: -820, z: 9640, radius: 160, houses: 20, oldRatio: 0.85, qatati: true },
+      { name: 'قرى دارفور وجبل مرة', x: -3120, z: 9280, radius: 165, houses: 20, oldRatio: 0.88, qatati: true },
+      // Libya Heritage Desert & Mountain Villages
+      { name: 'قرى المرج والجبل الأخضر', x: -6440, z: -3220, radius: 145, houses: 18, oldRatio: 0.6 },
+      { name: 'غدامس القديمة وجبل نفوسة', x: -10420, z: -1580, radius: 155, houses: 20, oldRatio: 0.82 },
+      { name: 'مرزق وواحات فزان', x: -8620, z: 1240, radius: 150, houses: 18, oldRatio: 0.78 },
+      { name: 'قرى الكفرة والواحات', x: -6420, z: 2740, radius: 145, houses: 16, oldRatio: 0.8 },
+    ];
+
+    for (const rv of ruralVillages) {
+      let placed = 0;
+      let attempts = 0;
+      while (placed < rv.houses && attempts < rv.houses * 18) {
+        attempts++;
+        const ang = rand() * Math.PI * 2;
+        const dist = 26 + rand() * (rv.radius - 26);
+        const bx = rv.x + Math.cos(ang) * dist;
+        const bz = rv.z + Math.sin(ang) * dist;
+        const isOld = rand() < rv.oldRatio;
+        const w = isOld ? 8.5 + rand() * 5.2 : 9.0 + rand() * 5.5;
+        const d = isOld ? 7.8 + rand() * 4.8 : 8.5 + rand() * 5.0;
+        const clearR = Math.hypot(w, d) * 0.68;
+        if (!canPlaceAt(bx, bz, clearR)) continue;
+
+        placed++;
+        placedBuildings.push({ x: bx, z: bz, r: clearR });
+        const gy = getEgyptTerrainHeight(bx, bz);
+        const embed = 1.4;
+        const rotY = Math.floor(rand() * 4) * (Math.PI / 2) + (rand() - 0.5) * 0.25;
+
+        // Packed-earth countryside courtyard pad under & around the house
+        yardGeos.push([new THREE.BoxGeometry(w + 5.2, 0.36, d + 5.6), mat4(bx, gy - 0.04, bz, 0, rotY, 0)]);
+
+        if (isOld && rv.qatati && rand() < 0.65) {
+          // Authentic Sudanese Circular Mud Qutiya Hut with Conical Thatched Roof (قطية سودانية)
+          const hutR = 3.2 + rand() * 1.4;
+          const wallH = 2.8 + rand() * 0.7;
+          const totWallH = wallH + embed;
+          mudDomeGeos.push([new THREE.CylinderGeometry(hutR, hutR * 1.04, totWallH, 14), mat4(bx, gy - embed + totWallH * 0.5, bz)]);
+          thatchGeos.push([new THREE.ConeGeometry(hutR + 0.95, 2.75, 16), mat4(bx, gy + wallH + 1.15, bz)]);
+          timberGeos.push([
+            new THREE.BoxGeometry(1.15, 2.1, 0.35),
+            mat4(bx + Math.sin(rotY) * (hutR - 0.1), gy + 1.05, bz + Math.cos(rotY) * (hutR - 0.1), 0, rotY, 0),
+          ]);
+          // Traditional woven zriba courtyard fence & clay zeer water pot
+          adobeWallGeos.push([
+            new THREE.CylinderGeometry(hutR + 2.4, hutR + 2.4, 1.15, 16, 1, true, 0.6, Math.PI * 1.55),
+            mat4(bx, gy + 0.55, bz, 0, rotY, 0),
+          ]);
+          clayGeos.push([
+            new THREE.CylinderGeometry(0.28, 0.2, 0.82, 10),
+            mat4(bx + Math.cos(rotY) * (hutR + 1.1), gy + 0.42, bz - Math.sin(rotY) * (hutR + 1.1)),
+          ]);
+          registerBuildingCollider(bx, bz, hutR + 0.4, hutR + 0.4, wallH + 2.6);
+        } else if (isOld) {
+          // Old Historic Egyptian/Sudanese Mud-Brick & Limestone Courtyard Home (بيت ريفي قديم)
+          const floors = rand() < 0.35 ? 2 : 1;
+          const h = floors === 2 ? 6.8 + rand() * 1.2 : 3.9 + rand() * 0.9;
+          const totH = h + embed;
+          oldVillageGeos.push([brickHouseGeo(w, totH, d), mat4(bx, gy - embed + totH * 0.5, bz, 0, rotY, 0)]);
+
+          // Thick adobe parapet roof rim + authentic hemispherical mud dome (قبة ريفية)
+          mudDomeGeos.push([new THREE.BoxGeometry(w + 0.35, 0.52, d + 0.35), mat4(bx, gy + h + 0.16, bz, 0, rotY, 0)]);
+          if (rand() < 0.78) {
+            const domeR = Math.min(w, d) * 0.32;
+            mudDomeGeos.push([
+              new THREE.SphereGeometry(domeR, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+              mat4(bx, gy + h + 0.22, bz),
+            ]);
+          }
+
+          // Low weathered adobe courtyard wall + wooden entry pergola & shade slats (عريشة خشب)
+          const yardZ = bz + Math.cos(rotY) * (d * 0.5 + 2.1);
+          const yardX = bx + Math.sin(rotY) * (d * 0.5 + 2.1);
+          adobeWallGeos.push([new THREE.BoxGeometry(w + 3.6, 1.55, 0.42), mat4(yardX, gy + 0.75, yardZ, 0, rotY, 0)]);
+          timberGeos.push([
+            new THREE.BoxGeometry(1.75, 2.55, 0.38),
+            mat4(bx + Math.sin(rotY) * (d * 0.49), gy + 1.28, bz + Math.cos(rotY) * (d * 0.49), 0, rotY, 0),
+          ]);
+          for (const px of [-w * 0.32, w * 0.32]) {
+            const pWorldX = bx + Math.cos(rotY) * px + Math.sin(rotY) * (d * 0.5 + 1.4);
+            const pWorldZ = bz - Math.sin(rotY) * px + Math.cos(rotY) * (d * 0.5 + 1.4);
+            timberGeos.push([new THREE.CylinderGeometry(0.11, 0.14, 3.1, 7), mat4(pWorldX, gy + 1.55, pWorldZ)]);
+          }
+          const roofCenterX = bx + Math.sin(rotY) * (d * 0.5 + 0.75);
+          const roofCenterZ = bz + Math.cos(rotY) * (d * 0.5 + 0.75);
+          for (let slat = -2; slat <= 2; slat++) {
+            timberGeos.push([
+              new THREE.BoxGeometry(w * 0.72, 0.10, 0.14),
+              mat4(roofCenterX + Math.sin(rotY) * slat * 0.34, gy + 3.05, roofCenterZ + Math.cos(rotY) * slat * 0.34, 0, rotY, 0),
+            ]);
+          }
+          // Traditional clay Zeer water jar beside courtyard door
+          clayGeos.push([
+            new THREE.CylinderGeometry(0.28, 0.20, 0.78, 10),
+            mat4(yardX - Math.cos(rotY) * 1.4, gy + 0.42, yardZ + Math.sin(rotY) * 1.4),
+          ]);
+          registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h + 1.5);
+        } else {
+          // Contemporary Rural Red-Brick Village House (بيت ريفي بالطوب الأحمر + أعمدة وأسياخ تسليح)
+          const floors = 2 + (rand() < 0.42 ? 1 : 0);
+          const h = floors * 3.25;
+          const totH = h + embed;
+          ruralBrickGeos.push([brickHouseGeo(w, totH, d), mat4(bx, gy - embed + totH * 0.5, bz, 0, rotY, 0)]);
+          // Overhanging concrete roof slab + rooftop exposed columns with iron rebar sticks
+          concreteGeos.push([new THREE.BoxGeometry(w + 0.6, 0.32, d + 0.6), mat4(bx, gy + h + 0.16, bz, 0, rotY, 0)]);
+          concreteGeos.push([new THREE.BoxGeometry(w * 0.36, 2.2, d * 0.32), mat4(bx, gy + h + 1.2, bz, 0, rotY, 0)]);
+          for (const cx of [-w * 0.42, w * 0.42]) {
+            for (const cz of [-d * 0.42, d * 0.42]) {
+              const rx = bx + Math.cos(rotY) * cx + Math.sin(rotY) * cz;
+              const rz = bz - Math.sin(rotY) * cx + Math.cos(rotY) * cz;
+              concreteGeos.push([new THREE.BoxGeometry(0.32, 1.35, 0.32), mat4(rx, gy + h + 0.85, rz)]);
+              timberGeos.push([new THREE.CylinderGeometry(0.03, 0.03, 0.85, 5), mat4(rx, gy + h + 1.85, rz)]);
+            }
+          }
+          // Rooftop blue polyethylene water tank
+          if (rand() < 0.55) {
+            tankGeos.push([new THREE.CylinderGeometry(0.62, 0.62, 1.35, 10), mat4(bx + 1.4, gy + h + 0.95, bz - 1.0)]);
+          }
+          // Traditional Egyptian Mud/Brick Pigeon Tower (برج حمام ريفي!) beside select houses
+          if (placed % 4 === 0 && canPlaceAt(bx + w * 0.72, bz, 3.2)) {
+            const tx = bx + w * 0.72;
+            const tgy = getEgyptTerrainHeight(tx, bz);
+            mudDomeGeos.push([new THREE.CylinderGeometry(1.7, 2.35, 6.6, 12), mat4(tx, tgy + 3.0, bz)]);
+            mudDomeGeos.push([new THREE.SphereGeometry(1.75, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), mat4(tx, tgy + 6.2, bz)]);
+            for (let pi = 0; pi < 6; pi++) {
+              const py = tgy + 3.8 + (pi % 3) * 0.9;
+              const pa = (pi * Math.PI) / 3;
+              timberGeos.push([new THREE.CylinderGeometry(0.04, 0.04, 4.4, 5), mat4(tx, py, bz, Math.PI / 2, pa, 0)]);
+            }
+            registerBuildingCollider(tx, bz, 2.4, 2.4, 8.2);
+          }
+          registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h + 1.5);
+        }
+      }
+
+      // Surround village with natural Date Palms & Nile Acacias
+      for (let t = 0; t < 18; t++) {
+        const ta = rand() * Math.PI * 2;
+        const tr = 24 + rand() * (rv.radius * 1.15);
+        const tx = rv.x + Math.cos(ta) * tr;
+        const tz = rv.z + Math.sin(ta) * tr;
+        if (isWaterAt(tx, tz) || getMinRoadDistance(tx, tz).dist < 9) continue;
+        if (placedBuildings.some((b) => Math.hypot(tx - b.x, tz - b.z) < b.r + 3.5)) continue;
+        if (rand() < 0.42) oaks.push([tx, tz]);
+        else palms.push([tx, tz]);
+      }
+    }
+
+    const pushRuralBatch = (list: GeoList, mat: THREE.Material, cast = true) => {
+      if (!list.length) return;
+      const m = new THREE.Mesh(track(mergeGeos(list)), mat);
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      scene.add(freezeStatic(m));
+    };
+    pushRuralBatch(ruralBrickGeos, ruralBrickMat, true);
+    pushRuralBatch(oldVillageGeos, oldVillageMat, true);
+    pushRuralBatch(mudDomeGeos, mudPlasterMat, true);
+    pushRuralBatch(adobeWallGeos, oldAdobeMat, true);
+    pushRuralBatch(timberGeos, oldTimberMat, true);
+    pushRuralBatch(concreteGeos, concreteMat, true);
+    pushRuralBatch(yardGeos, dirtYardMat, false);
+    pushRuralBatch(clayGeos, clayPotMat, true);
+    pushRuralBatch(tankGeos, tankBlueMat, true);
+    pushRuralBatch(thatchGeos, thatchRoofMat, true);
+  }
+
+  // Aviation Beacons
+  const beaconGeo = track(new THREE.BufferGeometry());
+  beaconGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beacons), 3));
+  const beaconMat = track(
+    new THREE.PointsMaterial({
+      map: softGlowTex,
+      color: 0xff2a20,
+      size: 6.5,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  scene.add(freezeStatic(new THREE.Points(beaconGeo, beaconMat)));
+
+  // 6. Street Lamps across Egyptian Highways & Governorates (Destructible + Sparks + Pools + Volumetric Cones)
+  const ON_COLOR = new THREE.Color(1, 0.92, 0.76);
+  const OFF_COLOR = new THREE.Color(0.05, 0.05, 0.05);
+  const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  const LF: FallingLamp[] = [];
+
+  const poleGeo = track(
+    mergeGeos([
+      [new THREE.CylinderGeometry(0.28, 0.34, 0.28, 8).translate(0, 0.14, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.085, 0.14, 8.4, 8).translate(0, 4.2, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.055, 0.055, 2.2, 6).translate(0, 1.1, 0), mat4(0, 8.38, 0, 0, 0, -Math.PI / 2 + 0.1)],
+      [new THREE.BoxGeometry(1.05, 0.18, 0.44), mat4(2.05, 8.48, 0)],
+    ])
+  );
+  const headGeo = track(new THREE.BoxGeometry(0.85, 0.05, 0.34).translate(2.05, 8.37, 0));
+  const poolGeo = track(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
+  const coneGeo = track(new THREE.CylinderGeometry(0.35, 3.8, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
+  const beamTex = track(createVolumetricBeamTexture());
+
+  const poleMat = track(new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.4, metalness: 0.72 }));
+  const headMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const poolMat = track(
+    new THREE.MeshBasicMaterial({
+      map: softGlowTex,
+      color: 0xffb060,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const coneMat = track(
+    new THREE.MeshBasicMaterial({
+      map: beamTex,
+      color: 0xffc680,
+      transparent: true,
+      opacity: 0.075,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const lgPMat = track(
+    new THREE.PointsMaterial({
+      map: softGlowTex,
+      color: 0xffa850,
+      size: 3.1,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+
+  const poleSecs: (THREE.InstancedMesh | null)[] = [];
+  const headSecs: (THREE.InstancedMesh | null)[] = [];
+  const poolSecs: (THREE.InstancedMesh | null)[] = [];
+  const coneSecs: (THREE.InstancedMesh | null)[] = [];
+  const lgPSecs: (THREE.Points | null)[] = [];
+  const lgASecs: (THREE.BufferAttribute | null)[] = [];
+
+  const LQ = new THREE.Quaternion();
+  const LQ2 = new THREE.Quaternion();
+  const LM = new THREE.Matrix4();
+  const LS = new THREE.Vector3(1, 1, 1);
+  const LU = new THREE.Vector3(0, 1, 0);
+  const LV = new THREE.Vector3();
+
+  for (let s = 0; s < TOTAL_SECTORS; s++) {
+    const idxs = sectorLampIndices[s];
+    if (!idxs.length) {
+      poleSecs.push(null);
+      headSecs.push(null);
+      poolSecs.push(null);
+      coneSecs.push(null);
+      lgPSecs.push(null);
+      lgASecs.push(null);
+      continue;
+    }
+
+    const pI = new THREE.InstancedMesh(poleGeo, poleMat, idxs.length);
+    const hI = new THREE.InstancedMesh(headGeo, headMat, idxs.length);
+    const plI = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
+    const cnI = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
+    const lgp = new Float32Array(idxs.length * 3);
+    const lgA = new THREE.BufferAttribute(lgp, 3);
+
+    idxs.forEach((gi, loc) => {
+      const l = LP[gi];
+      LQ.setFromAxisAngle(LU, l.rot);
+      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
+      pI.setMatrixAt(loc, LM);
+      hI.setMatrixAt(loc, LM);
+      cnI.setMatrixAt(loc, LM);
+      plI.setMatrixAt(loc, mat4(l.hx, 0.14, l.hz));
+      hI.setColorAt(loc, ON_COLOR);
+      lgp.set([l.hx, 8.32, l.hz], loc * 3);
+    });
+
+    [pI, hI, plI, cnI].forEach((inst) => {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      if (inst.boundingSphere) inst.boundingSphere.radius += 14;
+      inst.frustumCulled = true;
+      sectorGroups[s].add(freezeStatic(inst));
+    });
+
+    const lgG = track(new THREE.BufferGeometry());
+    lgG.setAttribute('position', lgA);
+    lgG.computeBoundingSphere();
+    if (lgG.boundingSphere) lgG.boundingSphere.radius += 14;
+    const lgP = new THREE.Points(lgG, lgPMat);
+    lgP.frustumCulled = true;
+    sectorGroups[s].add(freezeStatic(lgP));
+
+    poleSecs.push(pI);
+    headSecs.push(hI);
+    poolSecs.push(plI);
+    coneSecs.push(cnI);
+    lgPSecs.push(lgP);
+    lgASecs.push(lgA);
+  }
+
+  const setLamp = (i: number, ang: number, fx: number, fz: number) => {
+    const l = LP[i];
+    const pI = poleSecs[l.sec];
+    const hI = headSecs[l.sec];
+    const cnI = coneSecs[l.sec];
+    if (!pI || !hI || !cnI) return;
+    LQ.setFromAxisAngle(LU, l.rot);
+    if (ang) {
+      LQ2.setFromAxisAngle(LV.set(fz, 0, -fx), ang);
+      LQ.premultiply(LQ2);
+    }
+    LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
+    pI.setMatrixAt(l.loc, LM);
+    hI.setMatrixAt(l.loc, LM);
+    if (!ang) cnI.setMatrixAt(l.loc, LM);
+  };
+
+  const sparks = Array.from({ length: 64 }, () => {
+    const s = new THREE.Sprite(
+      track(
+        new THREE.SpriteMaterial({
+          map: softGlowTex,
+          color: 0xffc060,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      )
+    );
+    s.visible = false;
+    s.userData = { life: 0, vel: new THREE.Vector3() };
+    scene.add(s);
+    return s;
+  });
+  let spk = 0;
+  const emitSparks = (x: number, y: number, z: number, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const s = sparks[spk++ % sparks.length];
+      s.position.set(x, y, z);
+      s.userData.vel.set((Math.random() - 0.5) * 9, 2 + Math.random() * 7, (Math.random() - 0.5) * 9);
+      s.userData.life = 1;
+      s.visible = true;
+      s.scale.setScalar(0.55);
+    }
+  };
+
+  const setLampLightState = (i: number, on: boolean) => {
+    const l = LP[i];
+    const hI = headSecs[l.sec];
+    const plI = poolSecs[l.sec];
+    const cnI = coneSecs[l.sec];
+    const lgA = lgASecs[l.sec];
+    if (!hI || !plI || !cnI || !lgA) return;
+    hI.setColorAt(l.loc, on ? ON_COLOR : OFF_COLOR);
+    if (hI.instanceColor) hI.instanceColor.needsUpdate = true;
+    lgA.setY(l.loc, on ? 8.32 : -100);
+    lgA.needsUpdate = true;
+    plI.setMatrixAt(l.loc, on ? mat4(l.hx, 0.14, l.hz) : zeroM);
+    plI.instanceMatrix.needsUpdate = true;
+    if (on) {
+      LQ.setFromAxisAngle(LU, l.rot);
+      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
+      cnI.setMatrixAt(l.loc, LM);
+    } else {
+      cnI.setMatrixAt(l.loc, zeroM);
+    }
+    cnI.instanceMatrix.needsUpdate = true;
+  };
+
+  // 7. Egyptian & Sudanese Date Palms, Nile Acacias & Red Sea Coastal Groves
+  for (let z = -3720; z <= 8080; z += 145) {
+    const nx = z < -1420 ? getDeltaRosettaX(z) : getNileCenterX(z);
+    if (!isWaterAt(nx - 62, z) && getMinRoadDistance(nx - 62, z).dist > 10) palms.push([nx - 62, z]);
+    if (!isWaterAt(nx + 62, z) && getMinRoadDistance(nx + 62, z).dist > 10) palms.push([nx + 62, z]);
+  }
+  for (let z = 8160; z <= 11200; z += 180) {
+    const bnx = getBlueNileCenterX(z);
+    const wnx = getWhiteNileCenterX(z);
+    if (!isWaterAt(bnx + 56, z) && getMinRoadDistance(bnx + 56, z).dist > 10) oaks.push([bnx + 56, z]);
+    if (!isWaterAt(wnx - 62, z) && getMinRoadDistance(wnx - 62, z).dist > 10) oaks.push([wnx - 62, z]);
+  }
+  for (let x = -10900; x <= 3950; x += 155) {
+    const gz = getMedCoastZ(x) + 85;
+    if (!isWaterAt(x, gz) && getMinRoadDistance(x, gz).dist > 10) palms.push([x, gz]);
+  }
+  for (let a = 0; a < 16; a++) {
+    const ang = (a / 16) * Math.PI * 2;
+    const ux = -9860 + Math.cos(ang) * 135;
+    const uz = 1780 + Math.sin(ang) * 105;
+    if (!isWaterAt(ux, uz) && getMinRoadDistance(ux, uz).dist > 10) palms.push([ux, uz]);
+  }
+  for (let z = 6700; z <= 7850; z += 170) {
+    const px = 3190 + Math.sin(z * 0.002) * 35;
+    if (!isWaterAt(px, z) && getMinRoadDistance(px, z).dist > 12) palms.push([px, z]);
+  }
+
+  {
+    const applyWindSway = (m: THREE.Material, amp: number, backlitLeaf = false) => {
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uT = uTime;
+        shader.uniforms.uA = { value: amp };
+        shader.vertexShader =
+          'uniform float uT;\nuniform float uA;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+             float ph=0.0;
+             #ifdef USE_INSTANCING
+             ph=instanceMatrix[3].x*0.13+instanceMatrix[3].z*0.09;
+             #endif
+             float hh=max(position.y,0.0)/7.0;
+             float w=hh*hh*uA;
+             transformed.x+=sin(uT*1.5+ph)*w+sin(uT*3.1+ph*2.0+position.z)*w*0.25*hh;
+             transformed.z+=cos(uT*1.2+ph)*w*0.7;
+             transformed.y+=sin(uT*4.0+position.x*2.0+ph)*0.04*hh*hh*hh;`
+          );
+        if (backlitLeaf) {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            `#include <dithering_fragment>
+             gl_FragColor.rgb += diffuseColor.rgb * vec3(0.08, 0.11, 0.02);`
+          );
+        }
+      };
+    };
+
+    const barkT = track(
+      makeCanvasTex(
+        256,
+        512,
+        (g, w, h) => {
+          g.fillStyle = '#3d3126';
+          g.fillRect(0, 0, w, h);
+          for (let i = 0; i < 650; i++) {
+            g.fillStyle = Math.random() < 0.65 ? 'rgba(18,14,10,0.34)' : 'rgba(116,99,80,0.18)';
+            g.fillRect(Math.random() * w, Math.random() * h, 2, 20 + Math.random() * 52);
+          }
+        },
+        { srgb: true, repeatX: 2, repeatY: 3, anisotropy }
+      )
+    );
+    const palmBarkT = track(
+      makeCanvasTex(
+        256,
+        512,
+        (g, w, h) => {
+          g.fillStyle = '#534334';
+          g.fillRect(0, 0, w, h);
+          // Diamond-pattern overlapping palm leaf-base scars
+          for (let y = 0; y < h; y += 22) {
+            for (let x = (y % 44 === 0 ? 0 : 18); x < w; x += 36) {
+              g.fillStyle = 'rgba(22,16,10,0.48)';
+              g.beginPath();
+              g.moveTo(x, y);
+              g.lineTo(x + 18, y + 10);
+              g.lineTo(x, y + 20);
+              g.lineTo(x - 18, y + 10);
+              g.closePath();
+              g.fill();
+              g.fillStyle = 'rgba(155,134,108,0.28)';
+              g.fillRect(x - 10, y + 7, 20, 3);
+            }
+          }
+        },
+        { srgb: true, repeatX: 2, repeatY: 6, anisotropy }
+      )
+    );
+    const leafT = track(
+      makeCanvasTex(
+        1024,
+        1024,
+        (g) => {
+          for (let i = 0; i < 1600; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = Math.sqrt(Math.random()) * 440;
+            const x = 512 + Math.cos(ang) * rad;
+            const y = 512 + Math.sin(ang) * rad;
+            const hue = 96 + Math.random() * 28;
+            const sat = 42 + Math.random() * 24;
+            const light = 15 + Math.random() * 19;
+            g.fillStyle = `hsl(${hue},${sat}%,${light}%)`;
+            g.save();
+            g.translate(x, y);
+            g.rotate(Math.random() * Math.PI * 2);
+            const lw = 24 + Math.random() * 20;
+            const lh = 9 + Math.random() * 7;
+            g.beginPath();
+            g.moveTo(-lw, 0);
+            g.quadraticCurveTo(-lw * 0.3, -lh, lw * 0.4, -lh * 0.55);
+            g.quadraticCurveTo(lw, 0, lw * 0.4, lh * 0.55);
+            g.quadraticCurveTo(-lw * 0.3, lh, -lw, 0);
+            g.fill();
+            g.restore();
+          }
+        },
+        { srgb: true, anisotropy, clamp: true }
+      )
+    );
+    const frondT = track(
+      makeCanvasTex(
+        1024,
+        256,
+        (g, w) => {
+          g.strokeStyle = '#476d22';
+          g.lineWidth = 8;
+          g.beginPath();
+          g.moveTo(0, 128);
+          g.lineTo(w, 128);
+          g.stroke();
+          for (let x = 22; x < w - 16; x += 11) {
+            const frac = x / w;
+            const len = 114 * Math.sin(Math.pow(frac, 0.72) * Math.PI * 0.92 + 0.14);
+            for (const s of [-1, 1]) {
+              g.fillStyle = `hsl(${88 + Math.random() * 24},52%,${18 + frac * 16}%)`;
+              g.beginPath();
+              g.moveTo(x - 2.5, 128);
+              g.quadraticCurveTo(x + 22, 128 + s * len * 0.55, x + 50, 128 + s * len);
+              g.quadraticCurveTo(x + 18, 128 + s * len * 0.42, x + 4.5, 128);
+              g.fill();
+            }
+          }
+        },
+        { srgb: true, anisotropy, clamp: true }
+      )
+    );
+
+    const bend = (g: THREE.BufferGeometry, a: number, H: number) => {
+      const p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const t = Math.max(0, p.getY(k)) / H;
+        p.setX(k, p.getX(k) + t * t * a);
+      }
+      return g;
+    };
+    const makeFrond = (archDrop: number) => {
+      const g = new THREE.PlaneGeometry(5.2, 1.7, 5, 1);
+      g.rotateX(-Math.PI / 2);
+      const p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const x = p.getX(k) + 2.6;
+        const z = p.getZ(k);
+        p.setX(k, x);
+        p.setZ(k, z * (1 - (x / 5.7) * 0.68));
+        p.setY(k, x * 0.54 - x * x * archDrop - Math.abs(z) * 0.22);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+
+    const barkMat = track(new THREE.MeshStandardMaterial({ map: palmBarkT, roughness: 0.92 }));
+    const barkMat2 = track(new THREE.MeshStandardMaterial({ map: barkT, roughness: 0.92 }));
+    const frMat = track(
+      new THREE.MeshStandardMaterial({ map: frondT, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.70, envMapIntensity: 0.42 })
+    );
+    const lfMat = track(
+      new THREE.MeshStandardMaterial({ map: leafT, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.78, envMapIntensity: 0.32 })
+    );
+    applyWindSway(barkMat, 0.32, false);
+    applyWindSway(frMat, 0.32, true);
+    applyWindSway(barkMat2, 0.14, false);
+    applyWindSway(lfMat, 0.16, true);
+
+    const dObj = new THREE.Object3D();
+    const instantiate = (
+      parts: [THREE.BufferGeometry, THREE.Material, boolean, (() => THREE.Color)?][],
+      list: [number, number][]
+    ) => {
+      const sectorLists: [number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
+      for (const p of list) {
+        sectorLists[getSectorFromPos(p[0], p[1])].push(p);
+      }
+      const trackedParts = parts.map(([g, m, sh, tint]) => [track(g), m, sh, tint] as const);
+
+      for (let s = 0; s < TOTAL_SECTORS; s++) {
+        const sub = sectorLists[s];
+        if (!sub.length) continue;
+        const mats = sub.map((p) => {
+          dObj.position.set(p[0], Math.max(0, getEgyptTerrainHeight(p[0], p[1])), p[1]);
+          dObj.rotation.set(0, Math.random() * 6.3, 0);
+          dObj.scale.setScalar(0.95 + Math.random() * 0.45);
+          dObj.updateMatrix();
+          return dObj.matrix.clone();
+        });
+        trackedParts.forEach(([g, m, sh, tint]) => {
+          const inst = new THREE.InstancedMesh(g, m, sub.length);
+          mats.forEach((mx, i) => {
+            inst.setMatrixAt(i, mx);
+            if (tint) inst.setColorAt(i, tint());
+          });
+          inst.instanceMatrix.needsUpdate = true;
+          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+          inst.castShadow = sh;
+          inst.receiveShadow = true;
+          inst.computeBoundingSphere();
+          if (inst.boundingSphere) inst.boundingSphere.radius += 6;
+          inst.frustumCulled = true;
+          sectorGroups[s].add(freezeStatic(inst));
+        });
+      }
+    };
+
+    const pg = new THREE.CylinderGeometry(0.2, 0.38, 8.6, 9, 6);
+    pg.translate(0, 4.3, 0);
+    bend(pg, 0.65, 8.6);
+    const crownShaft = new THREE.CylinderGeometry(0.26, 0.21, 0.95, 8);
+    crownShaft.translate(0.65, 8.55, 0);
+
+    const palmTrunkParts: GeoList = [
+      [pg, mat4(0, 0, 0)],
+      [crownShaft, mat4(0, 0, 0)],
+    ];
+    for (let db = 0; db < 4; db++) {
+      const a = (db * Math.PI) / 2 + 0.35;
+      palmTrunkParts.push([
+        new THREE.SphereGeometry(0.26, 7, 6),
+        mat4(0.65 + Math.cos(a) * 0.42, 8.15, Math.sin(a) * 0.42, 0, 0, 0, 0.85, 1.4, 0.85),
+      ]);
+    }
+
+    const fl: GeoList = [];
+    for (let i = 0; i < 18; i++) {
+      const tier = i < 6 ? 0 : i < 12 ? 1 : 2;
+      const countInTier = 6;
+      const a = (i * Math.PI * 2) / countInTier + tier * 0.36 + Math.random() * 0.22;
+      const yOff = tier === 0 ? 8.3 : tier === 1 ? 8.7 : 9.05;
+      const tilt = (tier === 0 ? -0.14 : tier === 1 ? 0.14 : 0.42) + Math.random() * 0.14;
+      fl.push([
+        makeFrond(tier === 0 ? 0.19 : tier === 1 ? 0.14 : 0.1),
+        mat4(0.65, yOff, 0, 0, -a, tilt, 0.82 + Math.random() * 0.38),
+      ]);
+    }
+    instantiate(
+      [
+        [mergeGeos(palmTrunkParts), barkMat, true],
+        [mergeGeos(fl), frMat, false, () => new THREE.Color().setHSL(0.24 + Math.random() * 0.04, 0.4, 0.74 + Math.random() * 0.2)],
+      ],
+      palms
+    );
+
+    const og: GeoList = [
+      [new THREE.CylinderGeometry(1.15, 1.25, 0.45, 10).translate(0, 0.22, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.42, 0.72, 1.0, 8).translate(0, 0.55, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.26, 0.48, 5.4, 8, 2).translate(0, 2.75, 0), mat4(0, 0, 0)],
+    ];
+    for (let i = 0; i < 5; i++) {
+      const ba = (i * Math.PI * 2) / 5 + 0.25;
+      og.push([new THREE.CylinderGeometry(0.09, 0.2, 3.6, 6).translate(0, 1.8, 0), mat4(0, 4.1, 0, 0, ba, 0.62)]);
+    }
+    const oc: GeoList = [];
+    for (let i = 0; i < 28; i++) {
+      const r = 3.8 * Math.cbrt(Math.random());
+      const a = Math.random() * Math.PI * 2;
+      const b = Math.acos(2 * Math.random() - 1);
+      oc.push([
+        new THREE.PlaneGeometry(5.1, 5.1),
+        mat4(
+          r * Math.sin(b) * Math.cos(a),
+          7.3 + r * Math.cos(b) * 0.8,
+          r * Math.sin(b) * Math.sin(a),
+          Math.random() * 3.1,
+          Math.random() * 3.1,
+          Math.random() * 3.1,
+          0.76 + Math.random() * 0.45
+        ),
+      ]);
+    }
+    instantiate(
+      [
+        [mergeGeos(og), barkMat2, true],
+        [mergeGeos(oc), lfMat, false, () => new THREE.Color().setHSL(0.24 + Math.random() * 0.06, 0.44, 0.72 + Math.random() * 0.26)],
+      ],
+      oaks
+    );
+
+    // 7B. Natural Desert Limestone Boulders, Outcrops & Dry Roadside Scrub Tufts across Egypt, Sudan & Libya
+    const rockGeo = track(new THREE.DodecahedronGeometry(1.45, 1));
+    const rPos = rockGeo.attributes.position;
+    for (let vi = 0; vi < rPos.count; vi++) {
+      const vx = rPos.getX(vi);
+      const vy = rPos.getY(vi);
+      const vz = rPos.getZ(vi);
+      const warp = 0.76 + 0.38 * Math.abs(Math.sin(vx * 3.1 + vy * 2.4 + vz * 2.7));
+      rPos.setXYZ(vi, vx * warp * 1.18, vy * warp * 0.62, vz * warp);
+    }
+    rockGeo.computeVertexNormals();
+    const rockMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xc2a882,
+        map: concreteMap,
+        normalMap: terrainNormal,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughness: 0.92,
+        metalness: 0.03,
+      })
+    );
+
+    const scrubGeo = track(
+      mergeGeos([
+        [new THREE.ConeGeometry(0.95, 1.05, 6).translate(0, 0.46, 0), mat4(0, 0, 0)],
+        [new THREE.ConeGeometry(0.75, 0.95, 6).translate(0.32, 0.42, 0.24), mat4(0, 0, 0, 0.15, 0.4, -0.18)],
+        [new THREE.ConeGeometry(0.68, 0.85, 6).translate(-0.28, 0.38, -0.20), mat4(0, 0, 0, -0.14, 1.1, 0.20)],
+      ])
+    );
+    const scrubMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x6f7546,
+        roughness: 0.94,
+        metalness: 0.01,
+      })
+    );
+
+    const rockSectorSpots: [number, number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
+    const scrubSectorSpots: [number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
+
+    for (let bi = 0; bi < 1900; bi++) {
+      const rx = WORLD_MIN_X + 260 + rand() * (WORLD_SPAN_X - 520);
+      const rz = WORLD_MIN_Z + 260 + rand() * (WORLD_SPAN_Z - 520);
+      if (isWaterAt(rx, rz)) continue;
+      if (getMinRoadDistance(rx, rz).dist < 14) continue;
+      const ry = getEgyptTerrainHeight(rx, rz);
+      if (ry < 0.2) continue;
+      const sec = getSectorFromPos(rx, rz);
+      if (bi % 3 !== 0) {
+        rockSectorSpots[sec].push([rx, ry - 0.15, rz, 0.55 + rand() * 1.95]);
+      } else {
+        scrubSectorSpots[sec].push([rx, ry - 0.06, rz]);
+      }
+    }
+
+    const rMatTmp = new THREE.Object3D();
+    const rTint = new THREE.Color();
+    for (let s = 0; s < TOTAL_SECTORS; s++) {
+      const rList = rockSectorSpots[s];
+      if (rList.length) {
+        const inst = new THREE.InstancedMesh(rockGeo, rockMat, rList.length);
+        rList.forEach(([x, y, z, sc], i) => {
+          rMatTmp.position.set(x, y, z);
+          rMatTmp.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+          rMatTmp.scale.set(sc * (0.85 + rand() * 0.4), sc * (0.7 + rand() * 0.5), sc * (0.85 + rand() * 0.4));
+          rMatTmp.updateMatrix();
+          inst.setMatrixAt(i, rMatTmp.matrix);
+          rTint.setHSL(0.08 + rand() * 0.04, 0.24 + rand() * 0.12, 0.62 + rand() * 0.22);
+          inst.setColorAt(i, rTint);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        inst.computeBoundingSphere();
+        inst.frustumCulled = true;
+        sectorGroups[s].add(freezeStatic(inst));
+      }
+      const sList = scrubSectorSpots[s];
+      if (sList.length) {
+        const inst = new THREE.InstancedMesh(scrubGeo, scrubMat, sList.length);
+        sList.forEach(([x, y, z], i) => {
+          const sc = 0.7 + rand() * 0.85;
+          rMatTmp.position.set(x, y, z);
+          rMatTmp.rotation.set(0, rand() * Math.PI * 2, 0);
+          rMatTmp.scale.set(sc, sc * (0.75 + rand() * 0.45), sc);
+          rMatTmp.updateMatrix();
+          inst.setMatrixAt(i, rMatTmp.matrix);
+          rTint.setHSL(0.18 + rand() * 0.08, 0.28 + rand() * 0.16, 0.48 + rand() * 0.22);
+          inst.setColorAt(i, rTint);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.receiveShadow = true;
+        inst.computeBoundingSphere();
+        inst.frustumCulled = true;
+        sectorGroups[s].add(freezeStatic(inst));
+      }
+    }
+  }
+
+  // 8. Grand-Scale Authentic Egyptian Landmarks Across 10km x 10km Egypt
+  interface AnimatedVessel {
+    group: THREE.Group;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    range: number;
+    speed: number;
+  }
+  const vessels: AnimatedVessel[] = [];
+
+  let pyramidGlowMat: THREE.MeshBasicMaterial | null = null;
+  {
+    const { map: pyrMap, normalMap: pyrNorm } = createPyramidStoneTextures(anisotropy);
+    track(pyrMap);
+    track(pyrNorm);
+    const { map: templeMap } = createTempleSandstoneTextures(anisotropy);
+    track(templeMap);
+
+    const pyrMat = track(
+      new THREE.MeshStandardMaterial({
+        map: pyrMap,
+        normalMap: pyrNorm,
+        normalScale: new THREE.Vector2(1.85, 1.85),
+        roughness: 0.82,
+        metalness: 0.04,
+      })
+    );
+    pyramidGlowMat = track(
+      new THREE.MeshBasicMaterial({
+        map: softGlowTex,
+        color: 0xffb347,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const pyrCapMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf2e4c6,
+        normalMap: pyrNorm,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughness: 0.44,
+        metalness: 0.06,
+      })
+    );
+    const sandstoneMat = track(
+      new THREE.MeshStandardMaterial({
+        map: templeMap,
+        normalMap: pyrNorm,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughness: 0.82,
+        metalness: 0.04,
+      })
+    );
+    const goldAccentMat = track(new THREE.MeshStandardMaterial({ color: 0xe2b444, roughness: 0.24, metalness: 0.88 }));
+    const darkPortalMat = track(new THREE.MeshStandardMaterial({ color: 0x161009, roughness: 0.95 }));
+
+    // --- A. Giza Plateau: Colossal High-Detail Stepped Great Pyramids, Causeways, Queens' Pyramids & Great Sphinx ---
+    const buildPyramid = (px: number, pz: number, baseSize: number, height: number, hasCap = false, majorMonument = true) => {
+      const radius = baseSize * Math.SQRT1_2;
+      // Core Pyramid Slope Mesh
+      const g = track(new THREE.ConeGeometry(radius, height, 4, 1));
+      g.rotateY(Math.PI / 4);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) * (baseSize / 20), uv.getY(i) * (height / 18));
+      }
+      const mesh = new THREE.Mesh(g, pyrMat);
+      mesh.position.set(px, height * 0.5, pz);
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      // Physical 3D Stepped Megalithic Masonry Tiers along pyramid slopes so edges & silhouette show real limestone courses!
+      const tierCount = majorMonument ? 22 : 10;
+      const maxTierFrac = hasCap ? 0.76 : 0.96;
+      const tierGeos: GeoList = [];
+      for (let ti = 0; ti < tierCount; ti++) {
+        const t0 = (ti / tierCount) * maxTierFrac;
+        const t1 = ((ti + 1) / tierCount) * maxTierFrac;
+        const w = baseSize * (1 - t0 * 0.992) + (majorMonument ? 1.8 : 0.8);
+        const hTier = height * (t1 - t0) * 1.05;
+        const yMid = height * ((t0 + t1) * 0.5);
+        tierGeos.push([new THREE.BoxGeometry(w, hTier, w), mat4(px, yMid, pz)]);
+      }
+      // Broad limestone foundation plinth & stepped surrounding pavement apron
+      tierGeos.push([new THREE.BoxGeometry(baseSize + 18, 2.2, baseSize + 18), mat4(px, 1.1, pz)]);
+      tierGeos.push([new THREE.BoxGeometry(baseSize + 8, 3.6, baseSize + 8), mat4(px, 1.8, pz)]);
+
+      const tierMesh = new THREE.Mesh(track(mergeGeos(tierGeos)), pyrMat);
+      tierMesh.castShadow = tierMesh.receiveShadow = true;
+      scene.add(tierMesh);
+
+      if (majorMonument) {
+        // North/East Monumental Entrance Portal with Khufu-style pitched chevron limestone gables + mortuary court
+        const entParts: GeoList = [
+          [new THREE.BoxGeometry(baseSize * 0.16, 4.2, 16), mat4(px + baseSize * 0.44, 2.1, pz)],
+          [new THREE.BoxGeometry(10, 14, 20), mat4(px + baseSize * 0.41, 10, pz)],
+          [new THREE.BoxGeometry(6, 2.4, 14), mat4(px + baseSize * 0.39, 17.5, pz, 0.48, 0, 0)],
+          [new THREE.BoxGeometry(6, 2.4, 14), mat4(px + baseSize * 0.39, 17.5, pz, -0.48, 0, 0)],
+          // East Mortuary Temple Forecourt Slabs & Colonnade
+          [new THREE.BoxGeometry(48, 1.4, 34), mat4(px + baseSize * 0.5 + 30, 0.7, pz)],
+        ];
+        for (const cz of [-10, 10]) {
+          for (let cx = 14; cx <= 42; cx += 9) {
+            entParts.push([new THREE.BoxGeometry(2.6, 8.5, 2.6), mat4(px + baseSize * 0.5 + cx, 5.2, pz + cz)]);
+          }
+        }
+        const entMesh = new THREE.Mesh(track(mergeGeos(entParts)), sandstoneMat);
+        entMesh.castShadow = entMesh.receiveShadow = true;
+        scene.add(entMesh);
+
+        const tunnel = new THREE.Mesh(track(new THREE.BoxGeometry(8, 7.5, 7.5)), darkPortalMat);
+        tunnel.position.set(px + baseSize * 0.43, 8.5, pz);
+        scene.add(tunnel);
+      }
+
+      if (hasCap) {
+        const capH = height * 0.24;
+        const capG = track(new THREE.ConeGeometry(radius * 0.244, capH, 4, 1));
+        capG.rotateY(Math.PI / 4);
+        const cap = new THREE.Mesh(capG, pyrCapMat);
+        cap.position.set(px, height - capH * 0.5 + 0.35, pz);
+        cap.castShadow = cap.receiveShadow = true;
+        scene.add(cap);
+      }
+      registerBuildingCollider(px, pz, baseSize * 0.48, baseSize * 0.48, height);
+    };
+
+    buildPyramid(-1330, -390, 340, 222, false, true); // Khufu (Colossal Great Pyramid)
+    buildPyramid(-1680, 10, 306, 208, true, true); // Khafre (with polished Tura limestone apex)
+    buildPyramid(-1990, 310, 200, 136, false, true); // Menkaure
+    buildPyramid(-1390, 250, 72, 50, false, false);
+    buildPyramid(-1485, 250, 72, 50, false, false);
+    buildPyramid(-1580, 250, 72, 50, false, false);
+
+    // Warm Golden Sound-&-Light Monument Uplight Aprons around the Great Pyramids & Sphinx
+    if (pyramidGlowMat) {
+      for (const [gx, gz, gSize] of [
+        [-1330, -390, 560],
+        [-1680, 10, 500],
+        [-1990, 310, 360],
+        [-1010, -330, 180],
+      ]) {
+        const glowPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(gSize, gSize)), pyramidGlowMat);
+        glowPlane.rotation.x = -Math.PI / 2;
+        glowPlane.position.set(gx, 0.35, gz);
+        scene.add(glowPlane);
+      }
+    }
+
+    // Great Sphinx facing East toward Giza Monumental Gate (Monumental Scale)
+    {
+      const sphinx = new THREE.Group();
+      sphinx.position.set(-1010, 0, -330);
+      sphinx.scale.setScalar(1.62);
+      const parts: GeoList = [
+        [new THREE.BoxGeometry(44, 2.2, 18), mat4(0, 1.1, 0)],
+        [new THREE.BoxGeometry(24, 9.5, 11), mat4(-4, 6.8, 0)],
+        [new THREE.BoxGeometry(11, 7.6, 12.2), mat4(-12, 5.8, 0)],
+        [new THREE.BoxGeometry(9.5, 11.2, 11.8), mat4(6.5, 7.8, 0)],
+        [new THREE.BoxGeometry(15, 3.0, 3.2), mat4(14.2, 3.2, -3.7)],
+        [new THREE.BoxGeometry(15, 3.0, 3.2), mat4(14.2, 3.2, 3.7)],
+        [new THREE.CylinderGeometry(3.2, 4.2, 4.2, 12), mat4(8.2, 14.2, 0)],
+        [new THREE.BoxGeometry(6.8, 8.8, 10.6), mat4(7.6, 17.8, 0)],
+        [new THREE.BoxGeometry(6.4, 7.2, 6.8), mat4(9.5, 17.4, 0)],
+      ];
+      for (const pz of [-11, 11]) {
+        for (let px = 22; px <= 38; px += 8) {
+          parts.push([new THREE.BoxGeometry(2.4, 6.5, 2.4), mat4(px, 3.25, pz)]);
+        }
+      }
+      const sMesh = new THREE.Mesh(track(mergeGeos(parts)), sandstoneMat);
+      sMesh.castShadow = sMesh.receiveShadow = true;
+      sphinx.add(sMesh);
+      const crest = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 2.6, 1.2)), goldAccentMat);
+      crest.position.set(12.8, 20.6, 0);
+      sphinx.add(crest);
+      scene.add(sphinx);
+      registerBuildingCollider(-1010, -330, 36, 15, 36);
+    }
+
+    // Giza Plateau Monumental Gateway at end of Pyramids Ave (-920, -510)
+    {
+      const gParts: GeoList = [
+        [new THREE.BoxGeometry(7.2, 16.0, 6.4), mat4(-920, 8.0, -532)],
+        [new THREE.BoxGeometry(7.2, 16.0, 6.4), mat4(-920, 8.0, -488)],
+        [new THREE.BoxGeometry(6.4, 3.4, 51), mat4(-920, 16.4, -510)],
+      ];
+      const gMesh = new THREE.Mesh(track(mergeGeos(gParts)), sandstoneMat);
+      gMesh.castShadow = gMesh.receiveShadow = true;
+      scene.add(gMesh);
+      const gGold = new THREE.Mesh(track(new THREE.BoxGeometry(6.6, 1.1, 18)), goldAccentMat);
+      gGold.position.set(-920, 16.8, -510);
+      scene.add(gGold);
+      registerBuildingCollider(-920, -532, 3.6, 3.2, 16);
+      registerBuildingCollider(-920, -488, 3.6, 3.2, 16);
+    }
+
+    // --- B. Cairo Tower, Tahrir Obelisk, Historic Mosques & Nile Feluccas ---
+    {
+      const ctX = 260;
+      const ctZ = -885;
+      const towerStoneMat = track(new THREE.MeshStandardMaterial({ color: 0xe4d3ba, roughness: 0.46, metalness: 0.16 }));
+      const towerGlowMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xffd599, emissive: 0xffaa44, emissiveIntensity: 0.9, roughness: 0.28 })
+      );
+      const ctParts: GeoList = [
+        [new THREE.CylinderGeometry(14, 16.5, 7.5, 14), mat4(ctX, 3.75, ctZ)],
+        [new THREE.CylinderGeometry(5.8, 9.4, 160.0, 16), mat4(ctX, 84.0, ctZ)],
+        [new THREE.CylinderGeometry(13.0, 6.4, 13.5, 16), mat4(ctX, 169.0, ctZ)],
+        [new THREE.CylinderGeometry(11.6, 13.0, 5.4, 16), mat4(ctX, 178.0, ctZ)],
+        [new THREE.CylinderGeometry(0.55, 2.6, 31.0, 8), mat4(ctX, 196.0, ctZ)],
+      ];
+      for (let r = 0; r < 12; r++) {
+        const ang = (r / 12) * Math.PI * 2;
+        ctParts.push([
+          new THREE.BoxGeometry(0.85, 160, 1.2),
+          mat4(ctX + Math.cos(ang) * 7.8, 84, ctZ + Math.sin(ang) * 7.8, 0, -ang, 0),
+        ]);
+      }
+      const ctMesh = new THREE.Mesh(track(mergeGeos(ctParts)), towerStoneMat);
+      ctMesh.castShadow = ctMesh.receiveShadow = true;
+      scene.add(ctMesh);
+      const ctWindow = new THREE.Mesh(track(new THREE.CylinderGeometry(13.15, 13.15, 4.0, 16)), towerGlowMat);
+      ctWindow.position.set(ctX, 172.0, ctZ);
+      scene.add(ctWindow);
+      registerBuildingCollider(ctX, ctZ, 15, 15, 212);
+    }
+
+    // Tahrir Obelisk Plaza (90, -930)
+    {
+      const obX = 90;
+      const obZ = -930;
+      const graniteMat = track(new THREE.MeshStandardMaterial({ color: 0xc27b68, roughness: 0.45, metalness: 0.14 }));
+      const obMesh = new THREE.Mesh(
+        track(
+          mergeGeos([
+            [new THREE.BoxGeometry(8.2, 2.8, 8.2), mat4(obX, 1.4, obZ)],
+            [new THREE.BoxGeometry(5.6, 3.0, 5.6), mat4(obX, 4.3, obZ)],
+            [new THREE.CylinderGeometry(1.3, 2.3, 33.0, 4), mat4(obX, 22.0, obZ, 0, Math.PI / 4, 0)],
+          ])
+        ),
+        graniteMat
+      );
+      obMesh.castShadow = obMesh.receiveShadow = true;
+      scene.add(obMesh);
+      const tip = new THREE.Mesh(track(new THREE.ConeGeometry(1.84, 5.0, 4).rotateY(Math.PI / 4)), goldAccentMat);
+      tip.position.set(obX, 40.8, obZ);
+      scene.add(tip);
+      registerBuildingCollider(obX, obZ, 4.5, 4.5, 44);
+    }
+
+    // Historic Islamic Cairo, Tanta & Minya Mosques
+    {
+      const mosqueStoneMat = track(new THREE.MeshStandardMaterial({ color: 0xeadbc0, roughness: 0.68 }));
+      const domeMat = track(new THREE.MeshStandardMaterial({ color: 0xf4ecda, roughness: 0.42, metalness: 0.1 }));
+      const mParts: GeoList = [];
+      const dParts: GeoList = [];
+      const cParts: GeoList = [];
+      for (const [mx, mz] of [
+        [445, -1120],
+        [95, -2300],
+        [75, 400],
+      ]) {
+        mParts.push([new THREE.BoxGeometry(32, 14, 32), mat4(mx, 7, mz)]);
+        mParts.push([new THREE.CylinderGeometry(10.0, 11.2, 5.0, 8), mat4(mx, 16.5, mz)]);
+        dParts.push([new THREE.SphereGeometry(9.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), mat4(mx, 18.5, mz)]);
+        cParts.push([new THREE.TorusGeometry(1.1, 0.22, 6, 12, Math.PI * 1.45), mat4(mx, 29.8, mz, 0, 0, Math.PI * 0.25)]);
+        for (const [ox, oz] of [[-14, -14], [14, 14]]) {
+          mParts.push([new THREE.BoxGeometry(4.0, 16, 4.0), mat4(mx + ox, 8, mz + oz)]);
+          mParts.push([new THREE.CylinderGeometry(1.7, 2.2, 20, 8), mat4(mx + ox, 25, mz + oz)]);
+          dParts.push([new THREE.ConeGeometry(1.8, 6.2, 8), mat4(mx + ox, 38, mz + oz)]);
+          cParts.push([new THREE.TorusGeometry(0.6, 0.15, 5, 10, Math.PI * 1.45), mat4(mx + ox, 41.5, mz + oz, 0, 0, Math.PI * 0.25)]);
+        }
+        registerBuildingCollider(mx, mz, 16.5, 16.5, 42);
+      }
+      const mMesh = new THREE.Mesh(track(mergeGeos(mParts)), mosqueStoneMat);
+      mMesh.castShadow = mMesh.receiveShadow = true;
+      scene.add(mMesh);
+      const dMesh = new THREE.Mesh(track(mergeGeos(dParts)), domeMat);
+      dMesh.castShadow = true;
+      scene.add(dMesh);
+      scene.add(new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat));
+    }
+
+    // --- C. Alexandria Landmarks: Bibliotheca Alexandrina, Qaitbay Citadel & Stanley Sea Bridge ---
+    {
+      const bibGeo = track(new THREE.CylinderGeometry(40, 40, 16, 28));
+      const bibMat = track(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x1e6091,
+          roughness: 0.15,
+          metalness: 0.74,
+          clearcoat: 1.0,
+          envMapIntensity: 2.3,
+        })
+      );
+      const bib = new THREE.Mesh(bibGeo, bibMat);
+      bib.position.set(-1280, 6.0, -3720);
+      bib.rotation.x = 0.24;
+      bib.castShadow = bib.receiveShadow = true;
+      scene.add(bib);
+      registerBuildingCollider(-1280, -3720, 38, 38, 22);
+
+      // Qaitbay Citadel Limestone Fortress
+      const qParts: GeoList = [
+        [new THREE.BoxGeometry(48, 11, 48), mat4(-1620, 5.5, -3765)],
+        [new THREE.BoxGeometry(28, 19, 28), mat4(-1620, 20.5, -3765)],
+        [new THREE.CylinderGeometry(5.6, 6.0, 24, 12), mat4(-1640, 12, -3745)],
+        [new THREE.CylinderGeometry(5.6, 6.0, 24, 12), mat4(-1600, 12, -3745)],
+        [new THREE.CylinderGeometry(5.6, 6.0, 24, 12), mat4(-1640, 12, -3785)],
+        [new THREE.CylinderGeometry(5.6, 6.0, 24, 12), mat4(-1600, 12, -3785)],
+      ];
+      const qMesh = new THREE.Mesh(track(mergeGeos(qParts)), pyrCapMat);
+      qMesh.castShadow = qMesh.receiveShadow = true;
+      scene.add(qMesh);
+      registerBuildingCollider(-1620, -3765, 25, 25, 30);
+
+      // Stanley Bridge Twin Moorish Towers flanking wide Alex Corniche (-1460, -3640)
+      const stParts: GeoList = [
+        [new THREE.BoxGeometry(5.5, 24, 5.5), mat4(-1460, 12, -3660)],
+        [new THREE.BoxGeometry(5.5, 24, 5.5), mat4(-1460, 12, -3620)],
+        [new THREE.SphereGeometry(3.2, 12, 10), mat4(-1460, 25.8, -3660)],
+        [new THREE.SphereGeometry(3.2, 12, 10), mat4(-1460, 25.8, -3620)],
+      ];
+      const stMesh = new THREE.Mesh(track(mergeGeos(stParts)), sandstoneMat);
+      stMesh.castShadow = true;
+      scene.add(stMesh);
+    }
+
+    // --- D. Port Said Lighthouse + Animated Nile Feluccas + Suez Container Ship ---
+    {
+      const lightGeo = track(new THREE.CylinderGeometry(3.2, 5.4, 56, 14));
+      const lightMat = track(new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.5 }));
+      const lh = new THREE.Mesh(lightGeo, lightMat);
+      lh.position.set(1760, 28, -3620);
+      lh.castShadow = true;
+      scene.add(lh);
+      const beaconTop = new THREE.Mesh(
+        track(new THREE.SphereGeometry(3.4, 12, 10)),
+        track(new THREE.MeshBasicMaterial({ color: 0xffe488 }))
+      );
+      beaconTop.position.set(1760, 58, -3620);
+      scene.add(beaconTop);
+      registerBuildingCollider(1760, -3620, 6, 6, 58);
+
+      const hullGeo = track(new THREE.BoxGeometry(3.2, 1.0, 11.4));
+      const mastGeo = track(new THREE.CylinderGeometry(0.08, 0.12, 11.6, 6));
+      const sailGeo = track(new THREE.ConeGeometry(3.8, 10.0, 3));
+      const woodMat = track(new THREE.MeshStandardMaterial({ color: 0x6b4123, roughness: 0.78 }));
+      const sailMat = track(new THREE.MeshStandardMaterial({ color: 0xf9f6ee, roughness: 0.65, side: THREE.DoubleSide }));
+
+      for (const cfg of [
+        { x: 358, z: -660, phase: 0, range: 135, speed: 0.12 },
+        { x: 452, z: 750, phase: 1.8, range: 145, speed: 0.1 },
+        { x: 560, z: 3040, phase: 3.2, range: 135, speed: 0.13 },
+      ]) {
+        const g = new THREE.Group();
+        const hull = new THREE.Mesh(hullGeo, woodMat);
+        hull.position.y = 0.28;
+        g.add(hull);
+        const mast = new THREE.Mesh(mastGeo, woodMat);
+        mast.position.set(0, 5.8, 0.6);
+        g.add(mast);
+        const sail = new THREE.Mesh(sailGeo, sailMat);
+        sail.position.set(0.45, 6.8, -0.5);
+        sail.rotation.set(0.18, Math.PI / 2, 0.12);
+        sail.scale.set(0.22, 1, 1.25);
+        g.add(sail);
+        g.position.set(cfg.x, -0.42, cfg.z);
+        scene.add(g);
+        vessels.push({ group: g, baseX: cfg.x, baseZ: cfg.z, phase: cfg.phase, range: cfg.range, speed: cfg.speed });
+      }
+
+      // Container Ship sailing down the Suez Canal
+      const shipG = new THREE.Group();
+      const shipHull = new THREE.Mesh(
+        track(new THREE.BoxGeometry(15, 6.0, 72)),
+        track(new THREE.MeshStandardMaterial({ color: 0x7c1d24, roughness: 0.6 }))
+      );
+      shipHull.position.y = 2.4;
+      shipG.add(shipHull);
+      const bridge = new THREE.Mesh(
+        track(new THREE.BoxGeometry(13.8, 10.5, 12)),
+        track(new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.45 }))
+      );
+      bridge.position.set(0, 10.5, 25);
+      shipG.add(bridge);
+      const stack1 = new THREE.Mesh(
+        track(new THREE.BoxGeometry(12, 5.2, 42)),
+        track(new THREE.MeshStandardMaterial({ color: 0x14658c, roughness: 0.55 }))
+      );
+      stack1.position.set(0, 8.0, -6);
+      shipG.add(stack1);
+      shipG.position.set(1940, -0.45, -2250);
+      scene.add(shipG);
+      vessels.push({ group: shipG, baseX: 1940, baseZ: -2250, phase: 0.5, range: 520, speed: 0.03 });
+    }
+
+    // --- E. Luxor Karnak Temple Pylons & Aswan High Dam + Nubian Village ---
+    {
+      const lx = 635;
+      const lz = 3160;
+      const luxParts: GeoList = [
+        [new THREE.BoxGeometry(15, 29, 32), mat4(lx - 18, 14.5, lz - 24)],
+        [new THREE.BoxGeometry(15, 29, 32), mat4(lx - 18, 14.5, lz + 24)],
+        [new THREE.BoxGeometry(12, 8, 24), mat4(lx - 18, 24, lz)],
+        ...[0, 1, 2, 3].flatMap((row): GeoList => [
+          [new THREE.CylinderGeometry(2.1, 2.6, 21, 10), mat4(lx + 6 + row * 14, 10.5, lz - 15)],
+          [new THREE.CylinderGeometry(2.1, 2.6, 21, 10), mat4(lx + 6 + row * 14, 10.5, lz + 15)],
+        ]),
+        [new THREE.CylinderGeometry(1.25, 2.1, 34, 4), mat4(lx - 34, 17, lz - 16, 0, Math.PI / 4, 0)],
+      ];
+      const luxMesh = new THREE.Mesh(track(mergeGeos(luxParts)), sandstoneMat);
+      luxMesh.castShadow = luxMesh.receiveShadow = true;
+      scene.add(luxMesh);
+      registerBuildingCollider(lx, lz, 36, 34, 32);
+
+      // Aswan High Dam Monumental Wall spanning the Nile at z = 4320 (clear of x=240 highway)
+      const damWall = new THREE.Mesh(
+        track(new THREE.BoxGeometry(170, 22, 34)),
+        track(new THREE.MeshStandardMaterial({ color: 0xa5947c, roughness: 0.85 }))
+      );
+      damWall.position.set(398, 6.0, 4320);
+      damWall.castShadow = damWall.receiveShadow = true;
+      scene.add(damWall);
+      registerBuildingCollider(398, 4320, 85, 17, 22);
+
+      // Traditional Nubian Heritage Village Homes beside Aswan Nile (authentic earthy mineral pigments)
+      const nubianColors = [0x3b6992, 0xc28a3d, 0x994a44, 0x3b735f];
+      nubianColors.forEach((hex, idx) => {
+        const nx = 92;
+        const nz = 4150 + idx * 42;
+        const nMat = track(createMudPlasterMaterial(`#${hex.toString(16).padStart(6, '0')}`, anisotropy));
+        const house = new THREE.Mesh(track(new THREE.BoxGeometry(16, 7.5, 16)), nMat);
+        house.position.set(nx, 3.75, nz);
+        house.castShadow = house.receiveShadow = true;
+        scene.add(house);
+        const dome = new THREE.Mesh(track(new THREE.SphereGeometry(5.6, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), pyrCapMat);
+        dome.position.set(nx, 7.5, nz);
+        scene.add(dome);
+        registerBuildingCollider(nx, nz, 8, 8, 12);
+      });
+    }
+
+    // --- F. Sudan Monumental Landmarks: Meroe Royal Pyramids, Khartoum Corinthia Tower & Al-Mogran, Port Sudan Harbor ---
+    {
+      // 1. Meroe Royal Pyramids (أهرامات مروي البجراوية الملكية - Sudan) near (585, 6890)
+      const meroeCoords: [number, number, number, number][] = [
+        [560, 6840, 48, 62],
+        [610, 6900, 44, 58],
+        [545, 6955, 38, 50],
+        [635, 6820, 34, 46],
+        [665, 6945, 30, 40],
+        [520, 6890, 28, 38],
+        [595, 7000, 32, 42],
+      ];
+      const mParts: GeoList = [];
+      for (const [mpx, mpz, mb, mh] of meroeCoords) {
+        const rad = mb * Math.SQRT1_2;
+        const cone = new THREE.ConeGeometry(rad, mh, 4, 1);
+        cone.rotateY(Math.PI / 4);
+        mParts.push([cone, mat4(mpx, mh * 0.5, mpz)]);
+        mParts.push([new THREE.BoxGeometry(mb + 6, 2.0, mb + 6), mat4(mpx, 1.0, mpz)]);
+        // Signature Meroitic west-facing sandstone offering chapel pylon
+        mParts.push([new THREE.BoxGeometry(8, 9, 10), mat4(mpx - mb * 0.52, 4.5, mpz)]);
+        registerBuildingCollider(mpx, mpz, mb * 0.5, mb * 0.5, mh);
+      }
+      const meroeMesh = new THREE.Mesh(track(mergeGeos(mParts)), sandstoneMat);
+      meroeMesh.castShadow = meroeMesh.receiveShadow = true;
+      scene.add(meroeMesh);
+
+      if (pyramidGlowMat) {
+        const meroeGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(240, 240)), pyramidGlowMat);
+        meroeGlow.rotation.x = -Math.PI / 2;
+        meroeGlow.position.set(585, 0.35, 6900);
+        scene.add(meroeGlow);
+      }
+
+      // 2. Khartoum Corinthia Oval Tower (برج الفاتح / كورنثيا) & Al-Mogran Confluence Spire
+      const kx = 405;
+      const kz = 8115;
+      const corinthiaMat = track(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x3878a8,
+          roughness: 0.14,
+          metalness: 0.82,
+          clearcoat: 1.0,
+          envMapIntensity: 2.5,
+        })
+      );
+      const corinthiaMesh = new THREE.Mesh(
+        track(
+          mergeGeos([
+            [new THREE.CylinderGeometry(24, 28, 12, 18), mat4(kx, 6, kz)],
+            [new THREE.CylinderGeometry(16, 22, 118, 18), mat4(kx, 70, kz, 0, 0, 0, 1.25, 1.0, 0.72)],
+            [new THREE.CylinderGeometry(4, 15, 18, 18), mat4(kx, 138, kz, 0, 0, 0, 1.25, 1.0, 0.72)],
+            [new THREE.CylinderGeometry(0.45, 1.8, 28, 8), mat4(kx, 158, kz)],
+          ])
+        ),
+        corinthiaMat
+      );
+      corinthiaMesh.castShadow = corinthiaMesh.receiveShadow = true;
+      scene.add(corinthiaMesh);
+      registerBuildingCollider(kx, kz, 24, 20, 165);
+
+      // Al-Mogran Confluence Arch & Twin Obelisk Monument (ملتقى النيلين الأبيض والأزرق)
+      const mx = 305;
+      const mz = 8105;
+      const mogranMesh = new THREE.Mesh(
+        track(
+          mergeGeos([
+            [new THREE.CylinderGeometry(14, 17, 4.5, 16), mat4(mx, 2.25, mz)],
+            [new THREE.CylinderGeometry(1.4, 2.8, 36, 8), mat4(mx - 6, 20, mz, 0, 0, -0.18)],
+            [new THREE.CylinderGeometry(1.4, 2.8, 36, 8), mat4(mx + 6, 20, mz, 0, 0, 0.18)],
+            [new THREE.TorusGeometry(6.5, 1.1, 10, 20), mat4(mx, 32, mz)],
+          ])
+        ),
+        goldAccentMat
+      );
+      mogranMesh.castShadow = true;
+      scene.add(mogranMesh);
+      registerBuildingCollider(mx, mz, 15, 15, 38);
+
+      // 3. Port Sudan Red Sea Harbor Lighthouse & Red Sea Cargo Vessel (ميناء بورتسودان)
+      const psx = 3290;
+      const psz = 7220;
+      const psBeacon = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(2.8, 4.8, 48, 14)),
+        track(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.45 }))
+      );
+      psBeacon.position.set(psx, 24, psz);
+      psBeacon.castShadow = true;
+      scene.add(psBeacon);
+      const psTop = new THREE.Mesh(
+        track(new THREE.SphereGeometry(3.2, 12, 10)),
+        track(new THREE.MeshBasicMaterial({ color: 0xffe488 }))
+      );
+      psTop.position.set(psx, 50, psz);
+      scene.add(psTop);
+      registerBuildingCollider(psx, psz, 5.5, 5.5, 52);
+
+      // Animated Cargo Vessel offshore Port Sudan
+      const psShip = new THREE.Group();
+      const psHull = new THREE.Mesh(
+        track(new THREE.BoxGeometry(14, 5.6, 68)),
+        track(new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.55 }))
+      );
+      psHull.position.y = 2.2;
+      psShip.add(psHull);
+      const psDeck = new THREE.Mesh(
+        track(new THREE.BoxGeometry(12, 9.2, 11)),
+        track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 }))
+      );
+      psDeck.position.set(0, 9.6, 22);
+      psShip.add(psDeck);
+      psShip.position.set(3420, -0.45, 7280);
+      scene.add(psShip);
+      vessels.push({ group: psShip, baseX: 3420, baseZ: 7280, phase: 1.1, range: 340, speed: 0.035 });
+    }
+
+    // --- G. Libya Monumental Landmarks: Leptis Magna Roman Arch & Amphitheatre, Tripoli Red Castle & Waterfront, Benghazi Lighthouse ---
+    {
+      // 1. Leptis Magna Roman Triumphal Arch & Colonnade Amphitheatre (آثار لبدة الكبرى الرومانية)
+      const lx = -9390;
+      const lz = -3320;
+      const marbleMat = track(new THREE.MeshStandardMaterial({ color: 0xe6d9bf, roughness: 0.58, metalness: 0.08 }));
+      const leptisParts: GeoList = [
+        // Broad Roman travertine plaza
+        [new THREE.BoxGeometry(92, 1.4, 72), mat4(lx, 0.7, lz)],
+        // Severan Quadriportico Triumphal Arch centerpiece
+        [new THREE.BoxGeometry(7.2, 24, 7.2), mat4(lx - 11, 12, lz - 11)],
+        [new THREE.BoxGeometry(7.2, 24, 7.2), mat4(lx + 11, 12, lz - 11)],
+        [new THREE.BoxGeometry(7.2, 24, 7.2), mat4(lx - 11, 12, lz + 11)],
+        [new THREE.BoxGeometry(7.2, 24, 7.2), mat4(lx + 11, 12, lz + 11)],
+        [new THREE.BoxGeometry(31, 4.6, 31), mat4(lx, 25.5, lz)],
+        [new THREE.BoxGeometry(22, 3.8, 22), mat4(lx, 29.4, lz)],
+      ];
+      // Flanking Corinthian Severan Basilica Columns
+      for (let i = -3; i <= 3; i++) {
+        leptisParts.push([new THREE.CylinderGeometry(1.4, 1.75, 19, 12), mat4(lx - 32, 10.5, lz + i * 9)]);
+        leptisParts.push([new THREE.CylinderGeometry(1.4, 1.75, 19, 12), mat4(lx + 32, 10.5, lz + i * 9)]);
+      }
+      leptisParts.push([new THREE.BoxGeometry(4.5, 2.2, 62), mat4(lx - 32, 21.1, lz)]);
+      leptisParts.push([new THREE.BoxGeometry(4.5, 2.2, 62), mat4(lx + 32, 21.1, lz)]);
+
+      const leptisMesh = new THREE.Mesh(track(mergeGeos(leptisParts)), marbleMat);
+      leptisMesh.castShadow = leptisMesh.receiveShadow = true;
+      scene.add(leptisMesh);
+      registerBuildingCollider(lx, lz, 44, 34, 32);
+
+      // 2. Tripoli Red Castle (السرايا الحمراء) & Modern Waterfront Skyline Tower
+      const tcx = -9940;
+      const tcz = -3600;
+      const castleMat = track(createMudPlasterMaterial('#b56b4d', anisotropy));
+      const castleParts: GeoList = [
+        [new THREE.BoxGeometry(76, 16, 56), mat4(tcx, 8, tcz)],
+        [new THREE.BoxGeometry(58, 8, 42), mat4(tcx, 19, tcz)],
+        [new THREE.BoxGeometry(11, 24, 11), mat4(tcx - 36, 12, tcz - 26)],
+        [new THREE.BoxGeometry(11, 24, 11), mat4(tcx + 36, 12, tcz - 26)],
+        [new THREE.BoxGeometry(11, 24, 11), mat4(tcx - 36, 12, tcz + 26)],
+        [new THREE.BoxGeometry(11, 24, 11), mat4(tcx + 36, 12, tcz + 26)],
+      ];
+      const castleMesh = new THREE.Mesh(track(mergeGeos(castleParts)), castleMat);
+      castleMesh.castShadow = castleMesh.receiveShadow = true;
+      scene.add(castleMesh);
+      registerBuildingCollider(tcx, tcz, 40, 30, 25);
+
+      const ttx = -10050;
+      const ttz = -3550;
+      const tripoliGlassMat = track(
+        new THREE.MeshPhysicalMaterial({
+          color: 0x26658c,
+          roughness: 0.14,
+          metalness: 0.82,
+          clearcoat: 1.0,
+          envMapIntensity: 2.4,
+        })
+      );
+      const tripoliTower = new THREE.Mesh(
+        track(
+          mergeGeos([
+            [new THREE.CylinderGeometry(20, 24, 12, 16), mat4(ttx, 6, ttz)],
+            [new THREE.CylinderGeometry(12, 17, 134, 16), mat4(ttx, 78, ttz)],
+            [new THREE.CylinderGeometry(3.2, 12, 16, 16), mat4(ttx, 152, ttz)],
+            [new THREE.CylinderGeometry(0.45, 1.5, 26, 8), mat4(ttx, 172, ttz)],
+          ])
+        ),
+        tripoliGlassMat
+      );
+      tripoliTower.castShadow = tripoliTower.receiveShadow = true;
+      scene.add(tripoliTower);
+      registerBuildingCollider(ttx, ttz, 22, 22, 182);
+
+      // 3. Benghazi Jilyana Mediterranean Lighthouse & Waterfront Vessel (منارة جليانة - بنغازي)
+      const blx = -6920;
+      const blz = -3420;
+      const blTower = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(3.0, 5.0, 52, 14)),
+        track(new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.45 }))
+      );
+      blTower.position.set(blx, 26, blz);
+      blTower.castShadow = true;
+      scene.add(blTower);
+      const blLantern = new THREE.Mesh(
+        track(new THREE.SphereGeometry(3.2, 12, 10)),
+        track(new THREE.MeshBasicMaterial({ color: 0xffe488 }))
+      );
+      blLantern.position.set(blx, 54, blz);
+      scene.add(blLantern);
+      registerBuildingCollider(blx, blz, 5.8, 5.8, 56);
+    }
+  }
+
+  return {
+    solids,
+    fuelStations,
+    checkpoints,
+    update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => {
+      uTime.value = now;
+      uReflectionBoost.value = reflectionStrength;
+      const targetEnvBoost =
+        reflectionStrength <= 0.05
+          ? 0.0
+          : reflectionStrength > 1.05
+            ? 2.85
+            : 1.55 + reflectionStrength * 0.65;
+      if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.05) {
+        roadMat.envMapIntensity = targetEnvBoost;
+        const waterBoost =
+          reflectionStrength <= 0.05
+            ? 0.45
+            : reflectionStrength > 1.05
+              ? 3.1
+              : 1.7 + reflectionStrength * 0.7;
+        seaMat.envMapIntensity = waterBoost;
+        nileMat.envMapIntensity = waterBoost;
+      }
+      const secDist = drawDistMode === 'short' ? 1950 : drawDistMode === 'medium' ? 2700 : 3500;
+      const secMaxSq = secDist * secDist;
+      for (let si = 0; si < TOTAL_SECTORS; si++) {
+        const sc = sectorCenters[si];
+        const sdx = sc.x - camX;
+        const sdz = sc.z - camZ;
+        sectorGroups[si].visible = sdx * sdx + sdz * sdz <= secMaxSq;
+      }
+      const dgDist = drawDistMode === 'short' ? 540 : drawDistMode === 'medium' ? 780 : 1100;
+      const dgMaxSq = dgDist * dgDist;
+      for (let di = 0; di < distanceGroups.length; di++) {
+        const dg = distanceGroups[di];
+        const ddx = dg.x - camX;
+        const ddz = dg.z - camZ;
+        const vis = ddx * ddx + ddz * ddz <= dgMaxSq;
+        if (dg.obj.visible !== vis) {
+          dg.obj.visible = vis;
+          dg.obj.matrixWorldAutoUpdate = vis;
+        }
+      }
+      waterNormal.offset.x = now * 0.015;
+      waterNormal.offset.y = now * 0.01;
+      surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
+      surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
+      beaconMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(now * 2.2));
+      const policePhase = Math.sin(now * 10.5) > 0;
+      policeBeaconRedMat.emissiveIntensity = policePhase ? 6.5 : 0.35;
+      policeBeaconBlueMat.emissiveIntensity = policePhase ? 0.35 : 6.5;
+
+      // Urban Traffic Signals 16s Cycle (Green 6.5s -> Amber 1.5s -> Red 8.0s, opposite on B)
+      const tlCycle = now % 16.0;
+      tlGreenMatA.emissiveIntensity = tlCycle < 6.5 ? 3.5 : 0.08;
+      tlAmberMatA.emissiveIntensity = tlCycle >= 6.5 && tlCycle < 8.0 ? 3.5 : 0.08;
+      tlRedMatA.emissiveIntensity = tlCycle >= 8.0 ? 3.5 : 0.08;
+      tlRedMatB.emissiveIntensity = tlCycle < 8.0 ? 3.5 : 0.08;
+      tlGreenMatB.emissiveIntensity = tlCycle >= 8.0 && tlCycle < 14.5 ? 3.5 : 0.08;
+      tlAmberMatB.emissiveIntensity = tlCycle >= 14.5 ? 3.5 : 0.08;
+
+      for (const vs of vessels) {
+        const s = now * vs.speed + vs.phase;
+        vs.group.position.z = vs.baseZ + Math.sin(s) * vs.range;
+        vs.group.position.y = -0.44 + Math.sin(now * 1.8 + vs.phase) * 0.08;
+        vs.group.rotation.z = Math.sin(now * 1.4 + vs.phase) * 0.03;
+        vs.group.rotation.y = Math.cos(s) >= 0 ? 0 : Math.PI;
+      }
+
+      for (let k = LF.length - 1; k >= 0; k--) {
+        const f = LF[k];
+        const l = LP[f.i];
+        const t = (f.t += dt);
+        const ang =
+          t < 0.8
+            ? 1.5 * Math.pow(t / 0.8, 2)
+            : 1.5 - 0.14 * Math.exp(-(t - 0.8) * 7) * Math.abs(Math.sin((t - 0.8) * 16));
+        setLamp(f.i, ang, f.fx, f.fz);
+        const pI = poleSecs[l.sec];
+        const hI = headSecs[l.sec];
+        if (pI) pI.instanceMatrix.needsUpdate = true;
+        if (hI) hI.instanceMatrix.needsUpdate = true;
+        if (!f.landed && t >= 0.8) {
+          f.landed = 1;
+          emitSparks(l.x + f.fx * 7.5, 0.6, l.z + f.fz * 7.5, 24);
+        }
+        const on = t < 0.25 ? true : t < 1.2 ? Math.sin(t * 45) > 0.3 : false;
+        if (on !== f.on) {
+          f.on = on;
+          setLampLightState(f.i, on);
+        }
+        if (t > 2.5) {
+          setLamp(f.i, 1.5, f.fx, f.fz);
+          LF.splice(k, 1);
+        }
+      }
+
+      for (const s of sparks) {
+        if (s.userData.life > 0) {
+          s.userData.life -= dt * 1.5;
+          s.userData.vel.y -= 18 * dt;
+          s.position.addScaledVector(s.userData.vel, dt);
+          if (s.position.y < 0.1) {
+            s.position.y = 0.1;
+            s.userData.vel.y *= -0.3;
+          }
+          (s.material as THREE.SpriteMaterial).opacity = Math.max(0, s.userData.life);
+          if (s.userData.life <= 0) s.visible = false;
+        }
+      }
+    },
+    checkLampHit: (px, pz, sv, vx, vz, onImpact) => {
+      if (sv < 3) return { vx, vz, hit: false };
+      let hit = false;
+      const kx = Math.floor(px / 30);
+      const kz = Math.floor(pz / 30);
+      for (let a = -1; a <= 1; a++) {
+        for (let b = -1; b <= 1; b++) {
+          const cell = LG[`${kx + a},${kz + b}`];
+          if (!cell) continue;
+          for (const i of cell) {
+            const l = LP[i];
+            if (l.st) continue;
+            const dx = px - l.x;
+            const dz = pz - l.z;
+            if (dx * dx + dz * dz < 6.2) {
+              const vv = Math.hypot(vx, vz) || 1;
+              l.st = 1;
+              LF.push({ i, t: 0, fx: vx / vv, fz: vz / vv, landed: 0, on: true });
+              emitSparks(l.x, 1.3, l.z, 22);
+              vx *= 0.82;
+              vz *= 0.82;
+              onImpact(0.75);
+              hit = true;
+            }
+          }
+        }
+      }
+      return { vx, vz, hit };
+    },
+    setDayNightState: (nightBlend, goldenBlend) => {
+      const nb = THREE.MathUtils.clamp(nightBlend, 0, 1);
+      const gb = THREE.MathUtils.clamp(goldenBlend, 0, 1);
+      const nightGlow = THREE.MathUtils.clamp(nb * 1.0 + gb * 0.42, 0, 1);
+      const showLamps = nightGlow > 0.025;
+
+      poolMat.opacity = nb * 0.42 + gb * 0.14;
+      coneMat.opacity = nb * 0.12 + gb * 0.05;
+      lgPMat.opacity = nb * 0.7 + gb * 0.25;
+      if (pyramidGlowMat) pyramidGlowMat.opacity = nb * 0.44 + gb * 0.22;
+
+      coneSecs.forEach((c) => {
+        if (c) c.visible = showLamps;
+      });
+      poolSecs.forEach((p) => {
+        if (p) p.visible = showLamps;
+      });
+      lgPSecs.forEach((p) => {
+        if (p) p.visible = showLamps;
+      });
+
+      const bldgEm = 0.05 + nb * 1.6 + gb * 0.45;
+      buildingMaterials.forEach((m) => {
+        m.emissiveIntensity = bldgEm;
+      });
+      shopMat.emissiveIntensity = 0.06 + nb * 1.44 + gb * 0.5;
+    },
+    setDrawDistance: (mode) => {
+      drawDistMode = mode;
+    },
+    setTextureAnisotropy: (aniso) => {
+      const clamped = Math.max(1, Math.round(aniso));
+      for (let i = 0; i < anisoTextures.length; i++) {
+        if (anisoTextures[i].anisotropy !== clamped) {
+          anisoTextures[i].anisotropy = clamped;
+          anisoTextures[i].needsUpdate = true;
+        }
+      }
+    },
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}

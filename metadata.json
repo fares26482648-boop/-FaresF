@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Remix Remix Remix FARES RACING – CITY LIFE",
+  "description": "لعبة سباق سيارات ثلاثية الأبعاد بعالم مفتوح وجرافيك واقعي للغاية مع 10 سيارات خارقة وفيزياء قيادة احترافية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

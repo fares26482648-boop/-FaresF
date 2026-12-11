@@ -1,0 +1,237 @@
+export type CarBrand =
+  | 'Lamborghini'
+  | 'Ferrari'
+  | 'Porsche'
+  | 'BMW'
+  | 'Mercedes'
+  | 'Audi'
+  | 'Nissan'
+  | 'Toyota'
+  | 'Dodge'
+  | 'McLaren';
+
+export type EngineType = 'v12' | 'v10' | 'v8_fp' | 'v8_sc' | 'flat6' | 'i6_tt' | 'v6_tt';
+
+export type RimStyle = 'y_spoke' | 'multi_mesh' | 'five_spoke' | 'turbine' | 'deep_muscle';
+
+export type HeadlightStyle = 'ferrari_458' | 'y_led' | 'sleek_blade' | 'round_porsche' | 'bmw_angel' | 'merc_angry' | 'audi_laser' | 'gtr_slash' | 'supra_tri' | 'dodge_quad' | 'mclaren_eye';
+
+export type TaillightStyle = 'single_rings' | 'y_bar' | 'quad_rings' | 'full_bar' | 'l_blades' | 'slit_bar' | 'gtr_rings' | 'supra_curve' | 'dodge_racetrack' | 'mclaren_arc';
+
+export type WingStyle = 'gt_swan' | 'active_wedge' | 'ducktail' | 'muscle_lip' | 'none' | 'gt3_wing';
+
+export interface CarSpec {
+  id: string;
+  brand: CarBrand;
+  model: string;
+  arLabel: string;
+  year: number;
+  category: string;
+  engineLabel: string;
+  engineType: EngineType;
+  horsepower: number;
+  maxSpeedKmh: number;
+  accelRate: number; // m/s^2 base
+  handling: number; // 0.85 - 1.25
+  driftBias: number; // 0.85 - 1.25
+  braking: number; // m/s^2
+  massKg: number;
+  redlineRpm: number;
+  defaultColor: string;
+  palette: { name: string; hex: string }[];
+  caliperColor: string;
+  rimStyle: RimStyle;
+  headlightStyle: HeadlightStyle;
+  taillightStyle: TaillightStyle;
+  wingStyle: WingStyle;
+  bodyProfile: [number, number][]; // 2D side silhouette (z, y)
+  cabinProfile: [number, number][];
+  width: number;
+  cabinWidth: number;
+  wheelBaseFront: number;
+  wheelBaseRear: number;
+  wheelRadius: number;
+  sideBlades?: boolean;
+  hoodScoop?: boolean;
+  panamericanaGrille?: boolean;
+  kidneyGrille?: boolean;
+  quadExhaust?: boolean;
+  centerExhaust?: boolean;
+  tripleExhaust?: boolean;
+  racingStripe?: boolean;
+  isBedouin4x4?: boolean;
+  bedouinStyle?: 'pickup' | 'suv';
+  desertGripBonus?: number;
+}
+
+export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'extreme';
+export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
+export type ReflectionQuality = 'off' | 'low' | 'medium' | 'high';
+export type LightingQuality = 'low' | 'medium' | 'high';
+export type TextureQuality = 'low' | 'medium' | 'high';
+export type TrafficDensity = 'low' | 'medium' | 'high';
+export type DrawDistance = 'short' | 'medium' | 'far';
+export type WeatherMode = 'auto' | 'clear' | 'rain';
+export type TargetFps = 30 | 60;
+export type TimeOfDay = 'golden' | 'night' | 'day';
+export type CameraMode = 0 | 1 | 2 | 3; // 0: Chase, 1: Close Hood, 2: Cockpit Interior, 3: Cinematic
+export type SteeringUiMode = 'buttons' | 'wheel';
+
+export type AeroKit = 'stock' | 'carbon_track' | 'wide_gt';
+export type HeadlightTint = 'xenon' | 'ice_blue' | 'amber_gt';
+
+export interface CarUpgrades {
+  engineStage: 0 | 1 | 2 | 3;
+  handlingStage: 0 | 1 | 2 | 3;
+  nitroStage: 0 | 1 | 2 | 3;
+  aeroKit: AeroKit;
+  headlightTint: HeadlightTint;
+}
+
+export const DEFAULT_CAR_UPGRADES: CarUpgrades = {
+  engineStage: 0,
+  handlingStage: 0,
+  nitroStage: 0,
+  aeroKit: 'stock',
+  headlightTint: 'xenon',
+};
+
+export interface GraphicsSettings {
+  quality: QualityPreset;
+  shadowQuality: ShadowQuality;
+  reflectionQuality: ReflectionQuality;
+  lightingQuality: LightingQuality;
+  textureQuality: TextureQuality;
+  trafficDensity: TrafficDensity;
+  drawDistance: DrawDistance;
+  targetFps: TargetFps;
+  adaptiveQuality: boolean;
+  weatherMode: WeatherMode;
+  motionBlur: boolean;
+  reflections: boolean;
+  ambientOcclusion: boolean;
+  shadows: boolean;
+  steeringUi: SteeringUiMode;
+}
+
+export function getGraphicsPresetOverrides(
+  quality: QualityPreset
+): Omit<GraphicsSettings, 'steeringUi' | 'weatherMode'> {
+  switch (quality) {
+    case 'low':
+      return {
+        quality: 'low',
+        shadowQuality: 'off',
+        reflectionQuality: 'off',
+        lightingQuality: 'low',
+        textureQuality: 'low',
+        trafficDensity: 'low',
+        drawDistance: 'short',
+        targetFps: 30,
+        adaptiveQuality: true,
+        motionBlur: false,
+        reflections: false,
+        ambientOcclusion: false,
+        shadows: false,
+      };
+    case 'medium':
+      return {
+        quality: 'medium',
+        shadowQuality: 'low',
+        reflectionQuality: 'low',
+        lightingQuality: 'medium',
+        textureQuality: 'medium',
+        trafficDensity: 'medium',
+        drawDistance: 'medium',
+        targetFps: 60,
+        adaptiveQuality: true,
+        motionBlur: false,
+        reflections: true,
+        ambientOcclusion: false,
+        shadows: true,
+      };
+    case 'high':
+      return {
+        quality: 'high',
+        shadowQuality: 'medium',
+        reflectionQuality: 'medium',
+        lightingQuality: 'high',
+        textureQuality: 'high',
+        trafficDensity: 'high',
+        drawDistance: 'far',
+        targetFps: 60,
+        adaptiveQuality: true,
+        motionBlur: true,
+        reflections: true,
+        ambientOcclusion: true,
+        shadows: true,
+      };
+    case 'ultra':
+    case 'extreme':
+    default:
+      return {
+        quality,
+        shadowQuality: 'high',
+        reflectionQuality: 'high',
+        lightingQuality: 'high',
+        textureQuality: 'high',
+        trafficDensity: 'high',
+        drawDistance: 'far',
+        targetFps: 60,
+        adaptiveQuality: true,
+        motionBlur: true,
+        reflections: true,
+        ambientOcclusion: true,
+        shadows: true,
+      };
+  }
+}
+
+export type RaceStatus = 'free' | 'cd' | 'go' | 'fin';
+
+export interface HudState {
+  speedKmh: number;
+  gear: string | number;
+  rpm: number;
+  redlineRpm: number;
+  nitro: number;
+  fuel: number;
+  placeText: string;
+  timerText: string;
+  countdownText: string;
+  raceStatus: RaceStatus;
+  toastText: string;
+  cameraLabel: string;
+  muted: boolean;
+  isDrifting: boolean;
+  isNitroActive: boolean;
+  speedFxOpacity: number;
+  districtName: string;
+  bestRaceTime: number | null;
+  wantedLevel: number;
+  pursuitCount: number;
+  radarSpeedKmh: number;
+  absActive: boolean;
+  lightsOn: boolean;
+  overspeedAlert: boolean;
+  speedLimitKmh: number;
+  cruiseActive: boolean;
+  cruiseTargetKmh: number;
+  dayClockLabel: string;
+  playerX: number;
+  playerZ: number;
+  playerHeading: number;
+  rivalsPositions: { x: number; z: number }[];
+}
+
+export interface ControlInputs {
+  gas: boolean;
+  brake: boolean;
+  left: boolean;
+  right: boolean;
+  hb: boolean;
+  nitro: boolean;
+  wheelAngle: number; // -110 to 110
+  wheelDragging: boolean;
+}
+

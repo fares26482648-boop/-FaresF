@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #060e18;
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+.font-telemetry {
+  font-family: 'Chakra Petch', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-surface {
+  background: linear-gradient(145deg, rgba(8, 18, 30, 0.90), rgba(14, 30, 48, 0.84));
+  border: 1px solid rgba(98, 214, 255, 0.28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.hud-surface-subtle {
+  background: rgba(8, 18, 30, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
