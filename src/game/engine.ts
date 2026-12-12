@@ -449,7 +449,7 @@ export class FaresRacingEngine {
   private lastRenderMs = performance.now();
   private elapsedSec = 0;
   private fpsEma = 60;
-  private peakFps = 60;
+  private qualityDrops = 0;
   private adaptiveLevel: 0 | 1 | 2 = 0;
   private adaptiveCheckTimer = 0;
   private adaptiveGoodTimer = 0;
@@ -1157,7 +1157,7 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.65 : 2.0;
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.45 : 1.55;
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
     if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.12);
     else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 0.95);
@@ -1174,7 +1174,7 @@ export class FaresRacingEngine {
     this.city?.setDrawDistance(effDraw);
 
     if (this.rimLight) {
-      this.rimLight.visible = this.settings.lightingQuality !== 'low' && this.adaptiveLevel < 2;
+      this.rimLight.visible = this.settings.lightingQuality !== 'low';
     }
     if (this.bloomPass) {
       const bloomAllowed =
@@ -1221,7 +1221,7 @@ export class FaresRacingEngine {
       this.sunLight.shadow.radius = this.adaptiveLevel >= 1 ? 1.0 : 1.3;
     }
     if (this.playerCar) {
-      const allowSpots = this.settings.lightingQuality !== 'low' && this.adaptiveLevel < 2;
+      const allowSpots = this.settings.lightingQuality !== 'low';
       this.playerCar.headSpots.forEach((s) => {
         s.visible = allowSpots;
       });
@@ -1233,7 +1233,7 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow = this.settings.quality === 'extreme' && glMaxTex >= 4096 ? 4096 : glMaxTex >= 2048 ? 2048 : 1024;
+      const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
       const shadowRes = this.isSoftwareGl
         ? 1024
         : shQ === 'high'
@@ -2129,9 +2129,8 @@ export class FaresRacingEngine {
     this.fpsEma += (instFps - this.fpsEma) * 0.08;
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
       this.adaptiveCheckTimer += dt;
-      // A 60Hz screen can never reach 120, so don't lower quality chasing it
-      this.peakFps = Math.max(this.peakFps, this.fpsEma);
-      const targetFps = Math.min(this.settings.targetFps, this.peakFps);
+      // Only lower quality to protect a smooth 60; never just to chase 120
+      const targetFps = Math.min(this.settings.targetFps, 60);
       if (this.fpsEma > targetFps * 0.93) {
         this.adaptiveGoodTimer += dt;
       } else {
@@ -2141,9 +2140,10 @@ export class FaresRacingEngine {
         this.adaptiveCheckTimer = 0;
         if (this.fpsEma < targetFps * 0.78 && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
+          this.qualityDrops++;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= 4.2 && this.adaptiveLevel > 0) {
+        } else if (this.adaptiveGoodTimer >= 8 && this.adaptiveLevel > 0 && this.qualityDrops < 3) {
           this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;

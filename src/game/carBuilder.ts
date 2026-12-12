@@ -1341,17 +1341,17 @@ export function buildDetailedCar(
         const pm = trackMat(
           new THREE.MeshPhysicalMaterial({
             color: paintColor,
-            metalness: opts.policeLivery ? 0.62 : opts.taxiLivery ? 0.54 : 0.82,
-            roughness: 0.028,
+            metalness: opts.policeLivery ? 0.5 : opts.taxiLivery ? 0.4 : 0.62,
+            roughness: 0.26,
             clearcoat: 1.0,
             clearcoatRoughness: 0.004,
             clearcoatNormalMap: assets.paintFlakeNormal,
             clearcoatNormalScale: new THREE.Vector2(0.072, 0.072),
-            sheen: 0.36,
+            sheen: 0.12,
             sheenRoughness: 0.24,
             sheenColor: sheenCol,
-            ior: 1.78,
-            envMapIntensity: 3.75,
+            ior: 1.5,
+            envMapIntensity: 2.1,
           })
         );
         pm.customProgramCacheKey = () => 'car_paint_studio_v2';
@@ -3534,8 +3534,8 @@ export function buildDetailedCar(
       paintMat.roughness = 0.14 - w * 0.065;
       paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 : 0;
     } else {
-      paintMat.roughness = 0.028 - w * 0.012;
-      paintMat.envMapIntensity = currentEnvEnabled ? 3.75 + w * 0.72 : 0;
+      paintMat.roughness = 0.26 - w * 0.12;
+      paintMat.envMapIntensity = currentEnvEnabled ? 2.1 + w * 0.6 : 0;
     }
     if (glassMat !== sm.glassOpaqueMat) {
       glassMat.envMapIntensity = currentEnvEnabled ? 3.35 + w * 0.65 : 0;
