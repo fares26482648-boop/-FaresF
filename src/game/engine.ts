@@ -187,7 +187,7 @@ const CinematicPostShader = {
       col = col / (1.0 + col * 0.085);
 
       // Optical sun lens glare + screen-space volumetric god rays on Ultra/High
-      if (uSunVisible > 0.005) {
+      if (false) {
         vec2 sunDiff = (vUv - uSunScreenPos) * vec2(1.55, 1.0);
         float sunDist = length(sunDiff);
         float sunCore = exp(-sunDist * 4.6) * 0.17 * uSunVisible;

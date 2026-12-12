@@ -320,7 +320,7 @@ const SKY_DOME_FRAG = `
     float sunDot = max(dot(dir, uSunDir), 0.0);
 
     // Horizon atmospheric warmth & solar scatter band
-    float horizonGlow = pow(1.0 - h, 5.2) * (0.35 + 0.65 * pow(sunDot, 1.6));
+    float horizonGlow = pow(1.0 - h, 5.2) * 0.35;
     sky += uSunGlow * horizonGlow * mix(0.44, 0.14, uMoonMode);
 
     // Subtle azimuthal crepuscular rays near sun
@@ -328,7 +328,7 @@ const SKY_DOME_FRAG = `
       float rayAngle = atan(dir.y - uSunDir.y, dir.z - uSunDir.z);
       float rays = 0.5 + 0.5 * sin(rayAngle * 14.0 + uTime * 0.06);
       rays *= 0.5 + 0.5 * cos(rayAngle * 23.0 - uTime * 0.04);
-      sky += uSunGlow * pow(sunDot, 5.0) * rays * 0.16 * (1.0 - uMoonMode) * smoothstep(-0.04, 0.18, y);
+      sky += uSunGlow * pow(sunDot, 5.0) * rays * 0.0 * (1.0 - uMoonMode) * smoothstep(-0.04, 0.18, y);
     }
 
     // Night Sky: Procedural Milky Way ribbon & multi-scale twinkling stars
@@ -348,12 +348,11 @@ const SKY_DOME_FRAG = `
     float moonDisc = smoothstep(0.99915, 0.99965, sunDot);
     float moonHalo = pow(sunDot, 22.0) * 0.34 + pow(sunDot, 160.0) * 0.55;
     float crater = 0.86 + 0.14 * noise2(dir.zy * 280.0);
-    vec3 moonSky = sky + uSunGlow * moonHalo;
-    moonSky = mix(moonSky, uSunCore * crater * 1.35, moonDisc);
+    vec3 moonSky = sky;
 
     float sunDisc = smoothstep(0.99925, 0.99972, sunDot);
     float corona = pow(sunDot, 12.0) * 0.32 + pow(sunDot, 72.0) * 0.65;
-    vec3 sunSky = sky + uSunGlow * corona + uSunCore * sunDisc * 2.6;
+    vec3 sunSky = sky;
 
     sky = mix(sunSky, moonSky, uMoonMode);
 
@@ -372,7 +371,7 @@ const SKY_DOME_FRAG = `
 
       float lightMix = clamp(0.30 + 0.70 * pow(sunDot, 1.35) + (streaks - 0.5) * 0.38, 0.0, 1.0);
       vec3 cirrusCol = mix(uCirrusShade, uCirrusLit, lightMix);
-      cirrusCol += uSunGlow * pow(sunDot, 5.5) * 0.46;
+      
 
       sky = mix(sky, cirrusCol, clamp(cirrusDensity, 0.0, 0.88));
     }
