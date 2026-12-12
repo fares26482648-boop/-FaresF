@@ -807,13 +807,18 @@ export class FaresRacingEngine {
     if (this.destroyed || isAborted?.()) return;
 
     const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[1];
-    this.city = buildCityWorld(this.scene, softGlow, initAniso, () =>
-      buildDetailedCar(findCar('dodge_hellcat'), this.carAssets, {
-        policeLivery: true,
-        detailedInterior: false,
-        withLights: false,
-        lightweightPaint: true,
-      })
+    this.city = buildCityWorld(
+      this.scene,
+      softGlow,
+      initAniso,
+      () =>
+        buildDetailedCar(findCar('dodge_hellcat'), this.carAssets, {
+          policeLivery: true,
+          detailedInterior: false,
+          withLights: false,
+          lightweightPaint: true,
+        }),
+      this.settings.quality === 'low'
     );
     this.city.setDrawDistance(this.settings.drawDistance);
     const uniqueColliders = new Set<BuildingCollider>();
