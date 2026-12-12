@@ -1928,6 +1928,29 @@ export function buildDetailedCar(
     }
   }
 
+  // Windscreen wipers resting at the base of the glass + roof shark-fin antenna
+  {
+    const [gz0, gy0] = [spec.cabinProfile[0][0] * LONG_STRETCH, Math.min(spec.cabinProfile[0][1], p.hoodEndY) - 0.032];
+    const roofLift = p.isBedouin ? 1.02 : p.isMidEngine || p.isPorsche ? 1.0 : 1.035;
+    const [gz1, gy1] = [spec.cabinProfile[1][0] * LONG_STRETCH, spec.cabinProfile[1][1] * roofLift];
+    const t = 0.09;
+    for (const wx of [-0.34, 0.14]) {
+      queueStatic(
+        new THREE.BoxGeometry(0.42, 0.012, 0.022),
+        darkTrimMat,
+        wx * p.cabinHalfW * 1.4,
+        gy0 + (gy1 - gy0) * t + 0.022,
+        gz0 + (gz1 - gz0) * t,
+        0,
+        0,
+        0.07
+      );
+    }
+    const finZ = spec.cabinProfile[2][0] * LONG_STRETCH - 0.08;
+    const finY = spec.cabinProfile[2][1] * roofLift + 0.06;
+    queueStatic(new THREE.ConeGeometry(0.05, 0.11, 8), darkTrimMat, 0, finY, finZ, 0.55, 0, 0, true, 0.45, 1.0, 1.9);
+  }
+
   // 4. Front Aero Splitter, Honeycomb Grille + Inner Intercooler Radiator Core, Tow Hook & Nose Crest
   const frontW = getBodyWidthAtZ(p.zFront + 0.12, p);
   const grilleY = p.noseBotY + (p.noseTopY - p.noseBotY) * 0.36;

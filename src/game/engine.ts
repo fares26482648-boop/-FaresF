@@ -1233,7 +1233,7 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
+      const highShadow = this.settings.quality === 'extreme' && glMaxTex >= 4096 ? 4096 : glMaxTex >= 2048 ? 2048 : 1024;
       const shadowRes = this.isSoftwareGl
         ? 1024
         : shQ === 'high'
