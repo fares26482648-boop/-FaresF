@@ -493,6 +493,14 @@ export function buildCityWorld(
              diffuseColor.rgb = mix(${shallowHex}, diffuseColor.rgb, 0.45 + waveTone * 0.28);`
           )
           .replace(
+            '#include <normal_fragment_maps>',
+            `vec3 rip1 = texture2D(normalMap, vWorldW.xz / 27.0 + uTime * vec2(0.031, 0.019)).xyz * 2.0 - 1.0;
+             vec3 rip2 = texture2D(normalMap, vWorldW.zx / 83.0 - uTime * vec2(0.012, 0.021)).xyz * 2.0 - 1.0;
+             float ripFade = 1.0 / (1.0 + length(vViewPosition) * 0.004);
+             vec2 rip = (rip1.xy + rip2.xy) * 0.38 * ripFade;
+             normal = normalize((viewMatrix * vec4(rip.x, 1.0, rip.y, 0.0)).xyz);`
+          )
+          .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float glint = sin(vWorldW.x * 0.38 + uTime * 2.5) * cos(vWorldW.z * 0.42 - uTime * 2.1);
@@ -1950,17 +1958,30 @@ export function buildCityWorld(
 
     const addBridgeAt = (bx: number, bz: number, spanW: number, deckHalfW = 16.5, rotY = 0, tallPylon = false) => {
       const hw = spanW * 0.5;
-      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), mat4(bx, 0.52, bz - deckHalfW, 0, rotY)]);
-      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), mat4(bx, 0.52, bz + deckHalfW, 0, rotY)]);
-      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), mat4(bx - hw * 0.42, -1.4, bz, 0, rotY)]);
-      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), mat4(bx + hw * 0.42, -1.4, bz, 0, rotY)]);
-      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), mat4(bx, 1.85, bz - deckHalfW, 0, rotY)]);
-      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), mat4(bx, 1.85, bz + deckHalfW, 0, rotY)]);
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const part = (dx: number, y: number, dz: number, rz = 0) =>
+        mat4(bx + dx * cosR + dz * sinR, y, bz - dx * sinR + dz * cosR, 0, rotY, rz);
+      for (const dz of [-deckHalfW, deckHalfW]) {
+        for (let dx = -hw + 2; dx <= hw - 2; dx += 4) {
+          bridgeSteelGeos.push([new THREE.BoxGeometry(0.18, 0.75, 0.18), part(dx, 1.4, dz)]);
+        }
+        for (let dx = -hw + 8; dx <= hw - 8; dx += 24) {
+          bridgeSteelGeos.push([new THREE.CylinderGeometry(0.1, 0.16, 7, 6), part(dx, 4.5, dz)]);
+          bridgeCableGeos.push([new THREE.BoxGeometry(0.9, 0.3, 0.45), part(dx, 8.1, dz)]);
+        }
+      }
+      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), part(0, 0.52, -deckHalfW)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), part(0, 0.52, deckHalfW)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), part(-hw * 0.42, -1.4, 0)]);
+      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), part(hw * 0.42, -1.4, 0)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), part(0, 1.85, -deckHalfW)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), part(0, 1.85, deckHalfW)]);
       if (tallPylon) {
         for (const ox of [-hw * 0.32, hw * 0.32]) {
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), mat4(bx + ox, 17, bz - deckHalfW - 0.9, 0, rotY)]);
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), mat4(bx + ox, 17, bz + deckHalfW + 0.9, 0, rotY)]);
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.2, 2.2, deckHalfW * 2 + 3.8), mat4(bx + ox, 32, bz, 0, rotY)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), part(ox, 17, -deckHalfW - 0.9)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), part(ox, 17, deckHalfW + 0.9)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.2, 2.2, deckHalfW * 2 + 3.8), part(ox, 32, 0)]);
           // Diagonal steel suspension cables radiating from pylon top
           for (const sideZ of [-deckHalfW - 0.7, deckHalfW + 0.7]) {
             for (const cOff of [-18, -11, 11, 18]) {
@@ -1968,7 +1989,7 @@ export function buildCityWorld(
               const cabAng = Math.atan2(cOff, 29);
               bridgeCableGeos.push([
                 new THREE.CylinderGeometry(0.09, 0.09, cabLen, 5),
-                mat4(bx + ox + cOff * 0.5, 16.5, bz + sideZ, 0, rotY, -cabAng),
+                part(ox + cOff * 0.5, 16.5, sideZ, -cabAng),
               ]);
             }
           }
@@ -2259,6 +2280,20 @@ export function buildCityWorld(
         sectorBuildings[secIdx][v].push([bGeo(w, h, d), mat4(bx, 0.22 + h / 2, bz)]);
         sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w + 0.7, 0.85, d + 0.7)), mat4(bx, 0.22 + h + 0.42, bz)]);
         sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.42, 2.5, d * 0.42)), mat4(bx, 0.22 + h + 1.65, bz)]);
+        const top = 0.22 + h + 0.85;
+        const side = Math.floor(Math.abs(bx + bz)) % 2 === 0 ? 1 : -1;
+        sectorTrim[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(1.1, 1.1, 1.9, 10)),
+          mat4(bx + side * w * 0.32, top + 0.95, bz - d * 0.3),
+        ]);
+        sectorTrim[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(0.85, 0.12, 0.3, 12)),
+          mat4(bx - side * w * 0.3, top + 0.9, bz + d * 0.3, 0.75),
+        ]);
+        sectorTrim[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 5)),
+          mat4(bx - side * w * 0.3, top + 0.4, bz + d * 0.3),
+        ]);
         if (h > 32) {
           // Vertical architectural facade pilaster fins
           sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(0.55, h, 0.55)), mat4(bx + w * 0.5, 0.22 + h * 0.5, bz + d * 0.5)]);

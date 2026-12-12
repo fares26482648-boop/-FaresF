@@ -1362,7 +1362,10 @@ export function createWaterNormalMap(anisotropy: number): THREE.DataTexture {
             Math.sin(u * 3 + v * 2) * 0.25 +
             Math.cos(u * 5 - v * 4) * 0.2 +
             Math.sin(u * 9 + v * 7) * 0.12 +
-            Math.cos(u * 13 - v * 11) * 0.08;
+            Math.cos(u * 13 - v * 11) * 0.08 +
+            Math.sin(u * 17 + v * 3 + Math.sin(v * 2)) * 0.06 +
+            Math.cos(u * 4 - v * 19 + Math.sin(u * 3)) * 0.06 +
+            Math.sin(u * 23 + v * 29) * 0.035;
           const gray = Math.max(0, Math.min(255, Math.round((hVal * 0.5 + 0.5) * 255)));
           const idx = (y * w + x) * 4;
           d[idx] = gray;
@@ -1984,6 +1987,24 @@ export function createBuildingMaterial(
               g.fillRect(x, y + hh * 0.42, ww, 5);
               g.fillStyle = 'rgba(255,255,255,0.34)';
               g.fillRect(x - 7, y + hh + 4, ww + 14, 7);
+
+              if (!isGlassTower && !balcony[idx]) {
+                const streak = g.createLinearGradient(0, y + hh + 11, 0, y + hh + 52);
+                streak.addColorStop(0, 'rgba(60,44,30,0.28)');
+                streak.addColorStop(1, 'rgba(60,44,30,0)');
+                g.fillStyle = streak;
+                g.fillRect(x + 6, y + hh + 11, ww * 0.3, 41);
+                if (blindDrop[idx] > 0.34) {
+                  const ax = x + ww - 62;
+                  const ay = y + hh + 12;
+                  g.fillStyle = 'rgba(0,0,0,0.3)';
+                  g.fillRect(ax + 5, ay + 7, 62, 34);
+                  g.fillStyle = '#d9dcda';
+                  g.fillRect(ax, ay, 62, 34);
+                  g.fillStyle = '#6b7276';
+                  for (let k = 5; k < 30; k += 6) g.fillRect(ax + 6, ay + k, 36, 3);
+                }
+              }
 
               if (!isGlassTower && balcony[idx]) {
                 g.fillStyle = '#2d3540';
