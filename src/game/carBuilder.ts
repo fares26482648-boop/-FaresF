@@ -2826,7 +2826,7 @@ export function buildDetailedCar(
   const wheelZ = cz1 - 0.11;
   const dashCowlZ = THREE.MathUtils.lerp(cz0, cz1, 0.52);
 
-  cockpitAnchor.position.set(driverX * 0.96, eyeY, eyeZ);
+  cockpitAnchor.position.set(driverX * 0.96, eyeY + 0.05, eyeZ);
   bodyTiltGroup.add(cockpitAnchor);
 
   if (opts.detailedInterior) {

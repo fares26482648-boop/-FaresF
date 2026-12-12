@@ -224,6 +224,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               options={[
                 { id: 30, label: '30 FPS' },
                 { id: 60, label: '60 FPS' },
+                { id: 120, label: '120 FPS' },
               ]}
               onSelect={(targetFps) => onChange({ ...settings, targetFps })}
             />

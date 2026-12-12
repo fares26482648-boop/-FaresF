@@ -449,6 +449,7 @@ export class FaresRacingEngine {
   private lastRenderMs = performance.now();
   private elapsedSec = 0;
   private fpsEma = 60;
+  private peakFps = 60;
   private adaptiveLevel: 0 | 1 | 2 = 0;
   private adaptiveCheckTimer = 0;
   private adaptiveGoodTimer = 0;
@@ -1156,8 +1157,8 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.45 : 1.55;
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.65 : 2.0;
+    if (this.settings.targetFps !== 60) maxPr = Math.min(maxPr, 1.15);
     if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.12);
     else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 0.95);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
@@ -2128,7 +2129,9 @@ export class FaresRacingEngine {
     this.fpsEma += (instFps - this.fpsEma) * 0.08;
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
       this.adaptiveCheckTimer += dt;
-      const targetFps = this.settings.targetFps;
+      // A 60Hz screen can never reach 120, so don't lower quality chasing it
+      this.peakFps = Math.max(this.peakFps, this.fpsEma);
+      const targetFps = Math.min(this.settings.targetFps, this.peakFps);
       if (this.fpsEma > targetFps * 0.93) {
         this.adaptiveGoodTimer += dt;
       } else {
@@ -3494,9 +3497,11 @@ export class FaresRacingEngine {
       lookY = this.visualRideY + 0.88;
       lookZ = pz - ch * 5.8 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
-      targetCamX = px + sh * 0.82;
-      targetCamY = this.visualRideY + 1.35 + this.heave * 0.45;
-      targetCamZ = pz + ch * 0.82;
+      const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
+      const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
+      targetCamX = px - sh * camFwd;
+      targetCamY = this.visualRideY + (glassY + 0.38) * CAR_SCALE + this.heave * 0.45;
+      targetCamZ = pz - ch * camFwd;
       lookX = px - sh * 16;
       lookY = this.visualRideY + 0.92;
       lookZ = pz - ch * 16;
@@ -3508,9 +3513,9 @@ export class FaresRacingEngine {
       // Frame steering wheel, turbine AC vents, center console shifter & gloved hands alongside windshield road view
       const rxh = ch;
       const rzh = -sh;
-      lookX = targetCamX - sh * 14 + rxh * 0.92;
-      lookY = targetCamY - 1.32;
-      lookZ = targetCamZ - ch * 14 + rzh * 0.92;
+      lookX = targetCamX - sh * 14 + rxh * 0.35;
+      lookY = targetCamY - 0.7;
+      lookZ = targetCamZ - ch * 14 + rzh * 0.35;
     } else {
       targetCamX = px + 8.5;
       targetCamY = this.visualRideY + 4.4;
@@ -3520,7 +3525,7 @@ export class FaresRacingEngine {
       lookZ = pz - 4;
     }
 
-    if (this.snapCam || this.camMode === 2) {
+    if (this.snapCam || this.camMode === 1 || this.camMode === 2) {
       this.cam.position.set(targetCamX, targetCamY, targetCamZ);
       this._v3CamLook.set(lookX, lookY, lookZ);
       this.snapCam = false;
