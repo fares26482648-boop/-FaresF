@@ -551,7 +551,16 @@ export default function App() {
     const tabletLikeDevice =
       ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
       Math.min(window.screen.width, window.screen.height) >= 600;
-    const startupSettings: GraphicsSettings = tabletLikeDevice
+    let lastStartFailed = false;
+    try {
+      lastStartFailed = localStorage.getItem('fares_boot_pending') === '1';
+      localStorage.setItem('fares_boot_pending', '1');
+    } catch {
+      // storage unavailable
+    }
+    let bootTimer = 0;
+
+    const startupSettings: GraphicsSettings = tabletLikeDevice && lastStartFailed
       ? {
           ...initialPrefs.current.settings,
           quality: 'low',
@@ -617,6 +626,14 @@ export default function App() {
         engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
         engine.attachMinimap(minimapRef.current);
         setReady(true);
+        // Still running after 20 seconds: this graphics level is safe on this device
+        bootTimer = window.setTimeout(() => {
+          try {
+            localStorage.removeItem('fares_boot_pending');
+          } catch {
+            // ignore
+          }
+        }, 20000);
       })
       .catch((err) => {
         if (aborted) return;
@@ -629,6 +646,7 @@ export default function App() {
 
     return () => {
       aborted = true;
+      window.clearTimeout(bootTimer);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

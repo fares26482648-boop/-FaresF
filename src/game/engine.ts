@@ -690,7 +690,7 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: false,
+        antialias: this.isMobileViewport() && this.settings.quality !== 'low',
         powerPreference: 'high-performance',
       });
     } catch {
@@ -810,7 +810,7 @@ export class FaresRacingEngine {
     if (this.destroyed || isAborted?.()) return;
 
     const maxGpuTex = this.renderer.capabilities.maxTextureSize || 2048;
-    setMaxTextureSize(this.isMobileViewport() ? Math.min(maxGpuTex, 1024) : Math.min(maxGpuTex, 2048));
+    setMaxTextureSize(this.isMobileViewport() && this.settings.textureQuality !== 'high' ? Math.min(maxGpuTex, 1024) : Math.min(maxGpuTex, 2048));
     const texScale =
       this.isSoftwareGl || this.settings.textureQuality === 'low'
         ? 0.5
@@ -1571,11 +1571,11 @@ export class FaresRacingEngine {
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     // Preserve mobile/tablet frame pacing and prevent huge Retina tablet FBO allocation
     if (mobileViewport) {
-      maxPr = Math.min(maxPr, Math.max(viewWidth, viewHeight) >= 900 ? 1.0 : 1.1);
+      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.15 : 1.35);
     }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.2);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.85 : 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.15 : 1.2);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
 
     // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
