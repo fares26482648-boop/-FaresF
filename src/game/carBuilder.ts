@@ -1425,13 +1425,13 @@ export function buildDetailedCar(
           new THREE.MeshPhysicalMaterial({
             color: paintColor,
             metalness: opts.policeLivery ? 0.52 : opts.taxiLivery ? 0.42 : 0.68,
-            roughness: 0.20,
+            roughness: 0.18,
             clearcoat: 1.0,
             clearcoatRoughness: 0.003,
             clearcoatNormalMap: assets.paintFlakeNormal,
             clearcoatNormalScale: new THREE.Vector2(0.065, 0.065),
-            sheen: 0.22,
-            sheenRoughness: 0.18,
+            sheen: 0.25,
+            sheenRoughness: 0.16,
             sheenColor: sheenCol,
             ior: 1.56,
             envMapIntensity: 2.48,
@@ -3654,7 +3654,7 @@ export function buildDetailedCar(
       paintMat.roughness = 0.14 - w * 0.065 + d * 0.32;
       paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 - d * 1.15 : 0;
     } else {
-      paintMat.roughness = 0.20 - w * 0.10 + d * 0.36;
+      paintMat.roughness = 0.18 - w * 0.09 + d * 0.36;
       paintMat.envMapIntensity = currentEnvEnabled ? 2.48 + w * 0.55 - d * 1.2 : 0;
     }
     if (glassMat !== sm.glassOpaqueMat) {
