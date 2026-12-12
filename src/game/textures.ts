@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { TimeOfDay } from './types';
 
+let _textureDetailScale = 1.0;
+
+export function setTextureDetailScale(scale: number) {
+  _textureDetailScale = Math.max(0.35, Math.min(1.0, scale));
+}
+
 export function makeCanvasTex(
   w: number,
   h: number,
@@ -14,14 +20,20 @@ export function makeCanvasTex(
     willReadFrequently?: boolean;
   } = {}
 ): THREE.CanvasTexture {
+  const scale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
+  const cw = Math.max(32, Math.round(w * scale));
+  const ch = Math.max(32, Math.round(h * scale));
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = cw;
+  c.height = ch;
   const ctx = c.getContext(
     '2d',
     opts.willReadFrequently === false ? undefined : { willReadFrequently: true }
   )!;
+  ctx.save();
+  ctx.scale(cw / w, ch / h);
   draw(ctx, w, h);
+  ctx.restore();
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -39,29 +51,32 @@ export function addMicroNoise(
   alpha: number,
   size = 2
 ) {
-  const img = ctx.getImageData(0, 0, w, h);
+  const cw = ctx.canvas.width;
+  const ch = ctx.canvas.height;
+  const effCount = Math.max(1, Math.round(count * ((cw * ch) / Math.max(1, w * h))));
+  const img = ctx.getImageData(0, 0, cw, ch);
   const d = img.data;
   const invA = 1 - alpha;
   // Deterministic fast LCG PRNG avoids per-iteration Math.random & CSS string allocation
-  let seed = (w * 73856093) ^ (h * 19349663) ^ count;
-  for (let i = 0; i < count; i++) {
+  let seed = (cw * 73856093) ^ (ch * 19349663) ^ effCount;
+  for (let i = 0; i < effCount; i++) {
     seed = (seed * 1664525 + 1013904223) | 0;
-    const x = ((seed >>> 16) & 0x7fff) % w;
+    const x = ((seed >>> 16) & 0x7fff) % cw;
     seed = (seed * 1664525 + 1013904223) | 0;
-    const y = ((seed >>> 16) & 0x7fff) % h;
+    const y = ((seed >>> 16) & 0x7fff) % ch;
     seed = (seed * 1664525 + 1013904223) | 0;
     const v = (seed >>> 24) & 0xff;
     const va = v * alpha;
     if (size <= 1) {
-      const idx = (y * w + x) * 4;
+      const idx = (y * cw + x) * 4;
       d[idx] = d[idx] * invA + va;
       d[idx + 1] = d[idx + 1] * invA + va;
       d[idx + 2] = d[idx + 2] * invA + va;
     } else {
-      const maxDy = Math.min(size, h - y);
-      const maxDx = Math.min(size, w - x);
+      const maxDy = Math.min(size, ch - y);
+      const maxDx = Math.min(size, cw - x);
       for (let dy = 0; dy < maxDy; dy++) {
-        let idx = ((y + dy) * w + x) * 4;
+        let idx = ((y + dy) * cw + x) * 4;
         for (let dx = 0; dx < maxDx; dx++) {
           d[idx] = d[idx] * invA + va;
           d[idx + 1] = d[idx + 1] * invA + va;
@@ -84,22 +99,28 @@ export function makeNormalMapFromHeight(
   strength = 2.0,
   opts: { repeatX?: number; repeatY?: number; anisotropy?: number } = {}
 ): THREE.DataTexture {
+  const texScale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
+  const cw = Math.max(32, Math.round(w * texScale));
+  const ch = Math.max(32, Math.round(h * texScale));
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = cw;
+  c.height = ch;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.save();
+  ctx.scale(cw / w, ch / h);
   drawHeight(ctx, w, h);
-  const src = ctx.getImageData(0, 0, w, h).data;
-  const out = new Uint8Array(w * h * 4);
+  ctx.restore();
+  const src = ctx.getImageData(0, 0, cw, ch).data;
+  const out = new Uint8Array(cw * ch * 4);
   const scale = strength / 255;
 
-  for (let y = 0; y < h; y++) {
-    const yUp = (y === 0 ? h - 1 : y - 1) * w;
-    const yMid = y * w;
-    const yDn = (y === h - 1 ? 0 : y + 1) * w;
-    for (let x = 0; x < w; x++) {
-      const xL = x === 0 ? w - 1 : x - 1;
-      const xR = x === w - 1 ? 0 : x + 1;
+  for (let y = 0; y < ch; y++) {
+    const yUp = (y === 0 ? ch - 1 : y - 1) * cw;
+    const yMid = y * cw;
+    const yDn = (y === ch - 1 ? 0 : y + 1) * cw;
+    for (let x = 0; x < cw; x++) {
+      const xL = x === 0 ? cw - 1 : x - 1;
+      const xR = x === cw - 1 ? 0 : x + 1;
       const hL = src[(yMid + xL) * 4];
       const hR = src[(yMid + xR) * 4];
       const hD = src[(yDn + x) * 4];
@@ -115,7 +136,7 @@ export function makeNormalMapFromHeight(
     }
   }
 
-  const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(out, cw, ch, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.NoColorSpace;
@@ -518,12 +539,14 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
       g.fillRect(0, 0, w, h);
 
       // Directional wind-sculpted Saharan sand ripples (dual-frequency organic ridges)
-      const img = g.getImageData(0, 0, w, h);
+      const cw = g.canvas.width;
+      const ch = g.canvas.height;
+      const img = g.getImageData(0, 0, cw, ch);
       const d = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const u = (x / w) * Math.PI * 2;
-          const v = (y / h) * Math.PI * 2;
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const u = (x / cw) * Math.PI * 2;
+          const v = (y / ch) * Math.PI * 2;
           const warp = Math.sin(u * 2 + v * 3) * 0.45 + Math.cos(u * 5 - v * 2) * 0.22;
           const ripple1 = Math.sin(v * 22 + u * 4 + warp * 2.4);
           const ripple2 = Math.sin(v * 46 - u * 6 + warp * 1.5) * 0.42;
@@ -533,7 +556,7 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
           const asym = Math.pow(ripple1 * 0.5 + 0.5, 1.35) * 2 - 1;
           const val = 128 + asym * 36 + ripple2 * 18 + gNorm * 28;
           const c = Math.max(0, Math.min(255, val | 0));
-          const idx = (y * w + x) * 4;
+          const idx = (y * cw + x) * 4;
           d[idx] = c;
           d[idx + 1] = c;
           d[idx + 2] = c;
@@ -1209,9 +1232,13 @@ export function createCheckpointSignTexture(
   anisotropy: number
 ): THREE.CanvasTexture {
   return makeCanvasTex(
-    1280,
-    320,
-    (g, w, h) => {
+    640,
+    160,
+    (g, cw, ch) => {
+      g.save();
+      g.scale(0.5, 0.5);
+      const w = 1280;
+      const h = 320;
       const bg = g.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, '#04122b');
       bg.addColorStop(0.5, '#0c2f6b');
@@ -1308,9 +1335,10 @@ export function createCheckpointSignTexture(
       g.font = 'bold 36px monospace';
       g.fillText(subEn, w / 2, 218);
       g.shadowBlur = 0;
+      g.restore();
 
       // Subtle weathered metal surface grain
-      addMicroNoise(g, w, h, 3500, 0.08, 1);
+      addMicroNoise(g, cw, ch, 1800, 0.08, 1);
     },
     { srgb: true, anisotropy, clamp: true }
   );
@@ -1641,13 +1669,15 @@ export function createWaterNormalMap(anisotropy: number): THREE.DataTexture {
   return makeNormalMapFromHeight(
     256,
     256,
-    (g, w, h) => {
-      const img = g.createImageData(w, h);
+    (g) => {
+      const cw = g.canvas.width;
+      const ch = g.canvas.height;
+      const img = g.createImageData(cw, ch);
       const d = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const u = (x / w) * Math.PI * 2;
-          const v = (y / h) * Math.PI * 2;
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const u = (x / cw) * Math.PI * 2;
+          const v = (y / ch) * Math.PI * 2;
           const hVal =
             Math.sin(u * 3 + v * 2) * 0.25 +
             Math.cos(u * 5 - v * 4) * 0.2 +
@@ -1657,7 +1687,7 @@ export function createWaterNormalMap(anisotropy: number): THREE.DataTexture {
             Math.cos(u * 4 - v * 19 + Math.sin(u * 3)) * 0.06 +
             Math.sin(u * 23 + v * 29) * 0.035;
           const gray = Math.max(0, Math.min(255, Math.round((hVal * 0.5 + 0.5) * 255)));
-          const idx = (y * w + x) * 4;
+          const idx = (y * cw + x) * 4;
           d[idx] = gray;
           d[idx + 1] = gray;
           d[idx + 2] = gray;
@@ -2244,59 +2274,100 @@ export function createBuildingMaterial(
   const cols = 4;
   const rows = 6;
   const total = cols * rows;
-  const lit = Array.from({ length: total }, () => Math.random() < 0.52);
-  const coolOffice = Array.from({ length: total }, () => Math.random() < 0.44);
-  const balcony = Array.from({ length: total }, () => Math.random() < 0.38);
-  const blindDrop = Array.from({ length: total }, () => 0.14 + Math.random() * 0.46);
+  const lit = Array.from({ length: total }, () => Math.random() < 0.5);
+  const coolOffice = Array.from({ length: total }, () => Math.random() < 0.46);
+  const acUnit = Array.from({ length: total }, () => Math.random() < 0.28);
+  const blindDrop = Array.from({ length: total }, () => 0.12 + Math.random() * 0.44);
+  const paneTone = Array.from({ length: total }, () => Math.random());
   const isGlassTower = style === 1;
+  const isHeritage = style === 2;
 
   const mk = (mode: 0 | 1 | 2) =>
     makeCanvasTex(
       1024,
       1280,
       (g, actualW, actualH) => {
-        g.fillStyle = mode === 0 ? baseHex : mode === 1 ? '#000000' : 'rgb(218,225,0)';
+        g.fillStyle = mode === 0 ? baseHex : mode === 1 ? '#000000' : 'rgb(216,226,0)';
         g.fillRect(0, 0, actualW, actualH);
         if (mode === 0) {
-          addMicroNoise(g, actualW, actualH, 24000, 0.048, 1);
-          addMicroNoise(g, actualW, actualH, 6000, 0.028, 2);
+          addMicroNoise(g, actualW, actualH, 22000, 0.044, 1);
+          addMicroNoise(g, actualW, actualH, 5500, 0.026, 2);
         }
         g.save();
         g.scale(actualW / 1024, actualH / 1280);
         const w = 1024;
         const h = 1280;
-
-        if (mode === 0) {
-          if (style === 2) {
-            g.fillStyle = 'rgba(244,232,222,0.22)';
-            for (let y = 0; y < h; y += 20) {
-              g.fillRect(0, y, w, 2);
-              for (let x = ((y / 20) % 2) * 20; x < w; x += 40) {
-                g.fillRect(x, y, 2, 20);
-              }
-            }
-          } else {
-            g.fillStyle = 'rgba(255,255,255,0.08)';
-            for (let x = 0; x < w; x += 64) {
-              g.fillRect(x, 0, 3, h);
-            }
-            g.fillStyle = 'rgba(0,0,0,0.08)';
-            for (let x = 3; x < w; x += 64) {
-              g.fillRect(x, 0, 2, h);
-            }
-          }
-          // Pronounced floor slab cornices with top highlight & under-cornice shadow
-          for (let r = 0; r < rows; r++) {
-            const fy = Math.round((r * h) / rows);
-            g.fillStyle = 'rgba(8,12,18,0.34)';
-            g.fillRect(0, fy, w, 12);
-            g.fillStyle = 'rgba(255,255,255,0.24)';
-            g.fillRect(0, fy + 12, w, 5);
-          }
-        }
-
         const cellW = w / cols;
         const cellH = h / rows;
+
+        if (mode === 0) {
+          if (isHeritage) {
+            // Ashlar limestone blocks with staggered mortar joints & warm sun weathering
+            for (let y = 0; y < h; y += 26) {
+              const rowIdx = Math.floor(y / 26);
+              const shift = (rowIdx % 2) * 32;
+              g.fillStyle = 'rgba(255,248,236,0.16)';
+              g.fillRect(0, y, w, 2);
+              g.fillStyle = 'rgba(42,30,18,0.18)';
+              g.fillRect(0, y + 24, w, 2);
+              for (let x = shift; x < w; x += 64) {
+                if (((rowIdx * 13 + x) & 7) < 2) {
+                  g.fillStyle = 'rgba(0,0,0,0.045)';
+                  g.fillRect(x + 2, y + 2, 60, 22);
+                }
+                g.fillStyle = 'rgba(46,34,22,0.18)';
+                g.fillRect(x, y, 2, 26);
+              }
+            }
+          } else if (isGlassTower) {
+            // Anodized curtain-wall spandrel bands & structural steel mullions
+            g.fillStyle = 'rgba(8,14,22,0.38)';
+            for (let r = 0; r < rows; r++) {
+              const fy = Math.round(r * cellH);
+              g.fillRect(0, fy, w, 20);
+              g.fillStyle = 'rgba(180,218,255,0.22)';
+              g.fillRect(0, fy + 20, w, 3);
+              g.fillStyle = 'rgba(8,14,22,0.38)';
+            }
+            for (let q = 0; q < cols; q++) {
+              g.fillStyle = '#182230';
+              g.fillRect(q * cellW - 4, 0, 8, h);
+              g.fillStyle = 'rgba(255,255,255,0.16)';
+              g.fillRect(q * cellW + 4, 0, 2, h);
+            }
+          } else {
+            // Architectural travertine / precast concrete cladding seams
+            for (let y = 0; y < h; y += 54) {
+              g.fillStyle = 'rgba(0,0,0,0.10)';
+              g.fillRect(0, y, w, 2);
+              g.fillStyle = 'rgba(255,255,255,0.11)';
+              g.fillRect(0, y + 2, w, 2);
+            }
+            for (let x = 0; x < w; x += 64) {
+              g.fillStyle = 'rgba(0,0,0,0.09)';
+              g.fillRect(x, 0, 2, h);
+              g.fillStyle = 'rgba(255,255,255,0.09)';
+              g.fillRect(x + 2, 0, 2, h);
+            }
+          }
+
+          if (!isGlassTower) {
+            // Pronounced floor slab stringcourses with top highlight & underside shadow
+            for (let r = 0; r < rows; r++) {
+              const fy = Math.round(r * cellH);
+              g.fillStyle = 'rgba(12,16,22,0.34)';
+              g.fillRect(0, fy, w, 11);
+              g.fillStyle = isHeritage ? 'rgba(255,244,226,0.34)' : 'rgba(255,255,255,0.26)';
+              g.fillRect(0, fy + 11, w, 6);
+            }
+          }
+        } else if (mode === 2 && isGlassTower) {
+          // Brushed aluminum spandrels & structural curtain-wall sheen
+          g.fillStyle = 'rgb(135,195,95)';
+          for (let r = 0; r < rows; r++) {
+            g.fillRect(0, Math.round(r * cellH), w, 20);
+          }
+        }
 
         for (let r = 0; r < rows; r++) {
           for (let q = 0; q < cols; q++) {
@@ -2304,86 +2375,87 @@ export function createBuildingMaterial(
             const isLit = lit[idx];
             const isCool = coolOffice[idx];
             const x = isGlassTower ? 8 + q * cellW : 28 + q * cellW;
-            const y = isGlassTower ? 16 + r * cellH : 32 + r * cellH;
+            const y = isGlassTower ? 18 + r * cellH : 32 + r * cellH;
             const ww = isGlassTower ? cellW - 16 : cellW - 56;
             const hh = isGlassTower ? cellH - 32 : cellH - 60;
 
             if (mode === 0) {
-              // Deep architectural recess shadow + brushed aluminum window frame
-              g.fillStyle = '#0c121a';
-              g.fillRect(x - 7, y - 7, ww + 14, hh + 14);
+              // Deep architectural shadow reveal + anodized/painted frame
+              g.fillStyle = isHeritage ? '#2a1f15' : '#0b1118';
+              g.fillRect(x - 8, y - 8, ww + 16, hh + 16);
+              g.fillStyle = isHeritage ? '#6c533c' : '#2a3442';
+              g.fillRect(x - 4, y - 4, ww + 8, hh + 8);
 
-              // Realistic interior depth (lit rooms show ceiling warm strips, walls & curtains)
+              if (isHeritage) {
+                // Carved stone window lintel pediment & keystone
+                g.fillStyle = '#d9cbb6';
+                g.fillRect(x - 12, y - 16, ww + 24, 10);
+                g.fillStyle = 'rgba(30,22,14,0.36)';
+                g.fillRect(x - 10, y - 6, ww + 20, 4);
+              }
+
+              // Multi-depth interior sky/room gradient per pane
+              const toneShift = (paneTone[idx] - 0.5) * 18;
               const gr = g.createLinearGradient(x, y, x + ww * 0.25, y + hh);
               if (isLit) {
                 if (isCool) {
-                  gr.addColorStop(0, '#e2f4ff');
-                  gr.addColorStop(0.45, '#96c4e6');
-                  gr.addColorStop(1, '#31526e');
+                  gr.addColorStop(0, '#e6f5ff');
+                  gr.addColorStop(0.42, '#8ec0e4');
+                  gr.addColorStop(1, '#2b4a66');
                 } else {
-                  gr.addColorStop(0, '#ffebc2');
-                  gr.addColorStop(0.45, '#d6a066');
-                  gr.addColorStop(1, '#583b22');
+                  gr.addColorStop(0, '#ffedc6');
+                  gr.addColorStop(0.42, '#d9a264');
+                  gr.addColorStop(1, '#553820');
                 }
               } else {
-                gr.addColorStop(0, isGlassTower ? '#7aa4cb' : '#506d88');
-                gr.addColorStop(0.46, '#1f3347');
-                gr.addColorStop(1, '#090f16');
+                const topBlue = Math.round((isGlassTower ? 118 : 82) + toneShift);
+                gr.addColorStop(0, `rgb(${Math.round(topBlue * 0.68)},${Math.round(topBlue * 0.9)},${Math.min(220, topBlue + 56)})`);
+                gr.addColorStop(0.48, isGlassTower ? '#223b54' : '#1b2d40');
+                gr.addColorStop(1, '#080e15');
               }
               g.fillStyle = gr;
               g.fillRect(x, y, ww, hh);
 
-              // Interior ceiling light strip & curtain silhouette inside glass
+              // Interior ceiling fixture & Venetian blinds / drapes
               if (isLit) {
-                g.fillStyle = 'rgba(255,252,240,0.45)';
+                g.fillStyle = 'rgba(255,252,240,0.46)';
                 g.fillRect(x + 8, y + 6, ww - 16, 8);
               }
-              g.fillStyle = 'rgba(8,14,22,0.4)';
-              g.fillRect(x, y, ww, hh * blindDrop[idx] * 0.4);
+              g.fillStyle = 'rgba(8,14,22,0.44)';
+              g.fillRect(x, y, ww, hh * blindDrop[idx] * 0.42);
+              for (let sl = y + 8; sl < y + hh * blindDrop[idx] * 0.42; sl += 7) {
+                g.fillStyle = 'rgba(220,232,245,0.16)';
+                g.fillRect(x + 4, sl, ww - 8, 2);
+              }
               g.fillStyle = 'rgba(10,16,24,0.28)';
-              g.fillRect(x, y, ww * 0.14, hh);
-              g.fillRect(x + ww * 0.86, y, ww * 0.14, hh);
+              g.fillRect(x, y, ww * 0.13, hh);
+              g.fillRect(x + ww * 0.87, y, ww * 0.13, hh);
 
               // Crisp diagonal outdoor sky reflection sheen across glass
               const sheen = g.createLinearGradient(x, y, x + ww, y + hh);
               sheen.addColorStop(0, 'rgba(255,255,255,0.34)');
-              sheen.addColorStop(0.35, 'rgba(255,255,255,0.06)');
+              sheen.addColorStop(0.32, 'rgba(255,255,255,0.06)');
               sheen.addColorStop(1, 'rgba(255,255,255,0)');
               g.fillStyle = sheen;
               g.fillRect(x, y, ww, hh);
 
-              // Heavy curtain-wall mullions & stone sill highlight
-              g.fillStyle = '#141c26';
+              // Double-pane window mullions + stone sill highlight
+              g.fillStyle = isHeritage ? '#3d2c1e' : '#18222e';
               g.fillRect(x + ww / 2 - 3, y, 6, hh);
               g.fillRect(x, y + hh * 0.42, ww, 5);
-              g.fillStyle = 'rgba(255,255,255,0.34)';
-              g.fillRect(x - 7, y + hh + 4, ww + 14, 7);
+              g.fillStyle = isHeritage ? 'rgba(255,244,224,0.42)' : 'rgba(255,255,255,0.36)';
+              g.fillRect(x - 8, y + hh + 4, ww + 16, 7);
 
-              if (!isGlassTower && !balcony[idx]) {
-                const streak = g.createLinearGradient(0, y + hh + 11, 0, y + hh + 52);
-                streak.addColorStop(0, 'rgba(60,44,30,0.28)');
-                streak.addColorStop(1, 'rgba(60,44,30,0)');
-                g.fillStyle = streak;
-                g.fillRect(x + 6, y + hh + 11, ww * 0.3, 41);
-                if (blindDrop[idx] > 0.34) {
-                  const ax = x + ww - 62;
-                  const ay = y + hh + 12;
-                  g.fillStyle = 'rgba(0,0,0,0.3)';
-                  g.fillRect(ax + 5, ay + 7, 62, 34);
-                  g.fillStyle = '#d9dcda';
-                  g.fillRect(ax, ay, 62, 34);
-                  g.fillStyle = '#6b7276';
-                  for (let k = 5; k < 30; k += 6) g.fillRect(ax + 6, ay + k, 36, 3);
-                }
-              }
-
-              if (!isGlassTower && balcony[idx]) {
-                g.fillStyle = '#2d3540';
-                g.fillRect(x - 10, y + hh + 8, ww + 20, 11);
-                g.fillStyle = 'rgba(22,28,34,0.92)';
-                for (let k = 0; k <= ww + 20; k += 11) {
-                  g.fillRect(x - 10 + k, y + hh - 18, 4, 26);
-                }
+              if (!isGlassTower && acUnit[idx]) {
+                // Subtle exterior AC louver grille beneath select apartment windows
+                const ax = x + ww - 58;
+                const ay = y + hh + 12;
+                g.fillStyle = 'rgba(0,0,0,0.32)';
+                g.fillRect(ax + 4, ay + 6, 56, 30);
+                g.fillStyle = '#d4d8dc';
+                g.fillRect(ax, ay, 56, 30);
+                g.fillStyle = '#5c646c';
+                for (let k = 5; k < 26; k += 5) g.fillRect(ax + 6, ay + k, 32, 2.5);
               }
             } else if (mode === 1) {
               if (isLit) {
@@ -2403,7 +2475,7 @@ export function createBuildingMaterial(
                 g.fillRect(x, y + hh * 0.42, ww, 5);
               }
             } else {
-              g.fillStyle = isGlassTower ? 'rgb(255,12,245)' : 'rgb(255,26,220)';
+              g.fillStyle = isGlassTower ? 'rgb(255,10,245)' : 'rgb(255,22,225)';
               g.fillRect(x, y, ww, hh);
             }
           }
@@ -2419,31 +2491,44 @@ export function createBuildingMaterial(
     (g, actualW, actualH) => {
       g.fillStyle = '#dcdcdc';
       g.fillRect(0, 0, actualW, actualH);
-      addMicroNoise(g, actualW, actualH, 16000, 0.085, 1);
+      addMicroNoise(g, actualW, actualH, 14000, 0.08, 1);
       g.save();
       g.scale(actualW / 512, actualH / 640);
       const w = 512;
       const h = 640;
       const cellW = w / cols;
       const cellH = h / rows;
+
+      if (isHeritage) {
+        g.fillStyle = '#9a9a9a';
+        for (let y = 0; y < h; y += 13) g.fillRect(0, y, w, 1.5);
+      } else if (!isGlassTower) {
+        g.fillStyle = '#b4b4b4';
+        for (let y = 0; y < h; y += 27) g.fillRect(0, y, w, 1.5);
+        for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 1.5, h);
+      }
+
       for (let r = 0; r < rows; r++) {
-        const fy = Math.round((r * h) / rows);
-        g.fillStyle = '#fcfcfc';
-        g.fillRect(0, fy, w, 9);
+        const fy = Math.round(r * cellH);
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, fy, w, isGlassTower ? 10 : 8);
         for (let q = 0; q < cols; q++) {
           const x = isGlassTower ? 4 + q * cellW : 14 + q * cellW;
-          const y = isGlassTower ? 8 + r * cellH : 16 + r * cellH;
+          const y = isGlassTower ? 9 + r * cellH : 16 + r * cellH;
           const ww = isGlassTower ? cellW - 8 : cellW - 28;
-          const hh = isGlassTower ? cellH - 16 : cellH - 28;
-          g.fillStyle = '#242424';
+          const hh = isGlassTower ? cellH - 16 : cellH - 30;
+          g.fillStyle = '#202020';
           g.fillRect(x, y, ww, hh);
-          g.fillStyle = '#c8c8c8';
+          g.fillStyle = '#cecece';
           g.fillRect(x + ww / 2 - 2, y, 4, hh);
           g.fillRect(x, y + hh * 0.42, ww, 3);
-          if (!isGlassTower && balcony[r * cols + q]) {
-            // Protruding balcony ledge relief
-            g.fillStyle = '#ffffff';
-            g.fillRect(x - 6, y + hh + 3, ww + 12, 6);
+          if (!isGlassTower) {
+            // Protruding stone window sill
+            g.fillStyle = '#fafafa';
+            g.fillRect(x - 4, y + hh + 2, ww + 8, 4);
+            if (isHeritage) {
+              g.fillRect(x - 6, y - 8, ww + 12, 5);
+            }
           }
         }
       }
@@ -2465,9 +2550,9 @@ export function createBuildingMaterial(
     metalnessMap: dataMap,
     roughness: 1,
     metalness: 1,
-    clearcoat: isGlassTower ? 1.0 : 0.26,
-    clearcoatRoughness: isGlassTower ? 0.032 : 0.32,
-    reflectivity: isGlassTower ? 1.0 : 0.72,
+    clearcoat: isGlassTower ? 1.0 : 0.28,
+    clearcoatRoughness: isGlassTower ? 0.032 : 0.3,
+    reflectivity: isGlassTower ? 1.0 : 0.74,
     envMapIntensity: isGlassTower ? 3.35 : 2.15,
   });
 
@@ -2541,10 +2626,11 @@ export function createBuildingMaterial(
 }
 
 export function createShopMaterial(anisotropy: number): THREE.MeshStandardMaterial {
-  const shopSigns: [string, string, string][] = [
-    ['كافيه النيل', '#0c4a6e', '#38bdf8'],
-    ['سوبرماركت مصر', '#14532d', '#4ade80'],
-    ['صيدلية المدينة', '#7f1d1d', '#fca5a5'],
+  const shopBays: { label: string; bg: string; acc: string; kind: 'cafe' | 'market' | 'pharmacy' | 'lobby' }[] = [
+    { label: 'كافيه النيل', bg: '#0c4a6e', acc: '#38bdf8', kind: 'cafe' },
+    { label: 'سوبرماركت مصر', bg: '#14532d', acc: '#4ade80', kind: 'market' },
+    { label: 'صيدلية المدينة', bg: '#7f1d1d', acc: '#fca5a5', kind: 'pharmacy' },
+    { label: 'برج الأعمال · بنك', bg: '#111827', acc: '#eab308', kind: 'lobby' },
   ];
   const mk = (mode: 0 | 1 | 2) =>
     makeCanvasTex(
@@ -2554,107 +2640,153 @@ export function createShopMaterial(anisotropy: number): THREE.MeshStandardMateri
         g.fillStyle = mode === 0 ? '#1e242c' : mode === 1 ? '#000000' : 'rgb(255,195,18)';
         g.fillRect(0, 0, w, h);
         if (mode === 0) {
-          // Polished granite facade pilasters & cornice molding
+          // Polished granite pilasters & architectural entablature cornice
           const fGrad = g.createLinearGradient(0, 0, 0, h);
-          fGrad.addColorStop(0, '#363d48');
-          fGrad.addColorStop(0.24, '#242932');
-          fGrad.addColorStop(1, '#1a1f26');
+          fGrad.addColorStop(0, '#3a424e');
+          fGrad.addColorStop(0.24, '#242933');
+          fGrad.addColorStop(1, '#181c24');
           g.fillStyle = fGrad;
           g.fillRect(0, 0, w, h);
-          // Stone plinth base
-          g.fillStyle = '#474f5b';
+          // Stone plinth base & stainless kickplate
+          g.fillStyle = '#474f5c';
           g.fillRect(0, h - 52, w, 52);
           g.fillStyle = '#2d333d';
-          g.fillRect(0, 0, w, 28);
-          addMicroNoise(g, w, h, 8000, 0.06, 1);
+          g.fillRect(0, 0, w, 26);
+          addMicroNoise(g, w, h, 8000, 0.055, 1);
         }
 
-        for (let q = 0; q < 3; q++) {
-          const x = 36 + q * 326;
-          const bw = 300;
-          const [label, bgCol, accCol] = shopSigns[q];
+        for (let q = 0; q < 4; q++) {
+          const x = 16 + q * 252;
+          const bw = 232;
+          const bay = shopBays[q];
 
-          // Lit overhead shop signage fascia
           if (mode === 0) {
-            g.fillStyle = bgCol;
-            g.fillRect(x, 42, bw, 130);
-            g.strokeStyle = accCol;
-            g.lineWidth = 6;
-            g.strokeRect(x + 6, 48, bw - 12, 118);
-            g.fillStyle = '#f8fafc';
-            g.font = 'bold 42px sans-serif';
-            g.textAlign = 'center';
-            g.fillText(label, x + bw / 2, 122);
-            // Striped cloth awning projection
-            for (let ax = 0; ax < bw; ax += 25) {
-              g.fillStyle = (ax / 25) % 2 === 0 ? bgCol : '#f1f5f9';
-              g.fillRect(x + ax, 174, 25, 42);
-            }
-            g.fillStyle = 'rgba(0,0,0,0.45)';
-            g.fillRect(x, 216, bw, 16);
-          } else if (mode === 1) {
-            g.fillStyle = bgCol;
-            g.fillRect(x, 42, bw, 130);
-            g.strokeStyle = accCol;
+            // Granite pilaster frame around bay
+            g.fillStyle = '#333b48';
+            g.fillRect(x - 8, 26, 8, h - 78);
+            g.fillRect(x + bw, 26, 8, h - 78);
+
+            // Illuminated storefront signage fascia
+            g.fillStyle = bay.bg;
+            g.fillRect(x, 38, bw, 122);
+            g.strokeStyle = bay.acc;
             g.lineWidth = 5;
-            g.strokeRect(x + 6, 48, bw - 12, 118);
-            g.fillStyle = '#ffffff';
-            g.font = 'bold 42px sans-serif';
+            g.strokeRect(x + 5, 43, bw - 10, 112);
+            g.fillStyle = '#f8fafc';
+            g.font = 'bold 28px sans-serif';
             g.textAlign = 'center';
-            g.fillText(label, x + bw / 2, 122);
+            g.fillText(bay.label, x + bw / 2, 108);
+
+            if (bay.kind === 'lobby') {
+              // Sleek brushed-steel & glass corporate canopy
+              g.fillStyle = '#475569';
+              g.fillRect(x, 166, bw, 22);
+              g.fillStyle = '#eab308';
+              g.fillRect(x, 188, bw, 6);
+              g.fillStyle = 'rgba(0,0,0,0.48)';
+              g.fillRect(x, 194, bw, 16);
+            } else {
+              // Striped commercial cloth awning projection
+              for (let ax = 0; ax < bw; ax += 20) {
+                g.fillStyle = (ax / 20) % 2 === 0 ? bay.bg : '#f1f5f9';
+                g.fillRect(x + ax, 164, Math.min(20, bw - ax), 40);
+              }
+              g.fillStyle = 'rgba(0,0,0,0.45)';
+              g.fillRect(x, 204, bw, 16);
+            }
+          } else if (mode === 1) {
+            g.fillStyle = bay.bg;
+            g.fillRect(x, 38, bw, 122);
+            g.strokeStyle = bay.acc;
+            g.lineWidth = 5;
+            g.strokeRect(x + 5, 43, bw - 10, 112);
+            g.fillStyle = '#ffffff';
+            g.font = 'bold 28px sans-serif';
+            g.textAlign = 'center';
+            g.fillText(bay.label, x + bw / 2, 108);
           } else {
-            g.fillStyle = 'rgb(255,90,40)';
-            g.fillRect(x, 42, bw, 130);
+            g.fillStyle = bay.kind === 'lobby' ? 'rgb(255,48,190)' : 'rgb(255,90,40)';
+            g.fillRect(x, 38, bw, 122);
           }
 
-          // Recessed warm illuminated showcase window bay
-          const y = 248;
-          const hh = 456;
+          // Recessed warm showcase window / corporate lobby glass
+          const y = 236;
+          const hh = 468;
           if (mode === 0) {
-            g.fillStyle = '#0f1318';
-            g.fillRect(x - 8, y - 8, bw + 16, hh + 16);
+            g.fillStyle = '#0d1117';
+            g.fillRect(x - 6, y - 6, bw + 12, hh + 12);
             const gr = g.createLinearGradient(0, y, 0, y + hh);
-            gr.addColorStop(0, '#fff4dc');
-            gr.addColorStop(0.5, '#f2b86d');
-            gr.addColorStop(1, '#7c4e24');
+            if (bay.kind === 'lobby') {
+              gr.addColorStop(0, '#eef6ff');
+              gr.addColorStop(0.45, '#b8d0e8');
+              gr.addColorStop(1, '#314358');
+            } else if (bay.kind === 'pharmacy') {
+              gr.addColorStop(0, '#f4fbff');
+              gr.addColorStop(0.5, '#cfe8f5');
+              gr.addColorStop(1, '#476a7d');
+            } else {
+              gr.addColorStop(0, '#fff4dc');
+              gr.addColorStop(0.5, '#f2b86d');
+              gr.addColorStop(1, '#7c4e24');
+            }
             g.fillStyle = gr;
             g.fillRect(x, y, bw, hh);
-            // Display shelves & merchandise silhouettes inside
-            g.fillStyle = 'rgba(32,20,12,0.52)';
-            for (let sh = 0; sh < 3; sh++) {
-              const sy = y + 110 + sh * 105;
-              g.fillRect(x + 16, sy, bw - 32, 10);
-              for (let it = 0; it < 5; it++) {
-                const ih = 32 + ((q * 11 + sh * 7 + it * 13) % 34);
-                g.fillRect(x + 28 + it * 50, sy - ih, 28, ih);
+
+            if (bay.kind === 'lobby') {
+              // Marble lobby columns & revolving/double glass entrance doors
+              g.fillStyle = 'rgba(255,236,192,0.55)';
+              g.fillRect(x + 28, y + 18, bw - 56, 16);
+              g.fillStyle = 'rgba(30,41,59,0.58)';
+              g.fillRect(x + 22, y + 60, 22, hh - 60);
+              g.fillRect(x + bw - 44, y + 60, 22, hh - 60);
+              g.strokeStyle = '#d4af37';
+              g.lineWidth = 4;
+              g.strokeRect(x + bw * 0.24, y + 140, bw * 0.52, hh - 140);
+            } else {
+              // Display shelves & merchandise silhouettes inside
+              g.fillStyle = 'rgba(32,20,12,0.48)';
+              for (let sh = 0; sh < 3; sh++) {
+                const sy = y + 112 + sh * 106;
+                g.fillRect(x + 14, sy, bw - 28, 10);
+                for (let it = 0; it < 4; it++) {
+                  const ih = 32 + ((q * 11 + sh * 7 + it * 13) % 34);
+                  g.fillRect(x + 24 + it * 46, sy - ih, 26, ih);
+                }
               }
             }
+
             // Diagonal glass sky reflection streak
             g.fillStyle = 'rgba(255,255,255,0.22)';
             g.beginPath();
-            g.moveTo(x + 18, y);
-            g.lineTo(x + 92, y);
-            g.lineTo(x + 28, y + hh);
-            g.lineTo(x - 20, y + hh);
+            g.moveTo(x + 16, y);
+            g.lineTo(x + 82, y);
+            g.lineTo(x + 24, y + hh);
+            g.lineTo(x - 16, y + hh);
             g.closePath();
             g.fill();
-            // Aluminum window frame mullions & door handle
+
+            // Aluminum window frame mullions & door handles
             g.fillStyle = '#181e26';
             g.fillRect(x + bw / 2 - 4, y, 8, hh);
-            g.fillRect(x, y + 62, bw, 6);
+            g.fillRect(x, y + 64, bw, 6);
             g.fillStyle = '#cbd5e1';
-            g.fillRect(x + bw / 2 + 16, y + hh * 0.56, 6, 48);
+            g.fillRect(x + bw / 2 + 12, y + hh * 0.56, 5, 48);
           } else if (mode === 1) {
             const gr = g.createLinearGradient(0, y, 0, y + hh);
-            gr.addColorStop(0, '#ffe8b8');
-            gr.addColorStop(1, '#ff9c42');
+            if (bay.kind === 'lobby' || bay.kind === 'pharmacy') {
+              gr.addColorStop(0, '#e6f5ff');
+              gr.addColorStop(1, '#79b2dc');
+            } else {
+              gr.addColorStop(0, '#ffe8b8');
+              gr.addColorStop(1, '#ff9c42');
+            }
             g.fillStyle = gr;
             g.fillRect(x, y, bw, hh);
             g.fillStyle = '#000000';
-            g.fillRect(x + bw / 2 - 5, y, 10, hh);
+            g.fillRect(x + bw / 2 - 4, y, 8, hh);
           } else {
             // Smooth reflective glass roughness & slight metalness
-            g.fillStyle = 'rgb(255,34,225)';
+            g.fillStyle = 'rgb(255,28,228)';
             g.fillRect(x, y, bw, hh);
           }
         }
@@ -2670,21 +2802,21 @@ export function createShopMaterial(anisotropy: number): THREE.MeshStandardMateri
       g.fillRect(0, 0, w, h);
       g.fillStyle = '#c8c8c8';
       g.fillRect(0, h - 26, w, 26);
-      for (let q = 0; q < 3; q++) {
-        const x = (36 + q * 326) * 0.5;
-        const bw = 150;
+      for (let q = 0; q < 4; q++) {
+        const x = (16 + q * 252) * 0.5;
+        const bw = 116;
         // Raised sign box
         g.fillStyle = '#d8d8d8';
-        g.fillRect(x, 21, bw, 65);
+        g.fillRect(x, 19, bw, 61);
         // Protruding awning canopy
         g.fillStyle = '#f8f8f8';
-        g.fillRect(x, 87, bw, 22);
+        g.fillRect(x, 82, bw, 20);
         // Deeply recessed glass bay
         g.fillStyle = '#202020';
-        g.fillRect(x, 124, bw, 228);
+        g.fillRect(x, 118, bw, 234);
         // Mullion ridge
         g.fillStyle = '#b0b0b0';
-        g.fillRect(x + bw / 2 - 2, 124, 4, 228);
+        g.fillRect(x + bw / 2 - 2, 118, 4, 234);
       }
     },
     3.8,

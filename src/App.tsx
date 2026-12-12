@@ -278,12 +278,13 @@ export default function App() {
   const [engineError, setEngineError] = useState<string | null>(null);
 
   const [isPortrait, setIsPortrait] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait)').matches
+    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait) and (pointer: coarse)').matches
   );
+  const [portraitHintDismissed, setPortraitHintDismissed] = useState(false);
 
   useEffect(() => {
     const updateOrientation = () => {
-      setIsPortrait(window.matchMedia('(orientation: portrait)').matches);
+      setIsPortrait(window.matchMedia('(orientation: portrait) and (pointer: coarse)').matches);
     };
     updateOrientation();
     window.addEventListener('resize', updateOrientation);
@@ -307,7 +308,7 @@ export default function App() {
     } catch {
       // Some mobile browsers only allow orientation locking in installed/fullscreen apps.
     }
-    setIsPortrait(window.matchMedia('(orientation: portrait)').matches);
+    setPortraitHintDismissed(true);
   };
 
   const [moneyEgp, setMoneyEgp] = useState<number>(initialPrefs.current.moneyEgp);
@@ -476,11 +477,6 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen);
   }, [garageOpen, ready]);
 
-  // Live 3D Showroom Camera activates whenever Garage is open
-  useEffect(() => {
-    engineRef.current?.setShowroomMode(garageOpen);
-  }, [garageOpen, ready]);
-
   // Mount Three.js engine once
   useEffect(() => {
     const container = mountRef.current;
@@ -549,29 +545,24 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
-    // Tablets often have tighter GPU memory budgets than phones. Start them
-    // with a conservative renderer profile so world creation does not exhaust
-    // the WebGL context after the loading bar reaches 100%.
+    // Touch tablets often have tighter GPU memory budgets; cap heavy textures & post-processing cleanly
     const tabletLikeDevice =
       ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
       Math.min(window.screen.width, window.screen.height) >= 600;
     const startupSettings: GraphicsSettings = tabletLikeDevice
       ? {
-          ...getGraphicsPresetOverrides('low'),
-          weatherMode: initialPrefs.current.settings.weatherMode,
-          steeringUi: initialPrefs.current.settings.steeringUi,
-          targetFps: 30,
+          ...initialPrefs.current.settings,
+          quality:
+            initialPrefs.current.settings.quality === 'extreme' || initialPrefs.current.settings.quality === 'ultra'
+              ? 'medium'
+              : initialPrefs.current.settings.quality,
+          textureQuality:
+            initialPrefs.current.settings.textureQuality === 'high' ? 'medium' : initialPrefs.current.settings.textureQuality,
+          reflectionQuality:
+            initialPrefs.current.settings.reflectionQuality === 'high' ? 'low' : initialPrefs.current.settings.reflectionQuality,
+          shadowQuality:
+            initialPrefs.current.settings.shadowQuality === 'high' ? 'low' : initialPrefs.current.settings.shadowQuality,
           adaptiveQuality: true,
-          motionBlur: false,
-          ambientOcclusion: false,
-          shadows: false,
-          shadowQuality: 'off',
-          reflections: false,
-          reflectionQuality: 'off',
-          drawDistance: 'short',
-          textureQuality: 'low',
-          lightingQuality: 'low',
-          trafficDensity: 'low',
         }
       : initialPrefs.current.settings;
 
@@ -752,22 +743,27 @@ export default function App() {
         }}
       />
 
-      {isPortrait && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-[#06111e] p-6 text-center" dir="rtl">
-          <div className="max-w-sm space-y-5">
-            <div className="text-6xl" aria-hidden="true">📱↻</div>
-            <h2 className="text-2xl font-black text-[#42d9ff]">FARES RACING</h2>
-            <p className="text-white text-base leading-8">
-              اللعبة مصممة للوضع الأفقي. اضغط على الزر لمحاولة تدوير الشاشة تلقائيًا، أو أدر التابلت/الهاتف بالعرض.
-            </p>
-            <button
-              type="button"
-              onClick={requestLandscapeMode}
-              className="rounded-xl bg-sky-500 px-7 py-3 font-bold text-white shadow-lg"
-            >
-              تشغيل بالوضع الأفقي
-            </button>
-          </div>
+      {isPortrait && !portraitHintDismissed && ready && (
+        <div
+          className="fixed bottom-36 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 rounded-xl border border-sky-400/50 bg-[#06111ee8] px-3 py-2 text-xs shadow-xl max-w-[92vw]"
+          dir="rtl"
+        >
+          <span className="text-slate-100 font-semibold">يفضّل تدوير الشاشة أفقياً لأفضل تجربة</span>
+          <button
+            type="button"
+            onClick={requestLandscapeMode}
+            className="rounded-lg bg-sky-500 hover:bg-sky-400 px-2.5 py-1 font-bold text-white whitespace-nowrap cursor-pointer"
+          >
+            أفقي
+          </button>
+          <button
+            type="button"
+            onClick={() => setPortraitHintDismissed(true)}
+            className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-slate-200 font-bold cursor-pointer"
+            aria-label="إغلاق"
+          >
+            ✕
+          </button>
         </div>
       )}
 

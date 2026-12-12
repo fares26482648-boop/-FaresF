@@ -641,28 +641,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span>مكافأة اليوم</span>
             </button>
           )}
-          {onHorn && (
-            <button
-              type="button"
-              onClick={onHorn}
-              className="hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              title="بوري السيارة (مفتاح H)"
-            >
-              <Megaphone className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">بوري</span>
-            </button>
-          )}
-          {dailyClaimable && onClaimDailyReward && (
-            <button
-              type="button"
-              onClick={onClaimDailyReward}
-              className="bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)] animate-pulse"
-              title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
-            >
-              <Gift className="w-3.5 h-3.5" />
-              <span>مكافأة اليوم</span>
-            </button>
-          )}
           {onTogglePhotoMode && (
             <button
               type="button"
@@ -1074,7 +1052,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-36 h-36 cursor-grab active:cursor-grabbing drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+              className="w-28 h-28 sm:w-36 sm:h-36 cursor-grab active:cursor-grabbing drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
                 <circle cx="50" cy="50" r="44" fill="#0a283a66" />
@@ -1086,11 +1064,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </svg>
             </div>
           ) : (
-            <div className="flex gap-2.5">
+            <div className="flex gap-2">
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
+                className="w-14 h-14 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-xl sm:text-2xl font-bold shadow-lg cursor-pointer"
                 aria-label="يسار"
               >
                 ◀
@@ -1098,7 +1076,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
+                className="w-14 h-14 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-xl sm:text-2xl font-bold shadow-lg cursor-pointer"
                 aria-label="يمين"
               >
                 ▶
@@ -1117,7 +1095,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               transformOrigin: 'bottom right',
               touchAction: layoutEditMode ? 'none' : undefined,
             }}
-            className={`pointer-events-auto relative flex items-center gap-2 ${
+            className={`pointer-events-auto relative flex items-center gap-1.5 sm:gap-2 ${
               layoutEditMode
                 ? 'ring-2 ring-dashed ring-amber-400 bg-amber-500/15 rounded-3xl p-2 cursor-move'
                 : ''
@@ -1134,27 +1112,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 if (!layoutEditMode) onToggleCruise();
               }}
               disabled={hud.raceStatus === 'cd'}
-              className={`h-14 sm:h-16 px-3.5 rounded-full border font-bold text-[11px] flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`h-11 sm:h-16 px-2.5 sm:px-3.5 rounded-full border font-bold text-[10px] sm:text-[11px] flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
                 hud.cruiseActive
                   ? 'border-cyan-300 bg-[#0c4a6eee] text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
                   : 'border-[#9deaff88] bg-[#09283acc] hover:bg-[#0e3b55] text-white'
               }`}
               title="تثبيت سرعة السيارة (مفتاح K)"
             >
-              <Gauge className={`w-4 h-4 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
-              <span>{hud.cruiseActive ? `${hud.cruiseTargetKmh} KM/H` : 'مثبت السرعة'}</span>
+              <Gauge className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
+              <span className="hidden sm:inline">{hud.cruiseActive ? `${hud.cruiseTargetKmh} KM/H` : 'مثبت السرعة'}</span>
             </button>
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="w-15 h-15 sm:w-16 sm:h-16 rounded-full border border-orange-400/70 bg-[#2a170ecc] active:bg-[#e8591c] text-white text-[11px] font-bold shadow-lg cursor-pointer"
+              className="w-12 h-12 sm:w-16 sm:h-16 rounded-full border border-orange-400/70 bg-[#2a170ecc] active:bg-[#e8591c] text-white text-[10px] sm:text-[11px] font-bold shadow-lg cursor-pointer"
             >
               NITRO
             </button>
             <button
               type="button"
               {...bindBtn('hb')}
-              className="w-15 h-15 sm:w-16 sm:h-16 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-[11px] font-bold shadow-lg cursor-pointer"
+              className="w-12 h-12 sm:w-16 sm:h-16 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-[10px] sm:text-[11px] font-bold shadow-lg cursor-pointer"
             >
               DRIFT
             </button>
@@ -1168,7 +1146,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               transformOrigin: 'bottom right',
               touchAction: layoutEditMode ? 'none' : undefined,
             }}
-            className={`pointer-events-auto relative flex items-end gap-2 ${
+            className={`pointer-events-auto relative flex items-end gap-1.5 sm:gap-2 ${
               layoutEditMode
                 ? 'ring-2 ring-dashed ring-emerald-400 bg-emerald-500/15 rounded-3xl p-2 cursor-move'
                 : ''
@@ -1182,18 +1160,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="w-17 h-24 sm:w-19 sm:h-26 rounded-2xl border border-[#ff8c96aa] bg-[#5a1218cc] active:bg-[#e0283a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="w-14 h-20 sm:w-19 sm:h-26 rounded-2xl border border-[#ff8c96aa] bg-[#5a1218cc] active:bg-[#e0283a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
             >
-              <span className="text-xl">▼</span>
-              <span className="text-[11px]">فرامل</span>
+              <span className="text-lg sm:text-xl">▼</span>
+              <span className="text-[10px] sm:text-[11px]">فرامل</span>
             </button>
             <button
               type="button"
               {...bindBtn('gas')}
-              className="w-21 h-28 sm:w-22 sm:h-32 rounded-2xl border border-[#7dffb099] bg-[#0d4a30cc] active:bg-[#16c46a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="w-16 h-24 sm:w-22 sm:h-32 rounded-2xl border border-[#7dffb099] bg-[#0d4a30cc] active:bg-[#16c46a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
             >
-              <span className="text-2xl">▲</span>
-              <span className="text-[11px]">بنزين</span>
+              <span className="text-xl sm:text-2xl">▲</span>
+              <span className="text-[10px] sm:text-[11px]">بنزين</span>
             </button>
           </div>
         </div>

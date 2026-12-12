@@ -32,6 +32,7 @@ import {
   createReflectionEnvTexture,
   createSoftGlowTexture,
   DynamicDashboardCluster,
+  setTextureDetailScale,
 } from './textures';
 import {
   buildDetailedCar,
@@ -618,8 +619,19 @@ export class FaresRacingEngine {
   private onContextRestored = () => {
     this.contextLost = false;
     if (!this.destroyed) {
+      try {
+        this.applyRendererQuality();
+        this.setupPostProcessing();
+        if (this.skySystem) {
+          this.bakeEnvironmentMaps();
+          this.updateDayNightCycle(this.dayPhase, true);
+        }
+      } catch {
+        // Fallback smoothly even if GPU resets mid-init
+      }
       this.lastFrameMs = performance.now();
-      this.frameId = requestAnimationFrame(this.tick);
+      if (this.isSoftwareGl) this.afterDraw(this.tick);
+      else this.frameId = requestAnimationFrame(this.tick);
     }
   };
 
@@ -782,6 +794,14 @@ export class FaresRacingEngine {
     onProgress?.(10, 'جاري تهيئة السماء التلقائية والسحاب والمؤثرات الجوية...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
+
+    const texScale =
+      this.isSoftwareGl || this.settings.textureQuality === 'low'
+        ? 0.5
+        : this.settings.textureQuality === 'medium'
+          ? 0.75
+          : 1.0;
+    setTextureDetailScale(texScale);
 
     const softGlow = createSoftGlowTexture();
     const initAniso =
@@ -1152,7 +1172,13 @@ export class FaresRacingEngine {
     ];
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
 
-    const totalTraffic = 180;
+    const totalTraffic = this.isSoftwareGl
+      ? 60
+      : this.settings.trafficDensity === 'low'
+        ? 75
+        : this.settings.trafficDensity === 'medium'
+          ? 120
+          : 180;
     let heavyTruckCount = 0;
     let mediumTruckCount = 0;
     let taxiCount = 0;
@@ -1315,7 +1341,11 @@ export class FaresRacingEngine {
       hiddenPoolSamples.forEach(showTemp);
       this.playerCar.setInteriorView(true);
 
-      this.renderer.compile(this.scene, this.cam);
+      try {
+        this.renderer.compile(this.scene, this.cam);
+      } catch {
+        // Non-fatal: shaders will compile lazily on first draw if pre-warm hits driver limits
+      }
 
       this.playerCar.setInteriorView(false);
       for (let i = 0; i < restoreVis.length; i++) {
@@ -2153,8 +2183,6 @@ export class FaresRacingEngine {
     this.raceTimer = 0;
     this.ghostRecord = [];
     this.ghostSampleTimer = 0;
-    this.ghostRecord = [];
-    this.ghostSampleTimer = 0;
 
     const startWp = track.waypoints[0];
     const nextWp = track.waypoints[1] || startWp;
@@ -2806,31 +2834,22 @@ export class FaresRacingEngine {
       this.skySystem.update(now, this.cam.position);
       const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
       if (usePostShow) {
-        this.composer!.render();
+        try {
+          this.composer!.render();
+        } catch {
+          this.composer?.dispose();
+          this.composerRT?.dispose();
+          this.composer = null;
+          this.composerRT = null;
+          this.bloomPass = null;
+          this.motionBlurPass = null;
+          this.renderer.render(this.scene, this.cam);
+        }
       } else {
         this.renderer.render(this.scene, this.cam);
       }
-      this.frameId = requestAnimationFrame(this.tick);
-      return;
-    }
-
-    // Live 3D Showroom Camera: gentle orbiting turntable preview of player's car while Garage is open
-    if (this.showroomMode) {
-      this.showroomYaw += dt * 0.42;
-      const target = this.playerCar.group.position;
-      const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
-      const cy = target.y + 0.85 + Math.sin(this.showroomPitch) * this.showroomDist;
-      const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
-      this.cam.position.set(cx, cy, cz);
-      this.cam.lookAt(target.x, target.y + 0.72, target.z);
-      this.skySystem.update(now, this.cam.position);
-      const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
-      if (usePostShow) {
-        this.composer!.render();
-      } else {
-        this.renderer.render(this.scene, this.cam);
-      }
-      this.frameId = requestAnimationFrame(this.tick);
+      if (this.isSoftwareGl) this.afterDraw(this.tick);
+      else this.frameId = requestAnimationFrame(this.tick);
       return;
     }
 
@@ -2845,7 +2864,17 @@ export class FaresRacingEngine {
       this.skySystem.update(now, this.cam.position);
       const usePostPhoto = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
       if (usePostPhoto) {
-        this.composer!.render();
+        try {
+          this.composer!.render();
+        } catch {
+          this.composer?.dispose();
+          this.composerRT?.dispose();
+          this.composer = null;
+          this.composerRT = null;
+          this.bloomPass = null;
+          this.motionBlurPass = null;
+          this.renderer.render(this.scene, this.cam);
+        }
       } else {
         this.renderer.render(this.scene, this.cam);
       }
@@ -4171,7 +4200,6 @@ export class FaresRacingEngine {
         t.car.group.visible = false;
         t.car.group.matrixWorldAutoUpdate = false;
         if (t.lodGroup) t.lodGroup.visible = false;
-        if (t.lodGroup) t.lodGroup.visible = false;
         if (
           q > 1200 * 1200 ||
           p.x < PLAY_MIN_X ||
@@ -4631,58 +4659,6 @@ export class FaresRacingEngine {
     this.inTunnel = overheadDeckY > 4.2 && this.visualRideY < overheadDeckY - 2.5;
     this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
-
-    // Urban Speed Bumps (physical suspension heave jolt & subtle thump)
-    if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
-    else if (this.city.speedBumps && sv > 5 && this.visualRideY < 1.2) {
-      for (let bi = 0; bi < this.city.speedBumps.length; bi++) {
-        const b = this.city.speedBumps[bi];
-        const bdx = px - b.x;
-        const bdz = pz - b.z;
-        if (bdx * bdx + bdz * bdz < b.radius * b.radius) {
-          this.speedBumpCooldown = 0.7;
-          const jolt = Math.min(2.6, sv * 0.085);
-          this.heaveVel += jolt;
-          this.pitchVel -= jolt * 0.14;
-          this.shake = Math.max(this.shake, Math.min(0.45, sv * 0.012));
-          this.audio.playImpact(0.26);
-          break;
-        }
-      }
-    }
-
-    // Neon Speed Trap & Drift Challenge Gates (EGP + XP rewards)
-    if (this.city.challengeGates) {
-      for (let gi = 0; gi < this.city.challengeGates.length; gi++) {
-        const g = this.city.challengeGates[gi];
-        const cd = this.gateCooldowns.get(g.id) ?? 0;
-        if (cd > 0) {
-          this.gateCooldowns.set(g.id, cd - dt);
-          continue;
-        }
-        const gdx = px - g.x;
-        const gdz = pz - g.z;
-        if (gdx * gdx + gdz * gdz < 11 * 11 && this.visualRideY < 2.2) {
-          if (g.kind === 'speed' && speedKmh >= g.targetVal) {
-            this.gateCooldowns.set(g.id, 18);
-            const bonus = 1500 + Math.round((speedKmh - g.targetVal) * 20);
-            this.onEarnEgp?.(bonus, g.labelAr);
-            this.xp += 85;
-            this.onXpGain?.(85);
-            this.audio.playCheckpointChime();
-            this.say(`⚡ ${g.labelAr} · ${Math.round(speedKmh)} كم/س (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
-          } else if (g.kind === 'drift' && (isDrifting || slipSpeed > 5.5)) {
-            this.gateCooldowns.set(g.id, 18);
-            const bonus = 1800;
-            this.onEarnEgp?.(bonus, g.labelAr);
-            this.xp += 95;
-            this.onXpGain?.(95);
-            this.audio.playCheckpointChime();
-            this.say(`🔥 ${g.labelAr} ناجح! (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
-          }
-        }
-      }
-    }
 
     // Urban Speed Bumps (physical suspension heave jolt & subtle thump)
     if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;

@@ -1503,6 +1503,7 @@ export function buildCityWorld(
 
   // Wide 54m Overhead Egyptian Highway Gantries + 27 Governorate Totems + Toll Plazas + 12 Fuel Stations + 9 Police Checkpoints + Billboards
   const trimSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.32, metalness: 0.85 }));
+  const shopMat = track(createShopMaterial(anisotropy));
   const registerBuildingCollider = (bx: number, bz: number, hw: number, hd: number, h: number) => {
     const col: BuildingCollider = { x: bx, z: bz, hw, hd, h };
     const cx0 = Math.floor((bx - hw) / 80);
@@ -1987,7 +1988,7 @@ export function buildCityWorld(
       { id: 'ajdabiya_kufra', t: 0.5, side: -1, nameAr: 'محطة وقود جالو - الكفرة' },
     ];
 
-    const stationShopMat = track(createShopMaterial(anisotropy));
+    const stationShopMat = shopMat;
     const canopyMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.28 }));
     const stationGreenMat = track(
       new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x10b981, emissiveIntensity: 0.75, roughness: 0.28 })
@@ -2768,7 +2769,6 @@ export function buildCityWorld(
     ['#b87858', 2], // 6: Terracotta Nile Brick
   ].map(([hex, st]) => track(createBuildingMaterial(hex as string, st as number, anisotropy)));
 
-  const shopMat = track(createShopMaterial(anisotropy));
   const sidewalkTex = track(createSidewalkTexture(anisotropy));
   const swMat = track(
     new THREE.MeshStandardMaterial({
@@ -2799,6 +2799,19 @@ export function buildCityWorld(
       clearcoatRoughness: 0.03,
       iridescence: 0.35,
       envMapIntensity: 3.1,
+    })
+  );
+  const archRailGlassMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9ecae8,
+      transparent: true,
+      opacity: 0.44,
+      roughness: 0.06,
+      metalness: 0.65,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
   const copperDomeMat = track(
@@ -2854,15 +2867,83 @@ export function buildCityWorld(
     return sh;
   };
 
-  const makeRoundedSlabGeo = (w: number, h: number, d: number, cr: number, uvWorldScale = false) => {
+  const makeRoundedRectHole = (w: number, d: number, r: number) => {
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const cr = Math.min(r, hw * 0.45, hd * 0.45);
+    const hole = new THREE.Path();
+    hole.moveTo(-hw + cr, -hd);
+    hole.quadraticCurveTo(-hw, -hd, -hw, -hd + cr);
+    hole.lineTo(-hw, hd - cr);
+    hole.quadraticCurveTo(-hw, hd, -hw + cr, hd);
+    hole.lineTo(hw - cr, hd);
+    hole.quadraticCurveTo(hw, hd, hw, hd - cr);
+    hole.lineTo(hw, -hd + cr);
+    hole.quadraticCurveTo(hw, -hd, hw - cr, -hd);
+    hole.lineTo(-hw + cr, -hd);
+    return hole;
+  };
+
+  const makeHollowRectGeo = (w: number, d: number, thickness: number, h: number, cr: number) => {
+    const sh = makeRoundedRectShape(w, d, cr);
+    const iw = Math.max(0.6, w - thickness * 2);
+    const id = Math.max(0.6, d - thickness * 2);
+    const icr = Math.max(0.15, Math.min(cr - thickness, iw * 0.42, id * 0.42));
+    sh.holes.push(makeRoundedRectHole(iw, id, icr));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 3 });
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, -h * 0.5, 0);
+    zeroUv(g);
+    return g;
+  };
+
+  const makeHollowOctagonRingGeo = (outerR: number, thickness: number, h: number) => {
+    const sh = new THREE.Shape();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const x = Math.cos(a) * outerR;
+      const y = Math.sin(a) * outerR;
+      if (i === 0) sh.moveTo(x, y);
+      else sh.lineTo(x, y);
+    }
+    sh.closePath();
+    const innerR = Math.max(0.5, outerR - thickness);
+    const hole = new THREE.Path();
+    for (let i = 7; i >= 0; i--) {
+      const a = (i / 8) * Math.PI * 2;
+      const x = Math.cos(a) * innerR;
+      const y = Math.sin(a) * innerR;
+      if (i === 7) hole.moveTo(x, y);
+      else hole.lineTo(x, y);
+    }
+    hole.closePath();
+    sh.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, -h * 0.5, 0);
+    zeroUv(g);
+    return g;
+  };
+
+  const makeRoundedSlabGeo = (
+    w: number,
+    h: number,
+    d: number,
+    cr: number,
+    uvMode: boolean | 'bldg' | 'shop' = false
+  ) => {
     const sh = makeRoundedRectShape(w, d, cr);
     const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 4 });
     g.rotateX(-Math.PI / 2);
     g.translate(0, -h * 0.5, 0);
-    if (uvWorldScale) {
+    if (uvMode) {
       const p = g.attributes.position;
       const n = g.attributes.normal;
       const u = g.attributes.uv;
+      const isShop = uvMode === 'shop';
+      const baysX = isShop ? Math.max(1, Math.round(w / 4.2)) : Math.max(2, Math.round(w / 3.4));
+      const baysZ = isShop ? Math.max(1, Math.round(d / 4.2)) : Math.max(2, Math.round(d / 3.4));
+      const floors = Math.max(1, Math.round(h / 3.45));
       for (let i = 0; i < p.count; i++) {
         const nx = Math.abs(n.getX(i));
         const nz = Math.abs(n.getZ(i));
@@ -2870,9 +2951,17 @@ export function buildCityWorld(
         if (ny > 0.7) {
           u.setXY(i, 0.5, 0.003);
         } else if (nx > nz) {
-          u.setXY(i, (p.getZ(i) + d * 0.5) / 9.5, (p.getY(i) + h * 0.5) / 19.5);
+          const uCoord = ((p.getZ(i) + d * 0.5) / Math.max(0.1, d)) * (baysZ * 0.25);
+          const vCoord = isShop
+            ? (p.getY(i) + h * 0.5) / Math.max(0.1, h)
+            : ((p.getY(i) + h * 0.5) / Math.max(0.1, h)) * (floors / 6);
+          u.setXY(i, uCoord, vCoord);
         } else {
-          u.setXY(i, (p.getX(i) + w * 0.5) / 9.5, (p.getY(i) + h * 0.5) / 19.5);
+          const uCoord = ((p.getX(i) + w * 0.5) / Math.max(0.1, w)) * (baysX * 0.25);
+          const vCoord = isShop
+            ? (p.getY(i) + h * 0.5) / Math.max(0.1, h)
+            : ((p.getY(i) + h * 0.5) / Math.max(0.1, h)) * (floors / 6);
+          u.setXY(i, uCoord, vCoord);
         }
       }
     } else {
@@ -2973,13 +3062,13 @@ export function buildCityWorld(
     return g;
   };
 
-  const shopGeo = (w: number, d: number) => makeRoundedSlabGeo(w + 0.45, 3.85, d + 0.45, 2.1, true);
-  const bGeo = (w: number, h: number, d: number) => makeRoundedSlabGeo(w, h, d, 2.2, true);
+  const shopGeo = (w: number, d: number) => makeRoundedSlabGeo(w + 0.45, 3.85, d + 0.45, 2.1, 'shop');
+  const bGeo = (w: number, h: number, d: number) => makeRoundedSlabGeo(w, h, d, 2.2, 'bldg');
   const cylTowerGeo = (r: number, h: number, segs: number) => {
     const g = new THREE.CylinderGeometry(r, r * 1.04, h, segs, 1);
     const u = g.attributes.uv;
-    const tw = Math.max(2, Math.round((r * 6.28) / 9));
-    const th = Math.max(1, Math.round(h / 19.5));
+    const tw = Math.max(2, Math.round((r * 6.28) / 13.6));
+    const th = Math.max(1, Math.round(h / 20.7));
     for (let i = 0; i < u.count; i++) {
       u.setXY(i, u.getX(i) * tw, u.getY(i) * th);
     }
@@ -2993,6 +3082,7 @@ export function buildCityWorld(
   const sectorTrim: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorBalcony: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorGlassRail: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorHollowRail: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCopper: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorGoldLed: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCyanLed: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
@@ -3066,16 +3156,17 @@ export function buildCityWorld(
       // Sculpted rounded sidewalk plaza plinth under every building
       sectorPads[secIdx].push([makeRoundedSlabGeo(w + 5.8, 0.24, d + 5.8, 3.2), lp(0, 0.12, 0)]);
 
-      if (h > 44 && archShape < 0.24) {
+      if (h > 44 && archShape < 0.19) {
         // 1. PARAMETRIC TWISTED RIBBON SKYSCRAPER (Twisted superellipse + helical floor rings + crown halo)
         const rx = w * 0.48;
         const rz = d * 0.42;
         const twist = (placed % 2 === 0 ? 1 : -1) * (0.95 + rand() * 0.45);
         const glassIdx = v % 2 === 0 ? 2 : 5;
         sectorBuildings[secIdx][glassIdx].push([makeTwistedTowerGeo(rx, rz, h, twist, 0.72, 0.12, 18, 12), lp(0, 0.24 + h * 0.5, 0)]);
-        // Stepped rounded podium
+        // Stepped rounded podium + hollow terrace glass balustrade
         sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.08, 4.6, d * 1.08, 3.4), lp(0, 0.24 + 2.3, 0)]);
-        sectorGlassRail[secIdx].push([makeRoundedSlabGeo(w * 1.12, 0.35, d * 1.12, 3.5), lp(0, 0.24 + 4.8, 0)]);
+        sectorHollowRail[secIdx].push([makeHollowRectGeo(w * 1.1, d * 1.1, 0.14, 0.9, 3.4), lp(0, 0.24 + 5.05, 0)]);
+        sectorTrim[secIdx].push([makeHollowRectGeo(w * 1.11, d * 1.11, 0.18, 0.08, 3.4), lp(0, 0.24 + 5.52, 0)]);
         // Sculpted projecting helical rings rising up the twisted facade
         for (let f = 0.22; f <= 0.94; f += 0.18) {
           const rSc = (1.0 - 0.28 * f) * (1.0 - 0.12 * Math.sin(f * Math.PI));
@@ -3084,13 +3175,13 @@ export function buildCityWorld(
             lp(0, 0.24 + h * f, 0, 0, f * twist, 0),
           ]);
         }
-        // Glowing sky-crown LED ring + tapered twin spire
+        // Glowing sky-crown LED ring + tapered spire
         ledBucket.push([
           zeroUv(new THREE.TorusGeometry(Math.min(rx, rz) * 0.78, 0.32, 8, 22).rotateX(Math.PI / 2)),
           lp(0, 0.24 + h + 0.6, 0),
         ]);
         sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.18, rx * 0.35, 11.5, 10)), lp(0, 0.24 + h + 5.8, 0)]);
-      } else if (h > 36 && archShape < 0.44) {
+      } else if (h > 36 && archShape < 0.36) {
         // 2. CURVED SAIL / YACHT AERODYNAMIC GLASS TOWER (Burj Al Arab / Alamein silhouette)
         const glassIdx = v % 2 === 0 ? 5 : 2;
         sectorBuildings[secIdx][glassIdx].push([makeSailTowerGeo(w * 1.02, d * 0.68, h, 0.56), lp(0, 0.24 + h * 0.5, 0)]);
@@ -3113,7 +3204,7 @@ export function buildCityWorld(
         // Cantilevered rooftop circular sky-deck pod
         sectorGlassRail[secIdx].push([zeroUv(new THREE.CylinderGeometry(3.8, 2.2, 2.4, 16)), lp(w * 0.18, 0.24 + h * 0.92, 0)]);
         ledBucket.push([zeroUv(new THREE.TorusGeometry(3.85, 0.22, 6, 20).rotateX(Math.PI / 2)), lp(w * 0.18, 0.24 + h * 0.95, 0)]);
-      } else if (h > 42 && archShape < 0.62) {
+      } else if (h > 42 && archShape < 0.52) {
         // 3. TWIN-TOWER SKY-PLAZA WITH REAL 3D ENCLOSED GLASS SKYBRIDGE
         const tW = w * 0.42;
         const tD = d * 0.66;
@@ -3134,47 +3225,60 @@ export function buildCityWorld(
         ledBucket.push([zeroUv(new THREE.BoxGeometry(sep * 1.9, 0.22, tD * 0.66)), lp(0, brY - 1.98, 0)]);
         // Stepped shared podium plaza connecting bases
         sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.06, 4.2, d * 0.92, 2.8), lp(0, 0.24 + 2.1, 0)]);
-      } else if (archShape < 0.80) {
-        // 4. ORGANIC WAVY TERRACED BALCONY HIGH-RISE (REAL 3D cantilevered balcony slabs + glass rails on EVERY tier!)
+      } else if (archShape < 0.70) {
+        // 4. ORGANIC WAVY TERRACED BALCONY HIGH-RISE (Real 3D cantilevered balcony slabs + transparent hollow glass railings!)
         const tiers = Math.min(7, Math.max(3, Math.floor(h / 4.8)));
         const tierH = h / tiers;
         const coreMatIdx = v === 6 ? 2 : v;
         for (let ti = 0; ti < tiers; ti++) {
           const frac = ti / tiers;
-          const wave = Math.sin(ti * 1.35) * 1.35;
-          const tw = Math.max(8, w * (1.0 - frac * 0.16) + wave * 0.6);
+          const wave = Math.sin(ti * 1.35) * 1.25;
+          const tw = Math.max(8, w * (1.0 - frac * 0.16) + wave * 0.55);
           const td = Math.max(8, d * (1.0 - frac * 0.16) - wave * 0.4);
           const yBot = 0.24 + ti * tierH;
           // Recessed building core
           sectorBuildings[secIdx][coreMatIdx].push([bGeo(tw * 0.84, tierH, td * 0.84), lp(wave * 0.35, yBot + tierH * 0.5, 0)]);
-          // REAL 3D cantilevered white concrete balcony floor slab jutting ~1.5m outside the facade!
-          sectorBalcony[secIdx].push([makeRoundedSlabGeo(tw + 2.1, 0.42, td + 2.1, 2.8), lp(wave * 0.35, yBot + 0.21, 0)]);
-          // REAL 3D reflective glass balcony balustrade rail wrapping the perimeter!
-          sectorGlassRail[secIdx].push([makeRoundedSlabGeo(tw + 2.02, 0.92, td + 2.02, 2.8), lp(wave * 0.35, yBot + 0.85, 0)]);
+          // REAL 3D cantilevered concrete balcony floor slab jutting outside the facade
+          sectorBalcony[secIdx].push([makeRoundedSlabGeo(tw + 2.1, 0.38, td + 2.1, 2.8), lp(wave * 0.35, yBot + 0.19, 0)]);
+          // GENUINE HOLLOW see-through glass balustrade + slim metallic handrail!
+          sectorHollowRail[secIdx].push([makeHollowRectGeo(tw + 2.0, td + 2.0, 0.12, 0.88, 2.75), lp(wave * 0.35, yBot + 0.82, 0)]);
+          sectorTrim[secIdx].push([makeHollowRectGeo(tw + 2.02, td + 2.02, 0.16, 0.08, 2.75), lp(wave * 0.35, yBot + 1.28, 0)]);
         }
-        // Sculpted overhanging roof canopy terrace + warm penthouse pergola
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 0.92 + 2.4, 0.62, d * 0.92 + 2.4, 3.2), lp(0, 0.24 + h + 0.32, 0)]);
-        sectorTrim[secIdx].push([makeRoundedSlabGeo(w * 0.42, 2.4, d * 0.42, 1.4), lp(0, 0.24 + h + 1.5, 0)]);
-        ledBucket.push([zeroUv(new THREE.BoxGeometry(w * 0.62, 0.18, d * 0.62)), lp(0, 0.24 + h + 0.68, 0)]);
-      } else {
-        // 5. KHEDIVIAL / CLASSIC CAIRO CORNER PALACE (Chamfered stone facade, 3D protruding balconies, copper corner dome!)
+        // Sculpted overhanging roof canopy terrace + hollow rooftop parapet + mechanical penthouse
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 0.92 + 2.4, 0.52, d * 0.92 + 2.4, 3.2), lp(0, 0.24 + h + 0.26, 0)]);
+        sectorBalcony[secIdx].push([makeHollowRectGeo(w * 0.92 + 2.3, d * 0.92 + 2.3, 0.36, 0.85, 3.1), lp(0, 0.24 + h + 0.94, 0)]);
+        sectorTrim[secIdx].push([makeRoundedSlabGeo(w * 0.42, 2.4, d * 0.42, 1.4), lp(0, 0.24 + h + 1.65, 0)]);
+        ledBucket.push([zeroUv(new THREE.BoxGeometry(w * 0.62, 0.18, d * 0.62)), lp(0, 0.24 + h + 0.58, 0)]);
+      } else if (archShape < 0.86) {
+        // 5. KHEDIVIAL / CLASSIC CAIRO CORNER PALACE (Octagonal stone facade, hollow balustrades, pilasters, copper dome!)
         const stoneIdx = v === 2 || v === 4 || v === 5 ? 0 : v;
-        sectorBuildings[secIdx][stoneIdx].push([cylTowerGeo(Math.min(w, d) * 0.58, h, 8), lp(0, 0.24 + h * 0.5, 0, 0, Math.PI / 8, 0)]);
-        // Projecting classical stone cornices + real 3D wrap-around balcony decks at every mid-level
+        const rBase = Math.min(w, d) * 0.58;
+        sectorBuildings[secIdx][stoneIdx].push([cylTowerGeo(rBase, h, 8), lp(0, 0.24 + h * 0.5, 0, 0, Math.PI / 8, 0)]);
+        // Projecting classical stone cornices + genuinely open octagonal balcony balustrades!
         for (const frac of [0.28, 0.52, 0.76, 1.0]) {
           const rDeck = Math.min(w, d) * 0.63;
           sectorBalcony[secIdx].push([
-            zeroUv(new THREE.CylinderGeometry(rDeck, rDeck * 0.98, frac === 1.0 ? 0.95 : 0.46, 8)),
+            zeroUv(new THREE.CylinderGeometry(rDeck, rDeck * 0.98, frac === 1.0 ? 0.85 : 0.42, 8)),
             lp(0, 0.24 + h * frac, 0, 0, Math.PI / 8, 0),
           ]);
           if (frac < 1.0) {
-            sectorGlassRail[secIdx].push([
-              zeroUv(new THREE.CylinderGeometry(rDeck * 0.99, rDeck * 0.99, 0.85, 8)),
-              lp(0, 0.24 + h * frac + 0.64, 0, 0, Math.PI / 8, 0),
+            sectorHollowRail[secIdx].push([
+              makeHollowOctagonRingGeo(rDeck * 0.98, 0.14, 0.82),
+              lp(0, 0.24 + h * frac + 0.62, 0, 0, Math.PI / 8, 0),
+            ]);
+            sectorTrim[secIdx].push([
+              makeHollowOctagonRingGeo(rDeck * 0.99, 0.18, 0.08),
+              lp(0, 0.24 + h * frac + 1.05, 0, 0, Math.PI / 8, 0),
+            ]);
+          } else {
+            // Classical stone roof parapet ring
+            sectorBalcony[secIdx].push([
+              makeHollowOctagonRingGeo(rDeck * 0.98, 0.34, 0.9),
+              lp(0, 0.24 + h + 0.85, 0, 0, Math.PI / 8, 0),
             ]);
           }
         }
-        // Sculpted ribbed copper-green Cairo Khedivial dome crown + golden finial!
+        // Sculpted ribbed copper-green Cairo Khedivial dome crown + drum & golden finial!
         const domeR = Math.min(w, d) * 0.34;
         sectorBalcony[secIdx].push([zeroUv(new THREE.CylinderGeometry(domeR * 1.06, domeR * 1.12, 2.2, 12)), lp(0, 0.24 + h + 1.4, 0)]);
         sectorCopper[secIdx].push([
@@ -3182,20 +3286,72 @@ export function buildCityWorld(
           lp(0, 0.24 + h + 2.3, 0),
         ]);
         sectorGoldLed[secIdx].push([zeroUv(new THREE.ConeGeometry(0.32, 3.2, 8)), lp(0, 0.24 + h + 2.3 + domeR + 1.4, 0)]);
-        // 8 classical corner pilasters
+        // 8 classical corner pilasters + capitals
         for (let pi = 0; pi < 8; pi++) {
           const pa = (pi / 8) * Math.PI * 2 + Math.PI / 8;
-          const rp = Math.min(w, d) * 0.58;
+          const rp = rBase;
           sectorBalcony[secIdx].push([
             zeroUv(new THREE.CylinderGeometry(0.32, 0.38, h, 8)),
             lp(Math.cos(pa) * rp, 0.24 + h * 0.5, Math.sin(pa) * rp),
           ]);
         }
+      } else {
+        // 6. STEPPED MODERN CORPORATE / RESIDENTIAL TOWER (3D Brise-Soleil Fins, Setback Crown, Parapet & Rooftop HVAC/Helipad!)
+        const bodyMatIdx = v === 6 ? 0 : v;
+        const mainH = h > 28 ? h * 0.72 : h;
+        const topH = h > 28 ? h * 0.28 : 0;
+        sectorBuildings[secIdx][bodyMatIdx].push([bGeo(w, mainH, d), lp(0, 0.24 + mainH * 0.5, 0)]);
+        // 3D Vertical Architectural Brise-Soleil Sun-Breaker Fins along main facades!
+        const finCountX = Math.max(2, Math.floor(w / 4.2));
+        for (let fi = 0; fi < finCountX; fi++) {
+          const fx = -w * 0.42 + (fi / Math.max(1, finCountX - 1)) * (w * 0.84);
+          sectorTrim[secIdx].push([
+            zeroUv(new THREE.BoxGeometry(0.24, mainH * 0.94, 0.58)),
+            lp(fx, 0.24 + mainH * 0.5, d * 0.5 + 0.22),
+          ]);
+          sectorTrim[secIdx].push([
+            zeroUv(new THREE.BoxGeometry(0.24, mainH * 0.94, 0.58)),
+            lp(fx, 0.24 + mainH * 0.5, -d * 0.5 - 0.22),
+          ]);
+        }
+        // Side corner architectural stone pilasters
+        for (const sx of [-w * 0.48, w * 0.48]) {
+          for (const sz of [-d * 0.48, d * 0.48]) {
+            sectorBalcony[secIdx].push([
+              zeroUv(new THREE.BoxGeometry(0.85, mainH + 0.4, 0.85)),
+              lp(sx, 0.24 + mainH * 0.5, sz),
+            ]);
+          }
+        }
+        if (topH > 0) {
+          // Setback upper terrace slab + hollow glass balustrade + upper penthouse volume
+          sectorBalcony[secIdx].push([makeRoundedSlabGeo(w + 1.0, 0.44, d + 1.0, 2.4), lp(0, 0.24 + mainH + 0.2, 0)]);
+          sectorHollowRail[secIdx].push([makeHollowRectGeo(w + 0.85, d + 0.85, 0.12, 0.88, 2.3), lp(0, 0.24 + mainH + 0.85, 0)]);
+          sectorBuildings[secIdx][bodyMatIdx].push([bGeo(w * 0.74, topH, d * 0.74), lp(0, 0.24 + mainH + topH * 0.5, 0)]);
+        }
+        const roofW = topH > 0 ? w * 0.74 : w;
+        const roofD = topH > 0 ? d * 0.74 : d;
+        const roofY = 0.24 + h;
+        // Hollow rooftop parapet wall + mechanical penthouse + chiller boxes + rooftop helipad on tall towers
+        sectorBalcony[secIdx].push([makeHollowRectGeo(roofW + 0.4, roofD + 0.4, 0.34, 0.95, 2.0), lp(0, roofY + 0.47, 0)]);
+        sectorTrim[secIdx].push([makeRoundedSlabGeo(roofW * 0.38, 2.1, roofD * 0.32, 0.8), lp(-roofW * 0.16, roofY + 1.05, -roofD * 0.16)]);
+        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(1.6, 1.1, 1.2)), lp(roofW * 0.22, roofY + 0.55, -roofD * 0.2)]);
+        if (h > 38) {
+          const padR = Math.min(roofW, roofD) * 0.26;
+          sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(padR, padR, 0.18, 16)), lp(roofW * 0.14, roofY + 0.09, roofD * 0.14)]);
+          ledBucket.push([zeroUv(new THREE.TorusGeometry(padR * 0.88, 0.14, 6, 20).rotateX(Math.PI / 2)), lp(roofW * 0.14, roofY + 0.22, roofD * 0.14)]);
+        }
       }
 
-      // Rounded-corner ground-floor storefront arcade + projecting glass awning canopy!
+      // Ground-floor storefront arcade + architectural limestone pillars + overhanging entrance canopy
       sectorShops[secIdx].push([shopGeo(w * 0.96, d * 0.96), lp(0, 0.24 + 1.92, 0)]);
+      for (const cx of [-w * 0.48, w * 0.48]) {
+        for (const cz of [-d * 0.48, d * 0.48]) {
+          sectorBalcony[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.28, 0.34, 4.05, 8)), lp(cx, 0.24 + 2.02, cz)]);
+        }
+      }
       sectorGlassRail[secIdx].push([makeRoundedSlabGeo(w + 2.1, 0.16, d + 2.1, 2.8), lp(0, 0.24 + 4.05, 0)]);
+      sectorTrim[secIdx].push([makeHollowRectGeo(w + 2.18, d + 2.18, 0.12, 0.22, 2.8), lp(0, 0.24 + 4.05, 0)]);
       if (h > 44) {
         beacons.push(bx, 0.24 + h + 11.5, bz);
       }
@@ -3249,6 +3405,10 @@ export function buildCityWorld(
       const gm = new THREE.Mesh(track(mergeGeos(sectorGlassRail[s])), archGlassMat);
       gm.receiveShadow = true;
       sg.add(freezeStatic(gm));
+    }
+    if (sectorHollowRail[s].length) {
+      const hrm = new THREE.Mesh(track(mergeGeos(sectorHollowRail[s])), archRailGlassMat);
+      sg.add(freezeStatic(hrm));
     }
     if (sectorCopper[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCopper[s])), copperDomeMat);
@@ -3397,8 +3557,13 @@ export function buildCityWorld(
           const totH = h + embed;
           oldVillageGeos.push([brickHouseGeo(w, totH, d), mat4(bx, gy - embed + totH * 0.5, bz, 0, rotY, 0)]);
 
-          // Thick adobe parapet roof rim + authentic hemispherical mud dome (قبة ريفية)
-          mudDomeGeos.push([new THREE.BoxGeometry(w + 0.35, 0.52, d + 0.35), mat4(bx, gy + h + 0.16, bz, 0, rotY, 0)]);
+          const cosR = Math.cos(rotY);
+          const sinR = Math.sin(rotY);
+          const rp = (ox: number, oy: number, oz: number, rx = 0, ry = 0, rz = 0) =>
+            mat4(bx + ox * cosR + oz * sinR, oy, bz - ox * sinR + oz * cosR, rx, rotY + ry, rz);
+
+          // Hollow adobe parapet wall (دروة السطح) + optional hemispherical mud dome (قبة ريفية)
+          mudDomeGeos.push([makeHollowRectGeo(w + 0.35, d + 0.35, 0.36, 0.64, 0.14), rp(0, gy + h + 0.32, 0)]);
           if (rand() < 0.78) {
             const domeR = Math.min(w, d) * 0.32;
             mudDomeGeos.push([
@@ -3407,53 +3572,76 @@ export function buildCityWorld(
             ]);
           }
 
-          // Low weathered adobe courtyard wall + wooden entry pergola & shade slats (عريشة خشب)
-          const yardZ = bz + Math.cos(rotY) * (d * 0.5 + 2.1);
-          const yardX = bx + Math.sin(rotY) * (d * 0.5 + 2.1);
+          // Low weathered adobe courtyard wall + mastaba bench + 3D wooden window shutters + pergola (عريشة خشب)
+          const yardZ = bz + cosR * (d * 0.5 + 2.1);
+          const yardX = bx + sinR * (d * 0.5 + 2.1);
           adobeWallGeos.push([new THREE.BoxGeometry(w + 3.6, 1.55, 0.42), mat4(yardX, gy + 0.75, yardZ, 0, rotY, 0)]);
+          adobeWallGeos.push([new THREE.BoxGeometry(2.1, 0.55, 0.85), rp(-w * 0.25, gy + 0.28, d * 0.5 + 0.42)]);
           timberGeos.push([
             new THREE.BoxGeometry(1.75, 2.55, 0.38),
-            mat4(bx + Math.sin(rotY) * (d * 0.49), gy + 1.28, bz + Math.cos(rotY) * (d * 0.49), 0, rotY, 0),
+            rp(0, gy + 1.28, d * 0.49),
           ]);
-          for (const px of [-w * 0.32, w * 0.32]) {
-            const pWorldX = bx + Math.cos(rotY) * px + Math.sin(rotY) * (d * 0.5 + 1.4);
-            const pWorldZ = bz - Math.sin(rotY) * px + Math.cos(rotY) * (d * 0.5 + 1.4);
-            timberGeos.push([new THREE.CylinderGeometry(0.11, 0.14, 3.1, 7), mat4(pWorldX, gy + 1.55, pWorldZ)]);
+          for (const wx of [-w * 0.3, w * 0.3]) {
+            timberGeos.push([new THREE.BoxGeometry(1.3, 0.18, 0.26), rp(wx, gy + 2.65, d * 0.5 + 0.08)]);
+            timberGeos.push([new THREE.BoxGeometry(0.32, 1.25, 0.18), rp(wx - 0.6, gy + 1.95, d * 0.5 + 0.06)]);
+            timberGeos.push([new THREE.BoxGeometry(0.32, 1.25, 0.18), rp(wx + 0.6, gy + 1.95, d * 0.5 + 0.06)]);
           }
-          const roofCenterX = bx + Math.sin(rotY) * (d * 0.5 + 0.75);
-          const roofCenterZ = bz + Math.cos(rotY) * (d * 0.5 + 0.75);
+          for (const px of [-w * 0.32, w * 0.32]) {
+            timberGeos.push([new THREE.CylinderGeometry(0.11, 0.14, 3.1, 7), rp(px, gy + 1.55, d * 0.5 + 1.4)]);
+          }
           for (let slat = -2; slat <= 2; slat++) {
             timberGeos.push([
               new THREE.BoxGeometry(w * 0.72, 0.10, 0.14),
-              mat4(roofCenterX + Math.sin(rotY) * slat * 0.34, gy + 3.05, roofCenterZ + Math.cos(rotY) * slat * 0.34, 0, rotY, 0),
+              rp(0, gy + 3.05, d * 0.5 + 0.75 + slat * 0.34),
             ]);
           }
           // Traditional sculpted lathed clay Zeer water jar beside courtyard door
           clayGeos.push([
             new THREE.LatheGeometry(zeerProfile, 14),
-            mat4(yardX - Math.cos(rotY) * 1.4, gy + 0.02, yardZ + Math.sin(rotY) * 1.4),
+            mat4(yardX - cosR * 1.4, gy + 0.02, yardZ + sinR * 1.4),
           ]);
           registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h + 1.5);
         } else {
-          // Contemporary Rural Red-Brick Village House (بيت ريفي بالطوب الأحمر + أعمدة وأسياخ تسليح)
+          // Contemporary Rural Red-Brick Village House (بيت ريفي بالطوب الأحمر + بلكونة خرسانية + دروة وأعمدة وتسليح)
           const floors = 2 + (rand() < 0.42 ? 1 : 0);
           const h = floors * 3.25;
           const totH = h + embed;
-          ruralBrickGeos.push([brickHouseGeo(w, totH, d), mat4(bx, gy - embed + totH * 0.5, bz, 0, rotY, 0)]);
-          // Overhanging concrete roof slab + rooftop exposed columns with iron rebar sticks
-          concreteGeos.push([new THREE.BoxGeometry(w + 0.6, 0.32, d + 0.6), mat4(bx, gy + h + 0.16, bz, 0, rotY, 0)]);
-          concreteGeos.push([new THREE.BoxGeometry(w * 0.36, 2.2, d * 0.32), mat4(bx, gy + h + 1.2, bz, 0, rotY, 0)]);
+          const cosR = Math.cos(rotY);
+          const sinR = Math.sin(rotY);
+          const rp = (ox: number, oy: number, oz: number, rx = 0, ry = 0, rz = 0) =>
+            mat4(bx + ox * cosR + oz * sinR, oy, bz - ox * sinR + oz * cosR, rx, rotY + ry, rz);
+
+          ruralBrickGeos.push([brickHouseGeo(w, totH, d), rp(0, gy - embed + totH * 0.5, 0)]);
+          // Overhanging concrete roof slab + hollow parapet wall + rooftop stairwell & columns with rebar
+          concreteGeos.push([new THREE.BoxGeometry(w + 0.6, 0.32, d + 0.6), rp(0, gy + h + 0.16, 0)]);
+          ruralBrickGeos.push([makeHollowRectGeo(w + 0.45, d + 0.45, 0.26, 0.72, 0.08), rp(0, gy + h + 0.68, 0)]);
+          concreteGeos.push([new THREE.BoxGeometry(w * 0.36, 2.2, d * 0.32), rp(0, gy + h + 1.2, 0)]);
+
+          // 2nd-floor cantilevered concrete balcony + metal railing + 3D concrete window lintels & wooden door
+          const balW = w * 0.62;
+          const balY = gy + 3.25;
+          concreteGeos.push([new THREE.BoxGeometry(balW, 0.24, 1.25), rp(0, balY, d * 0.5 + 0.56)]);
+          timberGeos.push([makeHollowRectGeo(balW - 0.08, 1.18, 0.08, 0.78, 0.05), rp(0, balY + 0.51, d * 0.5 + 0.56)]);
+          timberGeos.push([new THREE.BoxGeometry(1.5, 2.4, 0.24), rp(0, gy + 1.2, d * 0.5 + 0.06)]);
+          concreteGeos.push([new THREE.BoxGeometry(1.9, 0.22, 0.45), rp(0, gy + 2.52, d * 0.5 + 0.18)]);
+          for (const wx of [-w * 0.32, w * 0.32]) {
+            concreteGeos.push([new THREE.BoxGeometry(1.25, 0.16, 0.26), rp(wx, gy + 1.1, d * 0.5 + 0.08)]);
+            concreteGeos.push([new THREE.BoxGeometry(1.25, 0.16, 0.26), rp(wx, gy + 2.35, d * 0.5 + 0.08)]);
+          }
+
           for (const cx of [-w * 0.42, w * 0.42]) {
             for (const cz of [-d * 0.42, d * 0.42]) {
-              const rx = bx + Math.cos(rotY) * cx + Math.sin(rotY) * cz;
-              const rz = bz - Math.sin(rotY) * cx + Math.cos(rotY) * cz;
-              concreteGeos.push([new THREE.BoxGeometry(0.32, 1.35, 0.32), mat4(rx, gy + h + 0.85, rz)]);
-              timberGeos.push([new THREE.CylinderGeometry(0.03, 0.03, 0.85, 5), mat4(rx, gy + h + 1.85, rz)]);
+              concreteGeos.push([new THREE.BoxGeometry(0.32, 1.35, 0.32), rp(cx, gy + h + 0.85, cz)]);
+              timberGeos.push([new THREE.CylinderGeometry(0.03, 0.03, 0.85, 5), rp(cx, gy + h + 1.85, cz)]);
             }
           }
-          // Rooftop blue polyethylene water tank
+          // Rooftop blue polyethylene water tank + satellite dish
           if (rand() < 0.55) {
-            tankGeos.push([new THREE.CylinderGeometry(0.62, 0.62, 1.35, 10), mat4(bx + 1.4, gy + h + 0.95, bz - 1.0)]);
+            tankGeos.push([new THREE.CylinderGeometry(0.62, 0.62, 1.35, 10), rp(1.4, gy + h + 0.95, -1.0)]);
+          }
+          if (rand() < 0.68) {
+            timberGeos.push([new THREE.CylinderGeometry(0.04, 0.05, 0.9, 6), rp(-w * 0.28, gy + h + 0.65, d * 0.28)]);
+            concreteGeos.push([new THREE.ConeGeometry(0.42, 0.18, 10, 1, false), rp(-w * 0.28, gy + h + 1.1, d * 0.28, 0.8, 0.4, 0)]);
           }
           // Traditional Egyptian Mud/Brick Pigeon Tower (برج حمام ريفي!) beside select houses
           if (placed % 4 === 0 && canPlaceAt(bx + w * 0.72, bz, 3.2)) {
