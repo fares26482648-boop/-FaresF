@@ -72,7 +72,7 @@ export type TextureQuality = 'low' | 'medium' | 'high';
 export type TrafficDensity = 'low' | 'medium' | 'high';
 export type DrawDistance = 'short' | 'medium' | 'far';
 export type WeatherMode = 'auto' | 'clear' | 'rain';
-export type TargetFps = 30 | 60;
+export type TargetFps = 30 | 60 | 120;
 export type TimeOfDay = 'golden' | 'night' | 'day';
 export type CameraMode = 0 | 1 | 2 | 3; // 0: Chase, 1: Close Hood, 2: Cockpit Interior, 3: Cinematic
 export type SteeringUiMode = 'buttons' | 'wheel';
@@ -143,7 +143,7 @@ export function getGraphicsPresetOverrides(
         textureQuality: 'medium',
         trafficDensity: 'medium',
         drawDistance: 'medium',
-        targetFps: 60,
+        targetFps: 120,
         adaptiveQuality: true,
         motionBlur: false,
         reflections: true,
@@ -159,7 +159,7 @@ export function getGraphicsPresetOverrides(
         textureQuality: 'high',
         trafficDensity: 'high',
         drawDistance: 'far',
-        targetFps: 60,
+        targetFps: 120,
         adaptiveQuality: true,
         motionBlur: true,
         reflections: true,
@@ -177,7 +177,7 @@ export function getGraphicsPresetOverrides(
         textureQuality: 'high',
         trafficDensity: 'high',
         drawDistance: 'far',
-        targetFps: 60,
+        targetFps: 120,
         adaptiveQuality: true,
         motionBlur: true,
         reflections: true,

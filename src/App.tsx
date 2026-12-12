@@ -75,7 +75,7 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   if (!['auto', 'clear', 'rain'].includes(merged.weatherMode)) {
     merged.weatherMode = 'auto';
   }
-  merged.targetFps = merged.targetFps === 30 ? 30 : 60;
+  merged.targetFps = merged.targetFps === 30 || merged.targetFps === 120 ? merged.targetFps : 60;
   merged.adaptiveQuality = typeof merged.adaptiveQuality === 'boolean' ? merged.adaptiveQuality : true;
   merged.steeringUi = merged.steeringUi === 'wheel' ? 'wheel' : 'buttons';
   merged.shadows = merged.shadowQuality !== 'off';
