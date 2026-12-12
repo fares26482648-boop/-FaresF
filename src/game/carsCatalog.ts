@@ -713,7 +713,7 @@ export const CARS_CATALOG: CarSpec[] = [
     desertGripBonus: 1.22,
     quadExhaust: false,
   },
-
+];
 
 // Additional road-going models built from the same detailed procedural vehicle system.
 const cloneCatalogCar = (baseId: string, overrides: Partial<CarSpec>): CarSpec => {
@@ -868,8 +868,6 @@ CARS_CATALOG.push(
     cabinProfile: [[-1.30, 1.08], [-0.82, 1.62], [0.86, 1.62], [1.50, 1.08]],
   })
 );
-
-];
 
 export function applyCarUpgrades(spec: CarSpec, upgrades: CarUpgrades = DEFAULT_CAR_UPGRADES): CarSpec {
   const eng = upgrades.engineStage ?? 0;
