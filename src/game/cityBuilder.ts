@@ -220,7 +220,8 @@ export function buildCityWorld(
   scene: THREE.Scene,
   softGlowTex: THREE.CanvasTexture,
   anisotropy: number,
-  createPoliceCruiser?: () => { group: THREE.Object3D; dispose: () => void }
+  createPoliceCruiser?: () => { group: THREE.Object3D; dispose: () => void },
+  lightweightMode = false
 ): CityWorld {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(d: T): T => {
@@ -281,8 +282,8 @@ export function buildCityWorld(
   const terrainDetailTex = trackAniso(createDesertTerrainTexture(anisotropy));
 
   {
-    const segsX = 240;
-    const segsZ = 260;
+    const segsX = lightweightMode ? 132 : 240;
+    const segsZ = lightweightMode ? 144 : 260;
     const tGeo = new THREE.PlaneGeometry(18200, 20200, segsX, segsZ);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(-3100, 0, 3500);
@@ -917,7 +918,7 @@ export function buildCityWorld(
     }
 
     // Highway Steel Guardrails, Chevron Posts & Street Lamps
-    const lampStep = 108;
+    const lampStep = lightweightMode ? 190 : 108;
     for (let d = 52; d < len - 52; d += lampStep) {
       const px = r.x1 + (dx / len) * d;
       const pz = r.z1 + (dz / len) * d;
@@ -3036,7 +3037,8 @@ export function buildCityWorld(
     let placed = 0;
     let attempts = 0;
     const secIdx = getSectorFromPos(gov.x, gov.z);
-    while (placed < gov.blocks && attempts < gov.blocks * 14) {
+    const targetBlocks = lightweightMode ? Math.ceil(gov.blocks * 0.55) : gov.blocks;
+    while (placed < targetBlocks && attempts < gov.blocks * 14) {
       attempts++;
       const ang = rand() * Math.PI * 2;
       const rad = 44 + rand() * (gov.radius - 48);
@@ -3201,7 +3203,9 @@ export function buildCityWorld(
       registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h);
     }
 
-    const treeGoal = gov.hubKind === 'oasis' ? 32 : 18;
+    const treeGoal = lightweightMode
+      ? (gov.hubKind === 'oasis' ? 14 : 8)
+      : (gov.hubKind === 'oasis' ? 32 : 18);
     for (let t = 0; t < treeGoal; t++) {
       const ta = rand() * Math.PI * 2;
       const tr = 34 + rand() * (gov.radius * 0.96);
@@ -3332,7 +3336,8 @@ export function buildCityWorld(
     for (const rv of ruralVillages) {
       let placed = 0;
       let attempts = 0;
-      while (placed < rv.houses && attempts < rv.houses * 18) {
+      const villageHouseTarget = lightweightMode ? Math.ceil(rv.houses * 0.55) : rv.houses;
+      while (placed < villageHouseTarget && attempts < rv.houses * 18) {
         attempts++;
         const ang = rand() * Math.PI * 2;
         const dist = 26 + rand() * (rv.radius - 26);
@@ -3715,18 +3720,18 @@ export function buildCityWorld(
   };
 
   // 7. Egyptian & Sudanese Date Palms, Nile Acacias & Red Sea Coastal Groves
-  for (let z = -3720; z <= 8080; z += 145) {
+  for (let z = -3720; z <= 8080; z += lightweightMode ? 245 : 145) {
     const nx = z < -1420 ? getDeltaRosettaX(z) : getNileCenterX(z);
     if (!isWaterAt(nx - 62, z) && getMinRoadDistance(nx - 62, z).dist > 10) palms.push([nx - 62, z]);
     if (!isWaterAt(nx + 62, z) && getMinRoadDistance(nx + 62, z).dist > 10) palms.push([nx + 62, z]);
   }
-  for (let z = 8160; z <= 11200; z += 180) {
+  for (let z = 8160; z <= 11200; z += lightweightMode ? 300 : 180) {
     const bnx = getBlueNileCenterX(z);
     const wnx = getWhiteNileCenterX(z);
     if (!isWaterAt(bnx + 56, z) && getMinRoadDistance(bnx + 56, z).dist > 10) oaks.push([bnx + 56, z]);
     if (!isWaterAt(wnx - 62, z) && getMinRoadDistance(wnx - 62, z).dist > 10) oaks.push([wnx - 62, z]);
   }
-  for (let x = -10900; x <= 3950; x += 155) {
+  for (let x = -10900; x <= 3950; x += lightweightMode ? 260 : 155) {
     const gz = getMedCoastZ(x) + 85;
     if (!isWaterAt(x, gz) && getMinRoadDistance(x, gz).dist > 10) palms.push([x, gz]);
   }
@@ -4059,7 +4064,7 @@ export function buildCityWorld(
     const rockSectorSpots: [number, number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
     const scrubSectorSpots: [number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
 
-    for (let bi = 0; bi < 1900; bi++) {
+    for (let bi = 0; bi < (lightweightMode ? 520 : 1900); bi++) {
       const rx = WORLD_MIN_X + 260 + rand() * (WORLD_SPAN_X - 520);
       const rz = WORLD_MIN_Z + 260 + rand() * (WORLD_SPAN_Z - 520);
       if (isWaterAt(rx, rz)) continue;
