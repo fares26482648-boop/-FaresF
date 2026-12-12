@@ -549,11 +549,37 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
+    // Tablets often have tighter GPU memory budgets than phones. Start them
+    // with a conservative renderer profile so world creation does not exhaust
+    // the WebGL context after the loading bar reaches 100%.
+    const tabletLikeDevice =
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
+      Math.min(window.screen.width, window.screen.height) >= 600;
+    const startupSettings: GraphicsSettings = tabletLikeDevice
+      ? {
+          ...getGraphicsPresetOverrides('low'),
+          weatherMode: initialPrefs.current.settings.weatherMode,
+          steeringUi: initialPrefs.current.settings.steeringUi,
+          targetFps: 30,
+          adaptiveQuality: true,
+          motionBlur: false,
+          ambientOcclusion: false,
+          shadows: false,
+          shadowQuality: 'off',
+          reflections: false,
+          reflectionQuality: 'off',
+          drawDistance: 'short',
+          textureQuality: 'low',
+          lightingQuality: 'low',
+          trafficDensity: 'low',
+        }
+      : initialPrefs.current.settings;
+
     FaresRacingEngine.create(
       container,
       initialPrefs.current.carId,
       initialPrefs.current.colorHex,
-      initialPrefs.current.settings,
+      startupSettings,
       initialPrefs.current.bestRaceTime,
       (nextHud) => {
         if (!aborted) setHud(nextHud);
