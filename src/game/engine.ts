@@ -290,6 +290,9 @@ interface TrafficEntity {
   knockVz: number;
   spin: number;
   spinVel: number;
+  cachedDesiredSpeed?: number;
+  cachedHazard?: boolean;
+  cachedCzMaxSpeed?: number;
 }
 
 interface RoadGraphEntry {
@@ -499,6 +502,8 @@ export class FaresRacingEngine {
   private lastFrameMs = performance.now();
   private lastRenderMs = performance.now();
   private elapsedSec = 0;
+  private frameCounter = 0;
+  private smoothDt = 1 / 60;
   private fpsEma = 60;
   private qualityDrops = 0;
   private adaptiveLevel: 0 | 1 | 2 = 0;
@@ -1375,8 +1380,8 @@ export class FaresRacingEngine {
     composer.setSize(w, h);
     composer.addPass(new RenderPass(this.scene, this.cam));
 
-    const bw = Math.max(1, Math.floor(w * 0.35));
-    const bh = Math.max(1, Math.floor(h * 0.35));
+    const bw = Math.max(1, Math.floor(w * 0.32));
+    const bh = Math.max(1, Math.floor(h * 0.32));
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(bw, bh),
       q === 'extreme' ? 0.28 : q === 'ultra' ? 0.22 : 0.16,
@@ -2309,7 +2314,7 @@ export class FaresRacingEngine {
       const pr = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
-      this.bloomPass?.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      this.bloomPass?.setSize(Math.max(1, Math.floor(w * 0.32)), Math.max(1, Math.floor(h * 0.32)));
       if (this.motionBlurPass?.uniforms.uResolution) {
         this.motionBlurPass.uniforms.uResolution.value.set(Math.max(1, w * pr), Math.max(1, h * pr));
       }
@@ -2343,8 +2348,8 @@ export class FaresRacingEngine {
   private tick = () => {
     if (this.destroyed || this.contextLost) return;
     const nowMs = performance.now();
-    // Clean frame pacing for 30/60 FPS to prevent thermal throttling & stutter on 120Hz tablets
-    const minFrameMs = this.settings.targetFps === 30 ? 31.2 : this.settings.targetFps === 60 ? 15.2 : 0;
+    // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
+    const minFrameMs = this.settings.targetFps === 30 ? 31.0 : this.settings.targetFps === 60 ? 14.2 : 0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
@@ -2352,9 +2357,12 @@ export class FaresRacingEngine {
     this.lastRenderMs = nowMs;
 
     const rawDt = Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001);
-    const dt = Math.min(rawDt, 0.05);
+    const clampedDt = Math.min(rawDt, 0.045);
+    this.smoothDt += (clampedDt - this.smoothDt) * 0.25;
+    const dt = Math.min(this.smoothDt, 0.045);
     this.lastFrameMs = nowMs;
     this.elapsedSec += dt;
+    this.frameCounter++;
     const now = this.elapsedSec;
 
     // Adaptive Graphics Monitor (keeps Android / lower-spec GPUs silky smooth)
@@ -3612,44 +3620,57 @@ export class FaresRacingEngine {
         const tfx = -Math.sin(t.heading);
         const tfz = -Math.cos(t.heading);
 
-        // Congestion zone stop-and-go wave & realistic cruising speeds
-        const cz = getCongestionAt(p.x, p.z);
-        let desiredSpeed = t.sp;
-        let hazard = false;
-        if (cz) {
-          const wave = THREE.MathUtils.clamp(0.72 + 0.34 * Math.sin(now * 0.65 + ti * 0.45), 0.28, 1.05);
-          desiredSpeed = Math.min(desiredSpeed, cz.maxSpeedMs * (0.74 + (ti % 4) * 0.08) * wave);
-        }
+        // Stagger expensive congestion & neighbor-car braking scans across 3 frames for zero CPU spikes
+        const doAiScan = (ti + this.frameCounter) % 3 === 0 || t.cachedDesiredSpeed === undefined;
+        let desiredSpeed = t.cachedDesiredSpeed ?? t.sp;
+        let hazard = t.cachedHazard ?? false;
+        let czMaxSpeed = t.cachedCzMaxSpeed ?? 0;
 
-        // Scan ahead for player or slower nearby active traffic in same lane & elevation level
-        if (Math.abs(this.visualRideY - p.y) < 3.2) {
-          const playerFwd = dxToPlayer * tfx + dzToPlayer * tfz;
-          const playerLat = Math.abs(dxToPlayer * -tfz + dzToPlayer * tfx);
-          const brakeGap = cz ? (t.isTruck ? 21 : 15.5) : (t.isTruck ? 30 : 22);
-          if (playerFwd > 0 && playerFwd < brakeGap && playerLat < 2.8) {
-            desiredSpeed = playerFwd < 9.5 ? 0 : Math.min(desiredSpeed, Math.max(0, (playerFwd - 8.5) * 0.68));
-            hazard = true;
+        if (doAiScan) {
+          const cz = getCongestionAt(p.x, p.z);
+          czMaxSpeed = cz ? cz.maxSpeedMs : 0;
+          desiredSpeed = t.sp;
+          hazard = false;
+          if (czMaxSpeed > 0) {
+            const wave = THREE.MathUtils.clamp(0.72 + 0.34 * Math.sin(now * 0.65 + ti * 0.45), 0.28, 1.05);
+            desiredSpeed = Math.min(desiredSpeed, czMaxSpeed * (0.74 + (ti % 4) * 0.08) * wave);
           }
-        }
-        for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
-          const oi = this.activeTrafficIndices[aoi];
-          if (oi === ti) continue;
-          const otherCar = this.traffic[oi];
-          const other = otherCar.car.group.position;
-          if (Math.abs(other.y - p.y) > 3.2) continue;
-          const ox = other.x - p.x;
-          const oz = other.z - p.z;
-          if (ox * ox + oz * oz > 960) continue;
-          const fwd = ox * tfx + oz * tfz;
-          const safeDist = cz
-            ? (t.isTruck || otherCar.isTruck ? 16 : 11.5)
-            : (t.isTruck || otherCar.isTruck ? 24 : 18);
-          if (fwd > 0 && fwd < safeDist && Math.abs(ox * -tfz + oz * tfx) < 2.4) {
-            const minGap = t.isTruck || otherCar.isTruck ? 10.5 : 7.2;
-            desiredSpeed = Math.min(desiredSpeed, fwd < minGap ? 0 : otherCar.curSpeed * 0.9);
-            hazard = true;
+
+          // Scan ahead for player or slower nearby active traffic in same lane & elevation level
+          if (Math.abs(this.visualRideY - p.y) < 3.2 && distSqToPlayer < 1200) {
+            const playerFwd = dxToPlayer * tfx + dzToPlayer * tfz;
+            const playerLat = Math.abs(dxToPlayer * -tfz + dzToPlayer * tfx);
+            const brakeGap = czMaxSpeed > 0 ? (t.isTruck ? 21 : 15.5) : (t.isTruck ? 30 : 22);
+            if (playerFwd > 0 && playerFwd < brakeGap && playerLat < 2.8) {
+              desiredSpeed = playerFwd < 9.5 ? 0 : Math.min(desiredSpeed, Math.max(0, (playerFwd - 8.5) * 0.68));
+              hazard = true;
+            }
           }
+          for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
+            const oi = this.activeTrafficIndices[aoi];
+            if (oi === ti) continue;
+            const otherCar = this.traffic[oi];
+            const other = otherCar.car.group.position;
+            if (Math.abs(other.y - p.y) > 3.2) continue;
+            const ox = other.x - p.x;
+            const oz = other.z - p.z;
+            if (ox * ox + oz * oz > 900) continue;
+            const fwd = ox * tfx + oz * tfz;
+            const safeDist = czMaxSpeed > 0
+              ? (t.isTruck || otherCar.isTruck ? 16 : 11.5)
+              : (t.isTruck || otherCar.isTruck ? 24 : 18);
+            if (fwd > 0 && fwd < safeDist && Math.abs(ox * -tfz + oz * tfx) < 2.4) {
+              const minGap = t.isTruck || otherCar.isTruck ? 10.5 : 7.2;
+              desiredSpeed = Math.min(desiredSpeed, fwd < minGap ? 0 : otherCar.curSpeed * 0.9);
+              hazard = true;
+              break;
+            }
+          }
+          t.cachedDesiredSpeed = desiredSpeed;
+          t.cachedHazard = hazard;
+          t.cachedCzMaxSpeed = czMaxSpeed;
         }
+        const czActive = czMaxSpeed > 0;
 
         const road = EGYPT_ROADS[t.roadIdx];
         const g = ROAD_GRAPH[t.roadIdx];
@@ -3694,9 +3715,9 @@ export class FaresRacingEngine {
         const prevSpd = t.curSpeed;
         const hdgErr = wrapAngle(t.targetHeading - t.heading);
         const turnCornerCap = Math.abs(hdgErr) > 0.25 ? Math.min(desiredSpeed, 13.5) : desiredSpeed;
-        t.curSpeed = THREE.MathUtils.damp(t.curSpeed, turnCornerCap, hazard || cz ? 5.2 : 2.8, dt);
+        t.curSpeed = THREE.MathUtils.damp(t.curSpeed, turnCornerCap, hazard || czActive ? 5.2 : 2.8, dt);
         const tAccel = (t.curSpeed - prevSpd) / Math.max(0.005, dt);
-        t.braking = tAccel < -1.8 || (hazard && t.curSpeed < 3.5) || (cz !== null && t.curSpeed < cz.maxSpeedMs * 0.72);
+        t.braking = tAccel < -1.8 || (hazard && t.curSpeed < 3.5) || (czActive && t.curSpeed < czMaxSpeed * 0.72);
 
         const turnRate = THREE.MathUtils.clamp(hdgErr * 3.8, -1.75, 1.75) * Math.min(1, t.curSpeed / 5);
         t.heading = wrapAngle(t.heading + turnRate * dt);
@@ -3793,7 +3814,7 @@ export class FaresRacingEngine {
           }
         }
       }
-      if (distSqToPlayer <= 110 * 110) {
+      if (distSqToPlayer <= 80 * 80) {
         const twr = t.wheelR ?? t.spec.wheelRadius * CAR_SCALE;
         const tSpd = Math.abs(t.curSpeed);
         const tWheels = t.car.wheels;

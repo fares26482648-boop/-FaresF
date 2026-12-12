@@ -995,12 +995,14 @@ export function createWorldLifeSystem(
 
   return {
     update: (dt: number, now: number, camX: number, camZ: number) => {
-      const activeSq = 340 * 340;
+      const activeSq = 250 * 250;
+      const limbDetailSq = 140 * 140;
       for (let i = 0; i < pedestrians.length; i++) {
         const p = pedestrians[i];
         const dxC = p.group.position.x - camX;
         const dzC = p.group.position.z - camZ;
-        const inRange = dxC * dxC + dzC * dzC <= activeSq;
+        const dSq = dxC * dxC + dzC * dzC;
+        const inRange = dSq <= activeSq;
         p.group.visible = inRange;
         p.group.matrixWorldAutoUpdate = inRange;
         if (!inRange) continue;
@@ -1023,6 +1025,8 @@ export function createWorldLifeSystem(
         const lookX = p.dir === 1 ? p.x2 - p.x1 : p.x1 - p.x2;
         const lookZ = p.dir === 1 ? p.z2 - p.z1 : p.z1 - p.z2;
         p.group.rotation.y = Math.atan2(lookX, lookZ);
+
+        if (dSq > limbDetailSq) continue;
 
         const walkT = now * (4.4 * p.speed) + p.phase;
         const swing = Math.sin(walkT) * 0.52;

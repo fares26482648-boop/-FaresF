@@ -676,11 +676,11 @@ function buildAdaptiveZStations(p: CarProportions, lowPoly = false): number[] {
   const rStart = p.wr - p.archR;
   const rEnd = p.wr + p.archR;
 
-  pushSeg(p.zFront, fStart, lowPoly ? 11 : 16, true);
-  pushSeg(fStart, fEnd, lowPoly ? 20 : 28, true);
-  pushSeg(fEnd, rStart, lowPoly ? 14 : 22, false);
-  pushSeg(rStart, rEnd, lowPoly ? 20 : 28, true);
-  pushSeg(rEnd, p.zRear, lowPoly ? 11 : 16, true);
+  pushSeg(p.zFront, fStart, lowPoly ? 13 : 20, true);
+  pushSeg(fStart, fEnd, lowPoly ? 24 : 36, true);
+  pushSeg(fEnd, rStart, lowPoly ? 16 : 26, false);
+  pushSeg(rStart, rEnd, lowPoly ? 24 : 36, true);
+  pushSeg(rEnd, p.zRear, lowPoly ? 13 : 20, true);
   zs.push(p.zRear);
   return zs;
 }
@@ -704,8 +704,8 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     [p.zRear, p.tailTopY],
   ];
 
-  // 25-point automotive cross-section ring (11 per flank + floor/crown/floor)
-  const ringCount = 25;
+  // 33-point ultra-smooth automotive cross-section ring (15 per flank + floor/crown/floor)
+  const ringCount = 33;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -745,9 +745,9 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     const ySideBot = inArch ? Math.max(baseSill, yArch) : baseSill;
     const H = Math.max(0.08, yTop - ySideBot);
 
-    // Crisp rolled wheel-arch fender flare lip
-    const fLip = df < p.archR * 1.18 ? Math.pow(Math.max(0, Math.cos((df / (p.archR * 1.18)) * (Math.PI * 0.5))), 1.4) * 0.042 : 0;
-    const rLip = dr < p.archR * 1.18 ? Math.pow(Math.max(0, Math.cos((dr / (p.archR * 1.18)) * (Math.PI * 0.5))), 1.4) * 0.048 : 0;
+    // Smooth rolled wheel-arch fender flare lip
+    const fLip = df < p.archR * 1.22 ? Math.pow(Math.max(0, Math.cos((df / (p.archR * 1.22)) * (Math.PI * 0.5))), 1.35) * 0.044 : 0;
+    const rLip = dr < p.archR * 1.22 ? Math.pow(Math.max(0, Math.cos((dr / (p.archR * 1.22)) * (Math.PI * 0.5))), 1.35) * 0.05 : 0;
     const archFlare = fLip + rLip;
 
     // Aerodynamic side door intake scallop
@@ -762,10 +762,10 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     const inCabinOpen = zBase > p.hoodEndZ + 0.08 && zBase < p.rearDeckZ - 0.08;
     const inPickupBed = p.isPickup && zBase > p.rearDeckZ + 0.14 && zBase < p.zRear - 0.16;
     const frontFenderPeak =
-      Math.exp(-Math.pow((zBase - p.wf) / 0.62, 2)) *
+      Math.exp(-Math.pow((zBase - p.wf) / 0.64, 2)) *
       (p.isBedouin ? 0.032 : p.is458 ? 0.11 : p.isPorsche ? 0.088 : p.isMidEngine ? 0.068 : 0.048);
     const rearFenderPeak =
-      Math.exp(-Math.pow((zBase - p.wr) / 0.66, 2)) *
+      Math.exp(-Math.pow((zBase - p.wr) / 0.68, 2)) *
       (p.isBedouin ? 0.028 : p.is458 ? 0.095 : p.isPorsche ? 0.082 : p.isMidEngine ? 0.072 : 0.056);
     const fenderArchY = frontFenderPeak + rearFenderPeak;
 
@@ -787,17 +787,22 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     const innerDeckY = inCabinOpen ? (p.isBedouin ? 0.56 : 0.41) : inPickupBed ? 0.64 : yTop + hoodDrop + 0.008;
     const centerDeckY = inCabinOpen ? (p.isBedouin ? 0.54 : 0.39) : inPickupBed ? 0.62 : yTop + centerCrown;
 
+    // Extra intermediate shoulder, rocker, and fender crown points for silky showroom reflections
     const halfProfile: [number, number, number][] = [
-      [wMax * 0.74 + archFlare * 0.25, ySideBot, 0.70],
-      [wMax * 0.90 + archFlare * 0.95, ySideBot + H * 0.025, 0.88],
-      [wMax * 0.98 + archFlare * 1.15 - doorScallop * 0.55, ySideBot + H * 0.14, 0.95],
-      [wMax * 1.01 + archFlare * 0.85 - doorScallop * 0.95, ySideBot + H * 0.34, 0.98],
-      [wMax * 1.045 + archFlare * 0.65 - doorScallop * 0.80, ySideBot + H * 0.54, 1.0],
-      [wMax * 1.015 + archFlare * 0.45 - doorScallop * 0.25, ySideBot + H * 0.74, 0.97],
-      [wMax * 0.945 + archFlare * 0.22, yTop - 0.048 + fenderArchY * 0.55, 0.89],
-      [wMax * 0.835 + archFlare * 0.08, yTop + fenderArchY * 0.98, 0.78],
-      [wMax * 0.68, yTop + fenderArchY * 0.52 + hoodRib, 0.62],
-      [wMax * 0.50, innerDeckY + hoodRib * 0.7, 0.46],
+      [wMax * 0.72 + archFlare * 0.20, ySideBot, 0.68],
+      [wMax * 0.85 + archFlare * 0.72, ySideBot + H * 0.012, 0.82],
+      [wMax * 0.925 + archFlare * 1.02, ySideBot + H * 0.048, 0.90],
+      [wMax * 0.978 + archFlare * 1.15 - doorScallop * 0.48, ySideBot + H * 0.135, 0.95],
+      [wMax * 1.005 + archFlare * 0.94 - doorScallop * 0.82, ySideBot + H * 0.26, 0.98],
+      [wMax * 1.022 + archFlare * 0.76 - doorScallop * 0.96, ySideBot + H * 0.40, 0.99],
+      [wMax * 1.044 + archFlare * 0.64 - doorScallop * 0.76, ySideBot + H * 0.55, 1.0],
+      [wMax * 1.024 + archFlare * 0.50 - doorScallop * 0.36, ySideBot + H * 0.69, 0.98],
+      [wMax * 0.985 + archFlare * 0.34 - doorScallop * 0.08, ySideBot + H * 0.81, 0.94],
+      [wMax * 0.935 + archFlare * 0.18, yTop - 0.036 + fenderArchY * 0.60, 0.88],
+      [wMax * 0.865 + archFlare * 0.09, yTop - 0.008 + fenderArchY * 0.92, 0.81],
+      [wMax * 0.785 + archFlare * 0.04, yTop + fenderArchY * 0.96, 0.73],
+      [wMax * 0.66, yTop + fenderArchY * 0.50 + hoodRib, 0.60],
+      [wMax * 0.49, innerDeckY + hoodRib * 0.65, 0.45],
       [inCabinOpen ? Math.min(wMax * 0.38, p.cabinHalfW * 0.78) : wMax * 0.30, innerDeckY, 0.28],
     ];
 
@@ -822,10 +827,12 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     return ringPts;
   };
 
-  // Crisp flat-beveled front fascia lip & closed backplate (prevents pinched balloon shading!)
-  pushRing(makeRingForZ(p.zFront, 0.52, 0.01, 0.0), 0);
-  pushRing(makeRingForZ(p.zFront, 0.94, -0.022, 0.0), 0.008);
-  pushRing(makeRingForZ(p.zFront, 0.985, -0.012, 0.0), 0.015);
+  // Smooth 5-ring cosine-rounded front fascia chamfer (zero faceted bumper corners!)
+  pushRing(makeRingForZ(p.zFront, 0.42, 0.012, 0.0), 0);
+  pushRing(makeRingForZ(p.zFront, 0.78, -0.012, 0.0), 0.004);
+  pushRing(makeRingForZ(p.zFront, 0.92, -0.022, 0.0), 0.008);
+  pushRing(makeRingForZ(p.zFront, 0.972, -0.016, 0.0), 0.012);
+  pushRing(makeRingForZ(p.zFront, 0.994, -0.006, 0.0), 0.016);
 
   for (let iz = 0; iz < zs.length; iz++) {
     const zBase = zs[iz];
@@ -833,12 +840,14 @@ function createContinuousCarBodyGeo(spec: CarSpec, p: CarProportions, lowPoly = 
     pushRing(makeRingForZ(zBase, 1.0, 0, 0), u);
   }
 
-  // Crisp rear bumper lip & transom cap (clean vertical automotive rear face)
-  pushRing(makeRingForZ(p.zRear, 0.98, 0.012, 0.0), 0.985);
-  pushRing(makeRingForZ(p.zRear, 0.93, 0.022, 0.0), 0.992);
-  pushRing(makeRingForZ(p.zRear, 0.48, -0.01, 0.0), 1.0);
+  // Smooth 5-ring cosine-rounded rear bumper chamfer
+  pushRing(makeRingForZ(p.zRear, 0.994, 0.006, 0.0), 0.984);
+  pushRing(makeRingForZ(p.zRear, 0.97, 0.016, 0.0), 0.988);
+  pushRing(makeRingForZ(p.zRear, 0.915, 0.022, 0.0), 0.992);
+  pushRing(makeRingForZ(p.zRear, 0.76, 0.012, 0.0), 0.996);
+  pushRing(makeRingForZ(p.zRear, 0.40, -0.012, 0.0), 1.0);
 
-  const totalRings = zs.length + 6;
+  const totalRings = zs.length + 10;
   for (let iz = 0; iz < totalRings - 1; iz++) {
     for (let ir = 0; ir < ringCount - 1; ir++) {
       const a = iz * ringCount + ir;
@@ -877,9 +886,9 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
   const roofMidZ = (z1 + z2) * 0.5;
 
   const zStations: number[] = [];
-  for (let i = 0; i <= 5; i++) zStations.push(THREE.MathUtils.lerp(z0, z1, i / 5));
-  for (let i = 1; i <= 6; i++) zStations.push(THREE.MathUtils.lerp(z1, z2, i / 6));
-  for (let i = 1; i <= 5; i++) zStations.push(THREE.MathUtils.lerp(z2, z3, i / 5));
+  for (let i = 0; i <= 8; i++) zStations.push(THREE.MathUtils.lerp(z0, z1, i / 8));
+  for (let i = 1; i <= 10; i++) zStations.push(THREE.MathUtils.lerp(z1, z2, i / 10));
+  for (let i = 1; i <= 8; i++) zStations.push(THREE.MathUtils.lerp(z2, z3, i / 8));
 
   const cabProfilePts: [number, number][] = [
     [z0, baseY],
@@ -889,8 +898,8 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
     [z3, baseY],
   ];
 
-  // 13 points across cabin: 0(L belt), 1(L lower glass), 2(L upper glass), 3(L rail), 4(L roof), 5(L crown), 6(center), 7..12(R mirror)
-  const ringCount = 13;
+  // 19 smooth points across cabin for zero pillar/windshield faceting
+  const ringCount = 19;
   const positions: number[] = [];
   const uvs: number[] = [];
   const paintTris: number[] = [];
@@ -906,32 +915,35 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
     const planTaper =
       1 -
       (u < 0.28
-        ? Math.pow((0.28 - u) / 0.28, 1.55) * 0.14
+        ? Math.pow((0.28 - u) / 0.28, 1.5) * 0.14
         : u > 0.68
-        ? Math.pow((u - 0.68) / 0.32, 1.55) * 0.22
+        ? Math.pow((u - 0.68) / 0.32, 1.5) * 0.22
         : 0);
     const maxW = Math.min(p.cabinHalfW * planTaper, getBodyWidthAtZ(z, p) * 0.83);
 
     const wrapZ = (xNorm: number) =>
-      iz < 5
-        ? (1 - iz / 5) * 0.14 * xNorm * xNorm
-        : iz > 11
-        ? -((iz - 11) / 5) * 0.11 * xNorm * xNorm
+      iz < 8
+        ? (1 - iz / 8) * 0.145 * xNorm * xNorm
+        : iz > 18
+        ? -((iz - 18) / 8) * 0.115 * xNorm * xNorm
         : 0;
 
     // Slight physical glass inset on side windows & windshield center for authentic framed depth
-    const isFrontGlassCenter = iz >= 1 && iz <= 4;
-    const isSideGlassStation = iz >= 5 && iz <= 11 && iz !== 8;
-    const sideGlassInset = isSideGlassStation ? 0.016 : 0.0;
-    const windInset = isFrontGlassCenter ? 0.012 : 0.0;
+    const isFrontGlassCenter = iz >= 2 && iz <= 6;
+    const isSideGlassStation = iz >= 8 && iz <= 18 && iz !== 13;
+    const sideGlassInset = isSideGlassStation ? 0.015 : 0.0;
+    const windInset = isFrontGlassCenter ? 0.011 : 0.0;
 
     const leftSide: [number, number, number][] = [
       [maxW * 1.0, baseY - 0.022, 1.0],
-      [maxW * 0.885 - sideGlassInset, baseY + h * 0.4, 0.9],
-      [maxW * 0.775 - sideGlassInset, baseY + h * 0.8, 0.78],
-      [maxW * 0.715, yTop - 0.006, 0.71],
-      [maxW * 0.48, yTop + 0.017 - windInset * 0.4, 0.48],
-      [maxW * 0.22, yTop + 0.028 - windInset, 0.22],
+      [maxW * 0.945 - sideGlassInset * 0.6, baseY + h * 0.22, 0.95],
+      [maxW * 0.88 - sideGlassInset, baseY + h * 0.44, 0.89],
+      [maxW * 0.82 - sideGlassInset, baseY + h * 0.66, 0.83],
+      [maxW * 0.76 - sideGlassInset * 0.7, baseY + h * 0.85, 0.77],
+      [maxW * 0.708, yTop - 0.005, 0.70],
+      [maxW * 0.56, yTop + 0.012 - windInset * 0.3, 0.56],
+      [maxW * 0.38, yTop + 0.023 - windInset * 0.7, 0.38],
+      [maxW * 0.19, yTop + 0.030 - windInset, 0.19],
     ];
 
     const ring: [number, number, number][] = [];
@@ -939,7 +951,7 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
       const [px, py, xn] = leftSide[k];
       ring.push([-px, py, z + wrapZ(xn)]);
     }
-    ring.push([0, yTop + 0.032 - windInset, z]);
+    ring.push([0, yTop + 0.034 - windInset, z]);
     for (let k = leftSide.length - 1; k >= 0; k--) {
       const [px, py, xn] = leftSide[k];
       ring.push([px, py, z + wrapZ(xn)]);
@@ -953,10 +965,10 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
   }
 
   for (let iz = 0; iz < zStations.length - 1; iz++) {
-    const isWindshield = iz < 5;
-    const isRoof = iz >= 5 && iz < 11;
-    const isRear = iz >= 11;
-    const isBPillar = iz === 8;
+    const isWindshield = iz < 8;
+    const isRoof = iz >= 8 && iz < 18;
+    const isRear = iz >= 18;
+    const isBPillar = iz === 13;
 
     for (let ir = 0; ir < ringCount - 1; ir++) {
       const a = iz * ringCount + ir;
@@ -964,10 +976,10 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
       const c = b + 1;
       const d = a + 1;
 
-      const isSideGlass = ir <= 1 || ir >= 10;
-      const isUpperSide = ir === 2 || ir === 9;
-      const isRoofRail = ir === 3 || ir === 8;
-      const isCenterPanel = ir >= 4 && ir <= 7;
+      const isSideGlass = ir <= 3 || ir >= 14;
+      const isUpperSide = ir === 4 || ir === 13;
+      const isRoofRail = ir === 5 || ir === 12;
+      const isCenterPanel = ir >= 6 && ir <= 11;
 
       let target = glassTris;
       if (isRoof) {
@@ -977,7 +989,7 @@ function createUnifiedGreenhouseGeo(spec: CarSpec, p: CarProportions): THREE.Buf
       } else if (isWindshield) {
         if (isRoofRail || isUpperSide) {
           target = trimTris;
-        } else if (isSideGlass && iz === 0) {
+        } else if (isSideGlass && iz <= 1) {
           target = trimTris;
         } else {
           target = glassTris;
@@ -1050,21 +1062,77 @@ function createCurvedBumperPatchGeo(
   return geo;
 }
 
+/**
+ * Beveled rounded rectangular prism so small automotive trim pieces, winglets, frames,
+ * handles, and cockpit details never show sharp razor 90-degree edges.
+ */
+function createRoundedBoxGeo(
+  w: number,
+  h: number,
+  d: number,
+  r = 0.008,
+  bevelSegs = 2
+): THREE.BufferGeometry {
+  const rad = Math.min(r, w * 0.42, h * 0.42);
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + rad, -hh);
+  s.lineTo(hw - rad, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+  s.lineTo(hw, hh - rad);
+  s.quadraticCurveTo(hw, hh, hw - rad, hh);
+  s.lineTo(-hw + rad, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+  s.lineTo(-hw, -hh + rad);
+  s.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+  const bev = Math.min(rad * 0.72, d * 0.34);
+  const coreD = Math.max(0.002, d - bev * 2);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: coreD,
+    bevelEnabled: bev > 0.0005,
+    bevelThickness: bev,
+    bevelSize: Math.min(rad * 0.35, 0.008),
+    bevelSegments: bevelSegs,
+    curveSegments: 5,
+  });
+  geo.translate(0, 0, -coreD * 0.5);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createRoundedStadiumPlaneGeo(w: number, h: number, r = 0.014, segs = 6): THREE.BufferGeometry {
+  const rad = Math.min(r, w * 0.45, h * 0.45);
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + rad, -hh);
+  s.lineTo(hw - rad, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+  s.lineTo(hw, hh - rad);
+  s.quadraticCurveTo(hw, hh, hw - rad, hh);
+  s.lineTo(-hw + rad, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+  s.lineTo(-hw, -hh + rad);
+  s.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+  return new THREE.ShapeGeometry(s, segs);
+}
+
 function createAirfoilWingBlade(span: number, chord: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
-  s.moveTo(-chord * 0.5, 0.008);
-  s.quadraticCurveTo(-chord * 0.1, 0.032, chord * 0.5, 0.02);
-  s.lineTo(chord * 0.5, 0.002);
-  s.quadraticCurveTo(-chord * 0.1, -0.012, -chord * 0.5, 0.008);
+  s.moveTo(-chord * 0.5, 0.009);
+  s.quadraticCurveTo(-chord * 0.14, 0.036, chord * 0.5, 0.02);
+  s.quadraticCurveTo(chord * 0.53, 0.01, chord * 0.5, 0.001);
+  s.quadraticCurveTo(-chord * 0.14, -0.013, -chord * 0.5, 0.009);
   s.closePath();
 
   const geo = new THREE.ExtrudeGeometry(s, {
     depth: span,
     bevelEnabled: true,
-    bevelThickness: 0.01,
+    bevelThickness: 0.012,
     bevelSize: 0.01,
-    bevelSegments: 2,
-    curveSegments: 6,
+    bevelSegments: 4,
+    curveSegments: 14,
   });
   geo.translate(0, 0, -span / 2);
   geo.rotateY(-Math.PI / 2);
@@ -1072,24 +1140,33 @@ function createAirfoilWingBlade(span: number, chord: number): THREE.BufferGeomet
   return geo;
 }
 
-function createRoundedTireGeo(outerR: number, width: number, radialSegs = 64): THREE.BufferGeometry {
+function createRoundedTireGeo(outerR: number, width: number, radialSegs = 80): THREE.BufferGeometry {
   const hw = width * 0.5;
   const innerR = outerR * 0.712;
-  // 13 evenly indexed points (0..12) so LatheGeometry UV.y aligns seamlessly with tireTex:
-  // 0..3 (v=0..0.25) rim-protector & sidewall, 3..9 (v=0.25..0.75) shoulder & tread, 9..12 (v=0.75..1.0) sidewall
+  // 21-point silky smooth tire shoulder/sidewall profile preserving exact LatheGeometry UV bands
   const pts = [
     new THREE.Vector2(innerR, -hw * 0.89),
-    new THREE.Vector2(outerR * 0.77, -hw * 1.032),
+    new THREE.Vector2(outerR * 0.742, -hw * 0.992),
+    new THREE.Vector2(outerR * 0.772, -hw * 1.032),
+    new THREE.Vector2(outerR * 0.825, -hw * 1.036),
     new THREE.Vector2(outerR * 0.885, -hw * 1.018),
+    new THREE.Vector2(outerR * 0.935, -hw * 0.972),
     new THREE.Vector2(outerR * 0.968, -hw * 0.90),
+    new THREE.Vector2(outerR * 0.986, -hw * 0.805),
     new THREE.Vector2(outerR * 0.996, -hw * 0.70),
-    new THREE.Vector2(outerR * 1.002, -hw * 0.34),
+    new THREE.Vector2(outerR * 1.001, -hw * 0.52),
+    new THREE.Vector2(outerR * 1.003, -hw * 0.24),
     new THREE.Vector2(outerR * 1.004, 0),
-    new THREE.Vector2(outerR * 1.002, hw * 0.34),
+    new THREE.Vector2(outerR * 1.003, hw * 0.24),
+    new THREE.Vector2(outerR * 1.001, hw * 0.52),
     new THREE.Vector2(outerR * 0.996, hw * 0.70),
+    new THREE.Vector2(outerR * 0.986, hw * 0.805),
     new THREE.Vector2(outerR * 0.968, hw * 0.90),
+    new THREE.Vector2(outerR * 0.935, hw * 0.972),
     new THREE.Vector2(outerR * 0.885, hw * 1.018),
-    new THREE.Vector2(outerR * 0.77, hw * 1.032),
+    new THREE.Vector2(outerR * 0.825, hw * 1.036),
+    new THREE.Vector2(outerR * 0.772, hw * 1.032),
+    new THREE.Vector2(outerR * 0.742, hw * 0.992),
     new THREE.Vector2(innerR, hw * 0.89),
   ];
   const geo = new THREE.LatheGeometry(pts, radialSegs);
@@ -1098,7 +1175,7 @@ function createRoundedTireGeo(outerR: number, width: number, radialSegs = 64): T
   return geo;
 }
 
-function createSidewallOverlayGeo(outerR: number, tireW: number, side: -1 | 1, radialSegs = 72): THREE.BufferGeometry {
+function createSidewallOverlayGeo(outerR: number, tireW: number, side: -1 | 1, radialSegs = 80): THREE.BufferGeometry {
   const hw = tireW * 0.5;
   const rings: [number, number][] = [
     [outerR * 0.722, side * (hw * 0.905 + 0.004)],
@@ -1147,40 +1224,41 @@ function createSidewallOverlayGeo(outerR: number, tireW: number, side: -1 | 1, r
 
 function createAeroMirrorCapGeo(side: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
-  s.moveTo(-0.085 * side, -0.028);
-  s.quadraticCurveTo(0, -0.042, 0.095 * side, -0.018);
-  s.quadraticCurveTo(0.115 * side, 0.016, 0.085 * side, 0.036);
-  s.quadraticCurveTo(-0.01, 0.045, -0.09 * side, 0.024);
+  s.moveTo(-0.088 * side, -0.026);
+  s.quadraticCurveTo(0, -0.044, 0.098 * side, -0.017);
+  s.quadraticCurveTo(0.118 * side, 0.016, 0.086 * side, 0.038);
+  s.quadraticCurveTo(-0.01, 0.047, -0.092 * side, 0.024);
+  s.quadraticCurveTo(-0.104 * side, 0.0, -0.088 * side, -0.026);
   s.closePath();
 
   const geo = new THREE.ExtrudeGeometry(s, {
-    depth: 0.085,
+    depth: 0.086,
     bevelEnabled: true,
-    bevelThickness: 0.024,
-    bevelSize: 0.016,
-    bevelSegments: 3,
-    curveSegments: 8,
+    bevelThickness: 0.026,
+    bevelSize: 0.018,
+    bevelSegments: 5,
+    curveSegments: 16,
   });
-  geo.translate(0, 0, -0.042);
+  geo.translate(0, 0, -0.043);
   geo.computeVertexNormals();
   return geo;
 }
 
 function createSculptedRimSpokeGeo(len: number, wBase: number, wTip: number, thickness: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
-  s.moveTo(-wBase * 0.5, 0);
-  s.lineTo(wBase * 0.5, 0);
-  s.lineTo(wTip * 0.65, len * 0.52);
-  s.lineTo(wTip * 0.5, len);
-  s.lineTo(-wTip * 0.5, len);
-  s.lineTo(-wTip * 0.65, len * 0.52);
+  s.moveTo(-wBase * 0.48, 0);
+  s.quadraticCurveTo(0, -wBase * 0.14, wBase * 0.48, 0);
+  s.quadraticCurveTo(wTip * 0.72, len * 0.48, wTip * 0.5, len * 0.96);
+  s.quadraticCurveTo(0, len * 1.03, -wTip * 0.5, len * 0.96);
+  s.quadraticCurveTo(-wTip * 0.72, len * 0.48, -wBase * 0.48, 0);
   s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
     depth: thickness,
     bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.005,
-    bevelSegments: 2,
+    bevelThickness: 0.007,
+    bevelSize: 0.0055,
+    bevelSegments: 4,
+    curveSegments: 10,
   });
   geo.translate(0, 0, -thickness * 0.5);
   geo.rotateY(Math.PI / 2);
@@ -1195,15 +1273,18 @@ function createBremboCaliperGeo(radius: number): THREE.BufferGeometry {
   const a0 = -0.36;
   const a1 = 0.42;
   s.absarc(0, 0, rOut, a0, a1, false);
+  const rMid = (rIn + rOut) * 0.5;
+  s.quadraticCurveTo(Math.cos(a1 + 0.06) * rMid, Math.sin(a1 + 0.06) * rMid, Math.cos(a1) * rIn, Math.sin(a1) * rIn);
   s.absarc(0, 0, rIn, a1, a0, true);
+  s.quadraticCurveTo(Math.cos(a0 - 0.06) * rMid, Math.sin(a0 - 0.06) * rMid, Math.cos(a0) * rOut, Math.sin(a0) * rOut);
   s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, {
     depth: 0.068,
     bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.006,
-    bevelSegments: 2,
-    curveSegments: 10,
+    bevelThickness: 0.01,
+    bevelSize: 0.007,
+    bevelSegments: 4,
+    curveSegments: 18,
   });
   geo.translate(0, 0, -0.034);
   geo.rotateY(Math.PI / 2);
@@ -1341,17 +1422,17 @@ export function buildDetailedCar(
         const pm = trackMat(
           new THREE.MeshPhysicalMaterial({
             color: paintColor,
-            metalness: opts.policeLivery ? 0.5 : opts.taxiLivery ? 0.4 : 0.62,
-            roughness: 0.26,
+            metalness: opts.policeLivery ? 0.52 : opts.taxiLivery ? 0.42 : 0.68,
+            roughness: 0.20,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.004,
+            clearcoatRoughness: 0.003,
             clearcoatNormalMap: assets.paintFlakeNormal,
-            clearcoatNormalScale: new THREE.Vector2(0.072, 0.072),
-            sheen: 0.12,
-            sheenRoughness: 0.24,
+            clearcoatNormalScale: new THREE.Vector2(0.065, 0.065),
+            sheen: 0.22,
+            sheenRoughness: 0.18,
             sheenColor: sheenCol,
-            ior: 1.5,
-            envMapIntensity: 2.1,
+            ior: 1.56,
+            envMapIntensity: 2.48,
           })
         );
         pm.customProgramCacheKey = () => 'car_paint_studio_v2';
@@ -1493,6 +1574,7 @@ export function buildDetailedCar(
   const amberMarkerMat = sm.amberMarkerMat;
   const titaniumBlueMat = sm.titaniumBlueMat;
 
+  const isHeroCar = Boolean(opts.detailedInterior);
   const addMesh = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material | THREE.Material[],
@@ -1504,20 +1586,19 @@ export function buildDetailedCar(
     rz = 0,
     cast = true
   ) => {
+    const finalCast = cast && (isHeroCar || Array.isArray(mat) || mat === paintMat);
     if (!Array.isArray(mat)) {
-      queueStatic(geo, mat, x, y, z, rx, ry, rz, cast);
+      queueStatic(geo, mat, x, y, z, rx, ry, rz, finalCast);
       return null;
     }
     const m = new THREE.Mesh(trackGeo(geo), mat);
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
-    m.castShadow = cast;
+    m.castShadow = finalCast;
     m.receiveShadow = true;
     bodyTiltGroup.add(m);
     return m;
   };
-
-  const isHeroCar = Boolean(opts.detailedInterior);
 
   // 1. Unified Smooth Curved Body Shell + Sealed Dark Underbody Floor Tray
   addMesh(createContinuousCarBodyGeo(spec, p, !isHeroCar), paintMat, 0, 0, 0, 0, 0, 0, true);
@@ -1567,7 +1648,7 @@ export function buildDetailedCar(
 
       // Subtle dark inner arch flange ring framing the wheel cutout crisply
       queueStatic(
-        new THREE.TorusGeometry(p.archR - 0.008, 0.014, 8, 24, Math.PI * 1.02),
+        new THREE.TorusGeometry(p.archR - 0.008, 0.014, isHeroCar ? 10 : 6, isHeroCar ? 32 : 18, Math.PI * 1.02),
         darkTrimMat,
         s * (flankW + 0.025),
         p.wheelR,
@@ -1614,7 +1695,7 @@ export function buildDetailedCar(
       addMesh(skirtGeo, p.is458 ? paintMat : carbonMat, s * skX, 0.20, skZ, 0, 0, 0, true);
       // Brushed metallic sill tread accent trim above side skirt blade
       queueStatic(
-        new THREE.BoxGeometry(0.014, 0.016, skLen * 0.88),
+        createRoundedBoxGeo(0.014, 0.016, skLen * 0.88, 0.005, 2),
         chromeMat,
         s * (skX + 0.012),
         0.228,
@@ -1623,7 +1704,7 @@ export function buildDetailedCar(
       if (!p.is458) {
         // Rear rocker vertical carbon aero winglet flick ahead of rear wheel arch
         queueStatic(
-          new THREE.BoxGeometry(0.022, 0.13, 0.22),
+          createRoundedBoxGeo(0.022, 0.13, 0.22, 0.012, 2),
           carbonMat,
           s * (skX + 0.048),
           0.25,
@@ -1670,7 +1751,7 @@ export function buildDetailedCar(
       true
     );
     queueStatic(
-      new THREE.PlaneGeometry(0.145, 0.052),
+      createRoundedStadiumPlaneGeo(0.148, 0.054, 0.018, 6),
       mirrorGlassMat,
       mirrorCenterX,
       mirrorCenterY,
@@ -1680,7 +1761,7 @@ export function buildDetailedCar(
       0
     );
     queueStatic(
-      new THREE.BoxGeometry(0.082, 0.008, 0.014),
+      createRoundedBoxGeo(0.084, 0.009, 0.016, 0.004, 2),
       amberMarkerMat,
       mirrorCenterX + s * 0.036,
       mirrorCenterY,
@@ -1690,36 +1771,22 @@ export function buildDetailedCar(
       0
     );
 
-    // Flush Sculpted Door Handle + Recessed Finger Pocket + Precision Body Panel Shutlines
+    // Flush Sculpted Beveled Door Handle + Recessed Finger Pocket + Precision Body Panel Shutlines
     const handleZ = (p.wf + p.wr) * 0.56;
     const handleX = s * (getBodyWidthAtZ(handleZ, p) * 0.975);
     queueStatic(
-      new THREE.SphereGeometry(0.042, 10, 8),
+      createRoundedBoxGeo(0.02, 0.032, 0.155, 0.012, 2),
       wheelWellMat,
       handleX - s * 0.006,
       p.beltY - 0.09,
-      handleZ,
-      0,
-      0,
-      0,
-      false,
-      0.22,
-      0.34,
-      1.9
+      handleZ
     );
     queueStatic(
-      new THREE.SphereGeometry(0.046, 12, 10),
+      createRoundedBoxGeo(0.026, 0.024, 0.168, 0.010, 3),
       p.is458 ? paintMat : darkTrimMat,
-      handleX + s * 0.006,
+      handleX + s * 0.007,
       p.beltY - 0.09,
-      handleZ,
-      0,
-      0,
-      0,
-      false,
-      0.32,
-      0.25,
-      1.82
+      handleZ
     );
 
     // Vertical Door Cutlines & Lower Rocker Seam
@@ -1928,27 +1995,27 @@ export function buildDetailedCar(
     }
   }
 
-  // Windscreen wipers resting at the base of the glass + roof shark-fin antenna
+  // Clean roof shark-fin antenna (removed duplicate overlapping boxy wipers!)
   {
-    const [gz0, gy0] = [spec.cabinProfile[0][0] * LONG_STRETCH, Math.min(spec.cabinProfile[0][1], p.hoodEndY) - 0.032];
-    const roofLift = p.isBedouin ? 1.02 : p.isMidEngine || p.isPorsche ? 1.0 : 1.035;
-    const [gz1, gy1] = [spec.cabinProfile[1][0] * LONG_STRETCH, spec.cabinProfile[1][1] * roofLift];
-    const t = 0.09;
-    for (const wx of [-0.34, 0.14]) {
-      queueStatic(
-        new THREE.BoxGeometry(0.42, 0.012, 0.022),
-        darkTrimMat,
-        wx * p.cabinHalfW * 1.4,
-        gy0 + (gy1 - gy0) * t + 0.022,
-        gz0 + (gz1 - gz0) * t,
-        0,
-        0,
-        0.07
-      );
-    }
+    const roofLiftFin = p.isBedouin ? 1.02 : p.isMidEngine || p.isPorsche ? 1.0 : 1.035;
     const finZ = spec.cabinProfile[2][0] * LONG_STRETCH - 0.08;
-    const finY = spec.cabinProfile[2][1] * roofLift + 0.06;
-    queueStatic(new THREE.ConeGeometry(0.05, 0.11, 8), darkTrimMat, 0, finY, finZ, 0.55, 0, 0, true, 0.45, 1.0, 1.9);
+    const finY = spec.cabinProfile[2][1] * roofLiftFin + 0.056;
+    const finShape = new THREE.Shape();
+    finShape.moveTo(-0.085, -0.02);
+    finShape.quadraticCurveTo(0.02, 0.048, 0.09, 0.068);
+    finShape.lineTo(0.09, -0.02);
+    finShape.closePath();
+    const finGeo = new THREE.ExtrudeGeometry(finShape, {
+      depth: 0.026,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.006,
+      bevelSegments: 3,
+      curveSegments: 10,
+    });
+    finGeo.translate(0, 0, -0.013);
+    finGeo.rotateY(Math.PI / 2);
+    queueStatic(finGeo, darkTrimMat, 0, finY, finZ, 0, 0, 0, isHeroCar);
   }
 
   // 4. Front Aero Splitter, Honeycomb Grille + Inner Intercooler Radiator Core, Tow Hook & Nose Crest
@@ -2019,10 +2086,10 @@ export function buildDetailedCar(
       splGeo.rotateX(Math.PI / 2);
       addMesh(splGeo, carbonMat, 0, p.noseBotY, p.zFront + 0.12, 0, 0, 0, true);
 
-      // Carbon Front Splitter Endplate Vertical Aero Fins + Bumper Aero Flicks
+      // Carbon Front Splitter Endplate Vertical Aero Fins + Bumper Aero Flicks (rounded beveled!)
       for (const s of [-1, 1]) {
         queueStatic(
-          new THREE.BoxGeometry(0.022, 0.11, 0.24),
+          createRoundedBoxGeo(0.022, 0.11, 0.24, 0.014, 3),
           carbonMat,
           s * frontW * 0.96,
           p.noseBotY + 0.042,
@@ -2032,7 +2099,7 @@ export function buildDetailedCar(
           -s * 0.08
         );
         queueStatic(
-          new THREE.BoxGeometry(0.016, 0.075, 0.16),
+          createRoundedBoxGeo(0.016, 0.075, 0.16, 0.01, 2),
           carbonMat,
           s * frontW * 0.92,
           p.noseBotY + 0.18,
@@ -2101,9 +2168,9 @@ export function buildDetailedCar(
   {
     const frontPlateY = p.is458 ? p.noseBotY + 0.13 : grilleY + 0.02;
     const frontPlateZ = p.zFront - 0.048;
-    queueStatic(new THREE.BoxGeometry(0.42, 0.105, 0.016), darkTrimMat, 0, frontPlateY, frontPlateZ + 0.006);
+    queueStatic(createRoundedBoxGeo(0.425, 0.108, 0.018, 0.01, 2), darkTrimMat, 0, frontPlateY, frontPlateZ + 0.006);
     const fPlateMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.39, 0.088)), sm.plateMat);
-    fPlateMesh.position.set(0, frontPlateY, frontPlateZ - 0.003);
+    fPlateMesh.position.set(0, frontPlateY, frontPlateZ - 0.004);
     fPlateMesh.rotation.y = Math.PI;
     bodyTiltGroup.add(fPlateMesh);
   }
@@ -2191,9 +2258,9 @@ export function buildDetailedCar(
         new THREE.Vector3(s * frontW * 0.81, p.noseTopY + 0.19, THREE.MathUtils.lerp(p.zFront, p.wf, 0.78)),
         new THREE.Vector3(s * frontW * 0.84, p.noseTopY + 0.27, p.wf + 0.04),
       ]);
-      addMesh(new THREE.TubeGeometry(hlPath, 16, 0.056, 10, false), wheelWellMat, 0, 0, 0, 0, 0, 0, false);
-      addMesh(new THREE.TubeGeometry(hlPath, 16, 0.042, 8, false), chromeMat, 0, 0.002, -0.002, 0, 0, 0, false);
-      addMesh(new THREE.TubeGeometry(hlPath, 16, 0.062, 10, false), clearLensMat, 0, 0.008, -0.008, 0, 0, 0, false);
+      addMesh(new THREE.TubeGeometry(hlPath, isHeroCar ? 22 : 14, 0.056, isHeroCar ? 12 : 8, false), wheelWellMat, 0, 0, 0, 0, 0, 0, false);
+      addMesh(new THREE.TubeGeometry(hlPath, isHeroCar ? 22 : 14, 0.042, isHeroCar ? 10 : 7, false), chromeMat, 0, 0.002, -0.002, 0, 0, 0, false);
+      addMesh(new THREE.TubeGeometry(hlPath, isHeroCar ? 22 : 14, 0.062, isHeroCar ? 12 : 8, false), clearLensMat, 0, 0.008, -0.008, 0, 0, 0, false);
 
       // Crisp bright white LED pearl strip sweeping up the outer boomerang edge + amber turn tip
       for (let li = 0; li < 10; li++) {
@@ -2324,18 +2391,18 @@ export function buildDetailedCar(
       pts.push(new THREE.Vector3(x, tlY, z));
     }
     const barCurve = new THREE.CatmullRomCurve3(pts);
-    addMesh(new THREE.TubeGeometry(barCurve, 24, 0.02, 8, false), tailMat, 0, 0, 0, 0, 0, 0, false);
-    addMesh(new THREE.TubeGeometry(barCurve, 24, 0.028, 8, false), clearLensMat, 0, 0, 0.004, 0, 0, 0, false);
+    addMesh(new THREE.TubeGeometry(barCurve, isHeroCar ? 32 : 20, 0.02, isHeroCar ? 12 : 8, false), tailMat, 0, 0, 0, 0, 0, 0, false);
+    addMesh(new THREE.TubeGeometry(barCurve, isHeroCar ? 32 : 20, 0.028, isHeroCar ? 12 : 8, false), clearLensMat, 0, 0, 0.004, 0, 0, 0, false);
     for (const s of [-1, 1]) {
-      queueStatic(new THREE.BoxGeometry(0.09, 0.015, 0.018), chromeMat, s * rearW * 0.56, tlY - 0.026, p.zRear + 0.022);
+      queueStatic(createRoundedBoxGeo(0.09, 0.015, 0.018, 0.004, 2), chromeMat, s * rearW * 0.56, tlY - 0.026, p.zRear + 0.022);
     }
   } else if (spec.taillightStyle === 'quad_rings' || spec.taillightStyle === 'gtr_rings') {
     for (const s of [-1, 1]) {
       for (const frac of [0.46, 0.72]) {
         const tz = p.zRear + getBumperWrapZ(p.zRear - 0.05, frac, p) + 0.028;
-        queueStatic(new THREE.TorusGeometry(0.068, 0.007, 8, 20), chromeMat, s * rearW * frac, tlY, tz - 0.004, 0, s * frac * 0.22, 0);
-        queueStatic(new THREE.TorusGeometry(0.062, 0.016, 10, 20), tailMat, s * rearW * frac, tlY, tz, 0, s * frac * 0.22, 0);
-        queueStatic(new THREE.SphereGeometry(0.072, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), clearLensMat, s * rearW * frac, tlY, tz - 0.002, Math.PI / 2, 0, -s * frac * 0.22);
+        queueStatic(new THREE.TorusGeometry(0.068, 0.007, 10, isHeroCar ? 28 : 18), chromeMat, s * rearW * frac, tlY, tz - 0.004, 0, s * frac * 0.22, 0);
+        queueStatic(new THREE.TorusGeometry(0.062, 0.016, 12, isHeroCar ? 28 : 18), tailMat, s * rearW * frac, tlY, tz, 0, s * frac * 0.22, 0);
+        queueStatic(new THREE.SphereGeometry(0.072, isHeroCar ? 18 : 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), clearLensMat, s * rearW * frac, tlY, tz - 0.002, Math.PI / 2, 0, -s * frac * 0.22);
       }
     }
   } else {
@@ -2372,13 +2439,20 @@ export function buildDetailedCar(
     const diffPatch = createCurvedBumperPatchGeo(rearW * 1.56, 0.14, -0.14, 14);
     addMesh(diffPatch, p.is458 ? darkTrimMat : carbonMat, 0, 0.29, p.zRear - 0.005, 0.15, 0, 0, false);
     const finShape = new THREE.Shape();
-    finShape.moveTo(-0.11, -0.05);
-    finShape.lineTo(0.11, -0.06);
-    finShape.lineTo(0.08, 0.06);
-    finShape.lineTo(-0.11, 0.06);
+    finShape.moveTo(-0.10, -0.05);
+    finShape.quadraticCurveTo(0.02, -0.065, 0.11, -0.052);
+    finShape.quadraticCurveTo(0.118, 0.0, 0.082, 0.055);
+    finShape.quadraticCurveTo(-0.02, 0.066, -0.105, 0.055);
     finShape.closePath();
-    const finBaseGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.02, bevelEnabled: false });
-    finBaseGeo.translate(0, 0, -0.01);
+    const finBaseGeo = new THREE.ExtrudeGeometry(finShape, {
+      depth: 0.018,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.003,
+      bevelSegments: 2,
+      curveSegments: 6,
+    });
+    finBaseGeo.translate(0, 0, -0.009);
     finBaseGeo.rotateY(-Math.PI / 2);
     for (let i = -3; i <= 3; i++) {
       const x = i * (rearW * 0.22);
@@ -2390,7 +2464,7 @@ export function buildDetailedCar(
 
   // FARES 01 Rear License Plate + Recessed Frame + Mounting Bolts + LED Lamps + Chrome Brand Crest
   const rearPlateY = p.isBedouin ? 0.64 : 0.53;
-  queueStatic(new THREE.BoxGeometry(0.47, 0.132, 0.014), darkTrimMat, 0, rearPlateY, p.zRear + 0.025);
+  queueStatic(createRoundedBoxGeo(0.475, 0.136, 0.016, 0.01, 2), darkTrimMat, 0, rearPlateY, p.zRear + 0.025);
 
   const plateMat = sm.plateMat;
   const plateMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.44, 0.11)), plateMat);
@@ -2408,7 +2482,7 @@ export function buildDetailedCar(
   queueStatic(new THREE.CylinderGeometry(0.04, 0.04, 0.014, 16), chromeMat, 0, p.tailTopY - 0.04, p.zRear + 0.026, Math.PI / 2, 0, 0);
   if (!p.isBedouin) {
     // Central F1-style rear diffuser rain/fog LED housing
-    queueStatic(new THREE.BoxGeometry(0.068, 0.088, 0.032), darkTrimMat, 0, 0.26, p.zRear + 0.005);
+    queueStatic(createRoundedBoxGeo(0.072, 0.092, 0.032, 0.012, 2), darkTrimMat, 0, 0.26, p.zRear + 0.005);
     queueStatic(new THREE.BoxGeometry(0.046, 0.064, 0.018), tailMat, 0, 0.26, p.zRear + 0.022);
   }
 
@@ -2423,10 +2497,11 @@ export function buildDetailedCar(
   const exhaustY = p.isBedouin ? 0.45 : 0.34;
   for (const ex of exhaustPositions) {
     const ez = p.zRear + getBumperWrapZ(p.zRear - 0.05, Math.min(0.8, Math.abs(ex / rearW)), p) - 0.02;
-    queueStatic(new THREE.TorusGeometry(0.064, 0.008, 8, 18), darkTrimMat, ex, exhaustY, ez + 0.025);
-    queueStatic(new THREE.CylinderGeometry(0.056, 0.062, 0.19, 16), chromeMat, ex, exhaustY, ez, Math.PI / 2, 0, 0);
-    queueStatic(new THREE.TorusGeometry(0.052, 0.009, 8, 16), p.is458 || p.isBedouin ? chromeMat : titaniumBlueMat, ex, exhaustY, ez + 0.095);
-    queueStatic(new THREE.CylinderGeometry(0.043, 0.043, 0.05, 14), wheelWellMat, ex, exhaustY, ez + 0.075, Math.PI / 2, 0, 0);
+    const exSegs = isHeroCar ? 24 : 16;
+    queueStatic(new THREE.TorusGeometry(0.064, 0.0085, 10, exSegs), darkTrimMat, ex, exhaustY, ez + 0.025);
+    queueStatic(new THREE.CylinderGeometry(0.056, 0.062, 0.19, exSegs), chromeMat, ex, exhaustY, ez, Math.PI / 2, 0, 0);
+    queueStatic(new THREE.TorusGeometry(0.052, 0.0095, 10, exSegs), p.is458 || p.isBedouin ? chromeMat : titaniumBlueMat, ex, exhaustY, ez + 0.095);
+    queueStatic(new THREE.CylinderGeometry(0.043, 0.043, 0.05, exSegs), wheelWellMat, ex, exhaustY, ez + 0.075, Math.PI / 2, 0, 0);
   }
 
   // Subtle Optical Light Halos (compact & realistic, zero giant glowing orbs)
@@ -2458,7 +2533,7 @@ export function buildDetailedCar(
     const wingPivot = new THREE.Group();
     wingPivot.position.set(0, wy, wz);
     const blade = new THREE.Mesh(trackGeo(createAirfoilWingBlade(wingSpan, hasWideGtAero ? 0.36 : 0.32)), carbonMat);
-    blade.castShadow = true;
+    blade.castShadow = isHeroCar;
     wingPivot.add(blade);
     if (hasWideGtAero) {
       const upperGurney = new THREE.Mesh(trackGeo(createAirfoilWingBlade(wingSpan * 0.94, 0.16)), carbonMat);
@@ -2468,12 +2543,20 @@ export function buildDetailedCar(
     }
     for (const s of [-1, 1]) {
       const endShape = new THREE.Shape();
-      endShape.moveTo(-0.22, -0.06);
-      endShape.lineTo(0.22, -0.04);
-      endShape.lineTo(0.2, 0.14);
-      endShape.lineTo(-0.2, 0.08);
+      endShape.moveTo(-0.20, -0.055);
+      endShape.quadraticCurveTo(0.02, -0.065, 0.21, -0.036);
+      endShape.quadraticCurveTo(0.225, 0.05, 0.195, 0.135);
+      endShape.quadraticCurveTo(0.0, 0.125, -0.195, 0.075);
+      endShape.quadraticCurveTo(-0.225, 0.01, -0.20, -0.055);
       endShape.closePath();
-      const endGeo = new THREE.ExtrudeGeometry(endShape, { depth: 0.02, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005 });
+      const endGeo = new THREE.ExtrudeGeometry(endShape, {
+        depth: 0.018,
+        bevelEnabled: true,
+        bevelSize: 0.006,
+        bevelThickness: 0.006,
+        bevelSegments: 4,
+        curveSegments: 10,
+      });
       endGeo.rotateY(-Math.PI / 2);
       const ep = new THREE.Mesh(trackGeo(endGeo), carbonMat);
       ep.position.set(s * wingSpan * 0.5, 0, 0);
@@ -2495,7 +2578,7 @@ export function buildDetailedCar(
     const wingPivot = new THREE.Group();
     wingPivot.position.set(0, wy, wz);
     const blade = new THREE.Mesh(trackGeo(createAirfoilWingBlade(rearW * 1.56, 0.25)), carbonMat);
-    blade.castShadow = true;
+    blade.castShadow = isHeroCar;
     wingPivot.add(blade);
     bodyTiltGroup.add(wingPivot);
     activeWing = wingPivot;
@@ -2966,20 +3049,20 @@ export function buildDetailedCar(
     steeringWheel.rotation.x = -0.21;
 
     const wheelR = 0.138;
-    const tubeR = 0.018;
-    const topArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR, 12, 20, Math.PI * 0.44)), carbonMat);
+    const tubeR = 0.0185;
+    const topArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR, 16, 32, Math.PI * 0.44)), carbonMat);
     topArc.rotation.z = Math.PI * 0.28;
     steeringWheel.add(topArc);
 
-    const botArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR, 12, 20, Math.PI * 0.44)), carbonMat);
+    const botArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR, 16, 32, Math.PI * 0.44)), carbonMat);
     botArc.rotation.z = -Math.PI * 0.72;
     steeringWheel.add(botArc);
 
-    const leftGripArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR * 1.07, 12, 20, Math.PI * 0.58)), leatherTanMat);
+    const leftGripArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR * 1.07, 16, 32, Math.PI * 0.58)), leatherTanMat);
     leftGripArc.rotation.z = Math.PI * 0.71;
     steeringWheel.add(leftGripArc);
 
-    const rightGripArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR * 1.07, 12, 20, Math.PI * 0.58)), leatherTanMat);
+    const rightGripArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wheelR, tubeR * 1.07, 16, 32, Math.PI * 0.58)), leatherTanMat);
     rightGripArc.rotation.z = -Math.PI * 0.29;
     steeringWheel.add(rightGripArc);
 
@@ -3151,7 +3234,7 @@ export function buildDetailedCar(
     if (!items.length) return;
     const mergedGeo = trackGeo(mergeCarGeos(items));
     const mesh = new THREE.Mesh(mergedGeo, mat);
-    mesh.castShadow = cast;
+    mesh.castShadow = cast && (isHeroCar || mat === paintMat);
     mesh.receiveShadow = true;
     if (mat === clearLensMat) mesh.renderOrder = 3;
     bodyTiltGroup.add(mesh);
@@ -3189,8 +3272,8 @@ export function buildDetailedCar(
   }
 
   const wr = p.wheelR;
-  const tireRadSegs = p.isBedouin ? (isHeroCar ? 56 : 32) : isHeroCar ? 72 : 36;
-  const rimRadSegs = isHeroCar ? 48 : 24;
+  const tireRadSegs = p.isBedouin ? (isHeroCar ? 64 : 30) : isHeroCar ? 80 : 32;
+  const rimRadSegs = isHeroCar ? 56 : 22;
   const wheels: WheelAssembly[] = [];
 
   for (const sx of [-1, 1] as const) {
@@ -3536,8 +3619,8 @@ export function buildDetailedCar(
       paintMat.roughness = 0.14 - w * 0.065;
       paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 : 0;
     } else {
-      paintMat.roughness = 0.26 - w * 0.12;
-      paintMat.envMapIntensity = currentEnvEnabled ? 2.1 + w * 0.6 : 0;
+      paintMat.roughness = 0.20 - w * 0.10;
+      paintMat.envMapIntensity = currentEnvEnabled ? 2.48 + w * 0.55 : 0;
     }
     if (glassMat !== sm.glassOpaqueMat) {
       glassMat.envMapIntensity = currentEnvEnabled ? 3.35 + w * 0.65 : 0;

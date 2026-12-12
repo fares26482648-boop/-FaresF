@@ -2409,12 +2409,10 @@ export function createBuildingMaterial(
     metalnessMap: dataMap,
     roughness: 1,
     metalness: 1,
-    clearcoat: isGlassTower ? 1.0 : 0.22,
-    clearcoatRoughness: isGlassTower ? 0.04 : 0.35,
-    reflectivity: isGlassTower ? 1.0 : 0.65,
-    iridescence: isGlassTower ? 0.28 : 0.0,
-    iridescenceIOR: 1.38,
-    envMapIntensity: isGlassTower ? 3.2 : 2.1,
+    clearcoat: isGlassTower ? 1.0 : 0.26,
+    clearcoatRoughness: isGlassTower ? 0.032 : 0.32,
+    reflectivity: isGlassTower ? 1.0 : 0.72,
+    envMapIntensity: isGlassTower ? 3.35 : 2.15,
   });
 
   // Real-time 3D Interior Parallax Mapping + Architectural Fresnel Sky Reflection

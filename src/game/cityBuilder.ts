@@ -1176,7 +1176,7 @@ export function buildCityWorld(
     });
     jI.instanceMatrix.needsUpdate = true;
     jCapI.instanceMatrix.needsUpdate = true;
-    jI.castShadow = true;
+    jI.castShadow = false;
     jI.receiveShadow = true;
     jI.computeBoundingSphere();
     jCapI.computeBoundingSphere();
@@ -1341,9 +1341,9 @@ export function buildCityWorld(
       if (sgn === -1 && reflLeftI) reflLeftI.setMatrixAt(li++, rObj.matrix);
       if (sgn === 1 && reflRightI) reflRightI.setMatrixAt(ri++, rObj.matrix);
     });
-    beamI.castShadow = true;
+    beamI.castShadow = false;
     beamI.receiveShadow = true;
-    postI.castShadow = true;
+    postI.castShadow = false;
     postI.receiveShadow = true;
     beamI.instanceMatrix.needsUpdate = true;
     postI.instanceMatrix.needsUpdate = true;
@@ -3149,12 +3149,12 @@ export function buildCityWorld(
     }
     if (sectorTrim[s].length) {
       const tm = new THREE.Mesh(track(mergeGeos(sectorTrim[s])), trimSteelMat);
-      tm.castShadow = tm.receiveShadow = true;
+      tm.receiveShadow = true;
       sg.add(freezeStatic(tm));
     }
     if (sectorBalcony[s].length) {
       const bm = new THREE.Mesh(track(mergeGeos(sectorBalcony[s])), balconySlabMat);
-      bm.castShadow = bm.receiveShadow = true;
+      bm.receiveShadow = true;
       sg.add(freezeStatic(bm));
     }
     if (sectorGlassRail[s].length) {
@@ -3164,7 +3164,7 @@ export function buildCityWorld(
     }
     if (sectorCopper[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCopper[s])), copperDomeMat);
-      cm.castShadow = true;
+      cm.receiveShadow = true;
       sg.add(freezeStatic(cm));
     }
     if (sectorGoldLed[s].length) {
