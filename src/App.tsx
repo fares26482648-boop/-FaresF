@@ -558,9 +558,6 @@ export default function App() {
         engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
           setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
         });
-        engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
-          setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
-        });
         engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
         engine.attachMinimap(minimapRef.current);
         setReady(true);
@@ -568,8 +565,9 @@ export default function App() {
       .catch((err) => {
         if (aborted) return;
         console.error('Failed to initialize 3D engine:', err);
+        const reason = err instanceof Error ? err.message : String(err);
         setEngineError(
-          'تعذر تشغيل محرك الرسومات ثلاثي الأبعاد (WebGL). تأكد من تفعيل تسريع الرسومات في المتصفح ثم أعد المحاولة.'
+          `تعذر تشغيل اللعبة. سبب الخطأ: ${reason || 'خطأ غير معروف'}. افتح اللعبة في متصفح Chrome محدّث وتأكد من تفعيل تسريع الرسومات.`
         );
       });
 

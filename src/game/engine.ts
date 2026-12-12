@@ -643,8 +643,18 @@ export class FaresRacingEngine {
       initialRimFinish,
       initialUpgrades
     );
-    await engine.initAsync(initialCarId, initialColor, onProgress, isAborted);
-    return engine;
+    try {
+      await engine.initAsync(initialCarId, initialColor, onProgress, isAborted);
+      return engine;
+    } catch (error) {
+      // Release the WebGL context and partially-created world when startup fails.
+      try {
+        engine.dispose();
+      } catch (disposeError) {
+        console.warn('Failed to clean up the partially initialized 3D engine:', disposeError);
+      }
+      throw error;
+    }
   }
 
   private constructor(
