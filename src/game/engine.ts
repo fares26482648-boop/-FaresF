@@ -1158,7 +1158,7 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.65 : 2.0;
-    if (this.settings.targetFps !== 60) maxPr = Math.min(maxPr, 1.15);
+    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
     if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.12);
     else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 0.95);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
