@@ -16,6 +16,8 @@ import {
   CarUpgrades,
   DEFAULT_CAR_UPGRADES,
   HeadlightTint,
+  UnderglowColor,
+  WindowTint,
 } from '../game/types';
 
 export interface CarOwnedUpgrades {
@@ -684,6 +686,128 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           {r.label}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Visual Tuning: Underglow Neon, Window Tint, Brake Calipers & Custom Egyptian Plate */}
+                  <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">إضاءة نيون أسفل السيارة (مجاني)</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'none', label: 'بدون', hex: '#334155' },
+                            { id: 'cyan', label: 'سماوي', hex: '#22d8ff' },
+                            { id: 'red', label: 'أحمر', hex: '#ff2244' },
+                            { id: 'gold', label: 'ذهبي', hex: '#ffb822' },
+                            { id: 'purple', label: 'بنفسجي', hex: '#b444ff' },
+                            { id: 'green', label: 'أخضر', hex: '#18f078' },
+                          ] as { id: UnderglowColor; label: string; hex: string }[]
+                        ).map((ug) => {
+                          const active = (upgrades.underglowColor || 'none') === ug.id;
+                          return (
+                            <button
+                              key={ug.id}
+                              type="button"
+                              onClick={() => setUpgrades((u) => ({ ...u, underglowColor: ug.id }))}
+                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                                active
+                                  ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-white/40"
+                                style={{ backgroundColor: ug.hex }}
+                              />
+                              <span>{ug.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">تظليل الزجاج (مجاني)</div>
+                      <div className="flex gap-1.5">
+                        {(
+                          [
+                            { id: 'clear', label: 'شفاف' },
+                            { id: 'smoke', label: 'فاميه وسط' },
+                            { id: 'limo', label: 'بلاك كامل' },
+                          ] as { id: WindowTint; label: string }[]
+                        ).map((wt) => {
+                          const active = (upgrades.windowTint || 'smoke') === wt.id;
+                          return (
+                            <button
+                              key={wt.id}
+                              type="button"
+                              onClick={() => setUpgrades((u) => ({ ...u, windowTint: wt.id }))}
+                              className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {wt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">لون كليبرات الفرامل</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { hex: '', label: 'الوكالة' },
+                          { hex: '#ef4444', label: 'أحمر' },
+                          { hex: '#facc15', label: 'أصفر' },
+                          { hex: '#38bdf8', label: 'أزرق' },
+                          { hex: '#10b981', label: 'أخضر' },
+                          { hex: '#f97316', label: 'برتقالي' },
+                        ].map((cal) => {
+                          const active = (upgrades.caliperColor || '') === cal.hex;
+                          return (
+                            <button
+                              key={cal.label}
+                              type="button"
+                              onClick={() => setUpgrades((u) => ({ ...u, caliperColor: cal.hex }))}
+                              className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                                active
+                                  ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {cal.hex && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-white/40"
+                                  style={{ backgroundColor: cal.hex }}
+                                />
+                              )}
+                              <span>{cal.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">لوحة مصر المخصصة</div>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        dir="ltr"
+                        value={upgrades.customPlate ?? 'FARES 01'}
+                        onChange={(e) =>
+                          setUpgrades((u) => ({
+                            ...u,
+                            customPlate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 10),
+                          }))
+                        }
+                        placeholder="FARES 01"
+                        className="w-full px-3 py-1.5 rounded-lg border border-sky-400/35 bg-black/40 text-white font-telemetry text-xs font-bold tracking-wider uppercase focus:outline-none focus:border-sky-400"
+                      />
                     </div>
                   </div>
                 </>

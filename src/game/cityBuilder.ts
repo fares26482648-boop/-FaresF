@@ -1051,6 +1051,73 @@ export function buildCityWorld(
   const tlRedMatB = track(new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1e22, emissiveIntensity: 0.1, roughness: 0.25 }));
   const tlAmberMatB = track(new THREE.MeshStandardMaterial({ color: 0x3b2404, emissive: 0xffaa00, emissiveIntensity: 0.1, roughness: 0.25 }));
   const tlGreenMatB = track(new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 3.4, roughness: 0.25 }));
+
+  // Retroreflective Road Cat's-Eyes / Highway Studs (عيون القطط المضيئة على الطرق السريعة)
+  const studCenterMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xe6f6ff, transparent: true, opacity: 0.35 })
+  );
+  const studEdgeMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xffaa22, transparent: true, opacity: 0.32 })
+  );
+  {
+    const studGeo = track(new THREE.BoxGeometry(0.24, 0.045, 0.24));
+    const centerMatrices: THREE.Matrix4[] = [];
+    const edgeMatrices: THREE.Matrix4[] = [];
+    const tmpM = new THREE.Matrix4();
+    const tmpQ = new THREE.Quaternion();
+    const tmpY = new THREE.Vector3(0, 1, 0);
+    const tmpS = new THREE.Vector3(1, 1, 1);
+    const tmpP = new THREE.Vector3();
+    for (const r of EGYPT_ROADS) {
+      if (r.kind !== 'express' && r.kind !== 'urban') continue;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 110) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = uz;
+      const nz = -ux;
+      const angle = Math.atan2(dx, dz);
+      tmpQ.setFromAxisAngle(tmpY, angle);
+      const step = r.kind === 'express' ? 42 : 34;
+      const halfEdge = r.width * 0.44;
+      for (let d = 24; d < len - 24; d += step) {
+        const cx = r.x1 + ux * d;
+        const cz = r.z1 + uz * d;
+        tmpP.set(cx, 0.16, cz);
+        tmpM.compose(tmpP, tmpQ, tmpS);
+        centerMatrices.push(tmpM.clone());
+        if (centerMatrices.length >= 2400) break;
+        if (r.kind === 'express' && edgeMatrices.length < 2800) {
+          tmpP.set(cx + nx * halfEdge, 0.15, cz + nz * halfEdge);
+          tmpM.compose(tmpP, tmpQ, tmpS);
+          edgeMatrices.push(tmpM.clone());
+          tmpP.set(cx - nx * halfEdge, 0.15, cz - nz * halfEdge);
+          tmpM.compose(tmpP, tmpQ, tmpS);
+          edgeMatrices.push(tmpM.clone());
+        }
+      }
+      if (centerMatrices.length >= 2400) break;
+    }
+    if (centerMatrices.length > 0) {
+      const cInst = new THREE.InstancedMesh(studGeo, studCenterMat, centerMatrices.length);
+      centerMatrices.forEach((m, idx) => cInst.setMatrixAt(idx, m));
+      cInst.instanceMatrix.needsUpdate = true;
+      cInst.matrixAutoUpdate = false;
+      cInst.frustumCulled = false;
+      scene.add(cInst);
+    }
+    if (edgeMatrices.length > 0) {
+      const eInst = new THREE.InstancedMesh(studGeo, studEdgeMat, edgeMatrices.length);
+      edgeMatrices.forEach((m, idx) => eInst.setMatrixAt(idx, m));
+      eInst.instanceMatrix.needsUpdate = true;
+      eInst.matrixAutoUpdate = false;
+      eInst.frustumCulled = false;
+      scene.add(eInst);
+    }
+  }
+
   {
     const tlSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
     for (const r of EGYPT_ROADS) {
@@ -5041,6 +5108,8 @@ export function buildCityWorld(
         m.emissiveIntensity = bldgEm;
       });
       shopMat.emissiveIntensity = 0.06 + nb * 1.44 + gb * 0.5;
+      studCenterMat.opacity = 0.14 + nb * 0.84 + gb * 0.42;
+      studEdgeMat.opacity = 0.12 + nb * 0.82 + gb * 0.44;
     },
     setDrawDistance: (mode) => {
       drawDistMode = mode;

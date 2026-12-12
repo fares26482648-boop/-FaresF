@@ -238,12 +238,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
 
             <SegmentedRow<WeatherMode>
-              label="الطقس والأمطار"
+              label="الطقس والأمطار والعواصف"
               value={settings.weatherMode}
               options={[
                 { id: 'auto', label: 'تلقائي' },
                 { id: 'clear', label: 'صحو' },
                 { id: 'rain', label: 'ممطر' },
+                { id: 'sandstorm', label: 'عاصفة' },
               ]}
               onSelect={(weatherMode) => onChange({ ...settings, weatherMode })}
             />

@@ -20,6 +20,7 @@ import {
   HeadlightTint,
   HudState,
   MissionResultSummary,
+  PhotoFilterId,
   RaceDifficulty,
   RaceResultSummary,
   getGraphicsPresetOverrides,
@@ -51,6 +52,10 @@ interface SavedPrefs {
   rimFinish: 'silver' | 'black' | 'gold';
   bestRaceTime: number | null;
   settings: GraphicsSettings;
+  xp?: number;
+  driftBest?: number;
+  radarBestKmh?: number;
+  radioStation?: 0 | 1 | 2 | 3;
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
@@ -102,7 +107,7 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   if (!['short', 'medium', 'far'].includes(merged.drawDistance)) {
     merged.drawDistance = baseForPreset.drawDistance;
   }
-  if (!['auto', 'clear', 'rain'].includes(merged.weatherMode)) {
+  if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
     merged.weatherMode = 'auto';
   }
   merged.targetFps = merged.targetFps === 30 || merged.targetFps === 120 ? merged.targetFps : 60;
@@ -201,6 +206,10 @@ function loadPrefs(): SavedPrefs {
           parsed.rimFinish === 'black' || parsed.rimFinish === 'gold' ? parsed.rimFinish : 'silver',
         bestRaceTime: typeof parsed.bestRaceTime === 'number' ? parsed.bestRaceTime : null,
         settings: sanitizeSettings(parsed.settings),
+        xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.round(parsed.xp)) : 0,
+        driftBest: typeof parsed.driftBest === 'number' && Number.isFinite(parsed.driftBest) ? Math.max(0, Math.round(parsed.driftBest)) : 0,
+        radarBestKmh: typeof parsed.radarBestKmh === 'number' && Number.isFinite(parsed.radarBestKmh) ? Math.max(0, Math.round(parsed.radarBestKmh)) : 0,
+        radioStation: parsed.radioStation === 1 || parsed.radioStation === 2 || parsed.radioStation === 3 ? parsed.radioStation : 0,
       };
     }
 
@@ -283,6 +292,12 @@ export default function App() {
     initialPrefs.current.rimFinish
   );
   const [settings, setSettings] = useState<GraphicsSettings>(initialPrefs.current.settings);
+  const [xp, setXp] = useState<number>(initialPrefs.current.xp ?? 0);
+  const [driftBest, setDriftBest] = useState<number>(initialPrefs.current.driftBest ?? 0);
+  const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
+  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3>(initialPrefs.current.radioStation ?? 0);
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoFilter, setPhotoFilter] = useState<PhotoFilterId>('none');
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [governoratesOpen, setGovernoratesOpen] = useState(false);
@@ -352,6 +367,10 @@ export default function App() {
         rimFinish: selectedRim,
         bestRaceTime: hud.bestRaceTime,
         settings,
+        xp,
+        driftBest,
+        radarBestKmh,
+        radioStation,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -370,6 +389,10 @@ export default function App() {
     selectedRim,
     hud.bestRaceTime,
     settings,
+    xp,
+    driftBest,
+    radarBestKmh,
+    radioStation,
   ]);
 
   const handleRaceComplete = useCallback((summary: RaceResultSummary) => {
@@ -434,6 +457,14 @@ export default function App() {
         activeEngine.toggleHeadlights();
         return;
       }
+      if (k === 'p' && !e.repeat) {
+        setPhotoMode((prev) => {
+          const next = !prev;
+          activeEngine?.setPhotoMode(next);
+          return next;
+        });
+        return;
+      }
       keys[k] = true;
       syncKeys();
     };
@@ -479,6 +510,17 @@ export default function App() {
         activeEngine = engine;
         engineRef.current = engine;
         engine.setCallbacks(handleRaceComplete, handleMissionComplete);
+        engine.setEconomyStats(
+          initialPrefs.current.xp ?? 0,
+          initialPrefs.current.driftBest ?? 0,
+          initialPrefs.current.radarBestKmh ?? 0
+        );
+        engine.setEconomyCallbacks({
+          onEarnEgp: (amt) => setMoneyEgp((prev) => prev + amt),
+          onXpGain: (amt) => setXp((prev) => prev + amt),
+          onDriftBest: (sc) => setDriftBest(sc),
+          onRadarBest: (kmh) => setRadarBestKmh(kmh),
+        });
         engine.setCompletedMissions(initialPrefs.current.completedMissionIds);
         engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
         engine.attachMinimap(minimapRef.current);
@@ -596,7 +638,23 @@ export default function App() {
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060e18]">
       {/* Isolated WebGL Mount Container */}
-      <div ref={mountRef} className="fixed inset-0 w-full h-full" />
+      <div
+        ref={mountRef}
+        className="fixed inset-0 w-full h-full"
+        style={{
+          filter: photoMode
+            ? photoFilter === 'bw'
+              ? 'grayscale(1) contrast(1.18)'
+              : photoFilter === 'golden'
+                ? 'sepia(0.35) saturate(1.32) contrast(1.08)'
+                : photoFilter === 'neon'
+                  ? 'saturate(1.55) contrast(1.22) hue-rotate(-10deg)'
+                  : photoFilter === 'cinema'
+                    ? 'contrast(1.16) saturate(1.12)'
+                    : 'none'
+            : 'none',
+        }}
+      />
 
       {/* Loading / Error Backdrop */}
       {!ready && (
@@ -671,6 +729,36 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
+        onCycleRadio={() => {
+          setRadioStation((prev) => {
+            const next = (((prev + 1) % 4) as 0 | 1 | 2 | 3);
+            engineRef.current?.setRadioStation(next);
+            return next;
+          });
+        }}
+        onTogglePhotoMode={() => {
+          setPhotoMode((prev) => {
+            const next = !prev;
+            engineRef.current?.setPhotoMode(next, photoFilter);
+            return next;
+          });
+        }}
+        onPhotoFilterChange={(f) => {
+          setPhotoFilter(f);
+          engineRef.current?.setPhotoFilter(f);
+        }}
+        onPhotoOrbit={(dyaw, dpitch, ddist) => engineRef.current?.orbitPhotoCam(dyaw, dpitch, ddist)}
+        onPhotoCapture={() => {
+          const url = engineRef.current?.capturePhotoDataUrl();
+          if (url) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `fares-racing-${Date.now()}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }
+        }}
         minimapRef={minimapRef}
       />
 

@@ -399,6 +399,7 @@ export function buildHeavyTruck(
     setRainWetness: (w: number) => {
       paintMat.roughness = 0.22 - Math.min(1, Math.max(0, w)) * 0.1;
     },
+    setDust: () => {},
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
@@ -708,6 +709,7 @@ export function buildMediumCargoTruck(
     setRainWetness: (w: number) => {
       cabPaintMat.roughness = 0.2 - Math.min(1, Math.max(0, w)) * 0.09;
     },
+    setDust: () => {},
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

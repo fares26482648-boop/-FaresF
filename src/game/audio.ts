@@ -41,6 +41,17 @@ export class RacingAudioEngine {
   private sirenPhase = 0;
   private sirenLastTick = performance.now();
 
+  // Tunnel / under-bridge echo reverb send
+  private tunnelSend: GainNode | null = null;
+  private tunnelDelay: DelayNode | null = null;
+  private tunnelFeedback: GainNode | null = null;
+
+  // Procedural 3-station Egyptian / Racing synth radio
+  private radioGain: GainNode | null = null;
+  private radioTimer: number | null = null;
+  private radioStep = 0;
+  public radioStation: 0 | 1 | 2 | 3 = 0;
+
   private masterGain: GainNode | null = null;
   private engineType: EngineType = 'i6_tt';
   public muted = false;
@@ -132,6 +143,31 @@ export class RacingAudioEngine {
       this.filter.connect(this.midBodyFilter);
       this.midBodyFilter.connect(this.engineGain);
       this.engineGain.connect(comp);
+
+      // Tunnel / Flyover Echo Send (warm filtered slapback feedback)
+      this.tunnelSend = ctx.createGain();
+      this.tunnelSend.gain.value = 0;
+      this.tunnelDelay = ctx.createDelay(0.45);
+      this.tunnelDelay.delayTime.value = 0.14;
+      const tunnelLp = ctx.createBiquadFilter();
+      tunnelLp.type = 'lowpass';
+      tunnelLp.frequency.value = 1450;
+      this.tunnelFeedback = ctx.createGain();
+      this.tunnelFeedback.gain.value = 0.44;
+      this.engineGain.connect(this.tunnelSend);
+      this.tunnelSend.connect(this.tunnelDelay);
+      this.tunnelDelay.connect(tunnelLp);
+      tunnelLp.connect(this.tunnelFeedback);
+      this.tunnelFeedback.connect(this.tunnelDelay);
+      tunnelLp.connect(comp);
+
+      // Procedural In-Car Radio bus
+      this.radioGain = ctx.createGain();
+      this.radioGain.gain.value = 0.16;
+      this.radioGain.connect(comp);
+      if (this.radioStation > 0) {
+        this.startRadioLoop();
+      }
 
       this.oscSub.start();
       this.oscMain.start();
@@ -568,7 +604,134 @@ export class RacingAudioEngine {
     }
   }
 
+  setTunnelEcho(amount: number) {
+    if (!this.ctx || !this.tunnelSend || !this.tunnelFeedback) return;
+    const amt = Math.max(0, Math.min(1, amount));
+    const now = this.ctx.currentTime;
+    this.tunnelSend.gain.setTargetAtTime(amt * 0.42, now, 0.08);
+    this.tunnelFeedback.gain.setTargetAtTime(0.28 + amt * 0.3, now, 0.08);
+  }
+
+  setRadioStation(station: 0 | 1 | 2 | 3) {
+    this.radioStation = station;
+    this.radioStep = 0;
+    this.stopRadioLoop();
+    if (station > 0 && this.ctx && this.radioGain) {
+      this.startRadioLoop();
+    }
+  }
+
+  private stopRadioLoop() {
+    if (this.radioTimer !== null) {
+      window.clearInterval(this.radioTimer);
+      this.radioTimer = null;
+    }
+  }
+
+  private triggerRadioTone(freq: number, dur: number, type: OscillatorType, vol: number, cutoff = 2200) {
+    if (!this.ctx || !this.radioGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const flt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(cutoff, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.radioGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+  }
+
+  private triggerRadioDrum(kind: 'kick' | 'hat' | 'dum' | 'tak') {
+    if (!this.ctx || !this.radioGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (kind === 'kick' || kind === 'dum') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(kind === 'dum' ? 145 : 132, now);
+      osc.frequency.exponentialRampToValueAtTime(kind === 'dum' ? 54 : 38, now + 0.14);
+      g.gain.setValueAtTime(kind === 'dum' ? 0.5 : 0.62, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(g);
+      g.connect(this.radioGain);
+      osc.start(now);
+      osc.stop(now + 0.24);
+      return;
+    }
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = kind === 'tak' ? 'bandpass' : 'highpass';
+      flt.frequency.value = kind === 'tak' ? 1650 : 6200;
+      flt.Q.value = kind === 'tak' ? 2.4 : 0.8;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(kind === 'tak' ? 0.26 : 0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (kind === 'tak' ? 0.095 : 0.045));
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.radioGain);
+      src.start(now);
+      src.stop(now + 0.11);
+    }
+  }
+
+  private startRadioLoop() {
+    this.stopRadioLoop();
+    const bpm = this.radioStation === 1 ? 116 : this.radioStation === 2 ? 104 : 134;
+    const stepMs = Math.round((60 / bpm / 2) * 1000);
+    // Hijaz scale (D, Eb, F#, G, A, Bb, C#, D) in Hz
+    const hijaz = [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 554.37, 587.33];
+    // Desert Oud-style minor pentatonic / Kurd
+    const desert = [220.0, 233.08, 261.63, 293.66, 329.63, 349.23, 392.0, 440.0];
+    // Night Phonk / Synthwave minor
+    const night = [110.0, 130.81, 146.83, 164.81, 196.0, 220.0, 261.63, 293.66];
+
+    this.radioTimer = window.setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.radioStation === 0) return;
+      const s = this.radioStep % 16;
+      if (this.radioStation === 1) {
+        // Egyptian Maqsum / Hijaz electronic beat (دم - تك - - تك - دم - - تك - -)
+        if (s === 0 || s === 2 || s === 8) this.triggerRadioDrum('dum');
+        if (s === 4 || s === 10 || s === 14) this.triggerRadioDrum('tak');
+        if (s % 2 === 1) this.triggerRadioDrum('hat');
+        const pat = [0, 3, 2, 1, 0, -1, 4, 3, 2, 1, 0, 2, 3, 4, 5, 4];
+        const idx = pat[s];
+        if (idx >= 0) this.triggerRadioTone(hijaz[idx], 0.22, 'triangle', 0.28, 2400);
+        if (s % 4 === 0) this.triggerRadioTone(hijaz[0] * 0.5, 0.42, 'sawtooth', 0.2, 620);
+      } else if (this.radioStation === 2) {
+        // Desert Groove (warm bass + rhythmic oud-synth plucks)
+        if (s === 0 || s === 6 || s === 10) this.triggerRadioDrum('dum');
+        if (s === 4 || s === 12) this.triggerRadioDrum('tak');
+        if (s % 2 === 0) this.triggerRadioDrum('hat');
+        const pat = [0, -1, 2, 3, 4, -1, 3, 2, 1, -1, 0, 2, 4, 5, 4, 2];
+        const idx = pat[s];
+        if (idx >= 0) this.triggerRadioTone(desert[idx], 0.28, 'sine', 0.34, 1800);
+        if (s % 8 === 0) this.triggerRadioTone(110, 0.72, 'triangle', 0.26, 480);
+      } else if (this.radioStation === 3) {
+        // Night Racing Synthwave / Phonk
+        if (s % 4 === 0) this.triggerRadioDrum('kick');
+        if (s % 4 === 2) this.triggerRadioDrum('tak');
+        this.triggerRadioDrum('hat');
+        const bassPat = [0, 0, 0, 3, 4, 4, 2, 2, 1, 1, 5, 5, 0, 0, 3, 2];
+        this.triggerRadioTone(night[bassPat[s]], 0.16, 'sawtooth', 0.24, 980);
+        if (s === 0 || s === 3 || s === 6 || s === 10 || s === 12) {
+          this.triggerRadioTone(night[(bassPat[s] + 4) % 8] * 2, 0.18, 'square', 0.1, 2600);
+        }
+      }
+      this.radioStep = (this.radioStep + 1) % 64;
+    }, stepMs);
+  }
+
   dispose() {
+    this.stopRadioLoop();
     try {
       this.oscSub?.stop();
       this.oscMain?.stop();

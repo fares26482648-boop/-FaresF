@@ -14,6 +14,7 @@ import {
   GraphicsSettings,
   HudState,
   MissionResultSummary,
+  PhotoFilterId,
   RaceDifficulty,
   RaceResultSummary,
   RaceStatus,
@@ -376,8 +377,17 @@ export class FaresRacingEngine {
   private readonly rainCount = 340;
   private rainIntensity = 0;
   private roadWetness = 0;
+  private sandPoints: THREE.Points | null = null;
+  private sandGeo: THREE.BufferGeometry | null = null;
+  private sandMat: THREE.PointsMaterial | null = null;
+  private sandPosAttr: THREE.BufferAttribute | null = null;
+  private sandSeeds: Float32Array | null = null;
+  private readonly sandCount = 260;
+  private sandIntensity = 0;
+  private weatherLabelAr = 'صحو';
   private smokeTimer = 0;
   private exhaustSmokeTimer = 0;
+  private hoodSmokeTimer = 0;
   private wakeTimer = 0;
   private headlightsOverride: boolean | null = null;
 
@@ -428,6 +438,40 @@ export class FaresRacingEngine {
   // Callbacks for Economy / UI Modals
   private onRaceComplete?: (result: RaceResultSummary) => void;
   private onMissionComplete?: (result: MissionResultSummary) => void;
+  private onEarnEgp?: (amount: number, reasonAr: string) => void;
+  private onXpGain?: (amount: number) => void;
+  private onDriftBest?: (score: number) => void;
+  private onRadarBest?: (kmh: number) => void;
+
+  // Player Progression, Car Condition, Drift Scoring, Tunnel & Photo Mode
+  private carHealth = 100;
+  private carDust = 0;
+  private driftScore = 0;
+  private driftMultiplier = 1;
+  private driftBankTimer = 0;
+  private driftBest = 0;
+  private xp = 0;
+  private radarBestKmh = 0;
+  private inTunnel = false;
+  private tunnelEchoSmooth = 0;
+  private photoMode = false;
+  private photoFilter: PhotoFilterId = 'none';
+  private photoYaw = 0.68;
+  private photoPitch = 0.24;
+  private photoDist = 7.4;
+
+  // 3D Police Chase Helicopter (wanted level >= 2)
+  private heliGroup: THREE.Group | null = null;
+  private heliMainRotor: THREE.Object3D | null = null;
+  private heliTailRotor: THREE.Object3D | null = null;
+  private heliSpotCone: THREE.Mesh | null = null;
+  private heliGroundPool: THREE.Mesh | null = null;
+  private heliBeaconR: THREE.MeshBasicMaterial | null = null;
+  private heliBeaconB: THREE.MeshBasicMaterial | null = null;
+  private heliActive = false;
+  private heliOrbitAngle = 0;
+  private _cSandFog = new THREE.Color(0xd2a46a);
+  private _cDawnFog = new THREE.Color(0xdeb99a);
 
   // 3D Glowing Checkpoint Beacon (shared for Races & Missions)
   private beaconGroup: THREE.Group;
@@ -834,6 +878,118 @@ export class FaresRacingEngine {
     this.rainLines.frustumCulled = false;
     this.rainLines.visible = false;
     this.scene.add(this.rainLines);
+
+    // Pooled 3D Desert Sandstorm Blowing Particle Cloud (Zero-GC in-place BufferAttribute update)
+    this.sandSeeds = new Float32Array(this.sandCount * 4);
+    const sandPositions = new Float32Array(this.sandCount * 3);
+    for (let i = 0; i < this.sandCount; i++) {
+      this.sandSeeds[i * 4 + 0] = (Math.random() - 0.5) * 48;
+      this.sandSeeds[i * 4 + 1] = Math.random() * 14;
+      this.sandSeeds[i * 4 + 2] = (Math.random() - 0.5) * 48;
+      this.sandSeeds[i * 4 + 3] = 0.75 + Math.random() * 0.55;
+    }
+    this.sandGeo = new THREE.BufferGeometry();
+    this.sandPosAttr = new THREE.BufferAttribute(sandPositions, 3);
+    this.sandPosAttr.setUsage(THREE.DynamicDrawUsage);
+    this.sandGeo.setAttribute('position', this.sandPosAttr);
+    this.sandMat = new THREE.PointsMaterial({
+      color: 0xe3bd82,
+      map: this.carAssets.smokePuffTex,
+      size: 1.45,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.sandPoints = new THREE.Points(this.sandGeo, this.sandMat);
+    this.sandPoints.frustumCulled = false;
+    this.sandPoints.visible = false;
+    this.scene.add(this.sandPoints);
+
+    // 3D Police Chase Helicopter (spawns overhead at Wanted Level >= 2)
+    const heliGrp = new THREE.Group();
+    const hBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f1f38, roughness: 0.34, metalness: 0.6 });
+    const hWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.42, metalness: 0.25 });
+    const hGlassMat = new THREE.MeshStandardMaterial({ color: 0x071220, roughness: 0.08, metalness: 0.85 });
+    const hRotorMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.5, metalness: 0.65 });
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.55, 5.2), hBodyMat);
+    heliGrp.add(fuselage);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.36, 4.9), hWhiteMat);
+    stripe.position.y = -0.15;
+    heliGrp.add(stripe);
+    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(1.06, 12, 10), hGlassMat);
+    cockpit.scale.set(0.95, 0.72, 1.15);
+    cockpit.position.set(0, -0.05, -2.2);
+    heliGrp.add(cockpit);
+    const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 5.8), hBodyMat);
+    tailBoom.position.set(0, 0.25, 4.9);
+    heliGrp.add(tailBoom);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.9, 1.1), hWhiteMat);
+    tailFin.position.set(0, 0.95, 7.6);
+    heliGrp.add(tailFin);
+    for (const sx of [-1.05, 1.05]) {
+      const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.4, 8), hRotorMat);
+      skid.rotation.x = Math.PI / 2;
+      skid.position.set(sx, -1.25, -0.4);
+      heliGrp.add(skid);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 0.14), hRotorMat);
+      strut.position.set(sx * 0.78, -0.95, -1.0);
+      heliGrp.add(strut);
+    }
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 1.25, -0.2);
+    const blade1 = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 0.36), hRotorMat);
+    const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.8), hRotorMat);
+    mainRotor.add(blade1, blade2);
+    heliGrp.add(mainRotor);
+    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.22), hRotorMat);
+    tailRotor.position.set(0.24, 1.15, 7.8);
+    heliGrp.add(tailRotor);
+    const hBeaconRMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+    const hBeaconBMat = new THREE.MeshBasicMaterial({ color: 0x2299ff });
+    const hBeaconR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), hBeaconRMat);
+    hBeaconR.position.set(-0.95, -0.82, 0.6);
+    const hBeaconB = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), hBeaconBMat);
+    hBeaconB.position.set(0.95, -0.82, 0.6);
+    heliGrp.add(hBeaconR, hBeaconB);
+    const spotConeGeo = new THREE.ConeGeometry(7.2, 34, 16, 1, true);
+    spotConeGeo.translate(0, -17, 0);
+    const spotCone = new THREE.Mesh(
+      spotConeGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xeaf6ff,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    spotCone.position.set(0, -0.8, -1.6);
+    heliGrp.add(spotCone);
+    heliGrp.visible = false;
+    this.scene.add(heliGrp);
+    this.heliGroup = heliGrp;
+    this.heliMainRotor = mainRotor;
+    this.heliTailRotor = tailRotor;
+    this.heliSpotCone = spotCone;
+    this.heliBeaconR = hBeaconRMat;
+    this.heliBeaconB = hBeaconBMat;
+    const hGroundPool = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshBasicMaterial({
+        map: this.carAssets.softGlowTex,
+        color: 0xeef8ff,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    hGroundPool.rotation.x = -Math.PI / 2;
+    hGroundPool.visible = false;
+    this.scene.add(hGroundPool);
+    this.heliGroundPool = hGroundPool;
 
     this.buildMinimapBase();
 
@@ -1456,13 +1612,34 @@ export class FaresRacingEngine {
 
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(st.fogColor);
+      if (this.sandIntensity > 0.01) {
+        this.scene.background.lerp(this._cSandFog, this.sandIntensity * 0.72);
+      }
+      // Subtle dawn mist warmth around 06:00-08:00 (phase ~0.24 - 0.34)
+      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.075);
+      if (dawnMask > 0.01) {
+        this.scene.background.lerp(this._cDawnFog, dawnMask * 0.32);
+      }
     }
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(st.fogColor);
+      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.075);
+      if (dawnMask > 0.01) {
+        this.scene.fog.color.lerp(this._cDawnFog, dawnMask * 0.36);
+      }
+      if (this.sandIntensity > 0.01) {
+        this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.78);
+      }
       const effDraw = this.getEffectiveDrawDistance();
       const fogScale = effDraw === 'short' ? 0.58 : effDraw === 'medium' ? 0.84 : 1.08;
-      this.scene.fog.near = (520 * db + 440 * gb + 380 * nb) * (effDraw === 'short' ? 0.72 : 1.0);
-      this.scene.fog.far = (5600 * db + 5000 * gb + 3600 * nb) * fogScale * (1 - this.rainIntensity * 0.28);
+      this.scene.fog.near =
+        (520 * db + 440 * gb + 380 * nb) *
+        (effDraw === 'short' ? 0.72 : 1.0) *
+        (1 - this.sandIntensity * 0.62 - dawnMask * 0.22);
+      this.scene.fog.far =
+        (5600 * db + 5000 * gb + 3600 * nb) *
+        fogScale *
+        (1 - this.rainIntensity * 0.28 - this.sandIntensity * 0.58 - dawnMask * 0.18);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
@@ -1742,6 +1919,73 @@ export class FaresRacingEngine {
     this.onMissionComplete = onMissionComplete;
   }
 
+  public setEconomyCallbacks(cb: {
+    onEarnEgp?: (amount: number, reasonAr: string) => void;
+    onXpGain?: (amount: number) => void;
+    onDriftBest?: (score: number) => void;
+    onRadarBest?: (kmh: number) => void;
+  }) {
+    this.onEarnEgp = cb.onEarnEgp;
+    this.onXpGain = cb.onXpGain;
+    this.onDriftBest = cb.onDriftBest;
+    this.onRadarBest = cb.onRadarBest;
+  }
+
+  public setEconomyStats(xp: number, driftBest: number, radarBestKmh: number) {
+    this.xp = Math.max(0, Math.round(xp));
+    this.driftBest = Math.max(0, Math.round(driftBest));
+    this.radarBestKmh = Math.max(0, Math.round(radarBestKmh));
+  }
+
+  public setRadioStation(station: 0 | 1 | 2 | 3) {
+    this.audio.init();
+    this.audio.setRadioStation(station);
+    const names = ['إيقاف الراديو', '🎵 راديو شرقي · إيقاع حجاز', '🏜️ راديو الصحراء', '⚡ راديو الليل سينث'];
+    this.say(names[station], 1600);
+  }
+
+  public setPhotoMode(active: boolean, filter?: PhotoFilterId) {
+    this.photoMode = active;
+    if (filter) this.photoFilter = filter;
+    if (active) {
+      this.photoYaw = this.heading + 0.65;
+      this.photoPitch = 0.24;
+      this.photoDist = 7.4;
+      this.say('📸 وضع التصوير — اسحب للتدوير', 1800);
+    } else {
+      this.snapCam = true;
+    }
+  }
+
+  public setPhotoFilter(filter: PhotoFilterId) {
+    this.photoFilter = filter;
+  }
+
+  public orbitPhotoCam(dyaw: number, dpitch: number, ddist = 0) {
+    this.photoYaw += dyaw;
+    this.photoPitch = THREE.MathUtils.clamp(this.photoPitch + dpitch, 0.06, 1.15);
+    this.photoDist = THREE.MathUtils.clamp(this.photoDist + ddist, 3.8, 16.5);
+  }
+
+  public capturePhotoDataUrl(): string | null {
+    try {
+      const target = this.playerCar.group.position;
+      const cx = target.x + Math.sin(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
+      const cy = target.y + 0.9 + Math.sin(this.photoPitch) * this.photoDist;
+      const cz = target.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
+      this.cam.position.set(cx, cy, cz);
+      this.cam.lookAt(target.x, target.y + 0.78, target.z);
+      if (!this.isSoftwareGl && this.settings.quality !== 'low' && this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.cam);
+      }
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
   public setCompletedMissions(ids: string[]) {
     this.completedMissionIds = new Set(ids);
   }
@@ -1882,7 +2126,10 @@ export class FaresRacingEngine {
 
   public emergencyRefuel() {
     this.fuel = 100;
-    this.say('⛽ تم تزويد الوقود احتياطياً — الخزان ممتلئ!', 2000);
+    this.carHealth = 100;
+    this.carDust = 0;
+    this.playerCar?.setDust(0);
+    this.say('⛽🔧 تم التزويد بالوقود والإصلاح والغسيل الكامل!', 2200);
   }
 
   public toggleCruiseControl() {
@@ -2128,10 +2375,22 @@ export class FaresRacingEngine {
     }
     this.emitImpactSparks(hitX ?? p.x, 0.85, hitZ ?? p.z, Math.min(28, Math.round(10 + strength * 14)));
     const sv = Math.hypot(this.vx, this.vz);
+    if (strength > 0.35) {
+      const dmg = Math.min(28, strength * 10.5);
+      this.carHealth = Math.max(8, this.carHealth - dmg);
+      if (this.driftScore > 120) {
+        this.driftScore = 0;
+        this.driftMultiplier = 1;
+        this.driftBankTimer = 0;
+      }
+    }
     if (strength > 1.05 && sv > 30) {
       this.triggerPolicePursuit('crash', sv * 3.6);
     } else if (strength > 0.45 && now - this.lastHitTime > 0.75) {
-      this.say('💥 تصادم!', 900);
+      this.say(
+        this.carHealth < 40 ? '💥 تصادم قوي! المحرك يدخن — اتجه لمحطة صيانة' : '💥 تصادم!',
+        1200
+      );
       this.lastHitTime = now;
     }
   }
@@ -2395,23 +2654,122 @@ export class FaresRacingEngine {
       this.applyRuntimeQualityState();
     }
 
-    // Dynamic Weather & Post-Rain Wetness Lifecycle
-    const weatherCycle = (now + 35) % 190;
+    // Interactive Photo Mode: freeze simulation and smoothly orbit around the car
+    if (this.photoMode) {
+      const target = this.playerCar.group.position;
+      const cx = target.x + Math.sin(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
+      const cy = target.y + 0.9 + Math.sin(this.photoPitch) * this.photoDist;
+      const cz = target.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
+      this.cam.position.set(cx, cy, cz);
+      this.cam.lookAt(target.x, target.y + 0.78, target.z);
+      this.skySystem.update(now, this.cam.position);
+      const usePostPhoto = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
+      if (usePostPhoto) {
+        this.composer!.render();
+      } else {
+        this.renderer.render(this.scene, this.cam);
+      }
+      if (performance.now() - this.lastHudEmit > 80) {
+        this.lastHudEmit = performance.now();
+        this.onHudUpdate({
+          speedKmh: 0,
+          gear: 'P',
+          rpm: 900,
+          redlineRpm: this.playerEffectiveSpec.redlineRpm,
+          nitro: this.nitro,
+          fuel: this.fuel,
+          placeText: 'وضع التصوير',
+          timerText: '',
+          countdownText: '',
+          raceStatus: this.raceStatus,
+          toastText: '',
+          cameraLabel: 'كاميرا تصوير',
+          muted: this.audio.muted,
+          isDrifting: false,
+          isNitroActive: false,
+          speedFxOpacity: 0,
+          districtName: getLocationLabelAr(target.x, target.z, this.visualRideY),
+          bestRaceTime: this.bestRaceTime,
+          wantedLevel: this.wantedLevel,
+          pursuitCount: this.pursuitCount,
+          radarSpeedKmh: this.radarSpeedKmh,
+          absActive: false,
+          lightsOn: this.getEffectiveLightsOn(),
+          overspeedAlert: false,
+          speedLimitKmh: 120,
+          cruiseActive: false,
+          cruiseTargetKmh: 0,
+          dayClockLabel: `${String(Math.floor((Math.floor(this.dayPhase * 1440) % 1440) / 60)).padStart(2, '0')}:${String(Math.floor(this.dayPhase * 1440) % 60).padStart(2, '0')}`,
+          playerX: target.x,
+          playerZ: target.z,
+          playerHeading: this.heading,
+          rivalsPositions: this._rivalsPosScratch,
+          fps: Math.round(this.fpsEma),
+          activeMission: null,
+          raceTargetX: null,
+          raceTargetZ: null,
+          raceTargetDistM: 0,
+          raceTargetBearingRelRad: 0,
+          activeTrackNameAr: '',
+          carHealth: Math.round(this.carHealth),
+          carDust: Math.round(this.carDust),
+          driftScore: 0,
+          driftBest: this.driftBest,
+          driftMultiplier: 1,
+          xp: this.xp,
+          driverLevel: 1 + Math.floor(this.xp / 500),
+          driverTitleAr:
+            this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+          weatherLabelAr: this.weatherLabelAr,
+          radioStation: this.audio.radioStation,
+          helicopterActive: this.heliActive,
+          inTunnel: this.inTunnel,
+          photoMode: true,
+          photoFilter: this.photoFilter,
+          radarBestKmh: this.radarBestKmh,
+        });
+      }
+      if (this.isSoftwareGl) this.afterDraw(this.tick);
+      else this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+
+    // Dynamic Weather: Clear / Dawn Mist / Rain / Desert Sandstorm
+    const weatherCycle = (now + 35) % 240;
     const targetRain =
       this.settings.weatherMode === 'rain'
         ? 1.0
-        : this.settings.weatherMode === 'clear'
+        : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'sandstorm'
           ? 0.0
-          : weatherCycle > 142
+          : weatherCycle > 145 && weatherCycle < 192
             ? 0.92
             : 0.0;
+    const targetSand =
+      this.settings.weatherMode === 'sandstorm'
+        ? 1.0
+        : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'rain'
+          ? 0.0
+          : weatherCycle >= 202
+            ? 0.88
+            : 0.0;
     this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 1.4, dt);
+    this.sandIntensity = THREE.MathUtils.damp(this.sandIntensity, targetSand, 1.2, dt);
     if (this.rainIntensity > 0.15) {
       this.roadWetness = Math.min(1.0, this.roadWetness + dt * 0.16 * this.rainIntensity);
+      this.carDust = Math.max(0, this.carDust - dt * 18 * this.rainIntensity);
     } else {
       this.roadWetness = Math.max(0.0, this.roadWetness - dt * 0.042);
     }
+    this.weatherLabelAr =
+      this.sandIntensity > 0.35
+        ? 'عاصفة رملية'
+        : this.rainIntensity > 0.35
+          ? 'ممطر'
+          : Math.abs(this.dayPhase - 0.28) < 0.06
+            ? 'ضباب الفجر'
+            : 'صحو';
     this.playerCar?.setRainWetness(this.roadWetness);
+    this.playerCar?.setDust(this.carDust / 100);
 
     this.dayPhase = (this.dayPhase + dt / 220) % 1;
     this.updateDayNightCycle(this.dayPhase);
@@ -2923,13 +3281,65 @@ export class FaresRacingEngine {
         f.scale.set(0.85 + Math.random() * 0.48, 0.75 + Math.random() * 0.92, 0.85 + Math.random() * 0.48);
       }
     }
-    (this.playerCar.underglow.material as THREE.MeshBasicMaterial).opacity = nt ? 0.32 : 0;
+    const ugEnabled = (this.playerUpgrades.underglowColor || 'none') !== 'none';
+    const ugBaseOp = ugEnabled ? this.dayCycleNightBlend * 0.44 + this.dayCycleGoldenBlend * 0.16 : 0;
+    (this.playerCar.underglow.material as THREE.MeshBasicMaterial).opacity = Math.max(
+      nt ? 0.36 : 0,
+      ugBaseOp + (ugEnabled && nt ? 0.22 : 0)
+    );
 
     // Drift / Burnout / ABS Lockup / Offroad Desert Dust, Skid Marks & Billowing Tire Plumes
     const slipSpeed = Math.abs(vl);
     const isFrontLockup = brk && sv > 26 && Math.abs(this.steer) > 0.28;
     const isDrifting = (slipSpeed > 2.6 && sv > 7) || (hb && sv > 8) || (isLaunchBurnout && sv > 1.2);
     const isOffroadDust = !onPavedRoad && sv > 9 && (slipSpeed > 1.2 || sv > 18);
+
+    // Accumulate desert dust when driving off-road or in a sandstorm
+    if (!onPavedRoad && sv > 6) {
+      this.carDust = Math.min(100, this.carDust + dt * (2.6 + sv * 0.09));
+    } else if (this.sandIntensity > 0.25) {
+      this.carDust = Math.min(100, this.carDust + dt * 2.2 * this.sandIntensity);
+    }
+
+    // Engine Hood Smoke when heavily damaged (< 45%)
+    if (this.carHealth < 45) {
+      this.hoodSmokeTimer -= dt;
+      if (this.hoodSmokeTimer <= 0) {
+        this.hoodSmokeTimer = 0.085 + (this.carHealth / 45) * 0.08;
+        const hx = px + fx * 1.65;
+        const hz = pz + fz * 1.65;
+        this.emitTireSmoke(hx, this.visualRideY + 0.92, hz, this.vx * 0.35, this.vz * 0.35, 0, 0, 0.42, false);
+      }
+    }
+
+    // Drift Combo Scoring & EGP/XP Banking
+    if (isDrifting && sv > 9 && onPavedRoad && !locked) {
+      const gain = (sv * 2.1 + slipSpeed * 5.2) * dt;
+      this.driftScore += gain;
+      this.driftBankTimer = 1.65;
+      this.driftMultiplier = Math.min(5, 1 + Math.floor(this.driftScore / 450));
+    } else if (this.driftScore > 0) {
+      this.driftBankTimer -= dt;
+      if (this.driftBankTimer <= 0) {
+        const finalScore = Math.round(this.driftScore * this.driftMultiplier);
+        if (finalScore >= 150) {
+          const egpBonus = Math.min(4500, Math.max(80, Math.round(finalScore * 0.35)));
+          const xpGain = Math.min(180, Math.max(10, Math.round(finalScore / 28)));
+          this.xp += xpGain;
+          this.onEarnEgp?.(egpBonus, `دريفت (${finalScore})`);
+          this.onXpGain?.(xpGain);
+          if (finalScore > this.driftBest) {
+            this.driftBest = finalScore;
+            this.onDriftBest?.(finalScore);
+            this.say(`🔥 رقم قياسي دريفت ${finalScore} · +${egpBonus} ج.م`, 2400);
+          } else {
+            this.say(`🌀 دريفت ${finalScore} (×${this.driftMultiplier}) · +${egpBonus} ج.م`, 1900);
+          }
+        }
+        this.driftScore = 0;
+        this.driftMultiplier = 1;
+      }
+    }
     const hwRear = this.playerSpec.width * 0.56 * CAR_SCALE;
     const rearDist = this.playerSpec.wheelBaseRear * LONG_STRETCH * CAR_SCALE;
     const frontDist = this.playerSpec.wheelBaseFront * LONG_STRETCH * CAR_SCALE;
@@ -3311,6 +3721,9 @@ export class FaresRacingEngine {
           this.bestRaceTime = this.raceTimer;
         }
         const reward = computeRaceRewardEgp(this.activeTrack, this.raceDifficulty, pos, isNewRecord);
+        const raceXp = pos === 1 ? 260 : pos === 2 ? 170 : 100;
+        this.xp += raceXp;
+        this.onXpGain?.(raceXp);
         this.audio.playRewardFanfare();
         this.say(`🏁 المركز ${pos} — ربحت ${reward.total.toLocaleString('en-US')} ج.م!`, 5500);
         this.onRaceComplete?.({
@@ -3362,6 +3775,9 @@ export class FaresRacingEngine {
         if (this.missionCpIndex >= m.checkpoints.length - 1) {
           const isReplay = this.completedMissionIds.has(m.id);
           const rewardEgp = isReplay ? m.replayRewardEgp : m.rewardEgp;
+          const mXp = isReplay ? 120 : 280;
+          this.xp += mXp;
+          this.onXpGain?.(mXp);
           this.completedMissionIds.add(m.id);
           this.audio.playRewardFanfare();
           this.say(`🎉 اكتملت المهمة! ربحت ${rewardEgp.toLocaleString('en-US')} ج.م`, 4500);
@@ -3423,18 +3839,21 @@ export class FaresRacingEngine {
       this.beaconGroup.visible = false;
     }
 
-    // Roadside Fuel Station Auto-Refuel & Egyptian Police Checkpoint Radar Monitoring
+    // Roadside Fuel Station Auto-Refuel, Full Repair & Car Wash
     for (let fsi = 0; fsi < this.city.fuelStations.length; fsi++) {
       const fs = this.city.fuelStations[fsi];
       const dx = px - fs.x;
       const dz = pz - fs.z;
       if (dx * dx + dz * dz < fs.radius * fs.radius) {
-        if (this.fuel < 99.6 || this.nitro < 99.6) {
+        if (this.fuel < 99.6 || this.nitro < 99.6 || this.carHealth < 99.5 || this.carDust > 2) {
           this.fuel = Math.min(100, this.fuel + dt * 65);
           this.nitro = Math.min(100, this.nitro + dt * 50);
+          this.carHealth = Math.min(100, this.carHealth + dt * 80);
+          this.carDust = Math.max(0, this.carDust - dt * 110);
+          this.playerCar?.setDust(this.carDust / 100);
           if (now - this.lastRefuelToastAt > 2.6) {
             this.lastRefuelToastAt = now;
-            this.say(`⛽ تم التزويد بالوقود والنيترو — ${fs.nameAr}`, 2200);
+            this.say(`⛽🔧🚿 تم التزويد والإصلاح وغسيل السيارة — ${fs.nameAr}`, 2300);
           }
         }
         break;
@@ -3453,6 +3872,12 @@ export class FaresRacingEngine {
           const prevHit = this.checkpointCooldowns.get(cpi) ?? -20;
           if (now - prevHit > 11) {
             this.checkpointCooldowns.set(cpi, now);
+            if (playerSpeedKmh > this.radarBestKmh) {
+              this.radarBestKmh = Math.round(playerSpeedKmh);
+              this.onRadarBest?.(this.radarBestKmh);
+              this.xp += 60;
+              this.onXpGain?.(60);
+            }
             if (playerSpeedKmh > cp.speedLimit) {
               this.triggerPolicePursuit('radar', playerSpeedKmh, cp.nameAr);
             } else {
@@ -3853,6 +4278,35 @@ export class FaresRacingEngine {
       this.audio.updateSiren(false, 0);
     }
 
+    // 3D Police Chase Helicopter (active overhead when wantedLevel >= 2)
+    this.heliActive = this.wantedLevel >= 2;
+    if (this.heliGroup && this.heliGroundPool && this.heliMainRotor && this.heliTailRotor) {
+      this.heliGroup.visible = this.heliActive;
+      this.heliGroundPool.visible = this.heliActive;
+      if (this.heliActive) {
+        this.heliOrbitAngle += dt * 0.48;
+        const hx = px + Math.sin(this.heliOrbitAngle) * 26 - Math.sin(this.heading) * 14;
+        const hz = pz + Math.cos(this.heliOrbitAngle) * 26 - Math.cos(this.heading) * 14;
+        const hy = this.visualRideY + 34 + Math.sin(now * 1.4) * 2.5;
+        this.heliGroup.position.lerp(this._v3a.set(hx, hy, hz), Math.min(1, dt * 3.2));
+        this.heliGroup.lookAt(px, this.visualRideY + 1, pz);
+        this.heliGroup.rotation.x += 0.14;
+        this.heliMainRotor.rotation.y += dt * 28;
+        this.heliTailRotor.rotation.x += dt * 34;
+        const flash = Math.floor(now * 8) % 2 === 0;
+        if (this.heliBeaconR && this.heliBeaconB) {
+          this.heliBeaconR.color.setHex(flash ? 0xff1122 : 0x33080a);
+          this.heliBeaconB.color.setHex(!flash ? 0x11aaff : 0x081a33);
+        }
+        const poolX = px + Math.sin(now * 1.2) * 3.5;
+        const poolZ = pz + Math.cos(now * 1.2) * 3.5;
+        this.heliGroundPool.position.set(poolX, this.visualRideY + 0.14, poolZ);
+        if (this.heliSpotCone) {
+          this.heliSpotCone.visible = this.dayCycleNightBlend > 0.12 || this.dayCycleGoldenBlend > 0.35;
+        }
+      }
+    }
+
     this.playerCar.group.position.x = px;
     this.playerCar.group.position.z = pz;
 
@@ -3924,6 +4378,18 @@ export class FaresRacingEngine {
       brk && !gas,
       sv
     );
+
+    // Detect driving under an elevated flyover/bridge deck for exhaust reverb echo
+    let overheadDeckY = 0;
+    for (let fi = 0; fi < RING_FLYOVERS.length; fi++) {
+      const res = evalFlyoverDeckY(RING_FLYOVERS[fi], px, pz);
+      if (res.onSpan && res.y > overheadDeckY) {
+        overheadDeckY = res.y;
+      }
+    }
+    this.inTunnel = overheadDeckY > 4.2 && this.visualRideY < overheadDeckY - 2.5;
+    this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
+    this.audio.setTunnelEcho(this.tunnelEchoSmooth);
 
     // City update & Texel-Snapped Sun/Rim follow (aligned with SkyCloudSystem azimuth)
     const baseReflStrength =
@@ -4077,6 +4543,34 @@ export class FaresRacingEngine {
           arr[pIdx + 5] = z0 + windZ;
         }
         this.rainPosAttr.needsUpdate = true;
+      }
+    }
+
+    // Update 3D Desert Sandstorm Blowing Particle Cloud (Zero-GC)
+    if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
+      const showSand = this.sandIntensity > 0.04;
+      this.sandPoints.visible = showSand;
+      if (showSand) {
+        this.sandMat.opacity = this.sandIntensity * 0.42;
+        const sArr = this.sandPosAttr.array as Float32Array;
+        const cx = this.cam.position.x;
+        const cy = this.cam.position.y;
+        const cz = this.cam.position.z;
+        for (let i = 0; i < this.sandCount; i++) {
+          const sIdx = i * 4;
+          let ox = this.sandSeeds[sIdx] + dt * 20 * this.sandSeeds[sIdx + 3];
+          if (ox > 24) ox -= 48;
+          this.sandSeeds[sIdx] = ox;
+          const oy = this.sandSeeds[sIdx + 1] + Math.sin(now * 2.2 + i) * 0.04;
+          let oz = this.sandSeeds[sIdx + 2] + dt * 9 * this.sandSeeds[sIdx + 3];
+          if (oz > 24) oz -= 48;
+          this.sandSeeds[sIdx + 2] = oz;
+          const pIdx = i * 3;
+          sArr[pIdx] = cx + ox;
+          sArr[pIdx + 1] = cy - 2 + oy;
+          sArr[pIdx + 2] = cz + oz;
+        }
+        this.sandPosAttr.needsUpdate = true;
       }
     }
 
@@ -4265,6 +4759,22 @@ export class FaresRacingEngine {
         raceTargetDistM,
         raceTargetBearingRelRad,
         activeTrackNameAr: this.raceStatus !== 'free' ? this.activeTrack.nameAr : '',
+        carHealth: Math.round(this.carHealth),
+        carDust: Math.round(this.carDust),
+        driftScore: Math.round(this.driftScore * this.driftMultiplier),
+        driftBest: this.driftBest,
+        driftMultiplier: this.driftMultiplier,
+        xp: this.xp,
+        driverLevel: 1 + Math.floor(this.xp / 500),
+        driverTitleAr:
+          this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+        weatherLabelAr: this.weatherLabelAr,
+        radioStation: this.audio.radioStation,
+        helicopterActive: this.heliActive,
+        inTunnel: this.inTunnel,
+        photoMode: this.photoMode,
+        photoFilter: this.photoFilter,
+        radarBestKmh: this.radarBestKmh,
       });
     }
 
@@ -4296,6 +4806,8 @@ export class FaresRacingEngine {
     this.fxWake.forEach((s) => (s.material as THREE.Material).dispose());
     this.rainGeo?.dispose();
     this.rainMat?.dispose();
+    this.sandGeo?.dispose();
+    this.sandMat?.dispose();
     this.beaconPillar.geometry.dispose();
     this.beaconRing.geometry.dispose();
     this.beaconMatPillar.dispose();

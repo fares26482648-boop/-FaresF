@@ -62,6 +62,31 @@ interface FoxActor {
   phase: number;
 }
 
+interface BirdActor {
+  group: THREE.Group;
+  leftWing: THREE.Object3D;
+  rightWing: THREE.Object3D;
+  cx: number;
+  cz: number;
+  alt: number;
+  radius: number;
+  speed: number;
+  angle: number;
+  flapPhase: number;
+}
+
+interface FeluccaActor {
+  group: THREE.Group;
+  sailPivot: THREE.Object3D;
+  baseX: number;
+  zMin: number;
+  zMax: number;
+  z: number;
+  dir: 1 | -1;
+  speed: number;
+  phase: number;
+}
+
 export interface WorldLifeSystem {
   update: (dt: number, now: number, camX: number, camZ: number) => void;
   dispose: () => void;
@@ -993,6 +1018,150 @@ export function createWorldLifeSystem(
     spawnFox(fx + jitterX, fz + jitterZ, i);
   }
 
+  // Soaring Desert Falcons & Nile Birds (طيور وصقور محّلقة فوق الأهرامات والنيل)
+  const birds: BirdActor[] = [];
+  const birdBodyGeo = trackGeo(new THREE.ConeGeometry(0.16, 0.72, 6));
+  birdBodyGeo.rotateX(Math.PI / 2);
+  const birdWingGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.04, 0.36));
+  birdWingGeo.translate(0.58, 0, -0.04);
+  const birdWingTipGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.03, 0.22));
+  birdWingTipGeo.translate(1.22, 0.02, -0.1);
+  const birdMatDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c241d, roughness: 0.78 }));
+  const birdMatWhite = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.7 }));
+
+  const birdCenters: [number, number, number, number][] = [
+    [-1120, -340, 48, 85], // Giza Great Pyramid
+    [-1360, -180, 56, 105], // Khafre
+    [-980, -450, 34, 65], // Sphinx
+    [152, -880, 44, 90], // Cairo Downtown / Tahrir
+    [-130, -960, 42, 75], // Nile Corniche Cairo
+    [-1350, -3660, 38, 95], // Alexandria Coast
+    [560, 3140, 42, 75], // Luxor
+    [410, 8160, 46, 95], // Khartoum Nile
+  ];
+  for (let i = 0; i < 32; i++) {
+    const [cx, cz, baseAlt, baseRad] = birdCenters[i % birdCenters.length];
+    const mat = i % 3 === 0 ? birdMatWhite : birdMatDark;
+    const grp = new THREE.Group();
+    const scale = 0.9 + (i % 4) * 0.16;
+    grp.scale.setScalar(scale);
+
+    const body = new THREE.Mesh(birdBodyGeo, mat);
+    grp.add(body);
+
+    const leftWing = new THREE.Group();
+    const lwMain = new THREE.Mesh(birdWingGeo, mat);
+    lwMain.scale.x = -1;
+    const lwTip = new THREE.Mesh(birdWingTipGeo, mat);
+    lwTip.scale.x = -1;
+    leftWing.add(lwMain, lwTip);
+    grp.add(leftWing);
+
+    const rightWing = new THREE.Group();
+    rightWing.add(new THREE.Mesh(birdWingGeo, mat), new THREE.Mesh(birdWingTipGeo, mat));
+    grp.add(rightWing);
+
+    const radius = baseRad * (0.55 + (i % 5) * 0.22);
+    const alt = baseAlt + (i % 4) * 14;
+    const angle = (i * 2.15) % (Math.PI * 2);
+    grp.position.set(cx + Math.cos(angle) * radius, alt, cz + Math.sin(angle) * radius);
+    scene.add(grp);
+    birds.push({
+      group: grp,
+      leftWing,
+      rightWing,
+      cx,
+      cz,
+      alt,
+      radius,
+      speed: 0.18 + (i % 4) * 0.055,
+      angle,
+      flapPhase: i * 1.37,
+    });
+  }
+
+  // Animated Nile Felucca Sailboats (فلوكات ومراكب شراعية تبحر في النيل)
+  const feluccas: FeluccaActor[] = [];
+  const hullGeo = trackGeo(new THREE.BoxGeometry(2.6, 0.9, 8.8));
+  const bowGeo = trackGeo(new THREE.ConeGeometry(1.5, 3.0, 4));
+  bowGeo.rotateX(Math.PI / 2);
+  bowGeo.rotateY(Math.PI / 4);
+  const mastGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 11.5, 8));
+  const boomGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 10.6, 6));
+  const sailShape = new THREE.Shape();
+  sailShape.moveTo(0, 0);
+  sailShape.lineTo(0, 9.8);
+  sailShape.quadraticCurveTo(3.4, 5.2, 7.6, 0.4);
+  sailShape.closePath();
+  const sailGeo = trackGeo(new THREE.ShapeGeometry(sailShape, 8));
+  const hullMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c361c, roughness: 0.78 }));
+  const deckTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.65 }));
+  const sailMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfaf7ef,
+      roughness: 0.68,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const feluccaLanes: { x: number; zMin: number; zMax: number }[] = [
+    { x: -165, zMin: -1350, zMax: -650 },
+    { x: -195, zMin: -1150, zMax: -320 },
+    { x: -155, zMin: -2050, zMax: -1350 },
+    { x: -180, zMin: 180, zMax: 980 },
+    { x: -160, zMin: 2650, zMax: 3450 },
+    { x: 245, zMin: 7650, zMax: 8450 },
+  ];
+  for (let i = 0; i < 12; i++) {
+    const lane = feluccaLanes[i % feluccaLanes.length];
+    const grp = new THREE.Group();
+    const hull = new THREE.Mesh(hullGeo, hullMat);
+    hull.position.y = 0.25;
+    grp.add(hull);
+    const trim = new THREE.Mesh(hullGeo, deckTrimMat);
+    trim.scale.set(0.92, 0.22, 0.96);
+    trim.position.y = 0.72;
+    grp.add(trim);
+    const bow = new THREE.Mesh(bowGeo, hullMat);
+    bow.position.set(0, 0.35, 5.5);
+    grp.add(bow);
+
+    const mast = new THREE.Mesh(mastGeo, hullMat);
+    mast.position.set(0, 5.8, 0.8);
+    grp.add(mast);
+
+    const sailPivot = new THREE.Group();
+    sailPivot.position.set(0, 1.4, 0.8);
+    const boom = new THREE.Mesh(boomGeo, hullMat);
+    boom.position.set(0, 4.9, -0.4);
+    boom.rotation.z = 0.52;
+    boom.rotation.y = Math.PI / 2;
+    sailPivot.add(boom);
+
+    const sail = new THREE.Mesh(sailGeo, sailMat);
+    sail.rotation.y = -Math.PI / 2 + 0.14;
+    sail.position.set(0, 0.6, 0.2);
+    sailPivot.add(sail);
+    grp.add(sailPivot);
+
+    const frac = ((i * 0.37) % 1);
+    const z0 = THREE.MathUtils.lerp(lane.zMin, lane.zMax, frac);
+    const x0 = lane.x + Math.sin(i * 1.9) * 14;
+    grp.position.set(x0, 0.08, z0);
+    scene.add(grp);
+    feluccas.push({
+      group: grp,
+      sailPivot,
+      baseX: x0,
+      zMin: lane.zMin,
+      zMax: lane.zMax,
+      z: z0,
+      dir: i % 2 === 0 ? 1 : -1,
+      speed: 3.4 + (i % 3) * 1.1,
+      phase: i * 1.4,
+    });
+  }
+
   return {
     update: (dt: number, now: number, camX: number, camZ: number) => {
       const activeSq = 250 * 250;
@@ -1146,6 +1315,52 @@ export function createWorldLifeSystem(
 
         f.tailPivot.rotation.y = Math.sin(now * 5.2 + f.phase) * 0.22;
         f.tailPivot.rotation.x = isAlertPause ? 0.42 : 0.18 + Math.sin(now * 8 + f.phase) * 0.08;
+      }
+
+      // Soaring Desert Falcons & Nile Birds
+      const birdActiveSq = 760 * 760;
+      for (let i = 0; i < birds.length; i++) {
+        const b = birds[i];
+        const dxB = b.cx - camX;
+        const dzB = b.cz - camZ;
+        const vis = dxB * dxB + dzB * dzB <= birdActiveSq;
+        b.group.visible = vis;
+        b.group.matrixWorldAutoUpdate = vis;
+        if (!vis) continue;
+        b.angle += b.speed * dt;
+        const bx = b.cx + Math.cos(b.angle) * b.radius;
+        const bz = b.cz + Math.sin(b.angle) * b.radius;
+        b.group.position.set(bx, b.alt + Math.sin(now * 0.8 + b.flapPhase) * 3.5, bz);
+        b.group.rotation.y = -b.angle;
+        b.group.rotation.z = 0.22;
+        const glideCycle = (now * 0.55 + b.flapPhase) % 4.5;
+        const flap = glideCycle < 1.8 ? Math.sin(now * 7.5 + b.flapPhase) * 0.42 : Math.sin(now * 1.4 + b.flapPhase) * 0.08;
+        b.leftWing.rotation.z = -flap;
+        b.rightWing.rotation.z = flap;
+      }
+
+      // Animated Nile Felucca Sailboats
+      const boatActiveSq = 860 * 860;
+      for (let i = 0; i < feluccas.length; i++) {
+        const fc = feluccas[i];
+        const dxF = fc.baseX - camX;
+        const dzF = fc.z - camZ;
+        const vis = dxF * dxF + dzF * dzF <= boatActiveSq;
+        fc.group.visible = vis;
+        fc.group.matrixWorldAutoUpdate = vis;
+        if (!vis) continue;
+        fc.z += fc.speed * fc.dir * dt;
+        if (fc.z > fc.zMax) {
+          fc.z = fc.zMax;
+          fc.dir = -1;
+        } else if (fc.z < fc.zMin) {
+          fc.z = fc.zMin;
+          fc.dir = 1;
+        }
+        fc.group.position.set(fc.baseX + Math.sin(now * 0.18 + fc.phase) * 4.5, 0.08 + Math.sin(now * 1.8 + fc.phase) * 0.12, fc.z);
+        fc.group.rotation.y = fc.dir === 1 ? 0 : Math.PI;
+        fc.group.rotation.z = Math.sin(now * 1.2 + fc.phase) * 0.045;
+        fc.sailPivot.rotation.y = Math.sin(now * 0.7 + fc.phase) * 0.22;
       }
     },
     dispose: () => {

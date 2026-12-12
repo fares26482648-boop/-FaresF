@@ -1980,6 +1980,62 @@ export function createLicensePlateTexture(anisotropy: number): THREE.CanvasTextu
   );
 }
 
+export function createCustomPlateTexture(text: string, anisotropy: number): THREE.CanvasTexture {
+  const clean = (text || 'FARES 01').trim().toUpperCase().slice(0, 10) || 'FARES 01';
+  return makeCanvasTex(
+    512,
+    128,
+    (g, w, h) => {
+      const plateGrad = g.createLinearGradient(0, 0, 0, h);
+      plateGrad.addColorStop(0, '#f8fafc');
+      plateGrad.addColorStop(0.5, '#eef2f6');
+      plateGrad.addColorStop(1, '#dce3ec');
+      g.fillStyle = plateGrad;
+      g.fillRect(0, 0, w, h);
+
+      const topGrad = g.createLinearGradient(0, 0, w, 0);
+      topGrad.addColorStop(0, '#0a4a99');
+      topGrad.addColorStop(0.5, '#0f5ec2');
+      topGrad.addColorStop(1, '#0a4a99');
+      g.fillStyle = topGrad;
+      g.fillRect(0, 0, w, 36);
+
+      g.fillStyle = '#ffffff';
+      g.font = 'bold 21px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('EGYPT   ·   مـصـر   ·   VIP', w * 0.5, 19);
+
+      g.strokeStyle = '#181c22';
+      g.lineWidth = 7;
+      g.strokeRect(3.5, 3.5, w - 7, h - 7);
+      g.strokeStyle = '#94a3b8';
+      g.lineWidth = 2;
+      g.strokeRect(9, 9, w - 18, h - 18);
+
+      for (const [sx, sy] of [
+        [24, 24],
+        [w - 24, 24],
+        [24, h - 24],
+        [w - 24, h - 24],
+      ]) {
+        g.fillStyle = '#64748b';
+        g.beginPath();
+        g.arc(sx, sy, 4.5, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      const fontSize = clean.length > 8 ? 46 : clean.length > 6 ? 52 : 58;
+      g.font = `bold ${fontSize}px monospace`;
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      g.fillText(clean, w * 0.5 + 2, 86 + 2);
+      g.fillStyle = '#0f172a';
+      g.fillText(clean, w * 0.5, 86);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+}
+
 export function createPyramidStoneTextures(anisotropy: number) {
   const rows = 32;
   const cols = 16;

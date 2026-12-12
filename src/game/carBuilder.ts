@@ -7,6 +7,7 @@ import {
   createCarbonTexture,
   createCockpitLeatherTextures,
   createContactShadowTexture,
+  createCustomPlateTexture,
   createHoneycombGrilleTexture,
   createLicensePlateTexture,
   createPaintFlakeNormalMap,
@@ -67,6 +68,7 @@ export interface BuiltCar {
   setNightBeamIntensity: (factor: number) => void;
   setInteriorView: (active: boolean) => void;
   setRainWetness: (wetness: number) => void;
+  setDust: (dust: number) => void;
   dispose: () => void;
 }
 
@@ -1502,22 +1504,37 @@ export function buildDetailedCar(
   const chromeMat = sm.chromeMat;
   const mirrorGlassMat = sm.mirrorGlassMat;
 
+  const baseGlassOpacity =
+    upg.windowTint === 'clear' ? 0.24 : upg.windowTint === 'limo' ? 0.80 : 0.44;
   const glassMat = opts.detailedInterior
     ? trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: 0x040910,
+          color: upg.windowTint === 'limo' ? 0x020408 : 0x040910,
           metalness: 0.18,
           roughness: 0.01,
           clearcoat: 1.0,
           clearcoatRoughness: 0.006,
           ior: 1.54,
           transparent: true,
-          opacity: 0.44,
+          opacity: baseGlassOpacity,
           depthWrite: false,
-          envMapIntensity: 3.35,
+          envMapIntensity: upg.windowTint === 'limo' ? 3.8 : 3.35,
         })
       )
     : sm.glassOpaqueMat;
+
+  // Custom Egyptian License Plate texture for hero car
+  const customPlateStr = (upg.customPlate || '').trim().toUpperCase();
+  const useCustomPlate = opts.detailedInterior && customPlateStr.length > 0 && customPlateStr !== 'FARES 01';
+  const activePlateMat = useCustomPlate
+    ? (() => {
+        const tex = createCustomPlateTexture(customPlateStr, 8);
+        disposables.push(tex);
+        return trackMat(
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.22 })
+        );
+      })()
+    : sm.plateMat;
 
   const clearLensMat = sm.clearLensMat;
 
@@ -2169,7 +2186,7 @@ export function buildDetailedCar(
     const frontPlateY = p.is458 ? p.noseBotY + 0.13 : grilleY + 0.02;
     const frontPlateZ = p.zFront - 0.048;
     queueStatic(createRoundedBoxGeo(0.425, 0.108, 0.018, 0.01, 2), darkTrimMat, 0, frontPlateY, frontPlateZ + 0.006);
-    const fPlateMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.39, 0.088)), sm.plateMat);
+    const fPlateMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.39, 0.088)), activePlateMat);
     fPlateMesh.position.set(0, frontPlateY, frontPlateZ - 0.004);
     fPlateMesh.rotation.y = Math.PI;
     bodyTiltGroup.add(fPlateMesh);
@@ -2466,7 +2483,7 @@ export function buildDetailedCar(
   const rearPlateY = p.isBedouin ? 0.64 : 0.53;
   queueStatic(createRoundedBoxGeo(0.475, 0.136, 0.016, 0.01, 2), darkTrimMat, 0, rearPlateY, p.zRear + 0.025);
 
-  const plateMat = sm.plateMat;
+  const plateMat = activePlateMat;
   const plateMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.44, 0.11)), plateMat);
   plateMesh.position.set(0, rearPlateY, p.zRear + 0.034);
   bodyTiltGroup.add(plateMesh);
@@ -3260,15 +3277,16 @@ export function buildDetailedCar(
         })
       )
     : sm.rotorMat;
-  let caliperMat = sm.caliperMats.get(spec.caliperColor);
+  const activeCaliperHex = (upg.caliperColor && upg.caliperColor.trim()) || spec.caliperColor;
+  let caliperMat = sm.caliperMats.get(activeCaliperHex);
   if (!caliperMat) {
     caliperMat = new THREE.MeshStandardMaterial({
-      color: spec.caliperColor,
+      color: activeCaliperHex,
       roughness: 0.16,
       metalness: 0.54,
       envMapIntensity: 1.85,
     });
-    sm.caliperMats.set(spec.caliperColor, caliperMat);
+    sm.caliperMats.set(activeCaliperHex, caliperMat);
   }
 
   const wr = p.wheelR;
@@ -3513,12 +3531,24 @@ export function buildDetailedCar(
   shadowPlane.position.y = 0.036;
   root.add(shadowPlane);
 
+  const underglowHex =
+    upg.underglowColor === 'red'
+      ? 0xff2244
+      : upg.underglowColor === 'gold'
+        ? 0xffb822
+        : upg.underglowColor === 'purple'
+          ? 0xb444ff
+          : upg.underglowColor === 'green'
+            ? 0x18f078
+            : upg.underglowColor === 'cyan'
+              ? 0x22d8ff
+              : 0x2aa6ff;
   const underglow = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(p.halfW * 3.2, (p.zRear - p.zFront) * 1.25)),
     trackMat(
       new THREE.MeshBasicMaterial({
         map: assets.softGlowTex,
-        color: 0x2aa6ff,
+        color: underglowHex,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -3612,18 +3642,23 @@ export function buildDetailedCar(
 
   let currentEnvEnabled = true;
   let currentWetness = 0;
+  let currentDust = 0;
+  const basePaintColorObj = paintMat.color.clone();
+  const dustColorObj = new THREE.Color(0xc2a478);
   const applySurfaceSheen = () => {
     const w = THREE.MathUtils.clamp(currentWetness, 0, 1);
+    const d = THREE.MathUtils.clamp(currentDust, 0, 1) * (1 - w * 0.85);
     uCarWet.value = w;
+    paintMat.color.copy(basePaintColorObj).lerp(dustColorObj, d * 0.44);
     if (opts.lightweightPaint) {
-      paintMat.roughness = 0.14 - w * 0.065;
-      paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 : 0;
+      paintMat.roughness = 0.14 - w * 0.065 + d * 0.32;
+      paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 - d * 1.15 : 0;
     } else {
-      paintMat.roughness = 0.20 - w * 0.10;
-      paintMat.envMapIntensity = currentEnvEnabled ? 2.48 + w * 0.55 : 0;
+      paintMat.roughness = 0.20 - w * 0.10 + d * 0.36;
+      paintMat.envMapIntensity = currentEnvEnabled ? 2.48 + w * 0.55 - d * 1.2 : 0;
     }
     if (glassMat !== sm.glassOpaqueMat) {
-      glassMat.envMapIntensity = currentEnvEnabled ? 3.35 + w * 0.65 : 0;
+      glassMat.envMapIntensity = currentEnvEnabled ? 3.35 + w * 0.65 - d * 0.6 : 0;
     }
     if (rotorMat !== sm.rotorMat) {
       rotorMat.envMapIntensity = currentEnvEnabled ? 2.6 : 0;
@@ -3651,7 +3686,8 @@ export function buildDetailedCar(
     cockpitAnchor,
     policeLights,
     setPaintColor: (hex: string) => {
-      paintMat.color.set(hex);
+      basePaintColorObj.set(hex);
+      applySurfaceSheen();
     },
     setEnvMap: (env: THREE.Texture | null) => {
       currentEnvEnabled = Boolean(env);
@@ -3668,7 +3704,7 @@ export function buildDetailedCar(
       });
     },
     setInteriorView: (active: boolean) => {
-      glassMat.opacity = active ? 0.05 : opts.detailedInterior ? 0.46 : 0.68;
+      glassMat.opacity = active ? 0.05 : opts.detailedInterior ? baseGlassOpacity : 0.68;
       cockpitHandsGroup.visible = active;
       wheelHandGroup.visible = active;
       if (cockpitFillLight) cockpitFillLight.intensity = active ? 1.65 : 0;
@@ -3677,6 +3713,13 @@ export function buildDetailedCar(
       const clamped = THREE.MathUtils.clamp(wetness, 0, 1);
       if (Math.abs(clamped - currentWetness) > 0.01) {
         currentWetness = clamped;
+        applySurfaceSheen();
+      }
+    },
+    setDust: (dust: number) => {
+      const clamped = THREE.MathUtils.clamp(dust, 0, 1);
+      if (Math.abs(clamped - currentDust) > 0.015) {
+        currentDust = clamped;
         applySurfaceSheen();
       }
     },

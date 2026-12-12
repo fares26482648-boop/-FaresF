@@ -71,7 +71,7 @@ export type LightingQuality = 'low' | 'medium' | 'high';
 export type TextureQuality = 'low' | 'medium' | 'high';
 export type TrafficDensity = 'low' | 'medium' | 'high';
 export type DrawDistance = 'short' | 'medium' | 'far';
-export type WeatherMode = 'auto' | 'clear' | 'rain';
+export type WeatherMode = 'auto' | 'clear' | 'rain' | 'sandstorm';
 export type TargetFps = 30 | 60 | 120;
 export type TimeOfDay = 'golden' | 'night' | 'day';
 export type CameraMode = 0 | 1 | 2 | 3; // 0: Chase, 1: Close Hood, 2: Cockpit Interior, 3: Cinematic
@@ -79,6 +79,9 @@ export type SteeringUiMode = 'buttons' | 'wheel';
 
 export type AeroKit = 'stock' | 'carbon_track' | 'wide_gt';
 export type HeadlightTint = 'xenon' | 'ice_blue' | 'amber_gt';
+export type UnderglowColor = 'none' | 'cyan' | 'red' | 'gold' | 'purple' | 'green';
+export type WindowTint = 'clear' | 'smoke' | 'limo';
+export type PhotoFilterId = 'none' | 'cinema' | 'golden' | 'neon' | 'bw';
 
 export interface CarUpgrades {
   engineStage: 0 | 1 | 2 | 3;
@@ -86,6 +89,10 @@ export interface CarUpgrades {
   nitroStage: 0 | 1 | 2 | 3;
   aeroKit: AeroKit;
   headlightTint: HeadlightTint;
+  underglowColor?: UnderglowColor;
+  caliperColor?: string;
+  windowTint?: WindowTint;
+  customPlate?: string;
 }
 
 export const DEFAULT_CAR_UPGRADES: CarUpgrades = {
@@ -94,6 +101,10 @@ export const DEFAULT_CAR_UPGRADES: CarUpgrades = {
   nitroStage: 0,
   aeroKit: 'stock',
   headlightTint: 'xenon',
+  underglowColor: 'none',
+  caliperColor: '',
+  windowTint: 'smoke',
+  customPlate: 'FARES 01',
 };
 
 export interface GraphicsSettings {
@@ -291,6 +302,21 @@ export interface HudState {
   raceTargetDistM: number;
   raceTargetBearingRelRad: number;
   activeTrackNameAr: string;
+  carHealth?: number;
+  carDust?: number;
+  driftScore?: number;
+  driftBest?: number;
+  driftMultiplier?: number;
+  xp?: number;
+  driverLevel?: number;
+  driverTitleAr?: string;
+  weatherLabelAr?: string;
+  radioStation?: 0 | 1 | 2 | 3;
+  helicopterActive?: boolean;
+  inTunnel?: boolean;
+  photoMode?: boolean;
+  photoFilter?: PhotoFilterId;
+  radarBestKmh?: number;
 }
 
 export interface ControlInputs {

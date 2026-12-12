@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   Camera,
   Car,
   Check,
@@ -7,9 +8,11 @@ import {
   Compass,
   Flag,
   Gauge,
+  Image as ImageIcon,
   Lightbulb,
   LightbulbOff,
   Move,
+  Music,
   Navigation2,
   RotateCcw,
   Settings,
@@ -19,6 +22,8 @@ import {
   VolumeX,
   Wallet,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { formatEgp } from '../game/racesAndMissions';
 import {
@@ -28,6 +33,7 @@ import {
   DEFAULT_CONTROL_SETTINGS,
   HudState,
   MissionResultSummary,
+  PhotoFilterId,
   RaceResultSummary,
   SteeringUiMode,
 } from '../game/types';
@@ -60,6 +66,11 @@ interface HudOverlayProps {
   onOpenSettings: () => void;
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
+  onCycleRadio?: () => void;
+  onTogglePhotoMode?: () => void;
+  onPhotoFilterChange?: (filter: PhotoFilterId) => void;
+  onPhotoOrbit?: (dyaw: number, dpitch: number, ddist?: number) => void;
+  onPhotoCapture?: () => void;
   minimapRef: React.RefObject<HTMLCanvasElement | null>;
 }
 
@@ -102,12 +113,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onOpenSettings,
   onEmergencyRefuel,
   onToggleCruise,
+  onCycleRadio,
+  onTogglePhotoMode,
+  onPhotoFilterChange,
+  onPhotoOrbit,
+  onPhotoCapture,
   minimapRef,
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const [wheelRot, setWheelRot] = useState(0);
   const [wheelDragging, setWheelDragging] = useState(false);
   const draggingRef = useRef(false);
+  const photoDragRef = useRef<{ x: number; y: number } | null>(null);
 
   const layoutDragRef = useRef<{
     group: LayoutGroupKey;
@@ -286,18 +303,37 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <span className="text-white/80 font-bold text-xs">/ CITY LIFE</span>
         </div>
 
-        {/* EGP Wallet Badge */}
-        <button
-          type="button"
-          onClick={onOpenGarage}
-          className="pointer-events-auto hud-surface hover:bg-[#0e354f] rounded-xl px-3 py-1.5 border border-emerald-400/40 flex items-center gap-2 cursor-pointer transition-colors"
-          title="رصيدك الحالي — اضغط لفتح متجر السيارات"
-        >
-          <Wallet className="w-4 h-4 text-emerald-400" />
-          <span className="font-telemetry text-sm font-extrabold text-emerald-300">
-            {formatEgp(moneyEgp)}
-          </span>
-        </button>
+        {/* EGP Wallet & Driver Level Badge */}
+        <div className="flex items-center gap-1.5">
+          {typeof hud.driverLevel === 'number' && (
+            <div className="hud-surface rounded-xl px-2.5 py-1.5 border border-amber-400/35 text-[10px] font-bold text-amber-200 flex items-center gap-1.5 whitespace-nowrap">
+              <span className="font-telemetry text-amber-300">LV.{hud.driverLevel}</span>
+              <span className="hidden sm:inline text-slate-300">{hud.driverTitleAr}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onOpenGarage}
+            className="pointer-events-auto hud-surface hover:bg-[#0e354f] rounded-xl px-3 py-1.5 border border-emerald-400/40 flex items-center gap-2 cursor-pointer transition-colors"
+            title="رصيدك الحالي — اضغط لفتح متجر السيارات"
+          >
+            <Wallet className="w-4 h-4 text-emerald-400" />
+            <span className="font-telemetry text-sm font-extrabold text-emerald-300">
+              {formatEgp(moneyEgp)}
+            </span>
+          </button>
+        </div>
+
+        {/* Live Drift Combo Score Popup */}
+        {typeof hud.driftScore === 'number' && hud.driftScore > 25 && (
+          <div className="hud-surface rounded-xl px-3 py-1.5 border border-orange-400/60 flex items-center gap-2 shadow-lg">
+            <span className="text-[10px] font-bold text-orange-300">دريفت</span>
+            <span className="font-telemetry text-base font-black text-white">{hud.driftScore}</span>
+            {(hud.driftMultiplier ?? 1) > 1 && (
+              <span className="font-telemetry text-xs font-black text-amber-300">×{hud.driftMultiplier}</span>
+            )}
+          </div>
+        )}
 
         <div className="hud-surface rounded-2xl px-4 py-3 min-w-[172px]">
           <div className="flex items-baseline justify-between gap-3">
@@ -337,6 +373,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 background: 'linear-gradient(90deg, #2563eb, #38bdf8)',
               }}
             />
+          </div>
+
+          {/* Car Health & Dust Mini Status */}
+          <div className="flex items-center justify-between text-[9px] font-semibold mt-1.5 gap-2">
+            <div className="flex items-center gap-1 flex-1">
+              <span className={(hud.carHealth ?? 100) < 45 ? 'text-rose-400' : 'text-emerald-300'}>
+                الهيكل {hud.carHealth ?? 100}%
+              </span>
+            </div>
+            {(hud.carDust ?? 0) > 12 && (
+              <span className="text-amber-300">غبار {hud.carDust}%</span>
+            )}
           </div>
 
           {/* Speed & Warning Indicator Lights Strip */}
@@ -538,6 +586,40 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
             <span>{hud.lightsOn ? 'الكشافات' : 'الكشافات (مطفية)'}</span>
           </button>
+          {onCycleRadio && (
+            <button
+              type="button"
+              onClick={onCycleRadio}
+              className={`hud-surface hover:bg-[#0e354f] border px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                (hud.radioStation ?? 0) > 0
+                  ? 'border-fuchsia-400/70 text-fuchsia-200'
+                  : 'border-white/15 text-slate-300'
+              }`}
+              title="تشغيل/تبديل راديو السيارة"
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {hud.radioStation === 1
+                  ? 'شرقي'
+                  : hud.radioStation === 2
+                    ? 'صحراوي'
+                    : hud.radioStation === 3
+                      ? 'ليلي'
+                      : 'راديو'}
+              </span>
+            </button>
+          )}
+          {onTogglePhotoMode && (
+            <button
+              type="button"
+              onClick={onTogglePhotoMode}
+              className="hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-200 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="وضع التصوير السينمائي (مفتاح P)"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">تصوير</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleMute}
@@ -557,6 +639,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <Clock className="w-3 h-3 text-sky-300" />
             {hud.dayClockLabel}
           </span>
+          {hud.weatherLabelAr && (
+            <span className="text-[11px] text-sky-200">· {hud.weatherLabelAr}</span>
+          )}
+          {hud.helicopterActive && (
+            <span className="text-[10px] font-extrabold text-rose-300">· هليكوبتر الشرطة!</span>
+          )}
           {hud.bestRaceTime !== null && (
             <span className="text-[11px] text-[#ffd24a] font-telemetry">
               · أفضل رقم: {hud.bestRaceTime.toFixed(1)}ث
@@ -1056,6 +1144,113 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Interactive Cinematic Photo Mode Overlay */}
+      {hud.photoMode && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-40 select-none"
+          style={{
+            background:
+              hud.photoFilter === 'golden'
+                ? 'rgba(255, 175, 65, 0.14)'
+                : hud.photoFilter === 'neon'
+                  ? 'rgba(130, 50, 255, 0.15)'
+                  : hud.photoFilter === 'cinema'
+                    ? 'linear-gradient(180deg, rgba(0,0,0,0.65) 0%, transparent 14%, transparent 86%, rgba(0,0,0,0.65) 100%)'
+                    : hud.photoFilter === 'bw'
+                      ? 'rgba(20, 24, 30, 0.25)'
+                      : 'transparent',
+            touchAction: 'none',
+          }}
+          onPointerDown={(e) => {
+            photoDragRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            if (!photoDragRef.current || !onPhotoOrbit) return;
+            const dx = e.clientX - photoDragRef.current.x;
+            const dy = e.clientY - photoDragRef.current.y;
+            photoDragRef.current = { x: e.clientX, y: e.clientY };
+            onPhotoOrbit(-dx * 0.009, dy * 0.006, 0);
+          }}
+          onPointerUp={() => {
+            photoDragRef.current = null;
+          }}
+          onPointerCancel={() => {
+            photoDragRef.current = null;
+          }}
+        >
+          <div className="pointer-events-auto absolute bottom-5 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border border-sky-400/50 px-3 py-2.5 flex flex-wrap items-center justify-center gap-2 shadow-2xl max-w-[95vw]" dir="rtl">
+            {(
+              [
+                { id: 'none', label: 'طبيعي' },
+                { id: 'cinema', label: 'سينمائي' },
+                { id: 'golden', label: 'ذهبي' },
+                { id: 'neon', label: 'نيون' },
+                { id: 'bw', label: 'أبيض وأسود' },
+              ] as { id: PhotoFilterId; label: string }[]
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPhotoFilterChange?.(f.id);
+                }}
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                  (hud.photoFilter ?? 'none') === f.id
+                    ? 'bg-sky-600 border-sky-300 text-white'
+                    : 'bg-white/10 border-white/15 text-slate-200 hover:bg-white/20'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPhotoOrbit?.(0, 0, -1.5);
+              }}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer"
+              title="تقريب"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPhotoOrbit?.(0, 0, 1.5);
+              }}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer"
+              title="إبعاد"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPhotoCapture?.();
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowDownToLine className="w-4 h-4" />
+              <span>حفظ صورة</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePhotoMode?.();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
