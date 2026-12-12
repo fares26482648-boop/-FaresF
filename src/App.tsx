@@ -276,6 +276,7 @@ export default function App() {
     'جاري تجهيز خريطة مصر وليبيا والسودان والحدود المفتوحة والطرق السريعة...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
 
   const [isPortrait, setIsPortrait] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait) and (pointer: coarse)').matches
@@ -545,23 +546,26 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
-    // Touch tablets often have tighter GPU memory budgets; cap heavy textures & post-processing cleanly
+    // Tablets (Android & iPadOS) have larger screen pixel counts paired with mobile GPU/RAM limits;
+    // boot cleanly in lightweight direct-render mode with compact textures & low traffic so WebGL never stalls or crashes.
     const tabletLikeDevice =
       ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
       Math.min(window.screen.width, window.screen.height) >= 600;
     const startupSettings: GraphicsSettings = tabletLikeDevice
       ? {
           ...initialPrefs.current.settings,
-          quality:
-            initialPrefs.current.settings.quality === 'extreme' || initialPrefs.current.settings.quality === 'ultra'
-              ? 'medium'
-              : initialPrefs.current.settings.quality,
-          textureQuality:
-            initialPrefs.current.settings.textureQuality === 'high' ? 'medium' : initialPrefs.current.settings.textureQuality,
+          quality: 'low',
+          shadowQuality: 'off',
+          shadows: false,
           reflectionQuality:
-            initialPrefs.current.settings.reflectionQuality === 'high' ? 'low' : initialPrefs.current.settings.reflectionQuality,
-          shadowQuality:
-            initialPrefs.current.settings.shadowQuality === 'high' ? 'low' : initialPrefs.current.settings.shadowQuality,
+            initialPrefs.current.settings.reflectionQuality === 'off' ? 'off' : 'low',
+          reflections: initialPrefs.current.settings.reflectionQuality !== 'off',
+          lightingQuality: 'medium',
+          textureQuality: 'low',
+          trafficDensity: 'low',
+          drawDistance: 'medium',
+          motionBlur: false,
+          ambientOcclusion: false,
           adaptiveQuality: true,
         }
       : initialPrefs.current.settings;
@@ -592,7 +596,9 @@ export default function App() {
         }
         activeEngine = engine;
         engineRef.current = engine;
-        engine.setCallbacks(handleRaceComplete, handleMissionComplete);
+        engine.setCallbacks(handleRaceComplete, handleMissionComplete, (lost) => {
+          if (!aborted) setContextLost(lost);
+        });
         engine.setEconomyStats(
           initialPrefs.current.xp ?? 0,
           initialPrefs.current.driftBest ?? 0,
@@ -745,25 +751,43 @@ export default function App() {
 
       {isPortrait && !portraitHintDismissed && ready && (
         <div
-          className="fixed bottom-36 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 rounded-xl border border-sky-400/50 bg-[#06111ee8] px-3 py-2 text-xs shadow-xl max-w-[92vw]"
+          className="fixed top-12 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 rounded-xl border border-sky-400/50 bg-[#06111ee8] px-2.5 py-1.5 text-[11px] shadow-xl max-w-[92vw]"
           dir="rtl"
         >
-          <span className="text-slate-100 font-semibold">يفضّل تدوير الشاشة أفقياً لأفضل تجربة</span>
+          <span className="text-slate-100 font-semibold">يفضّل تدوير الشاشة أفقياً</span>
           <button
             type="button"
             onClick={requestLandscapeMode}
-            className="rounded-lg bg-sky-500 hover:bg-sky-400 px-2.5 py-1 font-bold text-white whitespace-nowrap cursor-pointer"
+            className="rounded-lg bg-sky-500 hover:bg-sky-400 px-2 py-0.5 font-bold text-white whitespace-nowrap cursor-pointer"
           >
             أفقي
           </button>
           <button
             type="button"
             onClick={() => setPortraitHintDismissed(true)}
-            className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-slate-200 font-bold cursor-pointer"
+            className="rounded-lg bg-white/10 hover:bg-white/20 px-1.5 py-0.5 text-slate-200 font-bold cursor-pointer"
             aria-label="إغلاق"
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {contextLost && ready && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e8] text-center p-6" dir="rtl">
+          <div className="hud-surface max-w-sm rounded-2xl p-5 space-y-3 border border-amber-400/50">
+            <h2 className="text-base font-bold text-white">توقف عرض الرسومات مؤقتاً</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              تحتاج ذاكرة الرسومات في الجهاز لإعادة تشغيل العرض. اضغط الزر بالأسفل للمتابعة بسلاسة.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-xs cursor-pointer"
+            >
+              إعادة تشغيل اللعبة
+            </button>
+          </div>
         </div>
       )}
 

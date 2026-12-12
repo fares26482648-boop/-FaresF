@@ -32,6 +32,7 @@ import {
   createReflectionEnvTexture,
   createSoftGlowTexture,
   DynamicDashboardCluster,
+  setMaxTextureSize,
   setTextureDetailScale,
 } from './textures';
 import {
@@ -582,6 +583,7 @@ export class FaresRacingEngine {
   private frameId = 0;
   private destroyed = false;
   private onHudUpdate: (hud: HudState) => void;
+  private onContextLostChange?: (lost: boolean) => void;
   private lastHudEmit = 0;
   private lastMinimapDraw = 0;
 
@@ -614,10 +616,12 @@ export class FaresRacingEngine {
     this.contextLost = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
+    this.onContextLostChange?.(true);
   };
 
   private onContextRestored = () => {
     this.contextLost = false;
+    this.onContextLostChange?.(false);
     if (!this.destroyed) {
       try {
         this.applyRendererQuality();
@@ -690,10 +694,18 @@ export class FaresRacingEngine {
         powerPreference: 'high-performance',
       });
     } catch {
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: false,
-        powerPreference: 'default',
-      });
+      try {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'default',
+        });
+      } catch {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'low-power',
+          precision: 'mediump',
+        });
+      }
     }
 
     // Detect software WebGL directly from the active context without allocating/losing a throwaway context
@@ -709,19 +721,21 @@ export class FaresRacingEngine {
       }
     })();
 
+    const viewW = Math.max(1, container.clientWidth || window.innerWidth || 800);
+    const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.applyRendererQuality();
-    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.scene = new THREE.Scene();
-    const aspect = (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight);
+    const aspect = viewW / viewH;
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 9200);
     this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -795,6 +809,8 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
+    const maxGpuTex = this.renderer.capabilities.maxTextureSize || 2048;
+    setMaxTextureSize(this.isMobileViewport() ? Math.min(maxGpuTex, 1024) : Math.min(maxGpuTex, 2048));
     const texScale =
       this.isSoftwareGl || this.settings.textureQuality === 'low'
         ? 0.5
@@ -838,9 +854,12 @@ export class FaresRacingEngine {
           withLights: false,
           lightweightPaint: true,
         }),
-      this.settings.quality === 'low'
+      this.settings.quality === 'low' || this.isMobileViewport()
     );
     this.city.setDrawDistance(this.settings.drawDistance);
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
+
     const uniqueColliders = new Set<BuildingCollider>();
     for (const arr of Object.values(this.city.solids)) {
       for (const b of arr) uniqueColliders.add(b);
@@ -1322,9 +1341,9 @@ export class FaresRacingEngine {
     this.updateDayNightCycle(this.dayPhase);
     this.sunLight.position.set(152 + this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), -880 + this._sunDir.z * 420);
     this.sunLight.target.position.set(152, 0, -880);
-    if (!this.isSoftwareGl) {
-      // Pre-warm hidden shaders (rivals, nitro flames, backfire, radial wheel blur, FX sprites, cockpit)
-      // so zero lazy WebGL shader-compile stutters happen mid-drive!
+    if (!this.isSoftwareGl && !this.isMobileViewport()) {
+      // Pre-warm hidden shaders on desktop GPUs so zero lazy WebGL shader-compile stutters happen mid-drive.
+      // Skipped on mobile/tablet touch devices to avoid massive GPU memory spikes & driver watchdogs.
       const hiddenPoolSamples = [this.fxSparks[0], this.fxSmoke[0], this.fxExhaust[0], this.fxWake[0]].filter(Boolean);
       const restoreVis: { obj: THREE.Object3D; vis: boolean }[] = [];
       const showTemp = (obj: THREE.Object3D | undefined) => {
@@ -1526,7 +1545,12 @@ export class FaresRacingEngine {
   }
 
   private isMobileViewport(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(max-width: 900px), (pointer: coarse)').matches ||
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0
+    );
   }
 
   private getEffectiveDrawDistance(): 'short' | 'medium' | 'far' {
@@ -1541,26 +1565,27 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     // High-density rendering headroom for capable desktop displays.
-    // This is resolution scaling, not a claim that the game ships native 8K texture assets.
     let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.55 : 1.75;
     const mobileViewport = this.isMobileViewport();
-    // Preserve mobile frame pacing; high-resolution texture assets can be streamed separately.
-    if (mobileViewport) maxPr = Math.min(maxPr, 1.12);
+    const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
+    const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
+    // Preserve mobile/tablet frame pacing and prevent huge Retina tablet FBO allocation
+    if (mobileViewport) {
+      maxPr = Math.min(maxPr, Math.max(viewWidth, viewHeight) >= 900 ? 1.0 : 1.1);
+    }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.2);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.9 : 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.2);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.85 : 1.0);
 
     // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
-    const viewWidth = this.container.clientWidth || window.innerWidth;
-    const viewHeight = this.container.clientHeight || window.innerHeight;
     const hardwarePixelRatioCap = Math.min(
-      maxViewport[0] / Math.max(1, viewWidth),
-      maxViewport[1] / Math.max(1, viewHeight)
+      (maxViewport?.[0] || 2048) / viewWidth,
+      (maxViewport?.[1] || 2048) / viewHeight
     );
-    maxPr = Math.min(maxPr, hardwarePixelRatioCap);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
+    maxPr = Math.max(0.5, Math.min(maxPr, hardwarePixelRatioCap));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
@@ -1650,56 +1675,70 @@ export class FaresRacingEngine {
     this.motionBlurPass = null;
 
     const q = this.settings.quality;
-    if (this.isSoftwareGl || q === 'low') {
+    const mobileViewport = this.isMobileViewport();
+    // On phones/tablets, skip heavy offscreen EffectComposer FBOs unless Ultra/Extreme is explicitly requested
+    if (this.isSoftwareGl || q === 'low' || (mobileViewport && q !== 'ultra' && q !== 'extreme')) {
       return;
     }
-    const gl = this.renderer.getContext();
-    const supportsHalfFloatRT = Boolean(
-      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-    );
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    const pr = this.renderer.getPixelRatio();
-    const rw = Math.max(1, Math.floor(w * pr));
-    const rh = Math.max(1, Math.floor(h * pr));
-    // Use samples: 0 on HalfFloat render targets to eliminate massive MSAA resolve stalls on tablets & integrated GPUs
-    const rt = new THREE.WebGLRenderTarget(rw, rh, {
-      type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: 0,
-    });
-    this.composerRT = rt;
+    try {
+      const gl = this.renderer.getContext();
+      const supportsHalfFloatRT = Boolean(
+        gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+      );
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
+      const pr = this.renderer.getPixelRatio();
+      const rw = Math.max(1, Math.floor(w * pr));
+      const rh = Math.max(1, Math.floor(h * pr));
+      // Use samples: 0 on HalfFloat render targets to eliminate MSAA resolve stalls on tablets & mobile GPUs
+      const rt = new THREE.WebGLRenderTarget(rw, rh, {
+        type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: 0,
+      });
+      this.composerRT = rt;
 
-    const composer = new EffectComposer(this.renderer, rt);
-    composer.setPixelRatio(pr);
-    composer.setSize(w, h);
-    composer.addPass(new RenderPass(this.scene, this.cam));
+      const composer = new EffectComposer(this.renderer, rt);
+      composer.setPixelRatio(pr);
+      composer.setSize(w, h);
+      composer.addPass(new RenderPass(this.scene, this.cam));
 
-    const bw = Math.max(1, Math.floor(w * 0.32));
-    const bh = Math.max(1, Math.floor(h * 0.32));
-    const bloom = new UnrealBloomPass(
-      new THREE.Vector2(bw, bh),
-      q === 'extreme' ? 0.28 : q === 'ultra' ? 0.22 : 0.16,
-      q === 'extreme' ? 0.45 : 0.38,
-      q === 'extreme' ? 0.85 : 0.88
-    );
-    composer.addPass(bloom);
-    this.bloomPass = bloom;
+      // Only allocate UnrealBloomPass (10 internal HalfFloat FBOs) when Extreme quality can enable it
+      if (q === 'extreme' && !mobileViewport) {
+        const bw = Math.max(1, Math.floor(w * 0.32));
+        const bh = Math.max(1, Math.floor(h * 0.32));
+        const bloom = new UnrealBloomPass(
+          new THREE.Vector2(bw, bh),
+          0.28,
+          0.45,
+          0.85
+        );
+        composer.addPass(bloom);
+        this.bloomPass = bloom;
+      }
 
-    const motionBlur = new ShaderPass(CinematicPostShader);
-    motionBlur.enabled = true;
-    motionBlur.uniforms.uAoStrength.value = this.settings.ambientOcclusion ? 1.0 : 0.0;
-    motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.2 : q === 'ultra' ? 1.12 : q === 'high' ? 1.06 : 1.0;
-    motionBlur.uniforms.uResolution.value.set(rw, rh);
-    motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.28 : q === 'ultra' ? 0.24 : q === 'high' ? 0.2 : 0.12;
-    motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.9 : q === 'ultra' ? 0.65 : q === 'high' ? 0.4 : 0.0;
-    motionBlur.uniforms.uChromatic.value = 0.0;
-    motionBlur.uniforms.uBlurTaps.value = 6.0;
-    composer.addPass(motionBlur);
-    this.motionBlurPass = motionBlur;
+      const motionBlur = new ShaderPass(CinematicPostShader);
+      motionBlur.enabled = true;
+      motionBlur.uniforms.uAoStrength.value = this.settings.ambientOcclusion ? 1.0 : 0.0;
+      motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.2 : q === 'ultra' ? 1.12 : q === 'high' ? 1.06 : 1.0;
+      motionBlur.uniforms.uResolution.value.set(rw, rh);
+      motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.28 : q === 'ultra' ? 0.24 : q === 'high' ? 0.2 : 0.12;
+      motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.9 : q === 'ultra' ? 0.65 : q === 'high' ? 0.4 : 0.0;
+      motionBlur.uniforms.uChromatic.value = 0.0;
+      motionBlur.uniforms.uBlurTaps.value = 6.0;
+      composer.addPass(motionBlur);
+      this.motionBlurPass = motionBlur;
 
-    composer.addPass(new OutputPass());
-    this.composer = composer;
-    this.applyRuntimeQualityState();
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+      this.applyRuntimeQualityState();
+    } catch {
+      this.composerRT?.dispose();
+      this.composer?.dispose();
+      this.composerRT = null;
+      this.composer = null;
+      this.bloomPass = null;
+      this.motionBlurPass = null;
+    }
   }
 
   private bakeEnvironmentMaps() {
@@ -2051,10 +2090,12 @@ export class FaresRacingEngine {
 
   public setCallbacks(
     onRaceComplete: (result: RaceResultSummary) => void,
-    onMissionComplete: (result: MissionResultSummary) => void
+    onMissionComplete: (result: MissionResultSummary) => void,
+    onContextLostChange?: (lost: boolean) => void
   ) {
     this.onRaceComplete = onRaceComplete;
     this.onMissionComplete = onMissionComplete;
+    this.onContextLostChange = onContextLostChange;
   }
 
   public setEconomyCallbacks(cb: {
@@ -2731,8 +2772,8 @@ export class FaresRacingEngine {
   }
 
   public onResize() {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
     this.renderer.setSize(w, h);

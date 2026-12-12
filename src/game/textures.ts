@@ -2,9 +2,16 @@ import * as THREE from 'three';
 import { TimeOfDay } from './types';
 
 let _textureDetailScale = 1.0;
+let _maxTextureSize = 2048;
 
 export function setTextureDetailScale(scale: number) {
   _textureDetailScale = Math.max(0.35, Math.min(1.0, scale));
+}
+
+export function setMaxTextureSize(maxSize: number) {
+  if (Number.isFinite(maxSize) && maxSize >= 256) {
+    _maxTextureSize = Math.min(4096, Math.max(512, Math.floor(maxSize)));
+  }
 }
 
 export function makeCanvasTex(
@@ -21,19 +28,28 @@ export function makeCanvasTex(
   } = {}
 ): THREE.CanvasTexture {
   const scale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
-  const cw = Math.max(32, Math.round(w * scale));
-  const ch = Math.max(32, Math.round(h * scale));
+  let cw = Math.max(32, Math.min(_maxTextureSize, Math.round(w * scale)));
+  let ch = Math.max(32, Math.min(_maxTextureSize, Math.round(h * scale)));
   const c = document.createElement('canvas');
   c.width = cw;
   c.height = ch;
-  const ctx = c.getContext(
+  let ctx = c.getContext(
     '2d',
     opts.willReadFrequently === false ? undefined : { willReadFrequently: true }
-  )!;
-  ctx.save();
-  ctx.scale(cw / w, ch / h);
-  draw(ctx, w, h);
-  ctx.restore();
+  );
+  if (!ctx && (cw > 512 || ch > 512)) {
+    cw = Math.max(32, Math.floor(cw * 0.5));
+    ch = Math.max(32, Math.floor(ch * 0.5));
+    c.width = cw;
+    c.height = ch;
+    ctx = c.getContext('2d');
+  }
+  if (ctx) {
+    ctx.save();
+    ctx.scale(cw / w, ch / h);
+    draw(ctx, w, h);
+    ctx.restore();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -100,17 +116,19 @@ export function makeNormalMapFromHeight(
   opts: { repeatX?: number; repeatY?: number; anisotropy?: number } = {}
 ): THREE.DataTexture {
   const texScale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
-  const cw = Math.max(32, Math.round(w * texScale));
-  const ch = Math.max(32, Math.round(h * texScale));
+  const cw = Math.max(32, Math.min(_maxTextureSize, Math.round(w * texScale)));
+  const ch = Math.max(32, Math.min(_maxTextureSize, Math.round(h * texScale)));
   const c = document.createElement('canvas');
   c.width = cw;
   c.height = ch;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.save();
-  ctx.scale(cw / w, ch / h);
-  drawHeight(ctx, w, h);
-  ctx.restore();
-  const src = ctx.getImageData(0, 0, cw, ch).data;
+  const ctx = c.getContext('2d', { willReadFrequently: true }) || c.getContext('2d');
+  if (ctx) {
+    ctx.save();
+    ctx.scale(cw / w, ch / h);
+    drawHeight(ctx, w, h);
+    ctx.restore();
+  }
+  const src = ctx ? ctx.getImageData(0, 0, cw, ch).data : new Uint8ClampedArray(cw * ch * 4);
   const out = new Uint8Array(cw * ch * 4);
   const scale = strength / 255;
 

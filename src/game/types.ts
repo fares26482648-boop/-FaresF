@@ -217,7 +217,7 @@ export interface ControlSettings {
 }
 
 export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
-  buttonScale: 1.12,
+  buttonScale: 1.0,
   wheelSensitivity: 1.0,
   offsets: {
     steer: { x: 0, y: 0 },
