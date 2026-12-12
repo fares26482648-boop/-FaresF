@@ -1490,20 +1490,27 @@ export class FaresRacingEngine {
     return this.anisotropy;
   }
 
+  private isMobileViewport(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+  }
+
   private getEffectiveDrawDistance(): 'short' | 'medium' | 'far' {
     if (this.isSoftwareGl) return 'short';
     if (this.adaptiveLevel === 2) {
-      return this.settings.drawDistance === 'far' ? 'medium' : 'short';
+      return this.isMobileViewport() ? 'short' : this.settings.drawDistance === 'far' ? 'medium' : 'short';
     }
+    if (this.isMobileViewport() && this.adaptiveLevel === 1 && this.settings.drawDistance === 'far') return 'medium';
     return this.settings.drawDistance;
   }
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.35 : 1.5;
+    // Keep mobile GPU fill-rate under control without downgrading the visual preset.
+    if (this.isMobileViewport()) maxPr = Math.min(maxPr, 1.12);
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.1);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, this.isMobileViewport() ? 1.0 : 1.1);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, this.isMobileViewport() ? 0.9 : 1.0);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
@@ -1567,7 +1574,7 @@ export class FaresRacingEngine {
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
       const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
-      const shadowRes = this.isSoftwareGl
+      const shadowRes = this.isSoftwareGl || this.isMobileViewport()
         ? 1024
         : shQ === 'high'
           ? highShadow
@@ -2751,12 +2758,13 @@ export class FaresRacingEngine {
       }
       if (this.adaptiveCheckTimer >= 1.6) {
         this.adaptiveCheckTimer = 0;
-        if (this.fpsEma < targetFps * 0.78 && this.adaptiveLevel < 2) {
+        const dropThreshold = this.isMobileViewport() ? 0.86 : 0.78;
+        if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= 8 && this.adaptiveLevel > 0 && this.qualityDrops < 3) {
+        } else if (this.adaptiveGoodTimer >= (this.isMobileViewport() ? 10 : 8) && this.adaptiveLevel > 0 && this.qualityDrops < 3) {
           this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
