@@ -13,6 +13,9 @@ import {
   createGravelShoulderTextures,
   createGuardrailSteelTextures,
   createHighwaySignTexture,
+  createJerseyBarrierTextures,
+  createMosqueDomeTextures,
+  createMosqueStoneTextures,
   createMudPlasterMaterial,
   createOldVillageMaterial,
   createPyramidStoneTextures,
@@ -697,38 +700,42 @@ export function buildCityWorld(
                isStrip
                  ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
                     float edgeSand = smoothstep(0.425, 0.498, edgeDist) * (0.50 + 0.50 * roadNoise(vWorldRoadPos.xz * 0.28));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.49, 0.36), edgeSand * 0.54);`
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.49, 0.36), edgeSand * 0.54);
+                    // Subtle rubber-worn wheel tracks inside highway lanes for authentic photorealism
+                    float lanePos = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
+                    float tireTrack = smoothstep(0.11, 0.02, abs(lanePos - 0.22));
+                    diffuseColor.rgb *= mix(1.0, 0.87, tireTrack * 0.72);`
                  : ''
              }
              float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
-             diffuseColor.rgb *= mix(1.0, 0.60, pMaskCol);`
+             diffuseColor.rgb *= mix(1.0, 0.58, pMaskCol);`
           )
           .replace(
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
              // High-frequency world-space basalt micro-aggregate normal detail (razor sharp right at bumper level)
-             vec2 wpN = vWorldRoadPos.xz * 7.5;
-             float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 2.9) * 0.4;
-             float hX = roadNoise(wpN + vec2(0.08, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.08, 0.0)) * 2.9) * 0.4;
-             float hZ = roadNoise(wpN + vec2(0.0, 0.08)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.08)) * 2.9) * 0.4;
-             vec3 microPerturbW = vec3((hC - hX) * 0.28, 0.0, (hC - hZ) * 0.28);
+             vec2 wpN = vWorldRoadPos.xz * 8.2;
+             float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 3.1) * 0.4;
+             float hX = roadNoise(wpN + vec2(0.075, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.075, 0.0)) * 3.1) * 0.4;
+             float hZ = roadNoise(wpN + vec2(0.0, 0.075)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.075)) * 3.1) * 0.4;
+             vec3 microPerturbW = vec3((hC - hX) * 0.34, 0.0, (hC - hZ) * 0.34);
              vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
-             normal = normalize(normal + microPerturbV * 0.14);
+             normal = normalize(normal + microPerturbV * 0.21);
 
              float wetSpreadN = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
              float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
              if (pMaskN > 0.02) {
                vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
                // Smoothly flatten basalt grain inside puddles to mirror-like standing water
-               normal = normalize(mix(normal, flatUpV, pMaskN * 0.94));
+               normal = normalize(mix(normal, flatUpV, pMaskN * 0.95));
                if (uRefl > 1.05) {
                  // Subtle animated raindrop ripple perturbation in standing puddles
                  vec2 rp = vWorldRoadPos.xz * 1.45;
                  float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
                  float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
-                 float rAmp = (rip1 + rip2) * 0.024 * pMaskN * clamp((uRefl - 1.05) * 1.4, 0.0, 1.0);
+                 float rAmp = (rip1 + rip2) * 0.026 * pMaskN * clamp((uRefl - 1.05) * 1.4, 0.0, 1.0);
                  vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
-                 normal = normalize(mix(normal, rippleV, 0.68));
+                 normal = normalize(mix(normal, rippleV, 0.70));
                }
              }`
           )
@@ -739,9 +746,16 @@ export function buildCityWorld(
              float wetSpreadR = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
              float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
              float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
-             float wetMin = uRefl > 1.05 ? 0.015 : 0.042;
-             float dryRough = clamp(roughnessFactor * (0.86 + macroWearR * 0.24), 0.22, 0.92);
-             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.64, wetMin, pMaskR), reflAmtR);`
+             float wetMin = uRefl > 1.05 ? 0.012 : 0.036;
+             float dryRough = clamp(roughnessFactor * (0.84 + macroWearR * 0.24), 0.20, 0.90);
+             ${
+               isStrip
+                 ? `float lanePosR = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
+                    float tirePol = smoothstep(0.11, 0.02, abs(lanePosR - 0.22));
+                    dryRough *= mix(1.0, 0.68, tirePol * 0.75);`
+                 : ''
+             }
+             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.60, wetMin, pMaskR), reflAmtR);`
           );
     };
   };
@@ -761,19 +775,19 @@ export function buildCityWorld(
       map: roadMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.85, 1.85),
-      roughness: 0.55,
-      metalness: 0.28,
-      clearcoat: 0.34,
-      clearcoatRoughness: 0.28,
-      reflectivity: 0.9,
-      envMapIntensity: 2.85,
+      normalScale: new THREE.Vector2(2.15, 2.15),
+      roughness: 0.52,
+      metalness: 0.30,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.24,
+      reflectivity: 0.94,
+      envMapIntensity: 3.15,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  injectWetAsphaltShader(roadMat, 0.55, true);
+  injectWetAsphaltShader(roadMat, 0.52, true);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
@@ -1580,23 +1594,84 @@ export function buildCityWorld(
       [-2360, -3525, 1.51, 'بوابة الساحل الشمالي والعلمين', 'NORTH COAST ALAMEIN GATE'],
       [160, 120, 0, 'بوابة طريق الصعيد الصحراوي الحر', 'UPPER EGYPT EXPRESSWAY GATE'],
     ];
-    const tollBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x0c345a, roughness: 0.35, metalness: 0.65 }));
-    const tollGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.25, metalness: 0.85 }));
-    const tollBoothMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 }));
+    const tollBlueMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0c345a,
+        roughness: 0.28,
+        metalness: 0.68,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.18,
+      })
+    );
+    const tollGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.22, metalness: 0.88 }));
+    const tollBoothMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        map: concreteMap,
+        normalMap: concreteNorm,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.48,
+      })
+    );
+    const tollGlassMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.42,
+        roughness: 0.06,
+        metalness: 0.25,
+        clearcoat: 1.0,
+      })
+    );
+    const tollGreenLedMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.6, roughness: 0.2 })
+    );
+    const tollLightStripMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xfff8eb, emissive: 0xffe6b8, emissiveIntensity: 1.35, roughness: 0.15 })
+    );
+
+    const canopyBullnoseShape = new THREE.Shape();
+    canopyBullnoseShape.moveTo(-4.4, -0.55);
+    canopyBullnoseShape.lineTo(4.4, -0.55);
+    canopyBullnoseShape.quadraticCurveTo(5.1, 0.0, 4.4, 0.72);
+    canopyBullnoseShape.lineTo(-4.4, 0.72);
+    canopyBullnoseShape.quadraticCurveTo(-5.1, 0.0, -4.4, -0.55);
+    const tollCanopyGeo = track(
+      new THREE.ExtrudeGeometry(canopyBullnoseShape, { depth: 39, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.12, bevelSegments: 2 })
+    );
+    tollCanopyGeo.rotateY(Math.PI / 2);
+    tollCanopyGeo.translate(-19.5, 0, 0);
 
     for (const [tx, tz, trot, tAr, tEn] of tollSpots) {
       const grp = new THREE.Group();
       grp.position.set(tx, 0, tz);
       grp.rotation.y = trot;
 
-      const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(38, 1.2, 8.0)), tollBlueMat);
-      canopy.position.set(0, 6.2, 0);
+      // Sculpted aerodynamic cantilevered toll canopy + structural fascia ribs
+      const canopy = new THREE.Mesh(tollCanopyGeo, tollBlueMat);
+      canopy.position.set(0, 6.25, 0);
       canopy.castShadow = true;
       grp.add(canopy);
 
-      const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(38.4, 0.32, 8.3)), tollGoldMat);
-      trimBand.position.set(0, 6.95, 0);
+      const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(39.4, 0.28, 9.6)), tollGoldMat);
+      trimBand.position.set(0, 7.08, 0);
       grp.add(trimBand);
+
+      // Transverse truss ribs & overhead recessed LED canopy strips
+      for (const rx of [-12, -4, 4, 12]) {
+        const rib = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.26, 9.8)), trimSteelMat);
+        rib.position.set(rx, 5.62, 0);
+        grp.add(rib);
+        const led = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.09, 0.45)), tollLightStripMat);
+        led.position.set(rx, 5.56, 0);
+        grp.add(led);
+        // Illuminated lane-open emerald LED marker above every lane
+        for (const lz of [-4.65, 4.65]) {
+          const arrow = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 0.72, 0.14)), tollGreenLedMat);
+          arrow.position.set(rx, 6.32, lz);
+          grp.add(arrow);
+        }
+      }
 
       const tTex = track(createTollSignTexture(tAr, tEn, anisotropy));
       const tSignMat = track(
@@ -1604,30 +1679,45 @@ export function buildCityWorld(
           map: tTex,
           emissiveMap: tTex,
           emissive: 0xffffff,
-          emissiveIntensity: 0.55,
-          roughness: 0.3,
+          emissiveIntensity: 0.62,
+          roughness: 0.26,
         })
       );
-      const tBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(17.5, 2.2, 0.20)), tSignMat);
-      tBoardF.position.set(0, 8.1, 3.9);
+      const tBoardFrame = new THREE.Mesh(track(new THREE.BoxGeometry(18.1, 2.55, 0.34)), trimSteelMat);
+      tBoardFrame.position.set(0, 8.35, 4.35);
+      grp.add(tBoardFrame);
+      const tBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(17.5, 2.2, 0.18)), tSignMat);
+      tBoardF.position.set(0, 8.35, 4.52);
       grp.add(tBoardF);
+      const tBoardFrameB = tBoardFrame.clone();
+      tBoardFrameB.position.z = -4.35;
+      grp.add(tBoardFrameB);
       const tBoardB = tBoardF.clone();
-      tBoardB.position.z = -3.9;
+      tBoardB.position.z = -4.52;
       tBoardB.rotation.y = Math.PI;
       grp.add(tBoardB);
 
-      // Shoulder toll booths at ±17.4m so central 32m road stays completely open & unobstructed!
+      // Shoulder toll booths at ±17.4m with concrete impact islands, steel bollards & panoramic windows
       for (const sx of [-17.4, 17.4]) {
-        const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 6.2, 6.5)), tollBoothMat);
-        pillar.position.set(sx, 3.1, 0);
+        const island = new THREE.Mesh(track(new THREE.CylinderGeometry(1.55, 1.75, 0.42, 8)), tollBoothMat);
+        island.scale.set(1, 1, 2.9);
+        island.position.set(sx, 0.21, 0);
+        grp.add(island);
+        const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 5.9, 6.4)), tollBoothMat);
+        pillar.position.set(sx, 3.25, 0);
         pillar.castShadow = true;
         grp.add(pillar);
-        const boothGlass = new THREE.Mesh(
-          track(new THREE.BoxGeometry(2.25, 1.6, 4.4)),
-          track(new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x38bdf8, emissiveIntensity: 0.45 }))
-        );
-        boothGlass.position.set(sx, 2.7, 0);
+        const boothCap = new THREE.Mesh(track(new THREE.BoxGeometry(2.8, 0.55, 7.1)), tollBlueMat);
+        boothCap.position.set(sx, 5.9, 0);
+        grp.add(boothCap);
+        const boothGlass = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 1.65, 4.6)), tollGlassMat);
+        boothGlass.position.set(sx, 2.8, 0);
         grp.add(boothGlass);
+        for (const bz of [-4.1, 4.1]) {
+          const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.18, 1.15, 10)), tollGoldMat);
+          bollard.position.set(sx, 0.58, bz);
+          grp.add(bollard);
+        }
       }
       scene.add(freezeStatic(grp));
     }
@@ -1692,35 +1782,66 @@ export function buildCityWorld(
         bGrp.position.set(bx, 0, bz);
         bGrp.rotation.y = brot;
 
-        const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(40, 1.35, 9.2)), borderArchMat);
-        canopy.position.set(0, 7.6, 0);
+        const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(40.6, 1.5, 9.6)), borderArchMat);
+        canopy.position.set(0, 7.65, 0);
         canopy.castShadow = true;
         bGrp.add(canopy);
 
-        const trim = new THREE.Mesh(track(new THREE.BoxGeometry(40.5, 0.42, 9.6)), borderGoldMat);
-        trim.position.set(0, 8.42, 0);
+        const trim = new THREE.Mesh(track(new THREE.BoxGeometry(41.2, 0.48, 10.1)), borderGoldMat);
+        trim.position.set(0, 8.55, 0);
         bGrp.add(trim);
+        const lowerTrim = new THREE.Mesh(track(new THREE.BoxGeometry(41.0, 0.24, 9.9)), borderGoldMat);
+        lowerTrim.position.set(0, 6.86, 0);
+        bGrp.add(lowerTrim);
 
-        const openStripF = new THREE.Mesh(track(new THREE.BoxGeometry(34, 0.24, 0.28)), borderEmeraldMat);
-        openStripF.position.set(0, 6.85, 4.55);
+        // Stepped Egyptian crown pediment above the archway
+        const crown = new THREE.Mesh(track(new THREE.BoxGeometry(26, 0.9, 6.2)), borderArchMat);
+        crown.position.set(0, 9.15, 0);
+        bGrp.add(crown);
+
+        const openStripF = new THREE.Mesh(track(new THREE.BoxGeometry(34, 0.26, 0.30)), borderEmeraldMat);
+        openStripF.position.set(0, 6.85, 4.92);
         bGrp.add(openStripF);
         const openStripB = openStripF.clone();
-        openStripB.position.z = -4.55;
+        openStripB.position.z = -4.92;
         bGrp.add(openStripB);
 
-        const signF = new THREE.Mesh(track(new THREE.BoxGeometry(22.0, 3.8, 0.26)), bSignMat);
-        signF.position.set(0, 10.6, 4.4);
+        const signFrameF = new THREE.Mesh(track(new THREE.BoxGeometry(22.6, 4.15, 0.38)), trimSteelMat);
+        signFrameF.position.set(0, 10.9, 4.35);
+        bGrp.add(signFrameF);
+        const signF = new THREE.Mesh(track(new THREE.BoxGeometry(22.0, 3.8, 0.22)), bSignMat);
+        signF.position.set(0, 10.9, 4.55);
         bGrp.add(signF);
+        const signFrameB = signFrameF.clone();
+        signFrameB.position.z = -4.35;
+        bGrp.add(signFrameB);
         const signB = signF.clone();
-        signB.position.z = -4.4;
+        signB.position.z = -4.55;
         signB.rotation.y = Math.PI;
         bGrp.add(signB);
 
+        // Monumental tapered pylons with plinth bases, gold collars & rooftop flagpoles
         for (const sx of [-19.2, 19.2]) {
-          const col = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 8.2, 7.6)), tollBoothMat);
-          col.position.set(sx, 4.1, 0);
+          const base = new THREE.Mesh(track(new THREE.BoxGeometry(3.4, 0.95, 8.6)), borderArchMat);
+          base.position.set(sx, 0.47, 0);
+          bGrp.add(base);
+          const col = new THREE.Mesh(track(new THREE.CylinderGeometry(1.65, 2.25, 8.4, 4).rotateY(Math.PI / 4)), tollBoothMat);
+          col.scale.set(1.0, 1.0, 2.4);
+          col.position.set(sx, 4.6, 0);
           col.castShadow = true;
           bGrp.add(col);
+          const cap = new THREE.Mesh(track(new THREE.BoxGeometry(3.3, 0.65, 8.2)), borderGoldMat);
+          cap.position.set(sx, 8.75, 0);
+          bGrp.add(cap);
+          const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.12, 7.2, 8)), trimSteelMat);
+          mast.position.set(sx, 12.6, 0);
+          bGrp.add(mast);
+          const flag = new THREE.Mesh(
+            track(new THREE.BoxGeometry(2.8, 1.5, 0.08)),
+            sx < 0 ? borderEmeraldMat : borderGoldMat
+          );
+          flag.position.set(sx + (sx < 0 ? 1.45 : -1.45), 15.2, 0);
+          bGrp.add(flag);
           registerBuildingCollider(
             bx + Math.cos(brot) * sx,
             bz - Math.sin(brot) * sx,
@@ -1847,32 +1968,66 @@ export function buildCityWorld(
       store.castShadow = store.receiveShadow = true;
       stGrp.add(store);
 
-      // Lit forecourt canopy spanning refuel island (-4.5m)
-      const roof = new THREE.Mesh(track(new THREE.BoxGeometry(11.5, 0.72, 20)), canopyMat);
-      roof.position.set(-4.5, 4.9, 0);
+      // Lit forecourt canopy with recessed soffit LED strips & steel bumper columns
+      const roof = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.72, 20.6)), canopyMat);
+      roof.position.set(-4.5, 4.95, 0);
       roof.castShadow = true;
       stGrp.add(roof);
-      const fascia = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.45, 20.3)), stationGreenMat);
-      fascia.position.set(-4.5, 5.35, 0);
+      const fascia = new THREE.Mesh(track(new THREE.BoxGeometry(12.2, 0.56, 21.0)), stationGreenMat);
+      fascia.position.set(-4.5, 5.45, 0);
       stGrp.add(fascia);
-
-      const canopyBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 1.45, 11.5)), fuelSignMat);
-      canopyBoard.position.set(-10.4, 5.1, 0);
-      stGrp.add(canopyBoard);
-
-      for (const pz of [-5.5, 5.5]) {
-        const col = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 4.9, 0.55)), canopyMat);
-        col.position.set(-2.4, 2.45, pz);
-        stGrp.add(col);
-        const pump = new THREE.Mesh(track(new THREE.BoxGeometry(0.85, 1.75, 1.25)), pumpMat);
-        pump.position.set(-2.4, 0.98, pz + 2.0);
-        stGrp.add(pump);
+      for (const lz of [-6.0, 0, 6.0]) {
+        const ledPanel = new THREE.Mesh(track(new THREE.BoxGeometry(7.2, 0.08, 0.85)), canopyMat);
+        ledPanel.position.set(-4.5, 4.58, lz);
+        stGrp.add(ledPanel);
       }
 
-      // Tall illuminated roadside fuel totem facing traffic
-      const totem = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 8.8, 2.8)), stationGreenMat);
-      totem.position.set(-10.6, 4.4, -12.0);
+      const canopyBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 1.55, 11.8)), fuelSignMat);
+      canopyBoard.position.set(-10.65, 5.15, 0);
+      stGrp.add(canopyBoard);
+
+      // Raised concrete pump island plinth, composite dispensers & steel bumper bollards
+      const islandMat = track(
+        new THREE.MeshStandardMaterial({ map: concreteMap, normalMap: concreteNorm, roughness: 0.82 })
+      );
+      for (const pz of [-5.5, 5.5]) {
+        const island = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.24, 5.2)), islandMat);
+        island.position.set(-2.4, 0.30, pz + 1.0);
+        stGrp.add(island);
+        const colBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.46, 0.52, 0.85, 12)), islandMat);
+        colBase.position.set(-2.4, 0.65, pz);
+        stGrp.add(colBase);
+        const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.32, 4.6, 12)), canopyMat);
+        col.position.set(-2.4, 2.7, pz);
+        stGrp.add(col);
+        // Multi-part fuel dispenser with screen & overhead arch
+        const pumpBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.86, 1.68, 1.18)), pumpMat);
+        pumpBody.position.set(-2.4, 1.24, pz + 2.1);
+        stGrp.add(pumpBody);
+        const pumpHead = new THREE.Mesh(track(new THREE.BoxGeometry(0.96, 0.38, 1.32)), stationGreenMat);
+        pumpHead.position.set(-2.4, 2.18, pz + 2.1);
+        stGrp.add(pumpHead);
+        const pumpScreen = new THREE.Mesh(track(new THREE.BoxGeometry(0.90, 0.42, 0.64)), canopyMat);
+        pumpScreen.position.set(-2.4, 1.62, pz + 2.1);
+        stGrp.add(pumpScreen);
+        const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.11, 0.92, 8)), stationGreenMat);
+        bollard.position.set(-2.4, 0.72, pz + 3.35);
+        stGrp.add(bollard);
+      }
+
+      // Framed roadside fuel price totem pylon facing traffic
+      const totemBase = new THREE.Mesh(track(new THREE.BoxGeometry(2.0, 0.95, 3.6)), islandMat);
+      totemBase.position.set(-10.6, 0.48, -12.0);
+      stGrp.add(totemBase);
+      const totem = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 9.2, 2.8)), pumpMat);
+      totem.position.set(-10.6, 5.1, -12.0);
       stGrp.add(totem);
+      const totemFrame = new THREE.Mesh(track(new THREE.BoxGeometry(1.22, 8.8, 2.4)), stationGreenMat);
+      totemFrame.position.set(-10.6, 5.2, -12.0);
+      stGrp.add(totemFrame);
+      const totemPrice = new THREE.Mesh(track(new THREE.BoxGeometry(1.30, 1.2, 1.9)), fuelSignMat);
+      totemPrice.position.set(-10.6, 8.4, -12.0);
+      stGrp.add(totemPrice);
 
       scene.add(freezeStatic(stGrp));
       distanceGroups.push({ obj: stGrp, x: sx, z: sz });
@@ -1936,11 +2091,55 @@ export function buildCityWorld(
       new THREE.MeshStandardMaterial({ color: 0x450000, emissive: 0xff1e22, emissiveIntensity: 1.6 })
     );
     const coneOrangeMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xff6b1a, emissive: 0xff5a00, emissiveIntensity: 0.45, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: 0xff5a0a, emissive: 0xff4500, emissiveIntensity: 0.35, roughness: 0.32 })
     );
-    const barrierRedMat = track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }));
-    const barrierWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }));
-    const darkRubberMat = track(new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.85 }));
+    const coneReflectMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffe8c2, emissiveIntensity: 0.85, roughness: 0.16, metalness: 0.25 })
+    );
+    const { map: jerseyMap, normalMap: jerseyNorm } = createJerseyBarrierTextures(anisotropy);
+    trackAniso(jerseyMap);
+    trackAniso(jerseyNorm);
+    const jerseyMat = track(
+      new THREE.MeshStandardMaterial({
+        map: jerseyMap,
+        normalMap: jerseyNorm,
+        normalScale: new THREE.Vector2(1.45, 1.45),
+        roughness: 0.84,
+      })
+    );
+    const darkRubberMat = track(new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.88 }));
+    const cpFloodMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xfffdf2, emissive: 0xffefb5, emissiveIntensity: 2.0, roughness: 0.15 })
+    );
+    const rumbleYellowMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.58, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+    );
+
+    // Extruded authentic NJ-profile trapezoidal concrete Jersey Barrier
+    const njShape = new THREE.Shape();
+    njShape.moveTo(-0.38, 0);
+    njShape.lineTo(0.38, 0);
+    njShape.lineTo(0.36, 0.16);
+    njShape.lineTo(0.22, 0.42);
+    njShape.lineTo(0.14, 1.02);
+    njShape.lineTo(-0.14, 1.02);
+    njShape.lineTo(-0.22, 0.42);
+    njShape.lineTo(-0.36, 0.16);
+    njShape.closePath();
+    const njBarrierGeo = track(
+      new THREE.ExtrudeGeometry(njShape, { depth: 5.2, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 1 })
+    );
+    njBarrierGeo.translate(0, 0, -2.6);
+
+    // Composite weighted safety cone with reflective twin white collar bands
+    const coneBaseGeo = track(new THREE.CylinderGeometry(0.30, 0.34, 0.08, 8).translate(0, 0.04, 0));
+    const coneBodyGeo = track(new THREE.CylinderGeometry(0.065, 0.25, 0.72, 14).translate(0, 0.44, 0));
+    const coneBandGeo = track(
+      mergeGeos([
+        [new THREE.CylinderGeometry(0.115, 0.135, 0.09, 14).translate(0, 0.62, 0), mat4(0, 0, 0)],
+        [new THREE.CylinderGeometry(0.168, 0.188, 0.09, 14).translate(0, 0.41, 0), mat4(0, 0, 0)],
+      ])
+    );
 
     for (const cp of checkpointSpecs) {
       const rp = resolveRoadPoint(cp.id, cp.t);
@@ -1950,83 +2149,184 @@ export function buildCityWorld(
       grp.position.set(rp.cx, 0, rp.cz);
       grp.rotation.y = rp.angle;
 
-      const archSpan = rp.r.width + 4.2;
+      const archSpan = rp.r.width + 4.8;
       const halfSpan = archSpan * 0.5;
 
-      // Overhead Police Arch (clear of all road lanes!)
-      const cpArchGeo = track(
-        mergeGeos([
-          [new THREE.CylinderGeometry(0.28, 0.34, 8.4, 8).translate(-halfSpan, 4.2, 0), mat4(0, 0, 0)],
-          [new THREE.CylinderGeometry(0.28, 0.34, 8.4, 8).translate(halfSpan, 4.2, 0), mat4(0, 0, 0)],
-          [new THREE.BoxGeometry(archSpan + 0.8, 0.58, 0.58), mat4(0, 7.9, 0)],
-          [new THREE.BoxGeometry(archSpan + 0.8, 0.34, 0.34), mat4(0, 6.8, 0)],
-        ])
-      );
-      const archMesh = new THREE.Mesh(cpArchGeo, policeNavyMat);
+      // Concrete bolted foundation plinths under both truss towers
+      const plinthGeo = track(new THREE.BoxGeometry(1.85, 0.72, 1.85));
+      for (const sx of [-halfSpan, halfSpan]) {
+        const pl = new THREE.Mesh(plinthGeo, jerseyMat);
+        pl.position.set(sx, 0.36, 0);
+        pl.castShadow = pl.receiveShadow = true;
+        grp.add(pl);
+      }
+
+      // Multi-part steel space-frame truss arch (4-chord columns + overhead truss chords + diagonal bracing)
+      const trussParts: GeoList = [];
+      for (const sx of [-halfSpan, halfSpan]) {
+        for (const ox of [-0.38, 0.38]) {
+          for (const oz of [-0.38, 0.38]) {
+            trussParts.push([new THREE.CylinderGeometry(0.09, 0.10, 8.2, 8), mat4(sx + ox, 4.75, oz)]);
+          }
+        }
+        // Horizontal column collars & diagonal cross braces
+        for (let hy = 1.6; hy <= 8.2; hy += 1.65) {
+          trussParts.push([new THREE.BoxGeometry(0.86, 0.10, 0.86), mat4(sx, hy, 0)]);
+          if (hy < 7.2) {
+            trussParts.push([new THREE.BoxGeometry(0.08, 1.78, 0.08), mat4(sx, hy + 0.82, 0.38, 0, 0, 0.44)]);
+            trussParts.push([new THREE.BoxGeometry(0.08, 1.78, 0.08), mat4(sx, hy + 0.82, -0.38, 0, 0, -0.44)]);
+          }
+        }
+      }
+      // Overhead space-frame chord beams & diagonal web members
+      for (const oy of [6.95, 8.55]) {
+        for (const oz of [-0.46, 0.46]) {
+          trussParts.push([new THREE.BoxGeometry(archSpan + 1.2, 0.22, 0.22), mat4(0, oy, oz)]);
+        }
+      }
+      const trussStep = 3.2;
+      for (let tx = -halfSpan + 1.6; tx < halfSpan - 0.8; tx += trussStep) {
+        trussParts.push([new THREE.BoxGeometry(0.11, 1.62, 0.11), mat4(tx, 7.75, 0.46)]);
+        trussParts.push([new THREE.BoxGeometry(0.11, 1.62, 0.11), mat4(tx, 7.75, -0.46)]);
+        trussParts.push([new THREE.BoxGeometry(0.10, 2.25, 0.10), mat4(tx + trussStep * 0.5, 7.75, 0.46, 0, 0, Math.atan2(trussStep * 0.5, 1.6) * ((Math.round(tx / trussStep) % 2) === 0 ? 1 : -1))]);
+        trussParts.push([new THREE.BoxGeometry(0.10, 2.25, 0.10), mat4(tx + trussStep * 0.5, 7.75, -0.46, 0, 0, Math.atan2(trussStep * 0.5, 1.6) * ((Math.round(tx / trussStep) % 2) === 0 ? -1 : 1))]);
+      }
+      const archMesh = new THREE.Mesh(track(mergeGeos(trussParts)), policeNavyMat);
       archMesh.castShadow = true;
       grp.add(archMesh);
 
+      // Framed double-sided LED checkpoint gantry sign with hood visors & downlight floodlights
       const cpTex = track(createCheckpointSignTexture('كمين شرطة · مرور مصر', `${cp.nameAr} · RADAR ${cp.limit}`, anisotropy));
       const cpSignMat = track(
         new THREE.MeshStandardMaterial({
           map: cpTex,
           emissiveMap: cpTex,
           emissive: 0xffffff,
-          emissiveIntensity: 0.65,
-          roughness: 0.28,
+          emissiveIntensity: 0.72,
+          roughness: 0.24,
         })
       );
-      const cpBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(16.5, 2.9, 0.25)), cpSignMat);
-      cpBoardF.position.set(0, 7.45, 0.38);
+      const signHousing = new THREE.Mesh(track(new THREE.BoxGeometry(17.4, 3.35, 1.05)), trimSteelMat);
+      signHousing.position.set(0, 7.75, 0);
+      grp.add(signHousing);
+      const cpBoardF = new THREE.Mesh(track(new THREE.BoxGeometry(16.8, 3.05, 0.16)), cpSignMat);
+      cpBoardF.position.set(0, 7.75, 0.58);
       grp.add(cpBoardF);
       const cpBoardB = cpBoardF.clone();
-      cpBoardB.position.z = -0.38;
+      cpBoardB.position.z = -0.58;
       cpBoardB.rotation.y = Math.PI;
       grp.add(cpBoardB);
 
-      // Dual Red/Blue Gantry Strobe Beacons
-      for (const bx of [-8.5, 0, 8.5]) {
-        const bRed = new THREE.Mesh(track(new THREE.BoxGeometry(0.78, 0.32, 0.58)), policeBeaconRedMat);
-        bRed.position.set(bx - 0.44, 8.42, 0);
+      // Overhead gantry strobe lightbars & downlight floodlight hoods
+      for (const bx of [-10.5, -5.0, 0, 5.0, 10.5]) {
+        const bRed = new THREE.Mesh(track(new THREE.BoxGeometry(0.84, 0.34, 0.56)), policeBeaconRedMat);
+        bRed.position.set(bx - 0.46, 9.58, 0);
         grp.add(bRed);
-        const bBlue = new THREE.Mesh(track(new THREE.BoxGeometry(0.78, 0.32, 0.58)), policeBeaconBlueMat);
-        bBlue.position.set(bx + 0.44, 8.42, 0);
+        const bBlue = new THREE.Mesh(track(new THREE.BoxGeometry(0.84, 0.34, 0.56)), policeBeaconBlueMat);
+        bBlue.position.set(bx + 0.46, 9.58, 0);
         grp.add(bBlue);
       }
+      for (const fx of [-8.0, 0, 8.0]) {
+        const flood = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 0.22, 0.55)), cpFloodMat);
+        flood.position.set(fx, 6.72, 0);
+        grp.add(flood);
+      }
 
-      // Shoulder Inspection Booth, Radar Mast, Jersey Barriers, Cones & Parked Egyptian Police Patrol Cruisers
-      const shoulderBoothX = halfSpan + 3.4;
-      const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.6, 3.1, 4.6)), policeWhiteMat);
-      booth.position.set(shoulderBoothX, 1.55, 0);
+      // Detailed Composite Egyptian Police Guardhouse Booth (plinth, livery, panoramic windows, canopy, A/C, lightbar)
+      const shoulderBoothX = halfSpan + 3.6;
+      const bPlinth = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.38, 5.6)), jerseyMat);
+      bPlinth.position.set(shoulderBoothX, 0.19, 0);
+      grp.add(bPlinth);
+      const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 3.05, 4.8)), policeWhiteMat);
+      booth.position.set(shoulderBoothX, 1.90, 0);
       booth.castShadow = booth.receiveShadow = true;
       grp.add(booth);
-      const boothTrim = new THREE.Mesh(track(new THREE.BoxGeometry(4.1, 0.56, 5.1)), policeNavyMat);
-      boothTrim.position.set(shoulderBoothX, 3.25, 0);
-      grp.add(boothTrim);
+      const liveryStripe = new THREE.Mesh(track(new THREE.BoxGeometry(3.88, 0.44, 4.88)), policeNavyMat);
+      liveryStripe.position.set(shoulderBoothX, 1.15, 0);
+      grp.add(liveryStripe);
+      const boothGlass = new THREE.Mesh(track(new THREE.BoxGeometry(3.92, 1.18, 4.92)), policeGlassMat);
+      boothGlass.position.set(shoulderBoothX, 2.25, 0);
+      grp.add(boothGlass);
+      // Corner aluminum window mullions
+      for (const mx of [-1.96, 1.96]) {
+        for (const mz of [-2.46, 2.46]) {
+          const mul = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 1.24, 0.14)), policeSilverMat);
+          mul.position.set(shoulderBoothX + mx, 2.25, mz);
+          grp.add(mul);
+        }
+      }
+      // Cantilevered overhanging roof canopy + rooftop A/C condenser + police beacon bar
+      const boothRoof = new THREE.Mesh(track(new THREE.BoxGeometry(4.85, 0.46, 6.0)), policeNavyMat);
+      boothRoof.position.set(shoulderBoothX, 3.65, 0);
+      grp.add(boothRoof);
+      const roofRim = new THREE.Mesh(track(new THREE.BoxGeometry(4.92, 0.14, 6.08)), policeSilverMat);
+      roofRim.position.set(shoulderBoothX, 3.92, 0);
+      grp.add(roofRim);
+      const acUnit = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 0.52, 0.85)), policeSilverMat);
+      acUnit.position.set(shoulderBoothX + 0.85, 4.18, -1.2);
+      grp.add(acUnit);
+      const boothBeaconR = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.24, 0.34)), policeBeaconRedMat);
+      boothBeaconR.position.set(shoulderBoothX - 0.35, 4.10, 1.8);
+      grp.add(boothBeaconR);
+      const boothBeaconB = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.24, 0.34)), policeBeaconBlueMat);
+      boothBeaconB.position.set(shoulderBoothX + 0.35, 4.10, 1.8);
+      grp.add(boothBeaconB);
 
-      // Radar Speed Camera Mast on opposite shoulder
-      const radarMast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.20, 4.8, 8)), trimSteelMat);
-      radarMast.position.set(-halfSpan - 2.2, 2.4, -5);
+      // Composite Radar Speed Camera Mast (concrete footing, tapered mast, junction box, dual-lens radar head, solar panel)
+      const rX = -halfSpan - 2.3;
+      const rZ = -5.2;
+      const rBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.56, 0.65, 8)), jerseyMat);
+      rBase.position.set(rX, 0.32, rZ);
+      grp.add(rBase);
+      const radarMast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.19, 5.2, 12)), trimSteelMat);
+      radarMast.position.set(rX, 3.1, rZ);
       grp.add(radarMast);
-      const radarBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.85, 0.72, 1.1)), policeWhiteMat);
-      radarBox.position.set(-halfSpan - 2.2, 4.75, -4.65);
+      const jBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.46, 0.62, 0.38)), policeSilverMat);
+      jBox.position.set(rX + 0.26, 2.1, rZ);
+      grp.add(jBox);
+      const radarBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.88, 0.68, 1.18)), policeWhiteMat);
+      radarBox.position.set(rX, 5.45, rZ + 0.36);
       grp.add(radarBox);
+      const radarLens = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 12).rotateX(Math.PI / 2)), policeGlassMat);
+      radarLens.position.set(rX - 0.16, 5.42, rZ + 0.96);
+      grp.add(radarLens);
+      const flashDome = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 12).rotateX(Math.PI / 2)), cpFloodMat);
+      flashDome.position.set(rX + 0.20, 5.48, rZ + 0.96);
+      grp.add(flashDome);
+      const solar = new THREE.Mesh(track(new THREE.BoxGeometry(1.35, 0.08, 0.92)), policeNavyMat);
+      solar.position.set(rX, 6.25, rZ - 0.15);
+      solar.rotation.x = 0.45;
+      grp.add(solar);
 
-      // Shoulder safety cones & red/white Jersey inspection lanes
-      const coneGeo = track(new THREE.ConeGeometry(0.26, 0.72, 10));
+      // Painted yellow approach rumble strips along both shoulders
+      for (const sgn of [-1, 1]) {
+        for (const rz of [-18, -16.4, 16.4, 18]) {
+          const strip = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.06, 0.55)), rumbleYellowMat);
+          strip.position.set(sgn * (rp.r.width * 0.42), 0.18, rz);
+          grp.add(strip);
+        }
+      }
+
+      // Weighted composite safety cones & NJ-profile red/white concrete Jersey inspection barriers
       const parkedX = rp.r.width * 0.415;
       for (const sgn of [-1, 1]) {
         for (let ci = -2; ci <= 2; ci++) {
-          const cone = new THREE.Mesh(coneGeo, coneOrangeMat);
-          cone.position.set(sgn * (rp.r.width * 0.46), 0.36, ci * 7.5);
-          grp.add(cone);
+          const cx = sgn * (rp.r.width * 0.465);
+          const cz = ci * 7.2;
+          const cBase = new THREE.Mesh(coneBaseGeo, darkRubberMat);
+          cBase.position.set(cx, 0, cz);
+          grp.add(cBase);
+          const cBody = new THREE.Mesh(coneBodyGeo, coneOrangeMat);
+          cBody.position.set(cx, 0, cz);
+          grp.add(cBody);
+          const cBand = new THREE.Mesh(coneBandGeo, coneReflectMat);
+          cBand.position.set(cx, 0, cz);
+          grp.add(cBand);
         }
-        for (const bz of [-11, 11]) {
-          const jBar = new THREE.Mesh(
-            track(new THREE.BoxGeometry(0.72, 0.92, 5.4)),
-            bz < 0 ? barrierRedMat : barrierWhiteMat
-          );
-          jBar.position.set(sgn * (rp.r.width * 0.475), 0.46, bz);
+        for (const bz of [-11.5, 11.5]) {
+          const jBar = new THREE.Mesh(njBarrierGeo, jerseyMat);
+          jBar.position.set(sgn * (rp.r.width * 0.48), 0, bz);
+          jBar.castShadow = jBar.receiveShadow = true;
           grp.add(jBar);
         }
 
@@ -2121,8 +2421,27 @@ export function buildCityWorld(
         }
       }
     }
-    const bbPillarGeo = track(new THREE.CylinderGeometry(0.28, 0.34, 8.2, 8));
-    const bbBoardGeo = track(new THREE.BoxGeometry(13.5, 4.9, 0.35));
+    const bbPillarGeo = track(
+      mergeGeos([
+        [new THREE.CylinderGeometry(0.62, 0.72, 0.65, 8).translate(0, -3.78, 0), mat4(0, 0, 0)],
+        [new THREE.CylinderGeometry(0.28, 0.36, 8.2, 10), mat4(0, 0, 0)],
+      ])
+    );
+    const bbBoardGeo = track(new THREE.BoxGeometry(13.6, 5.0, 0.36));
+    const bbFrameGeo = track(
+      mergeGeos([
+        [new THREE.BoxGeometry(14.1, 0.28, 0.58), mat4(0, 2.6, 0)],
+        [new THREE.BoxGeometry(14.1, 0.28, 0.58), mat4(0, -2.6, 0)],
+        [new THREE.BoxGeometry(0.28, 5.4, 0.58), mat4(-6.95, 0, 0)],
+        [new THREE.BoxGeometry(0.28, 5.4, 0.58), mat4(6.95, 0, 0)],
+        // Maintenance catwalk bar
+        [new THREE.BoxGeometry(13.8, 0.12, 1.35), mat4(0, -2.85, 0.75)],
+        // Overhead gooseneck floodlight bars
+        [new THREE.BoxGeometry(0.24, 0.16, 1.25), mat4(-4.0, 2.85, 0.65)],
+        [new THREE.BoxGeometry(0.24, 0.16, 1.25), mat4(0, 2.85, 0.65)],
+        [new THREE.BoxGeometry(0.24, 0.16, 1.25), mat4(4.0, 2.85, 0.65)],
+      ])
+    );
     const bbMats = billboardAds.map(([h1, h2, bg1, bg2, acc]) => {
       const tex = track(createBillboardTexture(h1, h2, bg1, bg2, acc, anisotropy));
       return track(
@@ -2130,12 +2449,13 @@ export function buildCityWorld(
           map: tex,
           emissiveMap: tex,
           emissive: 0xffffff,
-          emissiveIntensity: 0.45,
-          roughness: 0.35,
+          emissiveIntensity: 0.52,
+          roughness: 0.30,
         })
       );
     });
     const bbPillarInst = new THREE.InstancedMesh(bbPillarGeo, trimSteelMat, billboardSpots.length * 2);
+    const bbFrameInst = new THREE.InstancedMesh(bbFrameGeo, trimSteelMat, billboardSpots.length);
     billboardSpots.forEach(([bx, bz, brot], idx) => {
       const rx = Math.cos(brot) * 4.0;
       const rz = -Math.sin(brot) * 4.0;
@@ -2147,6 +2467,11 @@ export function buildCityWorld(
       dObj.updateMatrix();
       bbPillarInst.setMatrixAt(idx * 2 + 1, dObj.matrix);
 
+      dObj.position.set(bx, 9.2, bz);
+      dObj.rotation.set(0, brot, 0);
+      dObj.updateMatrix();
+      bbFrameInst.setMatrixAt(idx, dObj.matrix);
+
       const board = new THREE.Mesh(bbBoardGeo, bbMats[idx % bbMats.length]);
       board.position.set(bx, 9.2, bz);
       board.rotation.y = brot;
@@ -2155,7 +2480,9 @@ export function buildCityWorld(
       distanceGroups.push({ obj: board, x: bx, z: bz });
     });
     bbPillarInst.computeBoundingSphere();
+    bbFrameInst.computeBoundingSphere();
     scene.add(freezeStatic(bbPillarInst));
+    scene.add(freezeStatic(bbFrameInst));
   }
 
   // 4. Bridges Across Nile, Delta Branches & Suez Canal (10km Scale, Wide 36m Decks & Cable Pylons)
@@ -2192,23 +2519,31 @@ export function buildCityWorld(
       }
       bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), part(0, 0.52, -deckHalfW)]);
       bridgeStoneGeos.push([new THREE.BoxGeometry(spanW, 1.05, 0.72), part(0, 0.52, deckHalfW)]);
-      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), part(-hw * 0.42, -1.4, 0)]);
-      bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.4, deckHalfW * 2 + 0.8), part(hw * 0.42, -1.4, 0)]);
+      // River piers with pointed hydrodynamic cutwater noses facing the current
+      for (const px of [-hw * 0.42, hw * 0.42]) {
+        bridgeStoneGeos.push([new THREE.BoxGeometry(3.8, 3.6, deckHalfW * 2 + 1.0), part(px, -1.45, 0)]);
+        bridgeStoneGeos.push([new THREE.CylinderGeometry(1.9, 2.25, 3.6, 6), part(px, -1.45, -deckHalfW - 0.5)]);
+        bridgeStoneGeos.push([new THREE.CylinderGeometry(1.9, 2.25, 3.6, 6), part(px, -1.45, deckHalfW + 0.5)]);
+      }
       bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), part(0, 1.85, -deckHalfW)]);
       bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.45, 0.45), part(0, 1.85, deckHalfW)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.24, 0.28), part(0, 1.32, -deckHalfW)]);
+      bridgeSteelGeos.push([new THREE.BoxGeometry(spanW, 0.24, 0.28), part(0, 1.32, deckHalfW)]);
       if (tallPylon) {
         for (const ox of [-hw * 0.32, hw * 0.32]) {
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), part(ox, 17, -deckHalfW - 0.9)]);
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.6, 34, 2.2), part(ox, 17, deckHalfW + 0.9)]);
-          bridgeStoneGeos.push([new THREE.BoxGeometry(2.2, 2.2, deckHalfW * 2 + 3.8), part(ox, 32, 0)]);
+          bridgeStoneGeos.push([new THREE.CylinderGeometry(1.15, 1.65, 35, 6), part(ox, 17.5, -deckHalfW - 0.95)]);
+          bridgeStoneGeos.push([new THREE.CylinderGeometry(1.15, 1.65, 35, 6), part(ox, 17.5, deckHalfW + 0.95)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(2.4, 2.2, deckHalfW * 2 + 3.8), part(ox, 32.5, 0)]);
+          bridgeStoneGeos.push([new THREE.BoxGeometry(1.8, 1.4, deckHalfW * 2 + 2.6), part(ox, 20.5, 0)]);
+          bridgeSteelGeos.push([new THREE.BoxGeometry(1.4, 1.2, deckHalfW * 2 + 4.4), part(ox, 35.1, 0)]);
           // Diagonal steel suspension cables radiating from pylon top
           for (const sideZ of [-deckHalfW - 0.7, deckHalfW + 0.7]) {
-            for (const cOff of [-18, -11, 11, 18]) {
-              const cabLen = Math.hypot(cOff, 29);
-              const cabAng = Math.atan2(cOff, 29);
+            for (const cOff of [-22, -15, -9, 9, 15, 22]) {
+              const cabLen = Math.hypot(cOff, 30);
+              const cabAng = Math.atan2(cOff, 30);
               bridgeCableGeos.push([
-                new THREE.CylinderGeometry(0.09, 0.09, cabLen, 5),
-                part(ox + cOff * 0.5, 16.5, sideZ, -cabAng),
+                new THREE.CylinderGeometry(0.095, 0.095, cabLen, 6),
+                part(ox + cOff * 0.5, 17.0, sideZ, -cabAng),
               ]);
             }
           }
@@ -2354,38 +2689,207 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: sidewalkTex,
       normalMap: roadNormalBase,
-      normalScale: new THREE.Vector2(0.32, 0.32),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.84,
     })
   );
 
-  const bGeo = (w: number, h: number, d: number) => {
-    const g = new THREE.BoxGeometry(w, h, d);
+  // ── Dedicated Next-Gen Architectural Contrast Materials (Zero Flat Cubes!) ──
+  const balconySlabMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xf1ebe0,
+      map: concreteMap,
+      normalMap: concreteNorm,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.62,
+      metalness: 0.08,
+    })
+  );
+  const archGlassMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0c2b48,
+      roughness: 0.05,
+      metalness: 0.88,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      iridescence: 0.35,
+      envMapIntensity: 3.1,
+    })
+  );
+  const copperDomeMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x3b7a6b,
+      roughness: 0.34,
+      metalness: 0.76,
+      clearcoat: 0.45,
+      envMapIntensity: 2.2,
+    })
+  );
+  const archGoldLedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffdf96,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+      metalness: 0.4,
+    })
+  );
+  const archCyanLedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xa5f3fc,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 1.85,
+      roughness: 0.2,
+      metalness: 0.4,
+    })
+  );
+
+  // ── Sculptural Non-Box Parametric Geometry Generators ──
+  const zeroUv = (g: THREE.BufferGeometry) => {
     const u = g.attributes.uv;
-    const tw = Math.max(1, Math.round(w / 9));
-    const td = Math.max(1, Math.round(d / 9));
-    const th = Math.max(1, Math.round(h / 19.5));
-    for (let i = 0; i < 24; i++) {
-      const f = i >> 2;
-      const su = f < 2 ? td : f > 3 ? tw : 0;
-      const sv = f > 1 && f < 4 ? 0 : th;
-      u.setXY(i, u.getX(i) * su, u.getY(i) * sv);
+    for (let i = 0; i < u.count; i++) u.setXY(i, 0.5, 0.003);
+    return g;
+  };
+
+  /** Rounded/chamfered extruded architectural floor slab (zero sharp 90° box corners!) */
+  const makeRoundedRectShape = (w: number, d: number, r: number) => {
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const cr = Math.min(r, hw * 0.45, hd * 0.45);
+    const sh = new THREE.Shape();
+    sh.moveTo(-hw + cr, -hd);
+    sh.lineTo(hw - cr, -hd);
+    sh.quadraticCurveTo(hw, -hd, hw, -hd + cr);
+    sh.lineTo(hw, hd - cr);
+    sh.quadraticCurveTo(hw, hd, hw - cr, hd);
+    sh.lineTo(-hw + cr, hd);
+    sh.quadraticCurveTo(-hw, hd, -hw, hd - cr);
+    sh.lineTo(-hw, -hd + cr);
+    sh.quadraticCurveTo(-hw, -hd, -hw + cr, -hd);
+    return sh;
+  };
+
+  const makeRoundedSlabGeo = (w: number, h: number, d: number, cr: number, uvWorldScale = false) => {
+    const sh = makeRoundedRectShape(w, d, cr);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 4 });
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, -h * 0.5, 0);
+    if (uvWorldScale) {
+      const p = g.attributes.position;
+      const n = g.attributes.normal;
+      const u = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) {
+        const nx = Math.abs(n.getX(i));
+        const nz = Math.abs(n.getZ(i));
+        const ny = Math.abs(n.getY(i));
+        if (ny > 0.7) {
+          u.setXY(i, 0.5, 0.003);
+        } else if (nx > nz) {
+          u.setXY(i, (p.getZ(i) + d * 0.5) / 9.5, (p.getY(i) + h * 0.5) / 19.5);
+        } else {
+          u.setXY(i, (p.getX(i) + w * 0.5) / 9.5, (p.getY(i) + h * 0.5) / 19.5);
+        }
+      }
+    } else {
+      zeroUv(g);
     }
     return g;
   };
-  const shopGeo = (w: number, d: number) => {
-    const g = new THREE.BoxGeometry(w + 0.36, 3.8, d + 0.36);
+
+  /** Twisted Parametric Superellipse Skyscraper (inspired by Cayan Tower / New Capital Iconic Towers) */
+  const makeTwistedTowerGeo = (
+    rx: number,
+    rz: number,
+    h: number,
+    twistRad: number,
+    taperTop: number,
+    waistPinch: number,
+    radialSegs = 20,
+    heightSegs = 12
+  ) => {
+    const g = new THREE.CylinderGeometry(1, 1, h, radialSegs, heightSegs, false);
+    const p = g.attributes.position;
     const u = g.attributes.uv;
-    const tw = Math.max(1, Math.round(w / 5));
-    const td = Math.max(1, Math.round(d / 5));
-    for (let i = 0; i < 24; i++) {
-      const f = i >> 2;
-      const su = f < 2 ? td : f > 3 ? tw : 0;
-      const sv = f > 1 && f < 4 ? 0 : 1;
-      u.setXY(i, u.getX(i) * su, u.getY(i) * sv);
+    const perim = Math.PI * (rx + rz);
+    const repU = Math.max(2, Math.round(perim / 9.0));
+    const repV = Math.max(1, Math.round(h / 19.5));
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const t = (y + h * 0.5) / h; // 0 bottom .. 1 top
+      const ox = p.getX(i);
+      const oz = p.getZ(i);
+      const ang = Math.atan2(oz, ox);
+      const rad = Math.hypot(ox, oz);
+      if (rad > 0.001) {
+        // Superellipse rounded-square cross section twisted smoothly along height!
+        const sq = Math.pow(Math.abs(Math.cos(ang)), 0.72) + Math.pow(Math.abs(Math.sin(ang)), 0.72);
+        const rShape = 1.0 / Math.max(0.75, sq * 0.85);
+        const pinch = 1.0 - waistPinch * Math.sin(t * Math.PI);
+        const scale = (1.0 + (taperTop - 1.0) * t) * pinch * rShape;
+        const rot = t * twistRad;
+        const lx = Math.cos(ang) * rx * scale;
+        const lz = Math.sin(ang) * rz * scale;
+        const c = Math.cos(rot);
+        const s = Math.sin(rot);
+        p.setXYZ(i, lx * c - lz * s, y, lx * s + lz * c);
+        u.setXY(i, u.getX(i) * repU, u.getY(i) * repV);
+      } else {
+        u.setXY(i, 0.5, 0.003);
+      }
     }
+    g.computeVertexNormals();
     return g;
   };
+
+  /** Curved Sail / Aerodynamic Airfoil Tower (inspired by Burj Al Arab & Alamein Gate Towers) */
+  const makeSailTowerGeo = (w: number, d: number, h: number, taperTop = 0.58) => {
+    const sh = new THREE.Shape();
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    sh.moveTo(-hw, 0);
+    sh.bezierCurveTo(-hw * 0.45, hd * 1.15, hw * 0.55, hd * 1.05, hw, 0);
+    sh.bezierCurveTo(hw * 0.55, -hd * 1.05, -hw * 0.45, -hd * 1.15, -hw, 0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, steps: 8, bevelEnabled: false, curveSegments: 10 });
+    g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    const u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const t = y / h;
+      const bow = Math.sin(t * Math.PI * 0.85) * (1.0 - t * 0.35);
+      const sc = Math.max(taperTop, 0.62 + bow * 0.46 - t * 0.28);
+      const px = p.getX(i) * sc + t * (w * 0.14);
+      const pz = p.getZ(i) * sc;
+      p.setXYZ(i, px, y - h * 0.5, pz);
+      const ang = Math.atan2(pz, px);
+      u.setXY(i, (ang / (Math.PI * 2) + 0.5) * Math.max(2, Math.round((w + d) / 6.5)), t * Math.max(1, Math.round(h / 19.5)));
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+
+  /** Faceted Cut-Diamond Tower with slanted glass crown cut */
+  const makeDiamondTowerGeo = (r: number, h: number, slant = 0.28, sides = 10) => {
+    const g = new THREE.CylinderGeometry(r * 0.78, r * 1.05, h, sides, 4, false);
+    const p = g.attributes.position;
+    const u = g.attributes.uv;
+    const repU = Math.max(2, Math.round((r * 6.28) / 9.2));
+    const repV = Math.max(1, Math.round(h / 19.5));
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      const t = (y + h * 0.5) / h;
+      const px = p.getX(i);
+      const pz = p.getZ(i);
+      const topSlice = t > 0.72 ? ((t - 0.72) / 0.28) * (px * slant) : 0;
+      p.setY(i, y + topSlice);
+      u.setXY(i, u.getX(i) * repU, u.getY(i) * repV);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+
+  const shopGeo = (w: number, d: number) => makeRoundedSlabGeo(w + 0.45, 3.85, d + 0.45, 2.1, true);
+  const bGeo = (w: number, h: number, d: number) => makeRoundedSlabGeo(w, h, d, 2.2, true);
   const cylTowerGeo = (r: number, h: number, segs: number) => {
     const g = new THREE.CylinderGeometry(r, r * 1.04, h, segs, 1);
     const u = g.attributes.uv;
@@ -2396,17 +2900,17 @@ export function buildCityWorld(
     }
     return g;
   };
-  const zeroUv = (g: THREE.BufferGeometry) => {
-    const u = g.attributes.uv;
-    for (let i = 0; i < u.count; i++) u.setXY(i, 0.5, 0.003);
-    return g;
-  };
 
   const sectorBuildings: GeoList[][] = Array.from({ length: TOTAL_SECTORS }, () =>
     buildingMaterials.map(() => [])
   );
   const sectorShops: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorTrim: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorBalcony: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorGlassRail: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorCopper: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorGoldLed: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorCyanLed: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorPads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const beacons: number[] = [];
   const palms: [number, number][] = [];
@@ -2454,79 +2958,163 @@ export function buildCityWorld(
       const rad = 44 + rand() * (gov.radius - 48);
       const bx = gov.x + Math.cos(ang) * rad;
       const bz = gov.z + Math.sin(ang) * rad;
-      const w = 13 + rand() * (gov.hubKind === 'capital' ? 11 : 8);
-      const d = 13 + rand() * (gov.hubKind === 'capital' ? 11 : 8);
-      const clearR = Math.hypot(w, d) * 0.56;
+      const w = 13 + rand() * (gov.hubKind === 'capital' ? 11.5 : 8.5);
+      const d = 13 + rand() * (gov.hubKind === 'capital' ? 11.5 : 8.5);
+      const clearR = Math.hypot(w, d) * 0.58;
       if (!canPlaceAt(bx, bz, clearR)) continue;
 
       placed++;
       placedBuildings.push({ x: bx, z: bz, r: clearR });
-      const h = 14 + Math.pow(rand(), 1.35) * (gov.maxHeight * 0.85 - 14);
+      const h = 16 + Math.pow(rand(), 1.28) * (gov.maxHeight * 0.88 - 16);
       const v = gov.paletteIndices[Math.floor(rand() * gov.paletteIndices.length)];
       const archShape = rand();
+      const rotY = rand() * Math.PI * 2; // Organic urban rotation breaks rigid grid!
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const lp = (ox: number, oy: number, oz: number, rx = 0, ry = 0, rz = 0) =>
+        mat4(bx + ox * cosR + oz * sinR, oy, bz - ox * sinR + oz * cosR, rx, rotY + ry, rz);
 
-      // Ground sidewalk plinth + subtle curb trim (0.22m realistic curb)
-      sectorPads[secIdx].push([new THREE.BoxGeometry(w + 5.5, 0.22, d + 5.5), mat4(bx, 0.11, bz)]);
+      const useCyan = placed % 2 === 0;
+      const ledBucket = useCyan ? sectorCyanLed[secIdx] : sectorGoldLed[secIdx];
 
-      if (archShape < 0.24 && h > 36) {
-        // Sculpted modern glass cylinder tower with multi-ring facade fins & podium
-        const radCyl = Math.min(w, d) * 0.48;
+      // Sculpted rounded sidewalk plaza plinth under every building
+      sectorPads[secIdx].push([makeRoundedSlabGeo(w + 5.8, 0.24, d + 5.8, 3.2), lp(0, 0.12, 0)]);
+
+      if (h > 44 && archShape < 0.24) {
+        // 1. PARAMETRIC TWISTED RIBBON SKYSCRAPER (Twisted superellipse + helical floor rings + crown halo)
+        const rx = w * 0.48;
+        const rz = d * 0.42;
+        const twist = (placed % 2 === 0 ? 1 : -1) * (0.95 + rand() * 0.45);
         const glassIdx = v % 2 === 0 ? 2 : 5;
-        sectorBuildings[secIdx][glassIdx].push([cylTowerGeo(radCyl, h, 16), mat4(bx, 0.22 + h / 2, bz)]);
-        sectorBuildings[secIdx][0].push([bGeo(w, 6, d), mat4(bx, 0.22 + 3.0, bz)]);
-        sectorTrim[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(radCyl * 0.98, radCyl * 1.03, 0.9, 16)),
-          mat4(bx, 0.22 + h * 0.55, bz),
+        sectorBuildings[secIdx][glassIdx].push([makeTwistedTowerGeo(rx, rz, h, twist, 0.72, 0.12, 18, 12), lp(0, 0.24 + h * 0.5, 0)]);
+        // Stepped rounded podium
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.08, 4.6, d * 1.08, 3.4), lp(0, 0.24 + 2.3, 0)]);
+        sectorGlassRail[secIdx].push([makeRoundedSlabGeo(w * 1.12, 0.35, d * 1.12, 3.5), lp(0, 0.24 + 4.8, 0)]);
+        // Sculpted projecting helical rings rising up the twisted facade
+        for (let f = 0.22; f <= 0.94; f += 0.18) {
+          const rSc = (1.0 - 0.28 * f) * (1.0 - 0.12 * Math.sin(f * Math.PI));
+          sectorBalcony[secIdx].push([
+            makeRoundedSlabGeo(rx * 2.18 * rSc, 0.46, rz * 2.18 * rSc, 2.4 * rSc),
+            lp(0, 0.24 + h * f, 0, 0, f * twist, 0),
+          ]);
+        }
+        // Glowing sky-crown LED ring + tapered twin spire
+        ledBucket.push([
+          zeroUv(new THREE.TorusGeometry(Math.min(rx, rz) * 0.78, 0.32, 8, 22).rotateX(Math.PI / 2)),
+          lp(0, 0.24 + h + 0.6, 0),
         ]);
-        sectorTrim[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(radCyl * 0.72, radCyl * 0.96, 3.2, 16)),
-          mat4(bx, 0.22 + h + 1.6, bz),
+        sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.18, rx * 0.35, 11.5, 10)), lp(0, 0.24 + h + 5.8, 0)]);
+      } else if (h > 36 && archShape < 0.44) {
+        // 2. CURVED SAIL / YACHT AERODYNAMIC GLASS TOWER (Burj Al Arab / Alamein silhouette)
+        const glassIdx = v % 2 === 0 ? 5 : 2;
+        sectorBuildings[secIdx][glassIdx].push([makeSailTowerGeo(w * 1.02, d * 0.68, h, 0.56), lp(0, 0.24 + h * 0.5, 0)]);
+        // Sweeping exterior white limestone structural sail fin & spine
+        for (const frac of [0.25, 0.48, 0.70, 0.88]) {
+          sectorBalcony[secIdx].push([
+            zeroUv(new THREE.CylinderGeometry(w * 0.46 * (1 - frac * 0.32), w * 0.48 * (1 - frac * 0.32), 0.55, 16).scale(1.18, 1, 0.68)),
+            lp(frac * w * 0.12, 0.24 + h * frac, 0),
+          ]);
+        }
+        // Dramatic diagonal external steel spine arch rising above roof
+        sectorBalcony[secIdx].push([
+          zeroUv(new THREE.CylinderGeometry(0.32, 0.92, h * 1.12, 10)),
+          lp(-w * 0.36, 0.24 + h * 0.56, 0, 0, 0, -0.14),
         ]);
-      } else if (h > 54 && archShape < 0.68) {
-        // 3-tier Setback Skyscraper with Mechanical Crown Penthouse
-        const t1 = h * 0.52;
-        const t2 = h * 0.32;
-        const t3 = h * 0.16;
-        sectorBuildings[secIdx][v].push([bGeo(w, t1, d), mat4(bx, 0.22 + t1 / 2, bz)]);
-        sectorBuildings[secIdx][v].push([bGeo(w * 0.8, t2, d * 0.8), mat4(bx, 0.22 + t1 + t2 / 2, bz)]);
-        sectorBuildings[secIdx][v].push([bGeo(w * 0.62, t3, d * 0.62), mat4(bx, 0.22 + t1 + t2 + t3 / 2, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w + 0.7, 0.85, d + 0.7)), mat4(bx, 0.22 + t1, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.84, 0.8, d * 0.84)), mat4(bx, 0.22 + t1 + t2, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.66, 0.9, d * 0.66)), mat4(bx, 0.22 + h + 0.45, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.34, 3.6, d * 0.34)), mat4(bx, 0.22 + h + 2.2, bz)]);
+        ledBucket.push([
+          zeroUv(new THREE.CylinderGeometry(0.14, 0.22, h * 1.05, 8)),
+          lp(-w * 0.40, 0.24 + h * 0.54, 0, 0, 0, -0.14),
+        ]);
+        // Cantilevered rooftop circular sky-deck pod
+        sectorGlassRail[secIdx].push([zeroUv(new THREE.CylinderGeometry(3.8, 2.2, 2.4, 16)), lp(w * 0.18, 0.24 + h * 0.92, 0)]);
+        ledBucket.push([zeroUv(new THREE.TorusGeometry(3.85, 0.22, 6, 20).rotateX(Math.PI / 2)), lp(w * 0.18, 0.24 + h * 0.95, 0)]);
+      } else if (h > 42 && archShape < 0.62) {
+        // 3. TWIN-TOWER SKY-PLAZA WITH REAL 3D ENCLOSED GLASS SKYBRIDGE
+        const tW = w * 0.42;
+        const tD = d * 0.66;
+        const glassIdx = v % 2 === 0 ? 4 : 2;
+        const sep = w * 0.34;
+        for (const sgn of [-1, 1]) {
+          const th = sgn < 0 ? h : h * 0.88;
+          sectorBuildings[secIdx][glassIdx].push([makeDiamondTowerGeo(tW * 0.72, th, sgn * 0.22, 10), lp(sgn * sep, 0.24 + th * 0.5, 0)]);
+          // Glowing roof halo on each tower crown
+          ledBucket.push([zeroUv(new THREE.TorusGeometry(tW * 0.58, 0.24, 6, 16).rotateX(Math.PI / 2)), lp(sgn * sep, 0.24 + th + 0.3, 0)]);
+          sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.10, 0.28, 9.0, 8)), lp(sgn * sep, 0.24 + th + 4.6, 0)]);
+        }
+        // Real 3D enclosed glass skybridge linking the twin towers high above the street!
+        const brY = 0.24 + h * 0.62;
+        sectorGlassRail[secIdx].push([makeRoundedSlabGeo(sep * 2.1, 3.2, tD * 0.62, 1.1), lp(0, brY, 0)]);
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(sep * 2.15, 0.42, tD * 0.68, 1.1), lp(0, brY - 1.75, 0)]);
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(sep * 2.15, 0.42, tD * 0.68, 1.1), lp(0, brY + 1.75, 0)]);
+        ledBucket.push([zeroUv(new THREE.BoxGeometry(sep * 1.9, 0.22, tD * 0.66)), lp(0, brY - 1.98, 0)]);
+        // Stepped shared podium plaza connecting bases
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.06, 4.2, d * 0.92, 2.8), lp(0, 0.24 + 2.1, 0)]);
+      } else if (archShape < 0.80) {
+        // 4. ORGANIC WAVY TERRACED BALCONY HIGH-RISE (REAL 3D cantilevered balcony slabs + glass rails on EVERY tier!)
+        const tiers = Math.min(7, Math.max(3, Math.floor(h / 4.8)));
+        const tierH = h / tiers;
+        const coreMatIdx = v === 6 ? 2 : v;
+        for (let ti = 0; ti < tiers; ti++) {
+          const frac = ti / tiers;
+          const wave = Math.sin(ti * 1.35) * 1.35;
+          const tw = Math.max(8, w * (1.0 - frac * 0.16) + wave * 0.6);
+          const td = Math.max(8, d * (1.0 - frac * 0.16) - wave * 0.4);
+          const yBot = 0.24 + ti * tierH;
+          // Recessed building core
+          sectorBuildings[secIdx][coreMatIdx].push([bGeo(tw * 0.84, tierH, td * 0.84), lp(wave * 0.35, yBot + tierH * 0.5, 0)]);
+          // REAL 3D cantilevered white concrete balcony floor slab jutting ~1.5m outside the facade!
+          sectorBalcony[secIdx].push([makeRoundedSlabGeo(tw + 2.1, 0.42, td + 2.1, 2.8), lp(wave * 0.35, yBot + 0.21, 0)]);
+          // REAL 3D reflective glass balcony balustrade rail wrapping the perimeter!
+          sectorGlassRail[secIdx].push([makeRoundedSlabGeo(tw + 2.02, 0.92, td + 2.02, 2.8), lp(wave * 0.35, yBot + 0.85, 0)]);
+        }
+        // Sculpted overhanging roof canopy terrace + warm penthouse pergola
+        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 0.92 + 2.4, 0.62, d * 0.92 + 2.4, 3.2), lp(0, 0.24 + h + 0.32, 0)]);
+        sectorTrim[secIdx].push([makeRoundedSlabGeo(w * 0.42, 2.4, d * 0.42, 1.4), lp(0, 0.24 + h + 1.5, 0)]);
+        ledBucket.push([zeroUv(new THREE.BoxGeometry(w * 0.62, 0.18, d * 0.62)), lp(0, 0.24 + h + 0.68, 0)]);
       } else {
-        // Crisp Architectural Block with Parapet Roof, Architectural Side Fins & Penthouse Box
-        sectorBuildings[secIdx][v].push([bGeo(w, h, d), mat4(bx, 0.22 + h / 2, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w + 0.7, 0.85, d + 0.7)), mat4(bx, 0.22 + h + 0.42, bz)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(w * 0.42, 2.5, d * 0.42)), mat4(bx, 0.22 + h + 1.65, bz)]);
-        const top = 0.22 + h + 0.85;
-        const side = Math.floor(Math.abs(bx + bz)) % 2 === 0 ? 1 : -1;
-        sectorTrim[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(1.1, 1.1, 1.9, 10)),
-          mat4(bx + side * w * 0.32, top + 0.95, bz - d * 0.3),
+        // 5. KHEDIVIAL / CLASSIC CAIRO CORNER PALACE (Chamfered stone facade, 3D protruding balconies, copper corner dome!)
+        const stoneIdx = v === 2 || v === 4 || v === 5 ? 0 : v;
+        sectorBuildings[secIdx][stoneIdx].push([cylTowerGeo(Math.min(w, d) * 0.58, h, 8), lp(0, 0.24 + h * 0.5, 0, 0, Math.PI / 8, 0)]);
+        // Projecting classical stone cornices + real 3D wrap-around balcony decks at every mid-level
+        for (const frac of [0.28, 0.52, 0.76, 1.0]) {
+          const rDeck = Math.min(w, d) * 0.63;
+          sectorBalcony[secIdx].push([
+            zeroUv(new THREE.CylinderGeometry(rDeck, rDeck * 0.98, frac === 1.0 ? 0.95 : 0.46, 8)),
+            lp(0, 0.24 + h * frac, 0, 0, Math.PI / 8, 0),
+          ]);
+          if (frac < 1.0) {
+            sectorGlassRail[secIdx].push([
+              zeroUv(new THREE.CylinderGeometry(rDeck * 0.99, rDeck * 0.99, 0.85, 8)),
+              lp(0, 0.24 + h * frac + 0.64, 0, 0, Math.PI / 8, 0),
+            ]);
+          }
+        }
+        // Sculpted ribbed copper-green Cairo Khedivial dome crown + golden finial!
+        const domeR = Math.min(w, d) * 0.34;
+        sectorBalcony[secIdx].push([zeroUv(new THREE.CylinderGeometry(domeR * 1.06, domeR * 1.12, 2.2, 12)), lp(0, 0.24 + h + 1.4, 0)]);
+        sectorCopper[secIdx].push([
+          zeroUv(new THREE.SphereGeometry(domeR, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+          lp(0, 0.24 + h + 2.3, 0),
         ]);
-        sectorTrim[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(0.85, 0.12, 0.3, 12)),
-          mat4(bx - side * w * 0.3, top + 0.9, bz + d * 0.3, 0.75),
-        ]);
-        sectorTrim[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 5)),
-          mat4(bx - side * w * 0.3, top + 0.4, bz + d * 0.3),
-        ]);
-        if (h > 32) {
-          // Vertical architectural facade pilaster fins
-          sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(0.55, h, 0.55)), mat4(bx + w * 0.5, 0.22 + h * 0.5, bz + d * 0.5)]);
-          sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(0.55, h, 0.55)), mat4(bx - w * 0.5, 0.22 + h * 0.5, bz - d * 0.5)]);
+        sectorGoldLed[secIdx].push([zeroUv(new THREE.ConeGeometry(0.32, 3.2, 8)), lp(0, 0.24 + h + 2.3 + domeR + 1.4, 0)]);
+        // 8 classical corner pilasters
+        for (let pi = 0; pi < 8; pi++) {
+          const pa = (pi / 8) * Math.PI * 2 + Math.PI / 8;
+          const rp = Math.min(w, d) * 0.58;
+          sectorBalcony[secIdx].push([
+            zeroUv(new THREE.CylinderGeometry(0.32, 0.38, h, 8)),
+            lp(Math.cos(pa) * rp, 0.24 + h * 0.5, Math.sin(pa) * rp),
+          ]);
         }
       }
 
-      sectorShops[secIdx].push([shopGeo(w, d), mat4(bx, 0.22 + 1.9, bz)]);
-      if (h > 50) {
-        sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.12, 0.20, 10, 6)), mat4(bx, 0.22 + h + 7.2, bz)]);
-        beacons.push(bx, 0.22 + h + 12.2, bz);
+      // Rounded-corner ground-floor storefront arcade + projecting glass awning canopy!
+      sectorShops[secIdx].push([shopGeo(w * 0.96, d * 0.96), lp(0, 0.24 + 1.92, 0)]);
+      sectorGlassRail[secIdx].push([makeRoundedSlabGeo(w + 2.1, 0.16, d + 2.1, 2.8), lp(0, 0.24 + 4.05, 0)]);
+      if (h > 44) {
+        beacons.push(bx, 0.24 + h + 11.5, bz);
       }
 
-      registerBuildingCollider(bx, bz, w * 0.5, d * 0.5, h);
+      registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h);
     }
 
     const treeGoal = gov.hubKind === 'oasis' ? 32 : 18;
@@ -2563,6 +3151,29 @@ export function buildCityWorld(
       const tm = new THREE.Mesh(track(mergeGeos(sectorTrim[s])), trimSteelMat);
       tm.castShadow = tm.receiveShadow = true;
       sg.add(freezeStatic(tm));
+    }
+    if (sectorBalcony[s].length) {
+      const bm = new THREE.Mesh(track(mergeGeos(sectorBalcony[s])), balconySlabMat);
+      bm.castShadow = bm.receiveShadow = true;
+      sg.add(freezeStatic(bm));
+    }
+    if (sectorGlassRail[s].length) {
+      const gm = new THREE.Mesh(track(mergeGeos(sectorGlassRail[s])), archGlassMat);
+      gm.receiveShadow = true;
+      sg.add(freezeStatic(gm));
+    }
+    if (sectorCopper[s].length) {
+      const cm = new THREE.Mesh(track(mergeGeos(sectorCopper[s])), copperDomeMat);
+      cm.castShadow = true;
+      sg.add(freezeStatic(cm));
+    }
+    if (sectorGoldLed[s].length) {
+      const gl = new THREE.Mesh(track(mergeGeos(sectorGoldLed[s])), archGoldLedMat);
+      sg.add(freezeStatic(gl));
+    }
+    if (sectorCyanLed[s].length) {
+      const cl = new THREE.Mesh(track(mergeGeos(sectorCyanLed[s])), archCyanLedMat);
+      sg.add(freezeStatic(cl));
     }
     if (sectorPads[s].length) {
       const pm = new THREE.Mesh(track(mergeGeos(sectorPads[s])), swMat);
@@ -2658,25 +3269,36 @@ export function buildCityWorld(
         // Packed-earth countryside courtyard pad under & around the house
         yardGeos.push([new THREE.BoxGeometry(w + 5.2, 0.36, d + 5.6), mat4(bx, gy - 0.04, bz, 0, rotY, 0)]);
 
+        const zeerProfile = [
+          new THREE.Vector2(0.01, 0),
+          new THREE.Vector2(0.14, 0.04),
+          new THREE.Vector2(0.28, 0.30),
+          new THREE.Vector2(0.30, 0.52),
+          new THREE.Vector2(0.22, 0.68),
+          new THREE.Vector2(0.25, 0.78),
+          new THREE.Vector2(0.20, 0.80),
+        ];
         if (isOld && rv.qatati && rand() < 0.65) {
-          // Authentic Sudanese Circular Mud Qutiya Hut with Conical Thatched Roof (قطية سودانية)
+          // Authentic Sudanese Circular Mud Qutiya Hut with stepped Conical Thatched Roof & apex finial
           const hutR = 3.2 + rand() * 1.4;
           const wallH = 2.8 + rand() * 0.7;
           const totWallH = wallH + embed;
-          mudDomeGeos.push([new THREE.CylinderGeometry(hutR, hutR * 1.04, totWallH, 14), mat4(bx, gy - embed + totWallH * 0.5, bz)]);
-          thatchGeos.push([new THREE.ConeGeometry(hutR + 0.95, 2.75, 16), mat4(bx, gy + wallH + 1.15, bz)]);
+          mudDomeGeos.push([new THREE.CylinderGeometry(hutR, hutR * 1.04, totWallH, 16), mat4(bx, gy - embed + totWallH * 0.5, bz)]);
+          thatchGeos.push([new THREE.ConeGeometry(hutR + 1.0, 2.75, 18), mat4(bx, gy + wallH + 1.15, bz)]);
+          thatchGeos.push([new THREE.ConeGeometry(hutR * 0.62, 1.45, 16), mat4(bx, gy + wallH + 2.05, bz)]);
+          timberGeos.push([new THREE.CylinderGeometry(0.07, 0.11, 0.85, 8), mat4(bx, gy + wallH + 2.85, bz)]);
           timberGeos.push([
             new THREE.BoxGeometry(1.15, 2.1, 0.35),
             mat4(bx + Math.sin(rotY) * (hutR - 0.1), gy + 1.05, bz + Math.cos(rotY) * (hutR - 0.1), 0, rotY, 0),
           ]);
-          // Traditional woven zriba courtyard fence & clay zeer water pot
+          // Traditional woven zriba courtyard fence & sculpted lathed clay zeer water pot
           adobeWallGeos.push([
             new THREE.CylinderGeometry(hutR + 2.4, hutR + 2.4, 1.15, 16, 1, true, 0.6, Math.PI * 1.55),
             mat4(bx, gy + 0.55, bz, 0, rotY, 0),
           ]);
           clayGeos.push([
-            new THREE.CylinderGeometry(0.28, 0.2, 0.82, 10),
-            mat4(bx + Math.cos(rotY) * (hutR + 1.1), gy + 0.42, bz - Math.sin(rotY) * (hutR + 1.1)),
+            new THREE.LatheGeometry(zeerProfile, 14),
+            mat4(bx + Math.cos(rotY) * (hutR + 1.1), gy + 0.02, bz - Math.sin(rotY) * (hutR + 1.1)),
           ]);
           registerBuildingCollider(bx, bz, hutR + 0.4, hutR + 0.4, wallH + 2.6);
         } else if (isOld) {
@@ -2717,10 +3339,10 @@ export function buildCityWorld(
               mat4(roofCenterX + Math.sin(rotY) * slat * 0.34, gy + 3.05, roofCenterZ + Math.cos(rotY) * slat * 0.34, 0, rotY, 0),
             ]);
           }
-          // Traditional clay Zeer water jar beside courtyard door
+          // Traditional sculpted lathed clay Zeer water jar beside courtyard door
           clayGeos.push([
-            new THREE.CylinderGeometry(0.28, 0.20, 0.78, 10),
-            mat4(yardX - Math.cos(rotY) * 1.4, gy + 0.42, yardZ + Math.sin(rotY) * 1.4),
+            new THREE.LatheGeometry(zeerProfile, 14),
+            mat4(yardX - Math.cos(rotY) * 1.4, gy + 0.02, yardZ + Math.sin(rotY) * 1.4),
           ]);
           registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h + 1.5);
         } else {
@@ -2814,15 +3436,24 @@ export function buildCityWorld(
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
   const LF: FallingLamp[] = [];
 
+  const lampArmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 7.6, 0),
+    new THREE.Vector3(0.45, 8.38, 0),
+    new THREE.Vector3(1.25, 8.66, 0),
+    new THREE.Vector3(2.05, 8.54, 0),
+  ]);
   const poleGeo = track(
     mergeGeos([
-      [new THREE.CylinderGeometry(0.28, 0.34, 0.28, 8).translate(0, 0.14, 0), mat4(0, 0, 0)],
-      [new THREE.CylinderGeometry(0.085, 0.14, 8.4, 8).translate(0, 4.2, 0), mat4(0, 0, 0)],
-      [new THREE.CylinderGeometry(0.055, 0.055, 2.2, 6).translate(0, 1.1, 0), mat4(0, 8.38, 0, 0, 0, -Math.PI / 2 + 0.1)],
-      [new THREE.BoxGeometry(1.05, 0.18, 0.44), mat4(2.05, 8.48, 0)],
+      [new THREE.CylinderGeometry(0.26, 0.36, 0.42, 8).translate(0, 0.21, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.18, 0.22, 0.28, 8).translate(0, 0.52, 0), mat4(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.08, 0.145, 7.9, 10).translate(0, 4.45, 0), mat4(0, 0, 0)],
+      [new THREE.TubeGeometry(lampArmCurve, 12, 0.058, 8, false), mat4(0, 0, 0)],
+      // Aerodynamic cobra-head LED luminaire body with cooling shroud
+      [new THREE.CylinderGeometry(0.22, 0.28, 0.18, 10).scale(2.1, 1, 0.92).translate(2.12, 8.52, 0), mat4(0, 0, 0)],
+      [new THREE.BoxGeometry(0.88, 0.10, 0.36).translate(2.06, 8.60, 0), mat4(0, 0, 0)],
     ])
   );
-  const headGeo = track(new THREE.BoxGeometry(0.85, 0.05, 0.34).translate(2.05, 8.37, 0));
+  const headGeo = track(new THREE.BoxGeometry(0.82, 0.05, 0.30).translate(2.12, 8.42, 0));
   const poolGeo = track(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
   const coneGeo = track(new THREE.CylinderGeometry(0.35, 3.8, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
   const beamTex = track(createVolumetricBeamTexture());
@@ -3609,29 +4240,51 @@ export function buildCityWorld(
     {
       const ctX = 260;
       const ctZ = -885;
-      const towerStoneMat = track(new THREE.MeshStandardMaterial({ color: 0xe4d3ba, roughness: 0.46, metalness: 0.16 }));
+      const towerStoneMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xe4d3ba,
+          map: concreteMap,
+          normalMap: concreteNorm,
+          normalScale: new THREE.Vector2(0.95, 0.95),
+          roughness: 0.46,
+          metalness: 0.14,
+        })
+      );
       const towerGlowMat = track(
-        new THREE.MeshStandardMaterial({ color: 0xffd599, emissive: 0xffaa44, emissiveIntensity: 0.9, roughness: 0.28 })
+        new THREE.MeshStandardMaterial({ color: 0xffd599, emissive: 0xffaa44, emissiveIntensity: 1.05, roughness: 0.22 })
       );
       const ctParts: GeoList = [
-        [new THREE.CylinderGeometry(14, 16.5, 7.5, 14), mat4(ctX, 3.75, ctZ)],
-        [new THREE.CylinderGeometry(5.8, 9.4, 160.0, 16), mat4(ctX, 84.0, ctZ)],
-        [new THREE.CylinderGeometry(13.0, 6.4, 13.5, 16), mat4(ctX, 169.0, ctZ)],
-        [new THREE.CylinderGeometry(11.6, 13.0, 5.4, 16), mat4(ctX, 178.0, ctZ)],
-        [new THREE.CylinderGeometry(0.55, 2.6, 31.0, 8), mat4(ctX, 196.0, ctZ)],
+        [new THREE.CylinderGeometry(16.5, 19.0, 4.2, 20), mat4(ctX, 2.1, ctZ)],
+        [new THREE.CylinderGeometry(13.2, 16.0, 5.2, 20), mat4(ctX, 6.2, ctZ)],
+        [new THREE.CylinderGeometry(5.6, 9.6, 158.0, 20), mat4(ctX, 85.0, ctZ)],
+        // Flared Lotus-Petal observation deck crown
+        [new THREE.CylinderGeometry(13.8, 6.0, 13.8, 20), mat4(ctX, 168.0, ctZ)],
+        [new THREE.CylinderGeometry(12.2, 13.8, 5.2, 20), mat4(ctX, 177.2, ctZ)],
+        [new THREE.CylinderGeometry(0.45, 2.7, 32.0, 12), mat4(ctX, 195.8, ctZ)],
       ];
-      for (let r = 0; r < 12; r++) {
-        const ang = (r / 12) * Math.PI * 2;
+      // Iconic spiraling diamond-lattice exoskeleton ribs around Cairo Tower shaft
+      for (let r = 0; r < 16; r++) {
+        const ang = (r / 16) * Math.PI * 2;
+        for (const tilt of [-0.11, 0.11]) {
+          ctParts.push([
+            new THREE.BoxGeometry(0.68, 160, 0.95),
+            mat4(ctX + Math.cos(ang) * 7.8, 85, ctZ + Math.sin(ang) * 7.8, tilt, -ang, 0),
+          ]);
+        }
+      }
+      // Scalloped lotus petals ringing the crown
+      for (let r = 0; r < 16; r++) {
+        const ang = (r / 16) * Math.PI * 2;
         ctParts.push([
-          new THREE.BoxGeometry(0.85, 160, 1.2),
-          mat4(ctX + Math.cos(ang) * 7.8, 84, ctZ + Math.sin(ang) * 7.8, 0, -ang, 0),
+          new THREE.ConeGeometry(1.5, 6.8, 4),
+          mat4(ctX + Math.cos(ang) * 12.6, 177.8, ctZ + Math.sin(ang) * 12.6, 0, -ang, -0.18),
         ]);
       }
       const ctMesh = new THREE.Mesh(track(mergeGeos(ctParts)), towerStoneMat);
       ctMesh.castShadow = ctMesh.receiveShadow = true;
       scene.add(ctMesh);
-      const ctWindow = new THREE.Mesh(track(new THREE.CylinderGeometry(13.15, 13.15, 4.0, 16)), towerGlowMat);
-      ctWindow.position.set(ctX, 172.0, ctZ);
+      const ctWindow = new THREE.Mesh(track(new THREE.CylinderGeometry(13.65, 12.8, 4.4, 24)), towerGlowMat);
+      ctWindow.position.set(ctX, 171.6, ctZ);
       scene.add(ctWindow);
       registerBuildingCollider(ctX, ctZ, 15, 15, 212);
     }
@@ -3640,56 +4293,209 @@ export function buildCityWorld(
     {
       const obX = 90;
       const obZ = -930;
-      const graniteMat = track(new THREE.MeshStandardMaterial({ color: 0xc27b68, roughness: 0.45, metalness: 0.14 }));
+      const graniteMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xc27b68,
+          map: concreteMap,
+          normalMap: concreteNorm,
+          normalScale: new THREE.Vector2(1.1, 1.1),
+          roughness: 0.42,
+          metalness: 0.16,
+        })
+      );
       const obMesh = new THREE.Mesh(
         track(
           mergeGeos([
-            [new THREE.BoxGeometry(8.2, 2.8, 8.2), mat4(obX, 1.4, obZ)],
-            [new THREE.BoxGeometry(5.6, 3.0, 5.6), mat4(obX, 4.3, obZ)],
-            [new THREE.CylinderGeometry(1.3, 2.3, 33.0, 4), mat4(obX, 22.0, obZ, 0, Math.PI / 4, 0)],
+            [new THREE.CylinderGeometry(10.5, 11.4, 1.1, 16), mat4(obX, 0.55, obZ)],
+            [new THREE.BoxGeometry(8.4, 2.8, 8.4), mat4(obX, 2.5, obZ)],
+            [new THREE.BoxGeometry(5.8, 3.0, 5.8), mat4(obX, 5.4, obZ)],
+            [new THREE.CylinderGeometry(1.25, 2.35, 33.5, 4), mat4(obX, 23.4, obZ, 0, Math.PI / 4, 0)],
           ])
         ),
         graniteMat
       );
       obMesh.castShadow = obMesh.receiveShadow = true;
       scene.add(obMesh);
-      const tip = new THREE.Mesh(track(new THREE.ConeGeometry(1.84, 5.0, 4).rotateY(Math.PI / 4)), goldAccentMat);
-      tip.position.set(obX, 40.8, obZ);
+      const tip = new THREE.Mesh(track(new THREE.ConeGeometry(1.78, 5.2, 4).rotateY(Math.PI / 4)), goldAccentMat);
+      tip.position.set(obX, 42.4, obZ);
       scene.add(tip);
+      const collar = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 0.65, 3.8)), goldAccentMat);
+      collar.position.set(obX, 7.05, obZ);
+      scene.add(collar);
       registerBuildingCollider(obX, obZ, 4.5, 4.5, 44);
     }
 
-    // Historic Islamic Cairo, Tanta & Minya Mosques
+    // Historic Islamic Cairo, Tanta, Minya, Alexandria & Aswan Mamluk Mosques
     {
-      const mosqueStoneMat = track(new THREE.MeshStandardMaterial({ color: 0xeadbc0, roughness: 0.68 }));
-      const domeMat = track(new THREE.MeshStandardMaterial({ color: 0xf4ecda, roughness: 0.42, metalness: 0.1 }));
+      const { map: mMap, emissiveMap: mEmis, normalMap: mNorm } = createMosqueStoneTextures(anisotropy);
+      const { map: dmMap, normalMap: dmNorm } = createMosqueDomeTextures(anisotropy);
+      trackAniso(mMap);
+      trackAniso(mEmis);
+      trackAniso(mNorm);
+      trackAniso(dmMap);
+      trackAniso(dmNorm);
+
+      const mosqueStoneMat = track(
+        new THREE.MeshStandardMaterial({
+          map: mMap,
+          emissiveMap: mEmis,
+          emissive: 0xffc870,
+          emissiveIntensity: 0.65,
+          normalMap: mNorm,
+          normalScale: new THREE.Vector2(1.85, 1.85),
+          roughness: 0.72,
+          metalness: 0.05,
+        })
+      );
+      const mosqueTrimMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xd8c39b,
+          normalMap: concreteNorm,
+          normalScale: new THREE.Vector2(0.9, 0.9),
+          roughness: 0.68,
+          metalness: 0.06,
+        })
+      );
+      const mosqueEmeraldMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x0f5c46,
+          roughness: 0.34,
+          metalness: 0.22,
+          envMapIntensity: 1.4,
+        })
+      );
+      const domeMat = track(
+        new THREE.MeshPhysicalMaterial({
+          map: dmMap,
+          normalMap: dmNorm,
+          normalScale: new THREE.Vector2(2.1, 2.1),
+          roughness: 0.38,
+          metalness: 0.08,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.35,
+          envMapIntensity: 1.45,
+        })
+      );
+      const mosqueWinGlowMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x223640,
+          emissive: 0xffca6b,
+          emissiveIntensity: 1.15,
+          roughness: 0.25,
+        })
+      );
+
       const mParts: GeoList = [];
+      const trimParts: GeoList = [];
+      const emParts: GeoList = [];
       const dParts: GeoList = [];
+      const wParts: GeoList = [];
       const cParts: GeoList = [];
+
       for (const [mx, mz] of [
-        [445, -1120],
-        [95, -2300],
-        [75, 400],
+        [445, -1120],  // Historic Cairo
+        [95, -2300],   // Tanta
+        [75, 400],     // Minya
+        [-1180, -3560], // Alexandria Coast
+        [140, 2680],   // Upper Egypt / Aswan
       ]) {
-        mParts.push([new THREE.BoxGeometry(32, 14, 32), mat4(mx, 7, mz)]);
-        mParts.push([new THREE.CylinderGeometry(10.0, 11.2, 5.0, 8), mat4(mx, 16.5, mz)]);
-        dParts.push([new THREE.SphereGeometry(9.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), mat4(mx, 18.5, mz)]);
-        cParts.push([new THREE.TorusGeometry(1.1, 0.22, 6, 12, Math.PI * 1.45), mat4(mx, 29.8, mz, 0, 0, Math.PI * 0.25)]);
-        for (const [ox, oz] of [[-14, -14], [14, 14]]) {
-          mParts.push([new THREE.BoxGeometry(4.0, 16, 4.0), mat4(mx + ox, 8, mz + oz)]);
-          mParts.push([new THREE.CylinderGeometry(1.7, 2.2, 20, 8), mat4(mx + ox, 25, mz + oz)]);
-          dParts.push([new THREE.ConeGeometry(1.8, 6.2, 8), mat4(mx + ox, 38, mz + oz)]);
-          cParts.push([new THREE.TorusGeometry(0.6, 0.15, 5, 10, Math.PI * 1.45), mat4(mx + ox, 41.5, mz + oz, 0, 0, Math.PI * 0.25)]);
+        // Stepped marble/limestone podium platform
+        trimParts.push([new THREE.BoxGeometry(40, 0.9, 40), mat4(mx, 0.45, mz)]);
+        trimParts.push([new THREE.BoxGeometry(36.4, 0.7, 36.4), mat4(mx, 1.25, mz)]);
+
+        // Main sanctuary hall (ablak striped carved limestone + windows)
+        mParts.push([new THREE.BoxGeometry(32, 14.5, 32), mat4(mx, 8.85, mz)]);
+
+        // Corner buttresses & ornate entrance portal (iwan) projecting on front facade
+        for (const [bx, bz] of [[-16, -16], [16, -16], [-16, 16], [16, 16]]) {
+          trimParts.push([new THREE.BoxGeometry(2.6, 15.2, 2.6), mat4(mx + bx, 9.0, mz + bz)]);
         }
-        registerBuildingCollider(mx, mz, 16.5, 16.5, 42);
+        mParts.push([new THREE.BoxGeometry(10.5, 16.2, 3.2), mat4(mx, 9.6, mz + 16.8)]);
+        emParts.push([new THREE.BoxGeometry(11.1, 0.75, 3.6), mat4(mx, 17.8, mz + 16.8)]);
+        wParts.push([new THREE.BoxGeometry(5.6, 9.6, 0.6), mat4(mx, 6.4, mz + 18.25)]);
+
+        // Ornate roofline crenellations (shurafat / stepped battlements)
+        emParts.push([new THREE.BoxGeometry(33.2, 0.65, 33.2), mat4(mx, 16.25, mz)]);
+        for (let t = -14; t <= 14; t += 4) {
+          trimParts.push([new THREE.BoxGeometry(1.5, 1.5, 0.8), mat4(mx + t, 17.2, mz + 15.8)]);
+          trimParts.push([new THREE.BoxGeometry(1.5, 1.5, 0.8), mat4(mx + t, 17.2, mz - 15.8)]);
+          trimParts.push([new THREE.BoxGeometry(0.8, 1.5, 1.5), mat4(mx + 15.8, 17.2, mz + t)]);
+          trimParts.push([new THREE.BoxGeometry(0.8, 1.5, 1.5), mat4(mx - 15.8, 17.2, mz + t)]);
+        }
+
+        // Transition zone + tall octagonal drum pierced by glowing clerestory arched windows
+        trimParts.push([new THREE.BoxGeometry(22.5, 2.6, 22.5), mat4(mx, 17.6, mz)]);
+        mParts.push([new THREE.CylinderGeometry(10.8, 11.4, 5.8, 8), mat4(mx, 21.8, mz)]);
+        emParts.push([new THREE.CylinderGeometry(11.1, 11.1, 0.65, 8), mat4(mx, 24.8, mz)]);
+        for (let wi = 0; wi < 8; wi++) {
+          const wa = (wi / 8) * Math.PI * 2 + Math.PI / 8;
+          wParts.push([
+            new THREE.BoxGeometry(2.1, 3.0, 0.45),
+            mat4(mx + Math.sin(wa) * 10.1, 21.8, mz + Math.cos(wa) * 10.1, 0, wa, 0),
+          ]);
+        }
+
+        // High carved ribbed Mamluk dome + 3-sphere gilded finial & crescent
+        dParts.push([new THREE.SphereGeometry(10.4, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.6), mat4(mx, 23.6, mz)]);
+        cParts.push([new THREE.CylinderGeometry(0.18, 0.28, 3.2, 8), mat4(mx, 34.4, mz)]);
+        cParts.push([new THREE.SphereGeometry(0.68, 10, 8), mat4(mx, 33.9, mz)]);
+        cParts.push([new THREE.SphereGeometry(0.46, 10, 8), mat4(mx, 34.9, mz)]);
+        cParts.push([new THREE.TorusGeometry(1.18, 0.22, 8, 16, Math.PI * 1.48), mat4(mx, 36.6, mz, 0, 0, Math.PI * 0.25)]);
+
+        // Dual 3-tier Mamluk Minarets with projecting muqarnas balconies & open lantern pavilions
+        for (const [ox, oz] of [[-14.5, -14.5], [14.5, 14.5]]) {
+          const bx = mx + ox;
+          const bz = mz + oz;
+          // Tier 1: Square stone base shaft
+          mParts.push([new THREE.BoxGeometry(4.4, 19, 4.4), mat4(bx, 10.8, bz)]);
+          // First projecting stone balcony + emerald parapet
+          trimParts.push([new THREE.CylinderGeometry(3.4, 2.7, 1.3, 8), mat4(bx, 20.6, bz)]);
+          emParts.push([new THREE.CylinderGeometry(3.45, 3.45, 0.9, 8), mat4(bx, 21.7, bz)]);
+          // Tier 2: Octagonal shaft + recessed windows
+          mParts.push([new THREE.CylinderGeometry(2.1, 2.4, 13.5, 8), mat4(bx, 28.4, bz)]);
+          for (let ai = 0; ai < 4; ai++) {
+            const aa = (ai / 4) * Math.PI * 2;
+            wParts.push([new THREE.BoxGeometry(0.8, 2.2, 0.3), mat4(bx + Math.sin(aa) * 2.15, 29.0, bz + Math.cos(aa) * 2.15, 0, aa, 0)]);
+          }
+          // Second projecting balcony
+          trimParts.push([new THREE.CylinderGeometry(2.9, 2.2, 1.0, 8), mat4(bx, 35.4, bz)]);
+          emParts.push([new THREE.CylinderGeometry(2.95, 2.95, 0.75, 8), mat4(bx, 36.25, bz)]);
+          // Tier 3: Open lantern pavilion with 6 slender columns + glowing core
+          for (let ci = 0; ci < 6; ci++) {
+            const ca = (ci / 6) * Math.PI * 2;
+            trimParts.push([
+              new THREE.CylinderGeometry(0.22, 0.24, 5.2, 6),
+              mat4(bx + Math.sin(ca) * 1.45, 39.2, bz + Math.cos(ca) * 1.45),
+            ]);
+          }
+          wParts.push([new THREE.CylinderGeometry(0.65, 0.65, 4.4, 8), mat4(bx, 39.1, bz)]);
+          // Ribbed mabkhara helmet dome + finial & crescent
+          dParts.push([new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), mat4(bx, 41.5, bz)]);
+          dParts.push([new THREE.ConeGeometry(1.25, 4.4, 12), mat4(bx, 44.3, bz)]);
+          cParts.push([new THREE.SphereGeometry(0.38, 8, 6), mat4(bx, 46.6, bz)]);
+          cParts.push([new THREE.TorusGeometry(0.72, 0.16, 6, 12, Math.PI * 1.48), mat4(bx, 47.9, bz, 0, 0, Math.PI * 0.25)]);
+        }
+
+        // Flanking courtyard arcades / side domes
+        for (const sx of [-11, 11]) {
+          dParts.push([new THREE.SphereGeometry(3.4, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), mat4(mx + sx, 16.4, mz + 9.5)]);
+          cParts.push([new THREE.SphereGeometry(0.28, 8, 6), mat4(mx + sx, 19.8, mz + 9.5)]);
+        }
+
+        registerBuildingCollider(mx, mz, 18.0, 18.5, 48);
       }
+
       const mMesh = new THREE.Mesh(track(mergeGeos(mParts)), mosqueStoneMat);
       mMesh.castShadow = mMesh.receiveShadow = true;
-      scene.add(mMesh);
+      const tMesh = new THREE.Mesh(track(mergeGeos(trimParts)), mosqueTrimMat);
+      tMesh.castShadow = tMesh.receiveShadow = true;
+      const emMesh = new THREE.Mesh(track(mergeGeos(emParts)), mosqueEmeraldMat);
+      emMesh.castShadow = emMesh.receiveShadow = true;
       const dMesh = new THREE.Mesh(track(mergeGeos(dParts)), domeMat);
-      dMesh.castShadow = true;
-      scene.add(dMesh);
-      scene.add(new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat));
+      dMesh.castShadow = dMesh.receiveShadow = true;
+      const wMesh = new THREE.Mesh(track(mergeGeos(wParts)), mosqueWinGlowMat);
+      const cMesh = new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat);
+      scene.add(mMesh, tMesh, emMesh, dMesh, wMesh, cMesh);
     }
 
     // --- C. Alexandria Landmarks: Bibliotheca Alexandrina, Qaitbay Citadel & Stanley Sea Bridge ---

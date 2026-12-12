@@ -430,6 +430,10 @@ export default function App() {
         activeEngine.toggleCruiseControl();
         return;
       }
+      if (k === 'l' && !e.repeat) {
+        activeEngine.toggleHeadlights();
+        return;
+      }
       keys[k] = true;
       syncKeys();
     };
@@ -655,6 +659,12 @@ export default function App() {
         onToggleMute={() => {
           const muted = engineRef.current?.toggleMute() ?? false;
           setHud((prev) => ({ ...prev, muted }));
+        }}
+        onToggleHeadlights={() => {
+          const lightsOn = engineRef.current?.toggleHeadlights();
+          if (typeof lightsOn === 'boolean') {
+            setHud((prev) => ({ ...prev, lightsOn }));
+          }
         }}
         onOpenGarage={() => setGarageOpen(true)}
         onOpenGovernorates={() => setGovernoratesOpen(true)}

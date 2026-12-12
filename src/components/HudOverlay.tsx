@@ -7,6 +7,8 @@ import {
   Compass,
   Flag,
   Gauge,
+  Lightbulb,
+  LightbulbOff,
   Move,
   Navigation2,
   RotateCcw,
@@ -52,6 +54,7 @@ interface HudOverlayProps {
   onReplayRace: () => void;
   onCycleCamera: () => void;
   onToggleMute: () => void;
+  onToggleHeadlights: () => void;
   onOpenGarage: () => void;
   onOpenGovernorates: () => void;
   onOpenSettings: () => void;
@@ -93,6 +96,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onReplayRace,
   onCycleCamera,
   onToggleMute,
+  onToggleHeadlights,
   onOpenGarage,
   onOpenGovernorates,
   onOpenSettings,
@@ -518,6 +522,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </button>
           <button
             type="button"
+            onClick={onToggleHeadlights}
+            className={`hud-surface hover:bg-[#0e354f] border px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              hud.lightsOn
+                ? 'border-amber-300/75 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                : 'border-white/15 text-slate-400'
+            }`}
+            aria-label={hud.lightsOn ? 'إطفاء كشافات السيارة' : 'تشغيل كشافات السيارة'}
+            title={hud.lightsOn ? 'إطفاء الكشافات (مفتاح L)' : 'تشغيل الكشافات (مفتاح L)'}
+          >
+            {hud.lightsOn ? (
+              <Lightbulb className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
+            ) : (
+              <LightbulbOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400" />
+            )}
+            <span>{hud.lightsOn ? 'الكشافات' : 'الكشافات (مطفية)'}</span>
+          </button>
+          <button
+            type="button"
             onClick={onToggleMute}
             className="hud-surface hover:bg-[#0e354f] text-white w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center cursor-pointer"
             aria-label={hud.muted ? 'تشغيل الصوت' : 'كتم الصوت'}
@@ -855,7 +877,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Desktop Keyboard Hint */}
       <div className="hidden md:block absolute bottom-52 right-4 text-[11px] text-slate-200/80 drop-shadow">
-        WASD / الأسهم قيادة · Shift نيترو · Space دريفت · K مثبت السرعة · C كاميرا
+        WASD / الأسهم قيادة · Shift نيترو · Space دريفت · L الكشافات · K مثبت السرعة · C كاميرا
       </div>
 
       {/* Bottom Driving Controls (LTR physical layout: steering left, pedals/actions right) */}

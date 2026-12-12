@@ -376,6 +376,7 @@ export class FaresRacingEngine {
   private smokeTimer = 0;
   private exhaustSmokeTimer = 0;
   private wakeTimer = 0;
+  private headlightsOverride: boolean | null = null;
 
   private playerSpec: CarSpec = CARS_CATALOG[0];
   private playerEffectiveSpec: CarSpec = CARS_CATALOG[0];
@@ -925,33 +926,33 @@ export class FaresRacingEngine {
     ];
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
 
-    const totalTraffic = 96;
+    const totalTraffic = 180;
     let heavyTruckCount = 0;
     let mediumTruckCount = 0;
     let taxiCount = 0;
     let bedouinCount = 0;
-    for (let batchStart = 0; batchStart < totalTraffic; batchStart += 16) {
-      onProgress?.(68 + Math.round((batchStart / totalTraffic) * 24), 'جاري تشغيل حركة المرور والشرطة والتاكسي وسيارات البدو...');
+    for (let batchStart = 0; batchStart < totalTraffic; batchStart += 20) {
+      onProgress?.(68 + Math.round((batchStart / totalTraffic) * 24), 'جاري تشغيل حركة المرور الكثيفة والشرطة والتاكسي وسيارات البدو...');
       await yieldFrame();
       if (this.destroyed || isAborted?.()) return;
 
-      const batchEnd = Math.min(totalTraffic, batchStart + 16);
+      const batchEnd = Math.min(totalTraffic, batchStart + 20);
       for (let i = batchStart; i < batchEnd; i++) {
-        const isPolice = i % 11 === 0; // 9 Police Interceptors
-        const isHeavyTruck = !isPolice && i % 8 === 1 && heavyTruckCount < 10; // 10 Heavy 40ft Semi-Trucks
-        const isMediumTruck = !isPolice && !isHeavyTruck && i % 6 === 2 && mediumTruckCount < 12; // 12 Medium Cargo Trucks
-        const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 5 === 3 && taxiCount < 15; // 15 Cairo White/Black Taxis
+        const isPolice = i % 15 === 0; // 12 Police Interceptors
+        const isHeavyTruck = !isPolice && i % 9 === 1 && heavyTruckCount < 14; // 14 Heavy 40ft Semi-Trucks
+        const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && mediumTruckCount < 18; // 18 Medium Cargo Trucks
+        const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && taxiCount < 28; // 28 Cairo White/Black Taxis
         const isBedouin =
           !isPolice &&
           !isHeavyTruck &&
           !isMediumTruck &&
           !isTaxi &&
           (i % 5 === 4 || i % 7 === 5) &&
-          bedouinCount < 18; // 18 Bedouin Desert 4x4s
+          bedouinCount < 28; // 28 Bedouin Desert 4x4s
         const isTruck = isHeavyTruck || isMediumTruck;
 
         const tSpec = isPolice
-          ? policeSpecs[Math.floor(i / 11) % policeSpecs.length]
+          ? policeSpecs[Math.floor(i / 15) % policeSpecs.length]
           : isTaxi
           ? taxiSpecs[taxiCount % taxiSpecs.length]
           : isBedouin
@@ -1492,9 +1493,25 @@ export class FaresRacingEngine {
       this.city.setDayNightState(nb, st.goldenBlend);
     }
 
-    const beamFactor = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
-    const spotInt = 40 + nb * 420 + gb * 180 + this.rainIntensity * 110;
-    this.playerCar?.headSpots.forEach((s) => (s.intensity = spotInt));
+    const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
+    const autoSpot = 40 + nb * 420 + gb * 180 + this.rainIntensity * 110;
+    const beamFactor =
+      this.headlightsOverride === false
+        ? 0
+        : this.headlightsOverride === true
+          ? Math.max(autoBeam, 0.9)
+          : autoBeam;
+    const spotInt =
+      this.headlightsOverride === false
+        ? 0
+        : this.headlightsOverride === true
+          ? Math.max(autoSpot, 380)
+          : autoSpot;
+    const allowSpots = this.settings.lightingQuality !== 'low';
+    this.playerCar?.headSpots.forEach((s) => {
+      s.visible = allowSpots && this.headlightsOverride !== false;
+      s.intensity = spotInt;
+    });
     this.playerCar?.setNightBeamIntensity(beamFactor);
   }
 
@@ -1637,6 +1654,30 @@ export class FaresRacingEngine {
     this.audio.init();
     this.audio.setMuted(!this.audio.muted);
     return this.audio.muted;
+  }
+
+  private getEffectiveLightsOn(): boolean {
+    if (this.headlightsOverride !== null) return this.headlightsOverride;
+    return this.dayCycleNightBlend > 0.2 || this.dayCycleGoldenBlend > 0.55;
+  }
+
+  public toggleHeadlights(): boolean {
+    const next = !this.getEffectiveLightsOn();
+    this.headlightsOverride = next;
+    const allowSpots = this.settings.lightingQuality !== 'low';
+    const nb = this.dayCycleNightBlend;
+    const gb = this.dayCycleGoldenBlend * (1 - nb);
+    const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + this.dayCycleGoldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
+    const autoSpot = 40 + nb * 420 + gb * 180 + this.rainIntensity * 110;
+    const beamFactor = next ? Math.max(autoBeam, 0.9) : 0;
+    const spotInt = next ? Math.max(autoSpot, 380) : 0;
+    this.playerCar?.headSpots.forEach((s) => {
+      s.visible = allowSpots && next;
+      s.intensity = spotInt;
+    });
+    this.playerCar?.setNightBeamIntensity(beamFactor);
+    this.say(next ? '💡 تم تشغيل كشافات السيارة' : '🌙 تم إطفاء كشافات السيارة', 1400);
+    return next;
   }
 
   public initAudio() {
@@ -3422,19 +3463,19 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 22
+        ? 52
         : this.settings.trafficDensity === 'medium'
-          ? 42
-          : 64;
+          ? 96
+          : 150;
     const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(18, Math.floor(baseCivLimit * 0.55)) : baseCivLimit;
-    const activeSimSq = this.adaptiveLevel >= 2 ? 300 * 300 : 420 * 420;
+      this.adaptiveLevel >= 2 ? Math.max(38, Math.floor(baseCivLimit * 0.62)) : baseCivLimit;
+    const activeSimSq = this.adaptiveLevel >= 2 ? 340 * 340 : 480 * 480;
     const visibleSq =
       this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
-        ? 290 * 290
+        ? 340 * 340
         : this.settings.drawDistance === 'medium'
-          ? 360 * 360
-          : 420 * 420;
+          ? 420 * 420
+          : 480 * 480;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -4149,7 +4190,7 @@ export class FaresRacingEngine {
         }
       }
       const absActive = (brk && !gas && sv > 6) || isFrontLockup;
-      const lightsOn = this.dayCycleNightBlend > 0.2 || this.dayCycleGoldenBlend > 0.55;
+      const lightsOn = this.getEffectiveLightsOn();
       const overspeedAlert = speedKmh > speedLimitKmh;
       const totalMins = Math.floor(this.dayPhase * 1440) % 1440;
       const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');

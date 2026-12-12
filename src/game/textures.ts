@@ -1209,29 +1209,108 @@ export function createCheckpointSignTexture(
   anisotropy: number
 ): THREE.CanvasTexture {
   return makeCanvasTex(
-    1024,
-    256,
+    1280,
+    320,
     (g, w, h) => {
-      const bg = g.createLinearGradient(0, 0, w, 0);
-      bg.addColorStop(0, '#071b3d');
-      bg.addColorStop(0.5, '#0b2d66');
-      bg.addColorStop(1, '#071b3d');
+      const bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#04122b');
+      bg.addColorStop(0.5, '#0c2f6b');
+      bg.addColorStop(1, '#04122b');
       g.fillStyle = bg;
       g.fillRect(0, 0, w, h);
-      g.fillStyle = '#dc2626';
-      g.fillRect(0, 0, 44, h);
-      g.fillStyle = '#2563eb';
-      g.fillRect(w - 44, 0, 44, h);
+
+      // Brushed horizontal aluminum sheen lines
+      g.fillStyle = 'rgba(255,255,255,0.03)';
+      for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
+
+      // Red & Blue warning chevron sidebars
+      for (let side = 0; side < 2; side++) {
+        const sx = side === 0 ? 0 : w - 76;
+        g.save();
+        g.beginPath();
+        g.rect(sx, 0, 76, h);
+        g.clip();
+        g.fillStyle = side === 0 ? '#dc2626' : '#1d4ed8';
+        g.fillRect(sx, 0, 76, h);
+        g.fillStyle = '#f8fafc';
+        for (let cy = -64; cy < h + 64; cy += 48) {
+          g.beginPath();
+          g.moveTo(sx - 10, cy);
+          g.lineTo(sx + 86, cy + (side === 0 ? 36 : -36));
+          g.lineTo(sx + 86, cy + (side === 0 ? 56 : -16));
+          g.lineTo(sx - 10, cy + 20);
+          g.closePath();
+          g.fill();
+        }
+        g.restore();
+      }
+
+      // Egyptian Eagle Crest Badge on left & Radar Speed Icon on right
+      const drawBadge = (cx: number, cy: number, isRadar: boolean) => {
+        g.save();
+        g.beginPath();
+        g.arc(cx, cy, 48, 0, Math.PI * 2);
+        g.fillStyle = '#0f172a';
+        g.fill();
+        g.lineWidth = 5;
+        g.strokeStyle = isRadar ? '#38bdf8' : '#facc15';
+        g.stroke();
+        if (isRadar) {
+          g.strokeStyle = '#38bdf8';
+          g.lineWidth = 4;
+          for (const r of [14, 26, 36]) {
+            g.beginPath();
+            g.arc(cx, cy + 8, r, Math.PI * 1.15, Math.PI * 1.85);
+            g.stroke();
+          }
+          g.fillStyle = '#ef4444';
+          g.beginPath();
+          g.arc(cx, cy + 12, 7, 0, Math.PI * 2);
+          g.fill();
+        } else {
+          // Stylized Police Shield Star
+          g.fillStyle = '#facc15';
+          g.beginPath();
+          g.moveTo(cx, cy - 30);
+          g.lineTo(cx + 26, cy - 16);
+          g.lineTo(cx + 22, cy + 14);
+          g.lineTo(cx, cy + 32);
+          g.lineTo(cx - 22, cy + 14);
+          g.lineTo(cx - 26, cy - 16);
+          g.closePath();
+          g.fill();
+          g.fillStyle = '#0c2f6b';
+          g.font = 'bold 24px sans-serif';
+          g.textAlign = 'center';
+          g.fillText('★', cx, cy + 10);
+        }
+        g.restore();
+      };
+      drawBadge(148, h / 2, false);
+      drawBadge(w - 148, h / 2, true);
+
+      // Gold double-frame border + corner rivets
       g.strokeStyle = '#facc15';
-      g.lineWidth = 8;
-      g.strokeRect(10, 10, w - 20, h - 20);
+      g.lineWidth = 7;
+      g.strokeRect(86, 14, w - 172, h - 28);
+      g.strokeStyle = 'rgba(255,255,255,0.28)';
+      g.lineWidth = 2;
+      g.strokeRect(98, 24, w - 196, h - 48);
+
       g.fillStyle = '#ffffff';
-      g.font = 'bold 54px sans-serif';
+      g.shadowColor = 'rgba(0,0,0,0.65)';
+      g.shadowBlur = 10;
+      g.font = 'bold 62px sans-serif';
       g.textAlign = 'center';
-      g.fillText(titleAr, w / 2, 112);
+      g.fillText(titleAr, w / 2, 134);
+
       g.fillStyle = '#fde047';
-      g.font = 'bold 34px monospace';
-      g.fillText(subEn, w / 2, 192);
+      g.font = 'bold 36px monospace';
+      g.fillText(subEn, w / 2, 218);
+      g.shadowBlur = 0;
+
+      // Subtle weathered metal surface grain
+      addMicroNoise(g, w, h, 3500, 0.08, 1);
     },
     { srgb: true, anisotropy, clamp: true }
   );
@@ -2117,13 +2196,14 @@ export function createBuildingMaterial(
 
   const mk = (mode: 0 | 1 | 2) =>
     makeCanvasTex(
-      512,
-      640,
+      1024,
+      1280,
       (g, actualW, actualH) => {
         g.fillStyle = mode === 0 ? baseHex : mode === 1 ? '#000000' : 'rgb(218,225,0)';
         g.fillRect(0, 0, actualW, actualH);
         if (mode === 0) {
-          addMicroNoise(g, actualW, actualH, 3200, 0.032, 1);
+          addMicroNoise(g, actualW, actualH, 24000, 0.048, 1);
+          addMicroNoise(g, actualW, actualH, 6000, 0.028, 2);
         }
         g.save();
         g.scale(actualW / 1024, actualH / 1280);
@@ -2278,11 +2358,12 @@ export function createBuildingMaterial(
     );
 
   const normalMap = makeNormalMapFromHeight(
-    256,
-    320,
+    512,
+    640,
     (g, actualW, actualH) => {
       g.fillStyle = '#dcdcdc';
       g.fillRect(0, 0, actualW, actualH);
+      addMicroNoise(g, actualW, actualH, 16000, 0.085, 1);
       g.save();
       g.scale(actualW / 512, actualH / 640);
       const w = 512;
@@ -2291,21 +2372,266 @@ export function createBuildingMaterial(
       const cellH = h / rows;
       for (let r = 0; r < rows; r++) {
         const fy = Math.round((r * h) / rows);
-        g.fillStyle = '#f8f8f8';
-        g.fillRect(0, fy, w, 8);
+        g.fillStyle = '#fcfcfc';
+        g.fillRect(0, fy, w, 9);
         for (let q = 0; q < cols; q++) {
           const x = isGlassTower ? 4 + q * cellW : 14 + q * cellW;
           const y = isGlassTower ? 8 + r * cellH : 16 + r * cellH;
           const ww = isGlassTower ? cellW - 8 : cellW - 28;
           const hh = isGlassTower ? cellH - 16 : cellH - 28;
-          g.fillStyle = '#323232';
+          g.fillStyle = '#242424';
           g.fillRect(x, y, ww, hh);
-          g.fillStyle = '#bcbcbc';
+          g.fillStyle = '#c8c8c8';
           g.fillRect(x + ww / 2 - 2, y, 4, hh);
           g.fillRect(x, y + hh * 0.42, ww, 3);
+          if (!isGlassTower && balcony[r * cols + q]) {
+            // Protruding balcony ledge relief
+            g.fillStyle = '#ffffff';
+            g.fillRect(x - 6, y + hh + 3, ww + 12, 6);
+          }
         }
       }
       g.restore();
+    },
+    4.6,
+    { anisotropy }
+  );
+
+  const dataMap = mk(2);
+  const mat = new THREE.MeshPhysicalMaterial({
+    map: mk(0),
+    emissiveMap: mk(1),
+    emissive: 0xffffff,
+    emissiveIntensity: 1.48,
+    normalMap,
+    normalScale: new THREE.Vector2(2.65, 2.65),
+    roughnessMap: dataMap,
+    metalnessMap: dataMap,
+    roughness: 1,
+    metalness: 1,
+    clearcoat: isGlassTower ? 1.0 : 0.22,
+    clearcoatRoughness: isGlassTower ? 0.04 : 0.35,
+    reflectivity: isGlassTower ? 1.0 : 0.65,
+    iridescence: isGlassTower ? 0.28 : 0.0,
+    iridescenceIOR: 1.38,
+    envMapIntensity: isGlassTower ? 3.2 : 2.1,
+  });
+
+  // Real-time 3D Interior Parallax Mapping + Architectural Fresnel Sky Reflection
+  mat.customProgramCacheKey = () => `fares-bldg-parallax-${isGlassTower ? 'glass' : 'stone'}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 vBldgWorldPos;\nvarying vec3 vBldgWorldNorm;\nvarying vec2 vBldgUv;\n' +
+      shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+         vec4 bWp = modelMatrix * vec4(transformed, 1.0);
+         vBldgWorldPos = bWp.xyz;
+         vBldgWorldNorm = normalize(mat3(modelMatrix) * objectNormal);
+         vBldgUv = uv;`
+      );
+    shader.fragmentShader =
+      'varying vec3 vBldgWorldPos;\nvarying vec3 vBldgWorldNorm;\nvarying vec2 vBldgUv;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           vec3 bN = normalize(vBldgWorldNorm);
+           vec3 bV = normalize(cameraPosition - vBldgWorldPos);
+           float bFresnel = pow(1.0 - max(0.0, abs(dot(bN, bV))), 3.4);
+           // Only apply interior 3D room depth on vertical / curved facade walls (not flat roofs)
+           if (abs(bN.y) < 0.72) {
+             vec3 bT = normalize(cross(vec3(0.0, 1.0, 0.0), bN) + vec3(0.0001, 0.0, 0.0));
+             vec3 bB = vec3(0.0, 1.0, 0.0);
+             vec2 grid = vec2(4.0, 6.0);
+             vec2 cellF = fract(vBldgUv * grid);
+             vec2 cellId = floor(vBldgUv * grid);
+             float isWin = ${isGlassTower ? 'step(0.04, cellF.x) * step(cellF.x, 0.96) * step(0.06, cellF.y) * step(cellF.y, 0.94)' : 'step(0.11, cellF.x) * step(cellF.x, 0.89) * step(0.13, cellF.y) * step(cellF.y, 0.87)'};
+             if (isWin > 0.5) {
+               // Ray-cast simplified 3D interior room box (floor, ceiling, recessed walls) shifted by viewing angle!
+               float denom = max(0.28, abs(dot(bV, bN)));
+               vec2 par = vec2(dot(bV, bT), dot(bV, bB)) / denom;
+               vec2 interiorUv = cellF - par * 0.24;
+               float inRoom = step(0.02, interiorUv.x) * step(interiorUv.x, 0.98) * step(0.02, interiorUv.y) * step(interiorUv.y, 0.98);
+               float ceilingLit = smoothstep(0.76, 0.94, interiorUv.y) * step(0.2, interiorUv.x) * step(interiorUv.x, 0.8);
+               float floorShade = smoothstep(0.02, 0.26, interiorUv.y);
+               float roomSeed = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);
+               vec3 roomTint = mix(vec3(1.0, 0.82, 0.58), vec3(0.66, 0.86, 1.0), step(0.55, roomSeed));
+               float depthAO = mix(0.66, 1.0, inRoom) * mix(0.78, 1.05, floorShade);
+               diffuseColor.rgb = diffuseColor.rgb * depthAO + roomTint * ceilingLit * ${isGlassTower ? '0.26' : '0.18'};
+               // Crisp sky reflection Fresnel rim across architectural glass panes
+               vec3 skyRefl = mix(vec3(0.52, 0.72, 0.96), vec3(1.0, 0.86, 0.68), clamp(bV.y * 1.4, 0.0, 1.0));
+               diffuseColor.rgb = mix(diffuseColor.rgb, skyRefl, bFresnel * ${isGlassTower ? '0.58' : '0.32'});
+             } else {
+               // Subtle vertical weathering & ambient occlusion darkening near building corners
+               float facadeVar = 0.92 + 0.14 * sin(vBldgWorldPos.y * 0.08 + vBldgWorldPos.x * 0.04);
+               diffuseColor.rgb *= facadeVar;
+             }
+           }`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           // Enhance warm recessed ceiling glow in lit rooms visible only at interior perspective angles
+           if (abs(vBldgWorldNorm.y) < 0.72) {
+             vec3 eN = normalize(vBldgWorldNorm);
+             vec3 eV = normalize(cameraPosition - vBldgWorldPos);
+             vec2 eCell = fract(vBldgUv * vec2(4.0, 6.0));
+             float eParY = (dot(eV, vec3(0.0, 1.0, 0.0)) / max(0.32, abs(dot(eV, eN)))) * 0.18;
+             float eCeil = smoothstep(0.72, 0.92, eCell.y - eParY);
+             totalEmissiveRadiance *= mix(0.86, 1.38, eCeil);
+           }`
+        );
+  };
+  return mat;
+}
+
+export function createShopMaterial(anisotropy: number): THREE.MeshStandardMaterial {
+  const shopSigns: [string, string, string][] = [
+    ['كافيه النيل', '#0c4a6e', '#38bdf8'],
+    ['سوبرماركت مصر', '#14532d', '#4ade80'],
+    ['صيدلية المدينة', '#7f1d1d', '#fca5a5'],
+  ];
+  const mk = (mode: 0 | 1 | 2) =>
+    makeCanvasTex(
+      1024,
+      768,
+      (g, w, h) => {
+        g.fillStyle = mode === 0 ? '#1e242c' : mode === 1 ? '#000000' : 'rgb(255,195,18)';
+        g.fillRect(0, 0, w, h);
+        if (mode === 0) {
+          // Polished granite facade pilasters & cornice molding
+          const fGrad = g.createLinearGradient(0, 0, 0, h);
+          fGrad.addColorStop(0, '#363d48');
+          fGrad.addColorStop(0.24, '#242932');
+          fGrad.addColorStop(1, '#1a1f26');
+          g.fillStyle = fGrad;
+          g.fillRect(0, 0, w, h);
+          // Stone plinth base
+          g.fillStyle = '#474f5b';
+          g.fillRect(0, h - 52, w, 52);
+          g.fillStyle = '#2d333d';
+          g.fillRect(0, 0, w, 28);
+          addMicroNoise(g, w, h, 8000, 0.06, 1);
+        }
+
+        for (let q = 0; q < 3; q++) {
+          const x = 36 + q * 326;
+          const bw = 300;
+          const [label, bgCol, accCol] = shopSigns[q];
+
+          // Lit overhead shop signage fascia
+          if (mode === 0) {
+            g.fillStyle = bgCol;
+            g.fillRect(x, 42, bw, 130);
+            g.strokeStyle = accCol;
+            g.lineWidth = 6;
+            g.strokeRect(x + 6, 48, bw - 12, 118);
+            g.fillStyle = '#f8fafc';
+            g.font = 'bold 42px sans-serif';
+            g.textAlign = 'center';
+            g.fillText(label, x + bw / 2, 122);
+            // Striped cloth awning projection
+            for (let ax = 0; ax < bw; ax += 25) {
+              g.fillStyle = (ax / 25) % 2 === 0 ? bgCol : '#f1f5f9';
+              g.fillRect(x + ax, 174, 25, 42);
+            }
+            g.fillStyle = 'rgba(0,0,0,0.45)';
+            g.fillRect(x, 216, bw, 16);
+          } else if (mode === 1) {
+            g.fillStyle = bgCol;
+            g.fillRect(x, 42, bw, 130);
+            g.strokeStyle = accCol;
+            g.lineWidth = 5;
+            g.strokeRect(x + 6, 48, bw - 12, 118);
+            g.fillStyle = '#ffffff';
+            g.font = 'bold 42px sans-serif';
+            g.textAlign = 'center';
+            g.fillText(label, x + bw / 2, 122);
+          } else {
+            g.fillStyle = 'rgb(255,90,40)';
+            g.fillRect(x, 42, bw, 130);
+          }
+
+          // Recessed warm illuminated showcase window bay
+          const y = 248;
+          const hh = 456;
+          if (mode === 0) {
+            g.fillStyle = '#0f1318';
+            g.fillRect(x - 8, y - 8, bw + 16, hh + 16);
+            const gr = g.createLinearGradient(0, y, 0, y + hh);
+            gr.addColorStop(0, '#fff4dc');
+            gr.addColorStop(0.5, '#f2b86d');
+            gr.addColorStop(1, '#7c4e24');
+            g.fillStyle = gr;
+            g.fillRect(x, y, bw, hh);
+            // Display shelves & merchandise silhouettes inside
+            g.fillStyle = 'rgba(32,20,12,0.52)';
+            for (let sh = 0; sh < 3; sh++) {
+              const sy = y + 110 + sh * 105;
+              g.fillRect(x + 16, sy, bw - 32, 10);
+              for (let it = 0; it < 5; it++) {
+                const ih = 32 + ((q * 11 + sh * 7 + it * 13) % 34);
+                g.fillRect(x + 28 + it * 50, sy - ih, 28, ih);
+              }
+            }
+            // Diagonal glass sky reflection streak
+            g.fillStyle = 'rgba(255,255,255,0.22)';
+            g.beginPath();
+            g.moveTo(x + 18, y);
+            g.lineTo(x + 92, y);
+            g.lineTo(x + 28, y + hh);
+            g.lineTo(x - 20, y + hh);
+            g.closePath();
+            g.fill();
+            // Aluminum window frame mullions & door handle
+            g.fillStyle = '#181e26';
+            g.fillRect(x + bw / 2 - 4, y, 8, hh);
+            g.fillRect(x, y + 62, bw, 6);
+            g.fillStyle = '#cbd5e1';
+            g.fillRect(x + bw / 2 + 16, y + hh * 0.56, 6, 48);
+          } else if (mode === 1) {
+            const gr = g.createLinearGradient(0, y, 0, y + hh);
+            gr.addColorStop(0, '#ffe8b8');
+            gr.addColorStop(1, '#ff9c42');
+            g.fillStyle = gr;
+            g.fillRect(x, y, bw, hh);
+            g.fillStyle = '#000000';
+            g.fillRect(x + bw / 2 - 5, y, 10, hh);
+          } else {
+            // Smooth reflective glass roughness & slight metalness
+            g.fillStyle = 'rgb(255,34,225)';
+            g.fillRect(x, y, bw, hh);
+          }
+        }
+      },
+      { srgb: mode !== 2, anisotropy }
+    );
+
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    384,
+    (g, w, h) => {
+      g.fillStyle = '#909090';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#c8c8c8';
+      g.fillRect(0, h - 26, w, 26);
+      for (let q = 0; q < 3; q++) {
+        const x = (36 + q * 326) * 0.5;
+        const bw = 150;
+        // Raised sign box
+        g.fillStyle = '#d8d8d8';
+        g.fillRect(x, 21, bw, 65);
+        // Protruding awning canopy
+        g.fillStyle = '#f8f8f8';
+        g.fillRect(x, 87, bw, 22);
+        // Deeply recessed glass bay
+        g.fillStyle = '#202020';
+        g.fillRect(x, 124, bw, 228);
+        // Mullion ridge
+        g.fillStyle = '#b0b0b0';
+        g.fillRect(x + bw / 2 - 2, 124, 4, 228);
+      }
     },
     3.8,
     { anisotropy }
@@ -2316,86 +2642,14 @@ export function createBuildingMaterial(
     map: mk(0),
     emissiveMap: mk(1),
     emissive: 0xffffff,
-    emissiveIntensity: 1.2,
+    emissiveIntensity: 1.18,
     normalMap,
-    normalScale: new THREE.Vector2(1.85, 1.85),
+    normalScale: new THREE.Vector2(1.9, 1.9),
     roughnessMap: dataMap,
     metalnessMap: dataMap,
     roughness: 1,
     metalness: 1,
-    envMapIntensity: isGlassTower ? 2.4 : 1.6,
-  });
-}
-
-export function createShopMaterial(anisotropy: number): THREE.MeshStandardMaterial {
-  const mk = (mode: 0 | 1 | 2) =>
-    makeCanvasTex(
-      512,
-      384,
-      (g, w, h) => {
-        g.fillStyle = mode === 0 ? '#242932' : mode === 1 ? '#000000' : 'rgb(255,190,0)';
-        g.fillRect(0, 0, w, h);
-        if (mode === 0) {
-          // Architectural fascia cornice & metallic awning trim
-          g.fillStyle = '#363d48';
-          g.fillRect(0, 14, w, 86);
-          g.fillStyle = '#4d5664';
-          g.fillRect(0, 96, w, 8);
-        }
-        if (mode === 1) {
-          g.fillStyle = '#ffd188';
-          for (let x = 28; x < w - 60; x += 48 + Math.random() * 52) {
-            const bw = 28 + Math.random() * 44;
-            g.fillRect(x, 38, bw, 32);
-            x += bw;
-          }
-        }
-        for (let q = 0; q < 3; q++) {
-          const x = 20 + q * 160;
-          const y = 124;
-          const ww = 144;
-          const hh = 224;
-          if (mode === 0) {
-            g.fillStyle = '#12161c';
-            g.fillRect(x - 6, y - 6, ww + 12, hh + 12);
-            const gr = g.createLinearGradient(0, y, 0, y + hh);
-            gr.addColorStop(0, '#fff2d6');
-            gr.addColorStop(1, '#e8a862');
-            g.fillStyle = gr;
-            g.fillRect(x, y, ww, hh);
-            g.fillStyle = 'rgba(42,30,24,0.38)';
-            for (let k = 0; k < 4; k++) {
-              g.fillRect(x + 16 + Math.random() * 94, y + 64 + Math.random() * 100, 16, 54);
-            }
-            // Glass pane divider
-            g.fillStyle = '#181e26';
-            g.fillRect(x + ww / 2 - 2, y, 4, hh);
-          } else if (mode === 1) {
-            const gr = g.createLinearGradient(0, y, 0, y + hh);
-            gr.addColorStop(0, '#ffe6b0');
-            gr.addColorStop(1, '#ffa858');
-            g.fillStyle = gr;
-            g.fillRect(x, y, ww, hh);
-          } else {
-            g.fillStyle = 'rgb(255,48,220)';
-            g.fillRect(x, y, ww, hh);
-          }
-        }
-      },
-      { srgb: mode !== 2, anisotropy }
-    );
-
-  const dataMap = mk(2);
-  return new THREE.MeshStandardMaterial({
-    map: mk(0),
-    emissiveMap: mk(1),
-    emissive: 0xffffff,
-    emissiveIntensity: 1.05,
-    roughnessMap: dataMap,
-    metalnessMap: dataMap,
-    roughness: 1,
-    metalness: 1,
-    envMapIntensity: 1.15,
+    envMapIntensity: 1.45,
   });
 }
 
@@ -2583,9 +2837,13 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
 
   const mk = (isEmissive: boolean) =>
     makeCanvasTex(
-      512,
-      512,
-      (g, w, h) => {
+      1024,
+      1024,
+      (g, actualW, actualH) => {
+        g.save();
+        g.scale(actualW / 512, actualH / 512);
+        const w = 512;
+        const h = 512;
         if (isEmissive) {
           g.fillStyle = '#000000';
           g.fillRect(0, 0, w, h);
@@ -2599,21 +2857,20 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
             const xOff = (rowIdx % 2) * (brickW * 0.5);
             for (let x = -brickW; x < w + brickW; x += brickW) {
               const hash = ((rowIdx * 31 + Math.floor(x) * 17) & 15) - 7;
-              const r = Math.min(200, Math.max(118, 156 + hash * 4));
-              const gr = Math.min(110, Math.max(54, 78 + hash * 2));
-              const b = Math.min(82, Math.max(38, 56 + hash * 2));
+              const r = Math.min(208, Math.max(114, 158 + hash * 4));
+              const gr = Math.min(112, Math.max(52, 78 + hash * 2));
+              const b = Math.min(82, Math.max(36, 56 + hash * 2));
               g.fillStyle = `rgb(${r},${gr},${b})`;
               g.fillRect(x + xOff + 1.5, y + 1.5, brickW - 3, brickH - 3);
             }
           }
-          addMicroNoise(g, w, h, 8000, 0.08, 1);
           // Exposed reinforced concrete horizontal slab bands & vertical corner columns
           g.fillStyle = '#9b9890';
           for (let r = 0; r < rows; r++) {
             const fy = Math.round((r * h) / rows);
             g.fillRect(0, fy, w, 18);
-            g.fillStyle = 'rgba(0,0,0,0.22)';
-            g.fillRect(0, fy + 18, w, 4);
+            g.fillStyle = 'rgba(0,0,0,0.28)';
+            g.fillRect(0, fy + 18, w, 5);
             g.fillStyle = '#9b9890';
           }
           g.fillRect(0, 0, 20, h);
@@ -2631,16 +2888,21 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
             const ww = cellW * 0.52;
             const wh = cellH * 0.48;
             if (!isEmissive) {
-              g.fillStyle = '#7b7870';
+              g.fillStyle = '#73706a';
               g.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
               g.fillStyle = '#4a3525';
               g.fillRect(wx, wy, ww, wh);
               g.fillStyle = lit[idx] ? '#d6a468' : '#1b2630';
               g.fillRect(wx + 6, wy + 6, ww - 12, wh - 12);
-              // Traditional weathered wooden window shutters
-              g.fillStyle = '#4f6d5c';
-              g.fillRect(wx - 10, wy, 12, wh);
-              g.fillRect(wx + ww - 2, wy, 12, wh);
+              // Traditional weathered wooden window shutters with louvers
+              g.fillStyle = '#476856';
+              g.fillRect(wx - 11, wy, 12, wh);
+              g.fillRect(wx + ww - 1, wy, 12, wh);
+              g.fillStyle = 'rgba(18,26,20,0.45)';
+              for (let sy = wy + 6; sy < wy + wh - 4; sy += 8) {
+                g.fillRect(wx - 10, sy, 10, 2);
+                g.fillRect(wx + ww, sy, 10, 2);
+              }
               g.fillStyle = '#2d231b';
               g.fillRect(wx + ww * 0.5 - 2, wy, 4, wh);
             } else if (lit[idx]) {
@@ -2649,32 +2911,34 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
             }
           }
         }
+        g.restore();
+        if (!isEmissive) addMicroNoise(g, actualW, actualH, 28000, 0.085, 1);
       },
       { srgb: true, anisotropy }
     );
 
   const normalMap = makeNormalMapFromHeight(
-    256,
-    256,
+    512,
+    512,
     (g, w, h) => {
-      g.fillStyle = '#909090';
+      g.fillStyle = '#929292';
       g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 8) {
-        g.fillStyle = '#404040';
-        g.fillRect(0, y, w, 1.5);
-        for (let x = ((y / 8) % 2) * 9; x < w; x += 18) {
-          g.fillRect(x, y, 1.5, 8);
+      for (let y = 0; y < h; y += 16) {
+        g.fillStyle = '#363636';
+        g.fillRect(0, y, w, 2.5);
+        for (let x = ((y / 16) % 2) * 18; x < w; x += 36) {
+          g.fillRect(x, y, 2.5, 16);
         }
       }
-      addMicroNoise(g, w, h, 4000, 0.14, 1);
-      g.fillStyle = '#d4d4d4';
+      addMicroNoise(g, w, h, 22000, 0.16, 1);
+      g.fillStyle = '#e0e0e0';
       for (let r = 0; r < rows; r++) {
-        g.fillRect(0, Math.round((r * h) / rows), w, 9);
+        g.fillRect(0, Math.round((r * h) / rows), w, 18);
       }
-      g.fillRect(0, 0, 10, h);
-      g.fillRect(w - 10, 0, 10, h);
+      g.fillRect(0, 0, 20, h);
+      g.fillRect(w - 20, 0, 20, h);
     },
-    2.6,
+    3.5,
     { anisotropy }
   );
 
@@ -2682,10 +2946,10 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
     map: mk(false),
     emissiveMap: mk(true),
     emissive: 0xffd28a,
-    emissiveIntensity: 0.45,
+    emissiveIntensity: 0.55,
     normalMap,
-    normalScale: new THREE.Vector2(1.4, 1.4),
-    roughness: 0.88,
+    normalScale: new THREE.Vector2(1.95, 1.95),
+    roughness: 0.86,
     metalness: 0.04,
   });
 }
@@ -2695,9 +2959,13 @@ export function createRuralBrickMaterial(anisotropy: number): THREE.MeshStandard
  */
 export function createOldVillageMaterial(anisotropy: number): THREE.MeshStandardMaterial {
   const map = makeCanvasTex(
-    512,
-    512,
-    (g, w, h) => {
+    1024,
+    1024,
+    (g, actualW, actualH) => {
+      g.save();
+      g.scale(actualW / 512, actualH / 512);
+      const w = 512;
+      const h = 512;
       g.fillStyle = '#b99c74';
       g.fillRect(0, 0, w, h);
 
@@ -2709,7 +2977,6 @@ export function createOldVillageMaterial(anisotropy: number): THREE.MeshStandard
         const ph = 35 + ((i * 29) % 55);
         g.fillStyle = i % 2 === 0 ? 'rgba(135,104,70,0.48)' : 'rgba(218,198,162,0.34)';
         g.fillRect(px, py, pw, ph);
-        // Exposed mud bricks inside worn plaster patch
         if (i % 3 === 0) {
           g.fillStyle = 'rgba(104,74,46,0.52)';
           for (let by = py + 4; by < py + ph - 8; by += 12) {
@@ -2736,10 +3003,8 @@ export function createOldVillageMaterial(anisotropy: number): THREE.MeshStandard
           const wy = 68 + r * 188;
           const ww = 72;
           const wh = 94;
-          // Timber lintel beam above window
           g.fillStyle = '#4a3522';
           g.fillRect(wx - 12, wy - 14, ww + 24, 14);
-          // Deep recessed dark interior + wooden mashrabiya lattice
           g.fillStyle = '#181410';
           g.fillRect(wx, wy, ww, wh);
           g.fillStyle = '#5c4128';
@@ -2749,47 +3014,46 @@ export function createOldVillageMaterial(anisotropy: number): THREE.MeshStandard
           for (let ly = wy + 10; ly < wy + wh; ly += 14) {
             g.fillRect(wx, ly, ww, 3);
           }
-          // Aged wooden shutters folded open
           g.fillStyle = '#4f6356';
           g.fillRect(wx - 18, wy + 2, 16, wh - 4);
           g.fillRect(wx + ww + 2, wy + 2, 16, wh - 4);
         }
       }
 
-      // Ground moisture stain at wall bottom + hairline plaster cracks
       const damp = g.createLinearGradient(0, h - 90, 0, h);
       damp.addColorStop(0, 'rgba(40,30,20,0)');
       damp.addColorStop(1, 'rgba(40,30,20,0.42)');
       g.fillStyle = damp;
       g.fillRect(0, h - 90, w, 90);
-      addMicroNoise(g, w, h, 14000, 0.095, 1);
+      g.restore();
+      addMicroNoise(g, actualW, actualH, 42000, 0.1, 1);
     },
     { srgb: true, anisotropy }
   );
 
   const normalMap = makeNormalMapFromHeight(
-    256,
-    256,
+    512,
+    512,
     (g, w, h) => {
       g.fillStyle = '#989898';
       g.fillRect(0, 0, w, h);
-      addMicroNoise(g, w, h, 9000, 0.22, 1);
-      g.fillStyle = '#383838';
+      addMicroNoise(g, w, h, 32000, 0.24, 1);
+      g.fillStyle = '#2d2d2d';
       for (let r = 0; r < 2; r++) {
         for (let c = 0; c < 3; c++) {
-          g.fillRect(22 + c * 79, 34 + r * 94, 36, 47);
+          g.fillRect(44 + c * 158, 68 + r * 188, 72, 94);
         }
       }
     },
-    2.4,
+    3.2,
     { anisotropy }
   );
 
   return new THREE.MeshStandardMaterial({
     map,
     normalMap,
-    normalScale: new THREE.Vector2(1.55, 1.55),
-    roughness: 0.92,
+    normalScale: new THREE.Vector2(1.95, 1.95),
+    roughness: 0.9,
     metalness: 0.02,
   });
 }
@@ -3258,6 +3522,298 @@ export function createCurbPaintTexture(anisotropy: number): THREE.CanvasTexture 
   );
 }
 
+/**
+ * Mamluk Ablaq Carved Limestone Mosque Wall PBR Material (striped cream & warm ochre courses,
+ * recessed pointed arch mashrabiya windows with warm interior glow, & Islamic geometric frieze)
+ */
+export function createMosqueStoneTextures(anisotropy: number) {
+  const mk = (isEmissive: boolean) =>
+    makeCanvasTex(
+      1024,
+      1024,
+      (g, w, h) => {
+        if (isEmissive) {
+          g.fillStyle = '#000000';
+          g.fillRect(0, 0, w, h);
+        } else {
+          // Alternating Mamluk ablaq limestone courses (cream / golden sandstone)
+          const courseH = 44;
+          for (let y = 0; y < h; y += courseH) {
+            const band = Math.floor(y / courseH) % 2 === 0;
+            g.fillStyle = band ? '#efe2c7' : '#d8ba8a';
+            g.fillRect(0, y, w, courseH);
+            // Vertical ashlar block joints
+            g.fillStyle = 'rgba(72,56,36,0.34)';
+            g.fillRect(0, y, w, 2.5);
+            const xOff = (Math.floor(y / courseH) % 2) * 52;
+            for (let x = -52; x < w + 52; x += 104) {
+              g.fillRect(x + xOff, y, 2.5, courseH);
+            }
+          }
+          addMicroNoise(g, w, h, 48000, 0.065, 1);
 
+          // Upper Islamic calligraphic / geometric emerald-and-gold frieze band
+          g.fillStyle = '#144b3c';
+          g.fillRect(0, 72, w, 66);
+          g.fillStyle = '#d4a63a';
+          g.fillRect(0, 68, w, 6);
+          g.fillRect(0, 136, w, 6);
+          for (let x = 28; x < w; x += 64) {
+            g.save();
+            g.translate(x, 105);
+            g.rotate(Math.PI / 4);
+            g.strokeStyle = '#f2cc62';
+            g.lineWidth = 4;
+            g.strokeRect(-14, -14, 28, 28);
+            g.restore();
+          }
 
+          // Subtle ground weathering
+          const grime = g.createLinearGradient(0, h - 140, 0, h);
+          grime.addColorStop(0, 'rgba(66,52,36,0)');
+          grime.addColorStop(1, 'rgba(66,52,36,0.34)');
+          g.fillStyle = grime;
+          g.fillRect(0, h - 140, w, 140);
+        }
 
+        // Tall pointed-arch stained-glass / mashrabiya mosque windows
+        for (const cx of [170, 512, 854]) {
+          for (const cy of [340, 740]) {
+            const ww = 128;
+            const wh = 220;
+            const x = cx - ww / 2;
+            const y = cy - wh / 2;
+            if (!isEmissive) {
+              // Carved outer arch recess frame
+              g.fillStyle = '#9c8360';
+              g.beginPath();
+              g.moveTo(x - 16, y + wh);
+              g.lineTo(x - 16, y + 70);
+              g.quadraticCurveTo(x - 16, y - 22, cx, y - 34);
+              g.quadraticCurveTo(x + ww + 16, y - 22, x + ww + 16, y + 70);
+              g.lineTo(x + ww + 16, y + wh);
+              g.closePath();
+              g.fill();
+
+              // Inner warm stained glass / dark wood recess
+              const wg = g.createLinearGradient(x, y, x, y + wh);
+              wg.addColorStop(0, '#163848');
+              wg.addColorStop(0.5, '#2b4a56');
+              wg.addColorStop(1, '#584426');
+              g.fillStyle = wg;
+              g.beginPath();
+              g.moveTo(x, y + wh);
+              g.lineTo(x, y + 70);
+              g.quadraticCurveTo(x, y, cx, y - 14);
+              g.quadraticCurveTo(x + ww, y, x + ww, y + 70);
+              g.lineTo(x + ww, y + wh);
+              g.closePath();
+              g.fill();
+
+              // Ornate wooden lattice grid
+              g.strokeStyle = '#3d2c1c';
+              g.lineWidth = 4;
+              for (let gx = x + 22; gx < x + ww; gx += 22) {
+                g.beginPath();
+                g.moveTo(gx, y + 40);
+                g.lineTo(gx, y + wh);
+                g.stroke();
+              }
+              for (let gy = y + 60; gy < y + wh; gy += 32) {
+                g.beginPath();
+                g.moveTo(x, gy);
+                g.lineTo(x + ww, gy);
+                g.stroke();
+              }
+            } else {
+              const eg = g.createLinearGradient(x, y, x, y + wh);
+              eg.addColorStop(0, '#ffe399');
+              eg.addColorStop(0.6, '#d99842');
+              eg.addColorStop(1, '#6b3e18');
+              g.fillStyle = eg;
+              g.beginPath();
+              g.moveTo(x + 6, y + wh - 4);
+              g.lineTo(x + 6, y + 72);
+              g.quadraticCurveTo(x + 6, y + 6, cx, y - 6);
+              g.quadraticCurveTo(x + ww - 6, y + 6, x + ww - 6, y + 72);
+              g.lineTo(x + ww - 6, y + wh - 4);
+              g.closePath();
+              g.fill();
+            }
+          }
+        }
+      },
+      { srgb: true, anisotropy }
+    );
+
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = '#b4b4b4';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 22) {
+        g.fillStyle = '#3c3c3c';
+        g.fillRect(0, y, w, 2);
+        const xOff = (Math.floor(y / 22) % 2) * 26;
+        for (let x = -26; x < w + 26; x += 52) {
+          g.fillRect(x + xOff, y, 2, 22);
+        }
+      }
+      addMicroNoise(g, w, h, 24000, 0.14, 1);
+      // Recessed window arches
+      for (const cx of [85, 256, 427]) {
+        for (const cy of [170, 370]) {
+          g.fillStyle = '#202020';
+          g.fillRect(cx - 32, cy - 42, 64, 96);
+        }
+      }
+    },
+    3.4,
+    { anisotropy }
+  );
+
+  return { map: mk(false), emissiveMap: mk(true), normalMap };
+}
+
+/**
+ * Carved Mamluk Ribbed Limestone/Marble Dome PBR Texture Set
+ */
+export function createMosqueDomeTextures(anisotropy: number) {
+  const map = makeCanvasTex(
+    1024,
+    1024,
+    (g, w, h) => {
+      // Warm carved marble-limestone ivory base
+      const base = g.createLinearGradient(0, 0, 0, h);
+      base.addColorStop(0.0, '#fbf6eb');
+      base.addColorStop(0.65, '#eadbc0');
+      base.addColorStop(1.0, '#d2be9a');
+      g.fillStyle = base;
+      g.fillRect(0, 0, w, h);
+      addMicroNoise(g, w, h, 38000, 0.055, 1);
+
+      // Ornate carved vertical ribs & chevron arabesque bands
+      const ribs = 24;
+      const rw = w / ribs;
+      for (let i = 0; i < ribs; i++) {
+        const rx = i * rw;
+        const rg = g.createLinearGradient(rx, 0, rx + rw, 0);
+        rg.addColorStop(0.0, 'rgba(92,74,50,0.34)');
+        rg.addColorStop(0.3, 'rgba(255,252,244,0.32)');
+        rg.addColorStop(0.7, 'rgba(255,252,244,0.12)');
+        rg.addColorStop(1.0, 'rgba(92,74,50,0.34)');
+        g.fillStyle = rg;
+        g.fillRect(rx, 0, rw, h);
+      }
+
+      // Carved emerald & gold ornamental drum collar near bottom
+      g.fillStyle = '#155442';
+      g.fillRect(0, h * 0.84, w, h * 0.10);
+      g.fillStyle = '#d4a63a';
+      g.fillRect(0, h * 0.83, w, 10);
+      g.fillRect(0, h * 0.94, w, 10);
+      for (let x = 24; x < w; x += 64) {
+        g.strokeStyle = '#f2cc62';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(x, h * 0.89);
+        g.lineTo(x + 32, h * 0.855);
+        g.lineTo(x + 64, h * 0.89);
+        g.lineTo(x + 32, h * 0.925);
+        g.closePath();
+        g.stroke();
+      }
+    },
+    { srgb: true, anisotropy }
+  );
+
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, w, h);
+      const ribs = 24;
+      const rw = w / ribs;
+      for (let i = 0; i < ribs; i++) {
+        const rx = i * rw;
+        const rg = g.createLinearGradient(rx, 0, rx + rw, 0);
+        rg.addColorStop(0.0, '#2a2a2a');
+        rg.addColorStop(0.5, '#f0f0f0');
+        rg.addColorStop(1.0, '#2a2a2a');
+        g.fillStyle = rg;
+        g.fillRect(rx, 0, rw, h);
+      }
+      addMicroNoise(g, w, h, 14000, 0.08, 1);
+    },
+    3.6,
+    { anisotropy }
+  );
+
+  return { map, normalMap };
+}
+
+/**
+ * Weathered red/white concrete Jersey barrier PBR textures with chipped paint & aggregate relief.
+ */
+export function createJerseyBarrierTextures(anisotropy: number) {
+  const map = makeCanvasTex(
+    512,
+    256,
+    (g, w, h) => {
+      g.fillStyle = '#cbd0d6';
+      g.fillRect(0, 0, w, h);
+      // Alternating high-visibility painted red & white stripes
+      for (let x = 0; x < w; x += 64) {
+        g.fillStyle = (x / 64) % 2 === 0 ? '#dc2626' : '#f1f5f9';
+        g.fillRect(x, 0, 64, h);
+      }
+      // Subtle lower road dirt & tire scuff grime gradient
+      const dirt = g.createLinearGradient(0, h * 0.45, 0, h);
+      dirt.addColorStop(0, 'rgba(62,54,44,0)');
+      dirt.addColorStop(1, 'rgba(42,36,30,0.68)');
+      g.fillStyle = dirt;
+      g.fillRect(0, 0, w, h);
+      // Chipped concrete patches exposing raw aggregate underneath
+      let s = 4242;
+      for (let i = 0; i < 140; i++) {
+        s = (s * 1664525 + 1013904223) | 0;
+        const cx = ((s >>> 16) & 0x7fff) % w;
+        s = (s * 1664525 + 1013904223) | 0;
+        const cy = ((s >>> 16) & 0x7fff) % h;
+        s = (s * 1664525 + 1013904223) | 0;
+        const r = 3 + (s & 7);
+        g.fillStyle = 'rgba(130,126,118,0.55)';
+        g.fillRect(cx, cy, r * 1.4, r * 0.8);
+      }
+      addMicroNoise(g, w, h, 4500, 0.12, 1);
+    },
+    { srgb: true, anisotropy, repeatX: 2, repeatY: 1 }
+  );
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    256,
+    (g, w, h) => {
+      g.fillStyle = '#888888';
+      g.fillRect(0, 0, w, h);
+      let s = 9191;
+      for (let i = 0; i < 900; i++) {
+        s = (s * 1664525 + 1013904223) | 0;
+        const x = ((s >>> 16) & 0x7fff) % w;
+        s = (s * 1664525 + 1013904223) | 0;
+        const y = ((s >>> 16) & 0x7fff) % h;
+        s = (s * 1664525 + 1013904223) | 0;
+        const v = 90 + (s & 95);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(x, y, 3, 2);
+      }
+      // Subtle molded concrete seam lines
+      g.fillStyle = '#383838';
+      g.fillRect(w * 0.5 - 2, 0, 4, h);
+    },
+    2.8,
+    { anisotropy, repeatX: 2, repeatY: 1 }
+  );
+  return { map, normalMap };
+}
