@@ -139,7 +139,7 @@ const CinematicPostShader = {
 
       vec2 dir = sampleUv - 0.5;
       float dist = length(dir);
-      float blurAmt = (uSpeedFactor * 0.022 + uNitro * 0.012) * smoothstep(0.18, 0.75, dist);
+      float blurAmt = 0.0;
       float caAmt = uChromatic * (uSpeedFactor * 0.0022 + uNitro * 0.0038) * smoothstep(0.28, 0.92, dist);
       vec3 col;
       if (blurAmt < 0.0005) {
@@ -1158,10 +1158,10 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.3 : q === 'ultra' ? 1.45 : 1.55;
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.5 : q === 'ultra' ? 1.65 : 1.8;
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.12);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 0.95);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.3);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.1);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
@@ -1275,7 +1275,7 @@ export class FaresRacingEngine {
     const rw = Math.max(1, Math.floor(w * pr));
     const rh = Math.max(1, Math.floor(h * pr));
     const maxSamples = this.renderer.capabilities.maxSamples || 0;
-    const targetSamples = q === 'extreme' ? 2 : 0;
+    const targetSamples = q === 'high' || q === 'ultra' || q === 'extreme' ? 4 : 0;
     const rt = new THREE.WebGLRenderTarget(rw, rh, {
       type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
       samples: Math.min(targetSamples, maxSamples),
@@ -1303,9 +1303,9 @@ export class FaresRacingEngine {
     motionBlur.uniforms.uAoStrength.value = this.settings.ambientOcclusion ? 1.0 : 0.0;
     motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.12 : q === 'ultra' ? 1.04 : 1.0;
     motionBlur.uniforms.uResolution.value.set(rw, rh);
-    motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.48 : q === 'ultra' ? 0.42 : q === 'high' ? 0.32 : 0.16;
+    motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.22 : q === 'ultra' ? 0.2 : q === 'high' ? 0.18 : 0.12;
     motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.85 : q === 'ultra' ? 0.55 : 0.0;
-    motionBlur.uniforms.uChromatic.value = q === 'extreme' ? 0.8 : q === 'ultra' ? 0.45 : 0.0;
+    motionBlur.uniforms.uChromatic.value = 0.0;
     motionBlur.uniforms.uBlurTaps.value = 6.0;
     composer.addPass(motionBlur);
     this.motionBlurPass = motionBlur;
