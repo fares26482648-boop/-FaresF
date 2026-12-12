@@ -150,3 +150,32 @@
     font-size: 13px;
   }
 }
+
+
+/* Stable viewport sizing across Android phones, tablets and browser chrome. */
+html, body, #root {
+  width: 100%;
+  min-width: 320px;
+  height: 100%;
+  min-height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+#root > div {
+  min-height: 100dvh;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+}
+
+@media (orientation: landscape) {
+  html, body, #root {
+    width: 100vw;
+    height: 100dvh;
+  }
+}
