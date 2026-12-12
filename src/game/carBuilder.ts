@@ -3501,6 +3501,7 @@ export function buildDetailedCar(
 
     tailPointLight = new THREE.PointLight(0xff1e1e, 0, 14, 1.8);
     tailPointLight.position.set(0, 0.68, p.zRear + 0.6);
+    tailPointLight.visible = false;
     bodyTiltGroup.add(tailPointLight);
 
     tailGroundGlow = new THREE.Mesh(
@@ -3522,6 +3523,7 @@ export function buildDetailedCar(
 
     exhaustPointLight = new THREE.PointLight(0xff7a22, 0, 11, 1.8);
     exhaustPointLight.position.set(0, 0.36, p.zRear + 0.65);
+    exhaustPointLight.visible = false;
     bodyTiltGroup.add(exhaustPointLight);
   }
 

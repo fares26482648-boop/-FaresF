@@ -37,6 +37,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const [wheelRot, setWheelRot] = useState(0);
   const draggingRef = useRef(false);
 
+  // A rival offers a race 20s into free roam, then again every 90s if refused
+  const [challenger, setChallenger] = useState<string | null>(null);
+  const racing = hud.raceStatus !== 'free';
+  useEffect(() => {
+    setChallenger(null);
+    if (racing) return;
+    const names = ['كابتن حسن', 'ميدو السريع', 'سارة تيربو', 'عمر الصحراوي'];
+    const offer = () => setChallenger(names[Math.floor(Math.random() * names.length)]);
+    const first = window.setTimeout(offer, 20000);
+    const repeat = window.setInterval(offer, 90000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(repeat);
+    };
+  }, [racing]);
+
+  // Small frame-rate readout so lag can be reported with a number
+  const [fps, setFps] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    let frames = 0;
+    let since = performance.now();
+    const count = (now: number) => {
+      frames++;
+      if (now - since >= 1000) {
+        setFps(Math.round((frames * 1000) / (now - since)));
+        frames = 0;
+        since = now;
+      }
+      raf = requestAnimationFrame(count);
+    };
+    raf = requestAnimationFrame(count);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   useEffect(() => {
     if (steeringUi !== 'wheel') return;
     let raf = 0;
@@ -396,6 +431,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           {hud.countdownText}
         </div>
       )}
+
+      {hud.raceStatus === 'free' && challenger && (
+        <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl border border-[#ffd24a] bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
+          <div className="text-sm font-bold mb-2">🏁 {challenger} بيتحداك في سباق!</div>
+          <div className="flex gap-2 justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setChallenger(null);
+                onStartRace();
+              }}
+              className="px-4 py-2 rounded-lg bg-emerald-600 text-sm font-bold cursor-pointer"
+            >
+              قبول التحدي
+            </button>
+            <button type="button" onClick={() => setChallenger(null)} className="px-4 py-2 rounded-lg bg-slate-700 text-sm font-bold cursor-pointer">
+              رفض
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="absolute top-1 left-1/2 -translate-x-1/2 px-2 rounded bg-black/50 text-[11px] font-bold text-emerald-300">
+        FPS {fps}
+      </div>
 
       {/* Start Street Race CTA */}
       {hud.raceStatus === 'free' && (

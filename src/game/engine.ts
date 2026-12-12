@@ -596,6 +596,7 @@ export class FaresRacingEngine {
     this.scene.add(this.rimLight, this.rimLight.target);
 
     this.impactLight = new THREE.PointLight(0xff8c28, 0, 18, 1.8);
+    this.impactLight.visible = false; // every extra light is paid for on every pixel
     this.scene.add(this.impactLight);
 
     this.minimapBase = document.createElement('canvas');
@@ -1179,7 +1180,7 @@ export class FaresRacingEngine {
     if (this.bloomPass) {
       const bloomAllowed =
         this.settings.lightingQuality !== 'low' &&
-        q !== 'low' &&
+        (q === 'ultra' || q === 'extreme') &&
         this.adaptiveLevel < 2;
       this.bloomPass.enabled = bloomAllowed;
       const baseBloom =
@@ -1274,7 +1275,7 @@ export class FaresRacingEngine {
     const rw = Math.max(1, Math.floor(w * pr));
     const rh = Math.max(1, Math.floor(h * pr));
     const maxSamples = this.renderer.capabilities.maxSamples || 0;
-    const targetSamples = q === 'high' || q === 'ultra' || q === 'extreme' ? 2 : 0;
+    const targetSamples = q === 'extreme' ? 2 : 0;
     const rt = new THREE.WebGLRenderTarget(rw, rh, {
       type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
       samples: Math.min(targetSamples, maxSamples),

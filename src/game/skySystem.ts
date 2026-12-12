@@ -368,7 +368,7 @@ const SKY_DOME_FRAG = `
 
       float cirrusDensity = smoothstep(0.46, 0.79, wisps * 0.68 + streaks * 0.38);
       float elevFade = smoothstep(0.015, 0.20, y) * (1.0 - smoothstep(0.88, 1.0, y) * 0.22);
-      cirrusDensity *= elevFade * mix(0.72, 0.42, uMoonMode);
+      cirrusDensity *= elevFade * mix(0.34, 0.24, uMoonMode);
 
       float lightMix = clamp(0.30 + 0.70 * pow(sunDot, 1.35) + (streaks - 0.5) * 0.38, 0.0, 1.0);
       vec3 cirrusCol = mix(uCirrusShade, uCirrusLit, lightMix);
@@ -385,7 +385,7 @@ const SKY_DOME_FRAG = `
       float bankMask = smoothstep(hPeak, hPeak - 0.045, y) * smoothstep(0.005, 0.028, y);
       float bankShade = smoothstep(0.015, hPeak, y);
       vec3 bankCol = mix(uCirrusShade * 0.82, uCirrusLit, bankShade * (0.45 + 0.55 * pow(sunDot, 1.5)));
-      sky = mix(sky, bankCol, bankMask * mix(0.48, 0.38, uMoonMode));
+      sky = mix(sky, bankCol, bankMask * mix(0.24, 0.2, uMoonMode));
     }
 
     gl_FragColor = vec4(sky, 1.0);
@@ -487,6 +487,7 @@ const CLOUD_PUFF_FRAG = `
     if (uCloudQuality > 0.5) {
       p = p * 2.12 + vec2(9.2, 5.4);
       v += 0.12 * noise2(p);
+      v += 0.06 * noise2(p * 2.3 + vec2(1.7, 8.3));
     }
     return v;
   }
@@ -598,7 +599,7 @@ export class SkyCloudSystem {
     this.scene.add(this.skyMesh);
 
     const rand = seededRandom(20260417);
-    const clusterCount = 26;
+    const clusterCount = 14;
     const puffsPerCluster = 6;
     const totalPuffs = clusterCount * puffsPerCluster;
 
@@ -609,8 +610,8 @@ export class SkyCloudSystem {
 
     let idx = 0;
     for (let c = 0; c < clusterCount; c++) {
-      const gx = (c % 6) / 6;
-      const gz = Math.floor(c / 6) / 5;
+      const gx = (c % 4) / 4;
+      const gz = Math.floor(c / 4) / 4;
       const cx = (gx - 0.5 + (rand() - 0.5) * 0.16) * 5000;
       const cz = (gz - 0.5 + (rand() - 0.5) * 0.16) * 5000;
       const baseY = 195 + rand() * 200;

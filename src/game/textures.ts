@@ -1731,6 +1731,30 @@ export function createPyramidStoneTextures(anisotropy: number) {
         g.fillRect(0, y, w, 3);
       }
 
+      // Broad sun-bleached and weather-darkened patches across many courses
+      for (let i = 0; i < 70; i++) {
+        const cx = Math.random() * w;
+        const cy = Math.random() * h;
+        const r = 40 + Math.random() * 130;
+        const tone = i % 3 === 0 ? '255,236,200' : '92,62,34';
+        const patch = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+        patch.addColorStop(0, `rgba(${tone},0.3)`);
+        patch.addColorStop(1, `rgba(${tone},0)`);
+        g.fillStyle = patch;
+        g.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
+      // Broken block corners and missing stones along the courses
+      g.fillStyle = 'rgba(58,38,18,0.55)';
+      for (let i = 0; i < 260; i++) {
+        const x = Math.random() * w;
+        const y = Math.floor(Math.random() * rows) * (h / rows) + 2;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + 6 + Math.random() * 22, y + 2);
+        g.lineTo(x + 4 + Math.random() * 10, y + 8 + Math.random() * 18);
+        g.fill();
+      }
+
       addMicroNoise(g, w, h, 24000, 0.09, 1);
       for (let i = 0; i < 420; i++) {
         const sx = Math.random() * w;
