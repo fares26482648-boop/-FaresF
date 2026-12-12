@@ -1,14 +1,55 @@
-import React, { useEffect, useState } from 'react';
-import { X, Check, Gauge, Zap, Disc, Wrench, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Check, Gauge, Zap, Disc, Wrench, Sparkles, Lock, ShoppingBag, Wallet } from 'lucide-react';
 import { applyCarUpgrades, CARS_CATALOG } from '../game/carsCatalog';
-import { AeroKit, CarSpec, CarUpgrades, HeadlightTint } from '../game/types';
+import {
+  AERO_KIT_PRICES,
+  ENGINE_STAGE_PRICES,
+  formatEgp,
+  getCarPriceEgp,
+  HANDLING_STAGE_PRICES,
+  HEADLIGHT_TINT_PRICES,
+  NITRO_STAGE_PRICES,
+} from '../game/racesAndMissions';
+import {
+  AeroKit,
+  CarSpec,
+  CarUpgrades,
+  DEFAULT_CAR_UPGRADES,
+  HeadlightTint,
+} from '../game/types';
+
+export interface CarOwnedUpgrades {
+  maxEngineStage: 0 | 1 | 2 | 3;
+  maxHandlingStage: 0 | 1 | 2 | 3;
+  maxNitroStage: 0 | 1 | 2 | 3;
+  aeroKits: AeroKit[];
+  headlightTints: HeadlightTint[];
+}
+
+export const DEFAULT_OWNED_UPGRADES: CarOwnedUpgrades = {
+  maxEngineStage: 0,
+  maxHandlingStage: 0,
+  maxNitroStage: 0,
+  aeroKits: ['stock'],
+  headlightTints: ['xenon'],
+};
 
 interface GarageModalProps {
   open: boolean;
+  moneyEgp: number;
+  ownedCarIds: string[];
+  ownedUpgradesByCar: Record<string, CarOwnedUpgrades>;
+  equippedUpgradesByCar: Record<string, CarUpgrades>;
   selectedCarId: string;
   selectedColor: string;
   selectedRim: 'silver' | 'black' | 'gold';
-  selectedUpgrades: CarUpgrades;
+  onBuyCar: (carId: string, priceEgp: number) => boolean;
+  onBuyUpgrade: (
+    carId: string,
+    kind: 'engine' | 'handling' | 'nitro' | 'aero' | 'light',
+    value: number | AeroKit | HeadlightTint,
+    priceEgp: number
+  ) => boolean;
   onSelect: (
     carId: string,
     colorHex: string,
@@ -20,42 +61,180 @@ interface GarageModalProps {
 
 export const GarageModal: React.FC<GarageModalProps> = ({
   open,
+  moneyEgp,
+  ownedCarIds,
+  ownedUpgradesByCar,
+  equippedUpgradesByCar,
   selectedCarId,
   selectedColor,
   selectedRim,
-  selectedUpgrades,
+  onBuyCar,
+  onBuyUpgrade,
   onSelect,
   onClose,
 }) => {
   const [previewId, setPreviewId] = useState(selectedCarId);
+  const [shopMsg, setShopMsg] = useState<string>('');
   const activeSpec: CarSpec = CARS_CATALOG.find((c) => c.id === previewId) || CARS_CATALOG[0];
   const [color, setColor] = useState(
     previewId === selectedCarId ? selectedColor : activeSpec.defaultColor
   );
   const [rim, setRim] = useState<'silver' | 'black' | 'gold'>(selectedRim);
-  const [upgrades, setUpgrades] = useState<CarUpgrades>(selectedUpgrades);
+
+  // Sort catalog: unlocked starter & owned cars first, then by price ascending
+  const sortedCatalog = useMemo(() => {
+    return [...CARS_CATALOG].sort((a, b) => {
+      const aOwned = ownedCarIds.includes(a.id) ? 0 : 1;
+      const bOwned = ownedCarIds.includes(b.id) ? 0 : 1;
+      if (aOwned !== bOwned) return aOwned - bOwned;
+      return getCarPriceEgp(a.id) - getCarPriceEgp(b.id);
+    });
+  }, [ownedCarIds]);
+
+  const currentCarUpgrades: CarUpgrades =
+    equippedUpgradesByCar[previewId] || { ...DEFAULT_CAR_UPGRADES };
+  const ownedUpgrades: CarOwnedUpgrades =
+    ownedUpgradesByCar[previewId] || DEFAULT_OWNED_UPGRADES;
+  const [upgrades, setUpgrades] = useState<CarUpgrades>(currentCarUpgrades);
 
   useEffect(() => {
     if (open) {
       setPreviewId(selectedCarId);
       setColor(selectedColor);
       setRim(selectedRim);
-      setUpgrades(selectedUpgrades);
+      setUpgrades(equippedUpgradesByCar[selectedCarId] || { ...DEFAULT_CAR_UPGRADES });
+      setShopMsg('');
     }
-  }, [open, selectedCarId, selectedColor, selectedRim, selectedUpgrades]);
+  }, [open, selectedCarId, selectedColor, selectedRim, equippedUpgradesByCar]);
 
   if (!open) return null;
 
-  const tunedSpec = applyCarUpgrades(activeSpec, upgrades);
+  const isOwned = ownedCarIds.includes(activeSpec.id);
+  const carPrice = getCarPriceEgp(activeSpec.id);
+  const canAffordCar = moneyEgp >= carPrice;
+
+  const tunedSpec = applyCarUpgrades(activeSpec, isOwned ? upgrades : DEFAULT_CAR_UPGRADES);
   const hpBonus = tunedSpec.horsepower - activeSpec.horsepower;
   const speedBonus = tunedSpec.maxSpeedKmh - activeSpec.maxSpeedKmh;
+
+  const showNotice = (msg: string) => {
+    setShopMsg(msg);
+    window.setTimeout(() => setShopMsg((prev) => (prev === msg ? '' : prev)), 2500);
+  };
 
   const handleChooseCar = (car: CarSpec) => {
     setPreviewId(car.id);
     setColor(car.id === selectedCarId ? selectedColor : car.defaultColor);
+    setUpgrades(equippedUpgradesByCar[car.id] || { ...DEFAULT_CAR_UPGRADES });
+    setShopMsg('');
+  };
+
+  const handlePurchaseCar = () => {
+    if (isOwned) return;
+    if (!canAffordCar) {
+      showNotice(`تحتاج ${formatEgp(carPrice - moneyEgp)} إضافية لشراء هذه السيارة`);
+      return;
+    }
+    const ok = onBuyCar(activeSpec.id, carPrice);
+    if (ok) {
+      showNotice(`🎉 مبروك! تم شراء ${activeSpec.arLabel}`);
+    }
+  };
+
+  const handleStageClick = (
+    kind: 'engine' | 'handling' | 'nitro',
+    lvl: 0 | 1 | 2 | 3
+  ) => {
+    if (!isOwned) {
+      showNotice('اشترِ السيارة أولاً لتطويرها');
+      return;
+    }
+    const ownedMax =
+      kind === 'engine'
+        ? ownedUpgrades.maxEngineStage
+        : kind === 'handling'
+          ? ownedUpgrades.maxHandlingStage
+          : ownedUpgrades.maxNitroStage;
+    const priceTable =
+      kind === 'engine'
+        ? ENGINE_STAGE_PRICES
+        : kind === 'handling'
+          ? HANDLING_STAGE_PRICES
+          : NITRO_STAGE_PRICES;
+
+    if (lvl <= ownedMax) {
+      setUpgrades((u) => ({
+        ...u,
+        ...(kind === 'engine'
+          ? { engineStage: lvl }
+          : kind === 'handling'
+            ? { handlingStage: lvl }
+            : { nitroStage: lvl }),
+      }));
+      return;
+    }
+
+    const price = priceTable[lvl];
+    if (moneyEgp < price) {
+      showNotice(`رصيد غير كافٍ — تحتاج ${formatEgp(price - moneyEgp)}`);
+      return;
+    }
+    const ok = onBuyUpgrade(activeSpec.id, kind, lvl, price);
+    if (ok) {
+      setUpgrades((u) => ({
+        ...u,
+        ...(kind === 'engine'
+          ? { engineStage: lvl }
+          : kind === 'handling'
+            ? { handlingStage: lvl }
+            : { nitroStage: lvl }),
+      }));
+      showNotice(`✅ تم شراء التطوير (${formatEgp(price)})`);
+    }
+  };
+
+  const handleAeroClick = (kit: AeroKit) => {
+    if (!isOwned) {
+      showNotice('اشترِ السيارة أولاً لتطويرها');
+      return;
+    }
+    if (ownedUpgrades.aeroKits.includes(kit)) {
+      setUpgrades((u) => ({ ...u, aeroKit: kit }));
+      return;
+    }
+    const price = AERO_KIT_PRICES[kit];
+    if (moneyEgp < price) {
+      showNotice(`رصيد غير كافٍ — تحتاج ${formatEgp(price - moneyEgp)}`);
+      return;
+    }
+    if (onBuyUpgrade(activeSpec.id, 'aero', kit, price)) {
+      setUpgrades((u) => ({ ...u, aeroKit: kit }));
+      showNotice(`✅ تم تركيب الحزمة (${formatEgp(price)})`);
+    }
+  };
+
+  const handleLightClick = (tint: HeadlightTint) => {
+    if (!isOwned) {
+      showNotice('اشترِ السيارة أولاً لتطويرها');
+      return;
+    }
+    if (ownedUpgrades.headlightTints.includes(tint)) {
+      setUpgrades((u) => ({ ...u, headlightTint: tint }));
+      return;
+    }
+    const price = HEADLIGHT_TINT_PRICES[tint];
+    if (moneyEgp < price) {
+      showNotice(`رصيد غير كافٍ — تحتاج ${formatEgp(price - moneyEgp)}`);
+      return;
+    }
+    if (onBuyUpgrade(activeSpec.id, 'light', tint, price)) {
+      setUpgrades((u) => ({ ...u, headlightTint: tint }));
+      showNotice(`✅ تم تركيب الإضاءة (${formatEgp(price)})`);
+    }
   };
 
   const handleDrive = () => {
+    if (!isOwned) return;
     onSelect(activeSpec.id, color, rim, upgrades);
     onClose();
   };
@@ -66,38 +245,61 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
       dir="rtl"
       role="dialog"
       aria-modal="true"
-      aria-label="مرآب السيارات والتطوير"
+      aria-label="متجر ومعرض السيارات"
     >
       <div className="hud-surface w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        {/* Header with EGP Wallet */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
           <div>
-            <h2 className="text-xl font-bold text-white">معرض ومركز تطوير السيارات</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-[#38bdf8]" />
+              <span>متجر ومعرض السيارات والتعديلات</span>
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              سيارات خارقة ومركبات دفع رباعي للبدو · تطوير المحرك والتعليق والنيترو · إضافات هيكل ثلاثية الأبعاد
+              اربح الجنيه المصري من السباقات والمهمات وافتح جميع السيارات الخارقة والتعديلات
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
-            aria-label="إغلاق"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="px-4 py-2 rounded-xl border border-emerald-400/40 bg-emerald-950/60 flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-emerald-400" />
+              <div className="leading-tight">
+                <div className="text-[10px] text-emerald-300/80">رصيدك الحالي</div>
+                <div className="font-telemetry text-sm sm:text-base font-bold text-emerald-300" dir="ltr">
+                  {formatEgp(moneyEgp)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
+              aria-label="إغلاق"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
+
+        {shopMsg && (
+          <div className="px-5 py-2 bg-[#0e324a] border-b border-sky-400/30 text-xs font-bold text-sky-100 text-center">
+            {shopMsg}
+          </div>
+        )}
 
         {/* Content Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-y-auto">
           {/* Car List */}
           <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-l border-white/10 p-4 space-y-2 overflow-y-auto max-h-[34vh] lg:max-h-[72vh]">
-            {CARS_CATALOG.map((car) => {
+            {sortedCatalog.map((car) => {
               const isSelected = car.id === previewId;
               const isCurrent = car.id === selectedCarId;
+              const carOwned = ownedCarIds.includes(car.id);
+              const price = getCarPriceEgp(car.id);
               return (
                 <button
                   key={car.id}
@@ -105,12 +307,15 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   onClick={() => handleChooseCar(car)}
                   className={`w-full text-right p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                     isSelected
-                      ? 'bg-[#0e324a] border-[#38bdf8] shadow-md'
+                      ? carOwned
+                        ? 'bg-[#0e324a] border-[#38bdf8] shadow-md'
+                        : 'bg-[#2a220c] border-[#ffd24a] shadow-md'
                       : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.07]'
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
+                      {!carOwned && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                       <span
                         className="w-3 h-3 rounded-full shrink-0 border border-white/30"
                         style={{ backgroundColor: car.defaultColor }}
@@ -119,7 +324,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         {car.brand} {car.model}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
+                    <div className="text-xs text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
                       <span>{car.arLabel}</span>
                       <span>·</span>
                       <span className="font-telemetry text-[#38bdf8]">{car.horsepower} HP</span>
@@ -130,23 +335,41 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       )}
                     </div>
                   </div>
-                  {isCurrent && (
-                    <span className="text-[11px] font-semibold text-emerald-400 shrink-0">
-                      مختارة
-                    </span>
-                  )}
+                  <div className="shrink-0 text-left">
+                    {isCurrent ? (
+                      <span className="text-[11px] font-bold text-emerald-400">مختارة</span>
+                    ) : carOwned ? (
+                      <span className="text-[11px] font-bold text-sky-300">مملوكة</span>
+                    ) : (
+                      <div
+                        className={`font-telemetry text-[11px] font-bold ${
+                          moneyEgp >= price ? 'text-[#ffd24a]' : 'text-rose-300'
+                        }`}
+                        dir="ltr"
+                      >
+                        {formatEgp(price)}
+                      </div>
+                    )}
+                  </div>
                 </button>
               );
             })}
           </div>
 
-          {/* Car Specs, Paint & Performance / Aero Tuning */}
+          {/* Car Specs, Purchase & Upgrades */}
           <div className="lg:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-5 overflow-y-auto max-h-[58vh] lg:max-h-[72vh]">
             <div>
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <div className="text-xs text-[#38bdf8] font-semibold">
-                    {activeSpec.brand} · {activeSpec.year} · {activeSpec.category}
+                  <div className="text-xs text-[#38bdf8] font-semibold flex items-center gap-2">
+                    <span>
+                      {activeSpec.brand} · {activeSpec.year} · {activeSpec.category}
+                    </span>
+                    {!isOwned && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                        <Lock className="w-3 h-3" /> مقفولة
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-2xl font-black text-white mt-1">{activeSpec.arLabel}</h3>
                   <p className="text-sm text-slate-300 mt-1">{activeSpec.engineLabel}</p>
@@ -163,7 +386,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
               </div>
 
               {/* Performance Metrics */}
-              <div className="mt-5 space-y-3">
+              <div className="mt-4 space-y-2.5">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-slate-300 flex items-center gap-1.5">
@@ -215,71 +438,118 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
               </div>
 
-              {/* Performance & 3D Aero Upgrade Workshop */}
-              <div className="mt-5 p-4 rounded-xl border border-white/10 bg-white/[0.03] space-y-4">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#ffd24a]">
-                  <Wrench className="w-3.5 h-3.5" />
-                  <span>ورشة التطوير والأداء والهيكل الخارجي</span>
+              {/* Performance & 3D Aero Upgrade Workshop (priced in EGP) */}
+              <div
+                className={`mt-5 p-4 rounded-xl border border-white/10 bg-white/[0.03] space-y-4 ${
+                  !isOwned ? 'opacity-65' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-bold text-[#ffd24a]">
+                  <span className="flex items-center gap-2">
+                    <Wrench className="w-3.5 h-3.5" />
+                    <span>ورشة التعديلات بالجنيه المصري</span>
+                  </span>
+                  {!isOwned && (
+                    <span className="text-[10px] text-slate-300 font-normal">
+                      متاحة بعد شراء السيارة
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <div className="text-[11px] text-slate-300 mb-1.5">المحرك والتوربو</div>
                     <div className="grid grid-cols-4 gap-1">
-                      {([0, 1, 2, 3] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setUpgrades((u) => ({ ...u, engineStage: lvl }))}
-                          className={`py-1.5 rounded-lg border text-[11px] font-bold font-telemetry cursor-pointer ${
-                            upgrades.engineStage === lvl
-                              ? 'border-[#38bdf8] bg-[#0e324a] text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          {lvl === 0 ? 'STD' : `S${lvl}`}
-                        </button>
-                      ))}
+                      {([0, 1, 2, 3] as const).map((lvl) => {
+                        const owned = lvl <= ownedUpgrades.maxEngineStage;
+                        const active = upgrades.engineStage === lvl;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => handleStageClick('engine', lvl)}
+                            title={owned ? 'مملوك' : formatEgp(ENGINE_STAGE_PRICES[lvl])}
+                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                              active
+                                ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                : owned
+                                  ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                  : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                            }`}
+                          >
+                            <span>{lvl === 0 ? 'STD' : `S${lvl}`}</span>
+                            {!owned && (
+                              <span className="text-[8px] opacity-85">
+                                {Math.round(ENGINE_STAGE_PRICES[lvl] / 1000)}K
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div>
                     <div className="text-[11px] text-slate-300 mb-1.5">التعليق والمكابح</div>
                     <div className="grid grid-cols-4 gap-1">
-                      {([0, 1, 2, 3] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setUpgrades((u) => ({ ...u, handlingStage: lvl }))}
-                          className={`py-1.5 rounded-lg border text-[11px] font-bold font-telemetry cursor-pointer ${
-                            upgrades.handlingStage === lvl
-                              ? 'border-emerald-400 bg-emerald-950/60 text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          {lvl === 0 ? 'STD' : `S${lvl}`}
-                        </button>
-                      ))}
+                      {([0, 1, 2, 3] as const).map((lvl) => {
+                        const owned = lvl <= ownedUpgrades.maxHandlingStage;
+                        const active = upgrades.handlingStage === lvl;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => handleStageClick('handling', lvl)}
+                            title={owned ? 'مملوك' : formatEgp(HANDLING_STAGE_PRICES[lvl])}
+                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                              active
+                                ? 'border-emerald-400 bg-emerald-950/60 text-white'
+                                : owned
+                                  ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                  : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                            }`}
+                          >
+                            <span>{lvl === 0 ? 'STD' : `S${lvl}`}</span>
+                            {!owned && (
+                              <span className="text-[8px] opacity-85">
+                                {Math.round(HANDLING_STAGE_PRICES[lvl] / 1000)}K
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div>
                     <div className="text-[11px] text-slate-300 mb-1.5">منظومة النيترو</div>
                     <div className="grid grid-cols-4 gap-1">
-                      {([0, 1, 2, 3] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setUpgrades((u) => ({ ...u, nitroStage: lvl }))}
-                          className={`py-1.5 rounded-lg border text-[11px] font-bold font-telemetry cursor-pointer ${
-                            upgrades.nitroStage === lvl
-                              ? 'border-amber-400 bg-amber-950/60 text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          {lvl === 0 ? 'STD' : `N${lvl}`}
-                        </button>
-                      ))}
+                      {([0, 1, 2, 3] as const).map((lvl) => {
+                        const owned = lvl <= ownedUpgrades.maxNitroStage;
+                        const active = upgrades.nitroStage === lvl;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => handleStageClick('nitro', lvl)}
+                            title={owned ? 'مملوك' : formatEgp(NITRO_STAGE_PRICES[lvl])}
+                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                              active
+                                ? 'border-amber-400 bg-amber-950/60 text-white'
+                                : owned
+                                  ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                  : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                            }`}
+                          >
+                            <span>{lvl === 0 ? 'STD' : `N${lvl}`}</span>
+                            {!owned && (
+                              <span className="text-[8px] opacity-85">
+                                {Math.round(NITRO_STAGE_PRICES[lvl] / 1000)}K
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -287,28 +557,38 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 {/* 3D Aero Body Kit & Headlight Optics */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5">حزمة الهيكل والانسيابية (3D Aero)</div>
+                    <div className="text-[11px] text-slate-300 mb-1.5">حزمة الهيكل (3D Aero)</div>
                     <div className="flex gap-1.5">
                       {(
                         [
                           { id: 'stock', label: 'أصلي' },
-                          { id: 'carbon_track', label: 'كربون تراك' },
+                          { id: 'carbon_track', label: 'كربون' },
                           { id: 'wide_gt', label: 'GT عريض' },
                         ] as { id: AeroKit; label: string }[]
-                      ).map((kit) => (
-                        <button
-                          key={kit.id}
-                          type="button"
-                          onClick={() => setUpgrades((u) => ({ ...u, aeroKit: kit.id }))}
-                          className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                            upgrades.aeroKit === kit.id
-                              ? 'border-[#38bdf8] bg-[#0e324a] text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          {kit.label}
-                        </button>
-                      ))}
+                      ).map((kit) => {
+                        const owned = ownedUpgrades.aeroKits.includes(kit.id);
+                        return (
+                          <button
+                            key={kit.id}
+                            type="button"
+                            onClick={() => handleAeroClick(kit.id)}
+                            className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-semibold cursor-pointer whitespace-nowrap flex flex-col items-center leading-tight ${
+                              upgrades.aeroKit === kit.id
+                                ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                : owned
+                                  ? 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                                  : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                            }`}
+                          >
+                            <span>{kit.label}</span>
+                            {!owned && (
+                              <span className="text-[8px] opacity-85 font-telemetry">
+                                {Math.round(AERO_KIT_PRICES[kit.id] / 1000)}K
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -320,98 +600,135 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     <div className="flex gap-1.5">
                       {(
                         [
-                          { id: 'xenon', label: 'زينون 6000K' },
+                          { id: 'xenon', label: 'زينون' },
                           { id: 'ice_blue', label: 'ليزر ثلجي' },
-                          { id: 'amber_gt', label: 'كهرماني GT' },
+                          { id: 'amber_gt', label: 'كهرماني' },
                         ] as { id: HeadlightTint; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setUpgrades((u) => ({ ...u, headlightTint: opt.id }))}
-                          className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                            upgrades.headlightTint === opt.id
-                              ? 'border-[#38bdf8] bg-[#0e324a] text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                      ).map((opt) => {
+                        const owned = ownedUpgrades.headlightTints.includes(opt.id);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleLightClick(opt.id)}
+                            className={`flex-1 py-1.5 px-2 rounded-lg border text-[10px] font-semibold cursor-pointer whitespace-nowrap flex flex-col items-center leading-tight ${
+                              upgrades.headlightTint === opt.id
+                                ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                : owned
+                                  ? 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                                  : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {!owned && (
+                              <span className="text-[8px] opacity-85 font-telemetry">
+                                {Math.round(HEADLIGHT_TINT_PRICES[opt.id] / 1000)}K
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Paint Customization */}
-              <div className="mt-5">
-                <div className="text-xs font-semibold text-slate-300 mb-2">لون الهيكل الخارجي</div>
-                <div className="flex flex-wrap gap-2">
-                  {activeSpec.palette.map((p) => {
-                    const active = color.toLowerCase() === p.hex.toLowerCase();
-                    return (
-                      <button
-                        key={p.hex}
-                        type="button"
-                        onClick={() => setColor(p.hex)}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
-                          active
-                            ? 'border-[#38bdf8] bg-[#0e324a] text-white'
-                            : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        <span
-                          className="w-4 h-4 rounded-full border border-white/40 shrink-0"
-                          style={{ backgroundColor: p.hex }}
-                        />
-                        <span className="whitespace-nowrap">{p.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Free Paint & Rim Customization */}
+              {isOwned && (
+                <>
+                  <div className="mt-4">
+                    <div className="text-xs font-semibold text-slate-300 mb-2">لون الهيكل الخارجي (مجاني)</div>
+                    <div className="flex flex-wrap gap-2">
+                      {activeSpec.palette.map((p) => {
+                        const active = color.toLowerCase() === p.hex.toLowerCase();
+                        return (
+                          <button
+                            key={p.hex}
+                            type="button"
+                            onClick={() => setColor(p.hex)}
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
+                              active
+                                ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                                : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/40 shrink-0"
+                              style={{ backgroundColor: p.hex }}
+                            />
+                            <span className="whitespace-nowrap">{p.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              {/* Rim Finish */}
-              <div className="mt-4">
-                <div className="text-xs font-semibold text-slate-300 mb-2">طلاء الجنوط الرياضية</div>
-                <div className="flex gap-2">
-                  {[
-                    { id: 'silver' as const, label: 'فضي معدني' },
-                    { id: 'black' as const, label: 'أسود كربوني' },
-                    { id: 'gold' as const, label: 'ذهبي رياضي' },
-                  ].map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => setRim(r.id)}
-                      className={`px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                        rim === r.id
-                          ? 'border-[#38bdf8] bg-[#0e324a] text-white'
-                          : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  <div className="mt-3">
+                    <div className="text-xs font-semibold text-slate-300 mb-2">طلاء الجنوط (مجاني)</div>
+                    <div className="flex gap-2">
+                      {[
+                        { id: 'silver' as const, label: 'فضي معدني' },
+                        { id: 'black' as const, label: 'أسود كربوني' },
+                        { id: 'gold' as const, label: 'ذهبي رياضي' },
+                      ].map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setRim(r.id)}
+                          className={`px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                            rim === r.id
+                              ? 'border-[#38bdf8] bg-[#0e324a] text-white'
+                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Footer Action */}
-            <div className="flex items-center justify-between pt-4 border-t border-white/10">
+            {/* Footer Action: BUY or DRIVE */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
               <div className="text-xs text-slate-400">
                 الوزن: <span className="font-telemetry text-slate-200">{tunedSpec.massKg} KG</span>
                 {' · '}
                 الخط الأحمر: <span className="font-telemetry text-slate-200">{tunedSpec.redlineRpm} RPM</span>
               </div>
-              <button
-                type="button"
-                onClick={handleDrive}
-                className="px-6 py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Check className="w-4 h-4" />
-                قيادة هذه السيارة الآن
-              </button>
+
+              {isOwned ? (
+                <button
+                  type="button"
+                  onClick={handleDrive}
+                  className="px-6 py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Check className="w-4 h-4" />
+                  قيادة هذه السيارة الآن
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handlePurchaseCar}
+                  className={`px-6 py-3 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    canAffordCar
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-white/10 text-rose-300 border border-rose-400/30 hover:bg-white/15'
+                  }`}
+                >
+                  {canAffordCar ? (
+                    <ShoppingBag className="w-4 h-4" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                  <span>
+                    {canAffordCar
+                      ? `شراء الآن بـ ${formatEgp(carPrice)}`
+                      : `ينقصك ${formatEgp(carPrice - moneyEgp)}`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>

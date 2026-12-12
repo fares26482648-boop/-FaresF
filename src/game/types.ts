@@ -143,7 +143,7 @@ export function getGraphicsPresetOverrides(
         textureQuality: 'medium',
         trafficDensity: 'medium',
         drawDistance: 'medium',
-        targetFps: 120,
+        targetFps: 60,
         adaptiveQuality: true,
         motionBlur: false,
         reflections: true,
@@ -154,12 +154,12 @@ export function getGraphicsPresetOverrides(
       return {
         quality: 'high',
         shadowQuality: 'medium',
-        reflectionQuality: 'medium',
+        reflectionQuality: 'high',
         lightingQuality: 'high',
         textureQuality: 'high',
-        trafficDensity: 'high',
+        trafficDensity: 'medium',
         drawDistance: 'far',
-        targetFps: 120,
+        targetFps: 60,
         adaptiveQuality: true,
         motionBlur: true,
         reflections: true,
@@ -177,7 +177,7 @@ export function getGraphicsPresetOverrides(
         textureQuality: 'high',
         trafficDensity: 'high',
         drawDistance: 'far',
-        targetFps: 120,
+        targetFps: 60,
         adaptiveQuality: true,
         motionBlur: true,
         reflections: true,
@@ -187,7 +187,69 @@ export function getGraphicsPresetOverrides(
   }
 }
 
+export type RaceDifficulty = 'easy' | 'medium' | 'hard';
 export type RaceStatus = 'free' | 'cd' | 'go' | 'fin';
+
+export interface ButtonOffset {
+  x: number;
+  y: number;
+}
+
+export interface ControlSettings {
+  buttonScale: number; // 0.85 - 1.45
+  wheelSensitivity: number; // 0.5 - 2.0
+  offsets: {
+    steer: ButtonOffset;
+    pedals: ButtonOffset;
+    actions: ButtonOffset;
+  };
+}
+
+export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
+  buttonScale: 1.12,
+  wheelSensitivity: 1.0,
+  offsets: {
+    steer: { x: 0, y: 0 },
+    pedals: { x: 0, y: 0 },
+    actions: { x: 0, y: 0 },
+  },
+};
+
+export interface RaceResultSummary {
+  trackId: string;
+  trackNameAr: string;
+  difficulty: RaceDifficulty;
+  position: number;
+  timeSec: number;
+  isNewRecord: boolean;
+  baseReward: number;
+  difficultyBonus: number;
+  recordBonus: number;
+  totalEgp: number;
+}
+
+export interface ActiveMissionHud {
+  id: string;
+  titleAr: string;
+  checkpointIndex: number;
+  checkpointTotal: number;
+  targetLabelAr: string;
+  targetX: number;
+  targetZ: number;
+  distanceM: number;
+  bearingRelRad: number; // angle relative to player heading (0 = straight ahead)
+  timeLeftSec: number;
+  rewardEgp: number;
+}
+
+export interface MissionResultSummary {
+  missionId: string;
+  titleAr: string;
+  success: boolean;
+  rewardEgp: number;
+  timeLeftSec: number;
+  isReplay: boolean;
+}
 
 export interface HudState {
   speedKmh: number;
@@ -222,6 +284,13 @@ export interface HudState {
   playerZ: number;
   playerHeading: number;
   rivalsPositions: { x: number; z: number }[];
+  fps: number;
+  activeMission: ActiveMissionHud | null;
+  raceTargetX: number | null;
+  raceTargetZ: number | null;
+  raceTargetDistM: number;
+  raceTargetBearingRelRad: number;
+  activeTrackNameAr: string;
 }
 
 export interface ControlInputs {
@@ -234,4 +303,5 @@ export interface ControlInputs {
   wheelAngle: number; // -110 to 110
   wheelDragging: boolean;
 }
+
 

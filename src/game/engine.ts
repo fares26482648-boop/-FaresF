@@ -13,8 +13,19 @@ import {
   DEFAULT_CAR_UPGRADES,
   GraphicsSettings,
   HudState,
+  MissionResultSummary,
+  RaceDifficulty,
+  RaceResultSummary,
   RaceStatus,
 } from './types';
+import {
+  computeRaceRewardEgp,
+  DIFFICULTY_CONFIGS,
+  GOVERNORATE_MISSIONS,
+  MissionDef,
+  RACE_TRACKS,
+  RaceTrackDef,
+} from './racesAndMissions';
 import {
   createReflectionEnvTexture,
   createSoftGlowTexture,
@@ -175,38 +186,40 @@ const CinematicPostShader = {
         }
       }
 
-      // Natural photographic color balance & highlight-preserving filmic contrast
+      // Natural photographic color balance, warm-sun/cool-shadow split & highlight-preserving filmic contrast
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = (maxC - minC) / max(maxC, 0.001);
-      col = mix(vec3(luma), col, mix(1.0, 1.07 + (1.0 - sat) * 0.09, uColorBoost));
-      float contrastSlope = mix(1.03, 1.09, clamp(uColorBoost - 0.9, 0.0, 1.0));
+      col = mix(vec3(luma), col, mix(1.02, 1.14 + (1.0 - sat) * 0.11, uColorBoost));
+      float contrastSlope = mix(1.06, 1.13, clamp(uColorBoost - 0.85, 0.0, 1.0));
       col = max((col - 0.5) * contrastSlope + 0.5, vec3(0.0));
+      // Subtle cinematic warm-highlight / cool-shadow grading
+      col += mix(vec3(-0.012, 0.0, 0.022), vec3(0.028, 0.012, -0.014), smoothstep(0.2, 0.85, luma)) * clamp(uColorBoost, 0.3, 1.0);
       // Smooth photographic highlight rolloff to prevent blown-out sun/chrome clipping
-      col = col / (1.0 + col * 0.085);
+      col = col / (1.0 + col * 0.075);
 
-      // Optical sun lens glare + screen-space volumetric god rays on Ultra/High
-      if (false) {
+      // Refined optical sun lens glare + subtle volumetric god rays on High/Ultra
+      if (uSunVisible > 0.01) {
         vec2 sunDiff = (vUv - uSunScreenPos) * vec2(1.55, 1.0);
         float sunDist = length(sunDiff);
-        float sunCore = exp(-sunDist * 4.6) * 0.17 * uSunVisible;
-        col += vec3(1.0, 0.86, 0.64) * sunCore;
+        float sunCore = exp(-sunDist * 5.2) * 0.14 * uSunVisible;
+        col += vec3(1.0, 0.87, 0.64) * sunCore;
 
         if (uGodRays > 0.01) {
-          vec2 deltaUv = (vUv - uSunScreenPos) * 0.048;
+          vec2 deltaUv = (vUv - uSunScreenPos) * 0.042;
           vec2 rayUv = vUv;
           float shaft = 0.0;
           float weight = 1.0;
-          for (int g = 0; g < 4; g++) {
+          for (int g = 0; g < 3; g++) {
             rayUv -= deltaUv;
             vec3 sCol = texture2D(tDiffuse, clamp(rayUv, 0.0, 1.0)).rgb;
-            float skyLum = smoothstep(0.55, 1.15, dot(sCol, vec3(0.3, 0.59, 0.11)));
+            float skyLum = smoothstep(0.6, 1.18, dot(sCol, vec3(0.3, 0.59, 0.11)));
             shaft += skyLum * weight;
-            weight *= 0.74;
+            weight *= 0.72;
           }
-          float falloff = exp(-sunDist * 2.1) * uSunVisible * uGodRays;
-          col += vec3(1.0, 0.84, 0.58) * (shaft * 0.036 * falloff);
+          float falloff = exp(-sunDist * 2.3) * uSunVisible * uGodRays;
+          col += vec3(1.0, 0.85, 0.58) * (shaft * 0.028 * falloff);
         }
       }
 
@@ -243,6 +256,11 @@ interface RivalEntity {
   steer: number;
   pitch: number;
   roll: number;
+  wpIndex: number;
+  laneOffset: number;
+  nitroTimer: number;
+  nitroCooldown: number;
+  distAlongTrack: number;
 }
 
 interface TrafficEntity {
@@ -387,10 +405,42 @@ export class FaresRacingEngine {
 
   // Physics & Game state
   private raceStatus: RaceStatus = 'free';
+  private activeTrack: RaceTrackDef = RACE_TRACKS[0];
+  private raceDifficulty: RaceDifficulty = 'medium';
+  private playerWpIndex = 1;
+  private lastCountdownInt = 4;
   private cd = 0;
   private raceTimer = 0;
   private finTimer = 0;
   private bestRaceTime: number | null = null;
+  private wheelSensitivity = 1.0;
+
+  // Governorate Mission state
+  private activeMission: MissionDef | null = null;
+  private missionCpIndex = 1;
+  private missionTimeLeft = 0;
+  private completedMissionIds = new Set<string>();
+
+  // Callbacks for Economy / UI Modals
+  private onRaceComplete?: (result: RaceResultSummary) => void;
+  private onMissionComplete?: (result: MissionResultSummary) => void;
+
+  // 3D Glowing Checkpoint Beacon (shared for Races & Missions)
+  private beaconGroup: THREE.Group;
+  private beaconRing: THREE.Mesh;
+  private beaconPillar: THREE.Mesh;
+  private beaconMatPillar: THREE.MeshBasicMaterial;
+  private beaconMatRing: THREE.MeshBasicMaterial;
+
+  // Reusable HUD array to reduce GC
+  private _rivalsPosScratch: { x: number; z: number }[] = [];
+  private _rivalsPosPool: { x: number; z: number }[] = [
+    { x: 0, z: 0 },
+    { x: 0, z: 0 },
+    { x: 0, z: 0 },
+    { x: 0, z: 0 },
+  ];
+
   private vx = 0;
   private vz = 0;
   private heading = 0;
@@ -602,6 +652,39 @@ export class FaresRacingEngine {
     this.minimapBase = document.createElement('canvas');
     this.minimapBase.width = 240;
     this.minimapBase.height = 240;
+
+    // 3D Glowing Waypoint Beacon (used for Races & Governorate Missions)
+    this.beaconGroup = new THREE.Group();
+    this.beaconMatPillar = new THREE.MeshBasicMaterial({
+      color: 0xffd24a,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.beaconPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.2, 5.2, 95, 16, 1, true),
+      this.beaconMatPillar
+    );
+    this.beaconPillar.position.y = 47.5;
+    this.beaconMatRing = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(8.5, 12.0, 28),
+      this.beaconMatRing
+    );
+    this.beaconRing.rotation.x = -Math.PI / 2;
+    this.beaconRing.position.y = 0.45;
+    this.beaconGroup.add(this.beaconPillar, this.beaconRing);
+    this.beaconGroup.visible = false;
+    this.scene.add(this.beaconGroup);
   }
 
   private async initAsync(
@@ -801,6 +884,11 @@ export class FaresRacingEngine {
         steer: 0,
         pitch: 0,
         roll: 0,
+        wpIndex: 1,
+        laneOffset: [-5.4, -2.6, 2.6, 5.4][idx],
+        nitroTimer: 0,
+        nitroCooldown: 4 + idx * 1.5,
+        distAlongTrack: 0,
       };
     });
 
@@ -1158,10 +1246,10 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.5 : q === 'ultra' ? 1.65 : 1.8;
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.35 : q === 'ultra' ? 1.55 : 1.75;
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.3);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.1);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.2);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
@@ -1274,11 +1362,10 @@ export class FaresRacingEngine {
     const pr = this.renderer.getPixelRatio();
     const rw = Math.max(1, Math.floor(w * pr));
     const rh = Math.max(1, Math.floor(h * pr));
-    const maxSamples = this.renderer.capabilities.maxSamples || 0;
-    const targetSamples = q === 'high' || q === 'ultra' || q === 'extreme' ? 4 : 0;
+    // Use samples: 0 on HalfFloat render targets to eliminate massive MSAA resolve stalls on tablets & integrated GPUs
     const rt = new THREE.WebGLRenderTarget(rw, rh, {
       type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: Math.min(targetSamples, maxSamples),
+      samples: 0,
     });
     this.composerRT = rt;
 
@@ -1287,13 +1374,13 @@ export class FaresRacingEngine {
     composer.setSize(w, h);
     composer.addPass(new RenderPass(this.scene, this.cam));
 
-    const bw = Math.max(1, Math.floor(w * 0.5));
-    const bh = Math.max(1, Math.floor(h * 0.5));
+    const bw = Math.max(1, Math.floor(w * 0.35));
+    const bh = Math.max(1, Math.floor(h * 0.35));
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(bw, bh),
-      q === 'extreme' ? 0.24 : q === 'ultra' ? 0.19 : 0.13,
+      q === 'extreme' ? 0.28 : q === 'ultra' ? 0.22 : 0.16,
       q === 'extreme' ? 0.45 : 0.38,
-      q === 'extreme' ? 0.88 : 0.91
+      q === 'extreme' ? 0.85 : 0.88
     );
     composer.addPass(bloom);
     this.bloomPass = bloom;
@@ -1301,10 +1388,10 @@ export class FaresRacingEngine {
     const motionBlur = new ShaderPass(CinematicPostShader);
     motionBlur.enabled = true;
     motionBlur.uniforms.uAoStrength.value = this.settings.ambientOcclusion ? 1.0 : 0.0;
-    motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.12 : q === 'ultra' ? 1.04 : 1.0;
+    motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.2 : q === 'ultra' ? 1.12 : q === 'high' ? 1.06 : 1.0;
     motionBlur.uniforms.uResolution.value.set(rw, rh);
-    motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.22 : q === 'ultra' ? 0.2 : q === 'high' ? 0.18 : 0.12;
-    motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.85 : q === 'ultra' ? 0.55 : 0.0;
+    motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.28 : q === 'ultra' ? 0.24 : q === 'high' ? 0.2 : 0.12;
+    motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.9 : q === 'ultra' ? 0.65 : q === 'high' ? 0.4 : 0.0;
     motionBlur.uniforms.uChromatic.value = 0.0;
     motionBlur.uniforms.uBlurTaps.value = 6.0;
     composer.addPass(motionBlur);
@@ -1337,9 +1424,9 @@ export class FaresRacingEngine {
 
   private getEnvIntensityForSettings(): number {
     if (!this.settings.reflections || this.settings.reflectionQuality === 'off') return 0.0;
-    if (this.settings.reflectionQuality === 'low') return 0.65;
-    if (this.settings.reflectionQuality === 'medium') return 1.02;
-    return this.settings.quality === 'extreme' ? 1.28 : 1.18;
+    if (this.settings.reflectionQuality === 'low') return 0.78;
+    if (this.settings.reflectionQuality === 'medium') return 1.18;
+    return this.settings.quality === 'extreme' ? 1.55 : 1.38;
   }
 
   private updateDayNightCycle(phase: number, forceCityUpdate = false) {
@@ -1601,13 +1688,49 @@ export class FaresRacingEngine {
     }
   }
 
-  public startStreetRace() {
+  public setCallbacks(
+    onRaceComplete: (result: RaceResultSummary) => void,
+    onMissionComplete: (result: MissionResultSummary) => void
+  ) {
+    this.onRaceComplete = onRaceComplete;
+    this.onMissionComplete = onMissionComplete;
+  }
+
+  public setCompletedMissions(ids: string[]) {
+    this.completedMissionIds = new Set(ids);
+  }
+
+  public setWheelSensitivity(sens: number) {
+    this.wheelSensitivity = THREE.MathUtils.clamp(sens, 0.5, 2.0);
+  }
+
+  public playPurchaseChime() {
     this.audio.init();
+    this.audio.playPurchaseChime();
+  }
+
+  public startStreetRace() {
+    this.startRace(RACE_TRACKS[0].id, this.raceDifficulty);
+  }
+
+  public startRace(trackId: string, difficulty: RaceDifficulty = 'medium') {
+    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    const diffCfg = DIFFICULTY_CONFIGS[difficulty];
+    this.audio.init();
+    this.activeTrack = track;
+    this.raceDifficulty = difficulty;
+    this.activeMission = null;
     this.raceStatus = 'cd';
+    this.lastCountdownInt = 4;
+    this.playerWpIndex = 1;
     this.cruiseActive = false;
     this.cd = 3.99;
     this.raceTimer = 0;
-    this.heading = 0;
+
+    const startWp = track.waypoints[0];
+    const nextWp = track.waypoints[1] || startWp;
+    const startHdg = Math.atan2(-(nextWp.x - startWp.x), -(nextWp.z - startWp.z));
+    this.heading = startHdg;
     this.vx = 0;
     this.vz = 0;
     this.vf = 0;
@@ -1624,25 +1747,91 @@ export class FaresRacingEngine {
     this.steer = 0;
     this.nitro = 100;
     this.fuel = 100;
-    this.safePx = STREET_RACE_X;
-    this.safePz = STREET_RACE_START_Z;
+    this.safePx = startWp.x;
+    this.safePz = startWp.z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(STREET_RACE_X, 0, STREET_RACE_START_Z);
-    this.rivals.forEach((r) => {
+    this.playerCar.group.position.set(startWp.x, 0, startWp.z);
+    this.playerCar.group.rotation.y = startHdg;
+    this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
+
+    const rxStart = Math.cos(startHdg);
+    const rzStart = -Math.sin(startHdg);
+    const baseMaxMs = this.playerEffectiveSpec.maxSpeedKmh / 3.6;
+
+    this.rivals.forEach((r, idx) => {
+      const rivalMax = Math.max(46, Math.min(82, baseMaxMs * (0.94 + idx * 0.045)));
+      r.baseSpeed = rivalMax * diffCfg.aiSpeedMult;
       r.v = 0;
       r.vxOff = 0;
       r.spin = 0;
-      r.heading = 0;
+      r.heading = startHdg;
       r.steer = 0;
       r.pitch = 0;
       r.roll = 0;
+      r.wpIndex = 1;
+      r.laneOffset = r.x0;
+      r.nitroTimer = 0;
+      r.nitroCooldown = 3.5 + idx * 1.4;
+      r.distAlongTrack = 0;
       r.car.group.visible = true;
-      r.car.group.position.set(STREET_RACE_X + r.x0, 0, STREET_RACE_START_Z);
-      r.car.group.rotation.y = 0;
+      r.car.group.position.set(startWp.x + rxStart * r.x0, 0, startWp.z + rzStart * r.x0);
+      r.car.group.rotation.y = startHdg;
       r.car.bodyTiltGroup.rotation.set(0, 0, 0);
     });
-    this.camHeading = 0;
+
+    this.camHeading = startHdg;
     this.snapCam = true;
+    this.say(`🏁 ${track.nameAr} — مستوى ${diffCfg.labelAr}`, 2600);
+  }
+
+  public startMission(missionId: string) {
+    const mission = GOVERNORATE_MISSIONS.find((m) => m.id === missionId);
+    if (!mission) return;
+    this.audio.init();
+    this.raceStatus = 'free';
+    this.rivals.forEach((r) => (r.car.group.visible = false));
+    this.activeMission = mission;
+    this.missionCpIndex = mission.checkpoints.length > 1 ? 1 : 0;
+    this.missionTimeLeft = mission.timeLimitSec;
+    this.cruiseActive = false;
+
+    const cp0 = mission.checkpoints[0];
+    const cp1 = mission.checkpoints[this.missionCpIndex] || cp0;
+    const hdg = Math.atan2(-(cp1.x - cp0.x), -(cp1.z - cp0.z));
+    this.vx = 0;
+    this.vz = 0;
+    this.vf = 0;
+    this.prevAccel = 0;
+    this.angularVel = 0;
+    this.yawRate = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.heave = 0;
+    this.heaveVel = 0;
+    this.steer = 0;
+    this.nitro = 100;
+    this.fuel = 100;
+    this.heading = hdg;
+    this.camHeading = hdg;
+    this.snapCam = true;
+    this.safePx = cp0.x;
+    this.safePz = cp0.z;
+    this.skidMarks.clearAll();
+    this.playerCar.group.position.set(cp0.x, 0, cp0.z);
+    this.playerCar.group.rotation.y = hdg;
+    this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
+    this.wantedLevel = 0;
+    this.pursuitTimer = 0;
+    this.audio.updateSiren(false, 0);
+    this.say(`🎯 مهمة: ${mission.titleAr}`, 3000);
+  }
+
+  public cancelMission() {
+    if (this.activeMission) {
+      this.activeMission = null;
+      this.beaconGroup.visible = false;
+      this.say('تم إلغاء المهمة', 1400);
+    }
   }
 
   public emergencyRefuel() {
@@ -2113,7 +2302,9 @@ export class FaresRacingEngine {
   private tick = () => {
     if (this.destroyed || this.contextLost) return;
     const nowMs = performance.now();
-    if (!this.isSoftwareGl && this.settings.targetFps === 30 && nowMs - this.lastRenderMs < 31.2) {
+    // Clean frame pacing for 30/60 FPS to prevent thermal throttling & stutter on 120Hz tablets
+    const minFrameMs = this.settings.targetFps === 30 ? 31.2 : this.settings.targetFps === 60 ? 15.2 : 0;
+    if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
     }
@@ -2283,7 +2474,11 @@ export class FaresRacingEngine {
     if (!this.inputs.wheelDragging) {
       this.inputs.wheelAngle *= Math.exp(-dt * 11.5);
     }
-    const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + this.inputs.wheelAngle / 80, -1, 1);
+    const targetSteer = THREE.MathUtils.clamp(
+      (rg ? 1 : 0) - (lf ? 1 : 0) + (this.inputs.wheelAngle * this.wheelSensitivity) / 80,
+      -1,
+      1
+    );
     const steerSpeed = hb ? 13.0 : 9.8;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
@@ -2781,6 +2976,7 @@ export class FaresRacingEngine {
 
     // Update 3D Sparks, Turbulent Tire Smoke, Exhaust Vapor, Wheel Wake & Impact Flash Light
     this.impactLight.intensity = THREE.MathUtils.damp(this.impactLight.intensity, 0, 12, dt);
+    this.impactLight.visible = this.impactLight.intensity > 0.15;
     this.impactFlash = THREE.MathUtils.damp(this.impactFlash, 0, 10, dt);
 
     const sparkFloor = this.visualRideY > 1 ? this.visualRideY + 0.08 : 0.08;
@@ -2847,45 +3043,155 @@ export class FaresRacingEngine {
 
     if (this.raceStatus === 'cd') {
       this.cd -= dt;
-      countdownText = this.cd > 0 ? String(Math.ceil(this.cd)) : '';
+      const cdInt = Math.ceil(this.cd);
+      if (cdInt < this.lastCountdownInt && cdInt > 0) {
+        this.lastCountdownInt = cdInt;
+        this.audio.playCountdownBeep(false);
+      }
+      countdownText = this.cd > 0 ? String(cdInt) : '';
       placeText = '5 / 5';
       if (this.cd <= 0) {
         this.raceStatus = 'go';
+        this.audio.playCountdownBeep(true);
         this.say('🏁 انطلق!', 1100);
       }
     }
 
+    let raceTargetX: number | null = null;
+    let raceTargetZ: number | null = null;
+    let raceTargetDistM = 0;
+    let raceTargetBearingRelRad = 0;
+
+    const waypoints = this.activeTrack.waypoints;
+    const totalWps = waypoints.length;
+    const diffCfg = DIFFICULTY_CONFIGS[this.raceDifficulty];
+
+    const calcTrackProgress = (x: number, z: number, wpIdx: number): number => {
+      const clampedIdx = Math.max(1, Math.min(totalWps - 1, wpIdx));
+      const target = waypoints[clampedIdx];
+      return clampedIdx * 10000 - Math.hypot(target.x - x, target.z - z);
+    };
+
     if (this.raceStatus === 'go' || this.raceStatus === 'fin') {
       if (this.raceStatus === 'go') this.raceTimer += dt;
-      const pd = STREET_RACE_START_Z - pz;
+
+      // Advance player waypoint
+      const pTargetWp = waypoints[Math.min(totalWps - 1, this.playerWpIndex)];
+      const pDistToWp = Math.hypot(pTargetWp.x - px, pTargetWp.z - pz);
+      if (this.raceStatus === 'go' && this.playerWpIndex < totalWps - 1 && pDistToWp < 42) {
+        this.playerWpIndex++;
+        this.audio.playCheckpointChime();
+        this.say(`✓ نقطة ${this.playerWpIndex - 1} / ${totalWps - 2}`, 1200);
+      }
+      const playerTarget = waypoints[Math.min(totalWps - 1, this.playerWpIndex)];
+      raceTargetX = playerTarget.x;
+      raceTargetZ = playerTarget.z;
+      raceTargetDistM = Math.round(Math.hypot(playerTarget.x - px, playerTarget.z - pz));
+      const raceTargetWorldAng = Math.atan2(-(playerTarget.x - px), -(playerTarget.z - pz));
+      raceTargetBearingRelRad = wrapAngle(raceTargetWorldAng - this.heading);
+
+      const playerProgress = calcTrackProgress(px, pz, this.playerWpIndex);
+
       for (let i = 0; i < this.rivals.length; i++) {
         const r = this.rivals[i];
-        const d = STREET_RACE_START_Z - r.car.group.position.z;
-        const tg = r.baseSpeed + THREE.MathUtils.clamp((pd - d) * 0.14, -14, 14);
+        const rxCur = r.car.group.position.x;
+        const rzCur = r.car.group.position.z;
+        const rWpTarget = waypoints[Math.min(totalWps - 1, r.wpIndex)];
+        const dWp = Math.hypot(rWpTarget.x - rxCur, rWpTarget.z - rzCur);
+        if (r.wpIndex < totalWps - 1 && dWp < 38) {
+          r.wpIndex++;
+        }
+
+        // Compute smart steering target with lateral lane offset + obstacle avoidance
+        const activeWp = waypoints[Math.min(totalWps - 1, r.wpIndex)];
+        const prevWp = waypoints[Math.max(0, r.wpIndex - 1)];
+        const segDx = activeWp.x - prevWp.x;
+        const segDz = activeWp.z - prevWp.z;
+        const segLen = Math.max(1, Math.hypot(segDx, segDz));
+        const segUx = segDx / segLen;
+        const segUz = segDz / segLen;
+        const segRx = -segUz;
+        const segRz = segUx;
+
+        // Traffic & player obstacle avoidance offset
+        let avoidShift = 0;
+        const lookX = rxCur - Math.sin(r.heading) * 18;
+        const lookZ = rzCur - Math.cos(r.heading) * 18;
+        if (diffCfg.aiAvoidanceSkill > 0.2) {
+          for (let ai = 0; ai < this.activeTrafficIndices.length; ai++) {
+            const tr = this.traffic[this.activeTrafficIndices[ai]];
+            if (!tr.car.group.visible) continue;
+            const tp = tr.car.group.position;
+            const odx = tp.x - lookX;
+            const odz = tp.z - lookZ;
+            if (odx * odx + odz * odz < 120) {
+              const side = (tp.x - rxCur) * segRx + (tp.z - rzCur) * segRz;
+              avoidShift += (side >= 0 ? -5.5 : 5.5) * diffCfg.aiAvoidanceSkill;
+              break;
+            }
+          }
+        }
+        const desiredLane = THREE.MathUtils.clamp(
+          r.laneOffset + Math.sin(this.raceTimer * 0.5 + i * 1.7) * 1.8 + avoidShift,
+          -9.5,
+          9.5
+        );
+        const aimX = activeWp.x + segRx * desiredLane;
+        const aimZ = activeWp.z + segRz * desiredLane;
+        const desiredHdg = Math.atan2(-(aimX - rxCur), -(aimZ - rzCur));
+        const hdgErr = wrapAngle(desiredHdg - r.heading);
+
+        // Corner speed braking & balanced rubber-banding + Nitro bursts
+        r.distAlongTrack = calcTrackProgress(rxCur, rzCur, r.wpIndex);
+        const gap = playerProgress - r.distAlongTrack; // positive = player is ahead
+        const rubberBand = THREE.MathUtils.clamp(gap * diffCfg.aiRubberBand * 0.08, -11, 13);
+
+        const cornerSlow = Math.abs(hdgErr) > 0.28 ? diffCfg.aiCornerBrake * 0.62 : Math.abs(hdgErr) > 0.14 ? 0.85 : 1.0;
+
+        r.nitroCooldown = Math.max(0, r.nitroCooldown - dt);
+        if (r.nitroTimer > 0) {
+          r.nitroTimer = Math.max(0, r.nitroTimer - dt);
+        } else if (
+          this.raceStatus === 'go' &&
+          r.nitroCooldown <= 0 &&
+          Math.abs(hdgErr) < 0.12 &&
+          gap > 25 &&
+          Math.random() < diffCfg.aiNitroChance * dt * 0.45
+        ) {
+          r.nitroTimer = 2.0 + Math.random() * 1.2;
+          r.nitroCooldown = 7.5 + Math.random() * 4;
+        }
+        const rivalNitro = r.nitroTimer > 0;
+        const tg = Math.max(14, (r.baseSpeed + rubberBand) * cornerSlow * (rivalNitro ? 1.18 : 1.0));
+
         const prevV = r.v;
-        r.v += (tg - r.v) * Math.min(1, dt * 0.95);
+        r.v += (tg - r.v) * Math.min(1, dt * (rivalNitro ? 1.7 : 1.05));
         const rAccel = (r.v - prevV) / Math.max(0.005, dt);
         r.vxOff *= Math.exp(-dt * 3.5);
         r.spin *= Math.exp(-dt * 5.0);
 
-        const nextZ = Math.max(STREET_RACE_END_Z - 45, r.car.group.position.z - r.v * dt);
-        const laneTarget = STREET_RACE_X + r.x0 + Math.sin(this.raceTimer * 0.65 + i * 1.4) * 1.35;
-        const dxLane = laneTarget - r.car.group.position.x;
-        const latStep = dxLane * Math.min(1, dt * 2.1) + r.vxOff * dt;
-        r.car.group.position.z = nextZ;
-        r.car.group.position.x += latStep;
+        const maxTurn = 1.95 * Math.min(1, r.v / 6);
+        const turnStep = THREE.MathUtils.clamp(hdgErr * 3.6, -maxTurn, maxTurn);
+        r.heading = wrapAngle(r.heading + turnStep * dt);
 
-        // Rival cars steer naturally into lane changes with body pitch & roll
-        const desiredYaw = THREE.MathUtils.clamp(-dxLane * 0.08, -0.22, 0.22);
-        r.heading = THREE.MathUtils.damp(r.heading, desiredYaw, 6, dt);
-        r.steer = THREE.MathUtils.damp(r.steer, THREE.MathUtils.clamp(-desiredYaw * 2.2, -0.42, 0.42), 9, dt);
-        r.pitch = THREE.MathUtils.damp(r.pitch, THREE.MathUtils.clamp(rAccel * 0.0022, -0.045, 0.045), 7, dt);
-        r.roll = THREE.MathUtils.damp(r.roll, THREE.MathUtils.clamp(-desiredYaw * 0.18, -0.045, 0.045), 7, dt);
+        const rfx = -Math.sin(r.heading);
+        const rfz = -Math.cos(r.heading);
+        r.car.group.position.x += (rfx * r.v + r.vxOff) * dt;
+        r.car.group.position.z += (rfz * r.v) * dt;
+
+        r.steer = THREE.MathUtils.damp(r.steer, THREE.MathUtils.clamp(turnStep * 0.25, -0.45, 0.45), 9, dt);
+        r.pitch = THREE.MathUtils.damp(r.pitch, THREE.MathUtils.clamp(rAccel * 0.0024, -0.045, 0.045), 7, dt);
+        r.roll = THREE.MathUtils.damp(r.roll, THREE.MathUtils.clamp(-turnStep * 0.036, -0.048, 0.048), 7, dt);
 
         r.car.group.rotation.y = r.heading + r.spin;
         r.car.bodyTiltGroup.rotation.x = r.pitch;
         r.car.bodyTiltGroup.rotation.z = r.roll;
-        r.car.tailMaterial.emissiveIntensity = rAccel < -3.5 ? 5.2 : 1.7;
+        r.car.tailMaterial.emissiveIntensity = rAccel < -3.0 ? 5.8 : 1.7;
+        for (let fi = 0; fi < r.car.flames.length; fi++) {
+          const fl = r.car.flames[fi];
+          fl.visible = rivalNitro;
+          if (rivalNitro) fl.scale.set(0.85, 0.8 + Math.random() * 0.8, 0.85);
+        }
 
         // Player vs Rival OBB collision
         if (r.car.group.visible) {
@@ -2901,15 +3207,15 @@ export class FaresRacingEngine {
               r.car.group.position.x -= hit.nx * hit.pen * 0.45;
               r.car.group.position.z -= hit.nz * hit.pen * 0.45;
 
-              const relVx = this.vx - r.vxOff;
-              const relVz = this.vz + r.v;
+              const relVx = this.vx - (rfx * r.v + r.vxOff);
+              const relVz = this.vz - rfz * r.v;
               const relVn = relVx * hit.nx + relVz * hit.nz;
               if (relVn < 0) {
                 const j = -(1 + 0.35) * relVn * 0.55;
                 this.vx += hit.nx * j;
                 this.vz += hit.nz * j;
                 r.vxOff -= hit.nx * j * 0.9;
-                r.v = Math.max(8, r.v + hit.nz * j * 0.6);
+                r.v = Math.max(8, r.v - j * 0.4);
                 r.spin += THREE.MathUtils.clamp(-hit.nx * 0.14, -0.35, 0.35);
                 const rivalArm = ((rxp - px) * hit.nz - (rzp - pz) * hit.nx) / Math.max(1, carHalfLen);
                 this.angularVel -= THREE.MathUtils.clamp(rivalArm * Math.abs(relVn) * 0.08, -1.6, 1.6);
@@ -2937,19 +3243,39 @@ export class FaresRacingEngine {
 
       let aheadCount = 0;
       for (let i = 0; i < this.rivals.length; i++) {
-        if (this.rivals[i].car.group.position.z < pz) aheadCount++;
+        if (this.rivals[i].distAlongTrack > playerProgress) aheadCount++;
       }
       const pos = 1 + aheadCount;
       placeText = `${pos} / 5`;
       timerText = `${this.raceTimer.toFixed(1)} ث`;
 
-      if (this.raceStatus === 'go' && pz < STREET_RACE_END_Z) {
+      const finWp = waypoints[totalWps - 1];
+      if (
+        this.raceStatus === 'go' &&
+        this.playerWpIndex >= totalWps - 1 &&
+        Math.hypot(finWp.x - px, finWp.z - pz) < 42
+      ) {
         this.raceStatus = 'fin';
-        this.finTimer = 5.5;
-        if (pos === 1 && (this.bestRaceTime === null || this.raceTimer < this.bestRaceTime)) {
+        this.finTimer = 5.0;
+        const isNewRecord = pos === 1 && (this.bestRaceTime === null || this.raceTimer < this.bestRaceTime);
+        if (isNewRecord) {
           this.bestRaceTime = this.raceTimer;
         }
-        this.say(`🏁 المركز ${pos} — ${this.raceTimer.toFixed(1)} ثانية`, 5500);
+        const reward = computeRaceRewardEgp(this.activeTrack, this.raceDifficulty, pos, isNewRecord);
+        this.audio.playRewardFanfare();
+        this.say(`🏁 المركز ${pos} — ربحت ${reward.total.toLocaleString('en-US')} ج.م!`, 5500);
+        this.onRaceComplete?.({
+          trackId: this.activeTrack.id,
+          trackNameAr: this.activeTrack.nameAr,
+          difficulty: this.raceDifficulty,
+          position: pos,
+          timeSec: this.raceTimer,
+          isNewRecord,
+          baseReward: reward.baseReward,
+          difficultyBonus: reward.difficultyBonus,
+          recordBonus: reward.recordBonus,
+          totalEgp: reward.total,
+        });
       }
       if (this.raceStatus === 'fin') {
         this.finTimer -= dt;
@@ -2957,11 +3283,95 @@ export class FaresRacingEngine {
           this.raceStatus = 'free';
           for (let i = 0; i < this.rivals.length; i++) {
             this.rivals[i].car.group.visible = false;
+            this.rivals[i].car.flames.forEach((fl) => (fl.visible = false));
           }
           placeText = 'تجول حر';
           timerText = '';
         }
       }
+    }
+
+    // Active Governorate Mission Logic & 3D Glowing Beacon
+    let missionHud: HudState['activeMission'] = null;
+    if (this.activeMission) {
+      const m = this.activeMission;
+      this.missionTimeLeft = Math.max(0, this.missionTimeLeft - dt);
+      const cp = m.checkpoints[Math.min(m.checkpoints.length - 1, this.missionCpIndex)];
+      const distCp = Math.hypot(cp.x - px, cp.z - pz);
+      const worldAng = Math.atan2(-(cp.x - px), -(cp.z - pz));
+      const relAng = wrapAngle(worldAng - this.heading);
+
+      this.beaconGroup.visible = true;
+      this.beaconGroup.position.set(cp.x, 0, cp.z);
+      this.beaconRing.rotation.z = now * 1.8;
+      const pulse = 0.92 + Math.sin(now * 5.2) * 0.14;
+      this.beaconRing.scale.setScalar(pulse);
+      this.beaconMatPillar.color.setHex(0xffd24a);
+      this.beaconMatRing.color.setHex(0xffe066);
+
+      if (distCp < 36) {
+        if (this.missionCpIndex >= m.checkpoints.length - 1) {
+          const isReplay = this.completedMissionIds.has(m.id);
+          const rewardEgp = isReplay ? m.replayRewardEgp : m.rewardEgp;
+          this.completedMissionIds.add(m.id);
+          this.audio.playRewardFanfare();
+          this.say(`🎉 اكتملت المهمة! ربحت ${rewardEgp.toLocaleString('en-US')} ج.م`, 4500);
+          this.onMissionComplete?.({
+            missionId: m.id,
+            titleAr: m.titleAr,
+            success: true,
+            rewardEgp,
+            timeLeftSec: this.missionTimeLeft,
+            isReplay,
+          });
+          this.activeMission = null;
+          this.beaconGroup.visible = false;
+        } else {
+          this.missionCpIndex++;
+          this.audio.playCheckpointChime();
+          const nextCp = m.checkpoints[this.missionCpIndex];
+          this.say(`✓ ${cp.labelAr} · التالي: ${nextCp.labelAr}`, 2200);
+        }
+      } else if (this.missionTimeLeft <= 0) {
+        this.say('⏱ انتهى وقت المهمة! حاول مرة أخرى', 3500);
+        this.onMissionComplete?.({
+          missionId: m.id,
+          titleAr: m.titleAr,
+          success: false,
+          rewardEgp: 0,
+          timeLeftSec: 0,
+          isReplay: this.completedMissionIds.has(m.id),
+        });
+        this.activeMission = null;
+        this.beaconGroup.visible = false;
+      }
+
+      if (this.activeMission) {
+        const isReplayNow = this.completedMissionIds.has(m.id);
+        missionHud = {
+          id: m.id,
+          titleAr: m.titleAr,
+          checkpointIndex: this.missionCpIndex,
+          checkpointTotal: m.checkpoints.length,
+          targetLabelAr: cp.labelAr,
+          targetX: cp.x,
+          targetZ: cp.z,
+          distanceM: Math.round(distCp),
+          bearingRelRad: relAng,
+          timeLeftSec: this.missionTimeLeft,
+          rewardEgp: isReplayNow ? m.replayRewardEgp : m.rewardEgp,
+        };
+      }
+    } else if (this.raceStatus === 'go' && raceTargetX !== null && raceTargetZ !== null) {
+      this.beaconGroup.visible = true;
+      this.beaconGroup.position.set(raceTargetX, 0, raceTargetZ);
+      this.beaconRing.rotation.z = now * 2.2;
+      const pulse = 0.94 + Math.sin(now * 6) * 0.14;
+      this.beaconRing.scale.setScalar(pulse);
+      this.beaconMatPillar.color.setHex(0x38bdf8);
+      this.beaconMatRing.color.setHex(0x7dd3fc);
+    } else {
+      this.beaconGroup.visible = false;
     }
 
     // Roadside Fuel Station Auto-Refuel & Egyptian Police Checkpoint Radar Monitoring
@@ -3012,13 +3422,13 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 26
+        ? 22
         : this.settings.trafficDensity === 'medium'
-          ? 54
-          : this.traffic.length;
+          ? 42
+          : 64;
     const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(20, Math.floor(baseCivLimit * 0.6)) : baseCivLimit;
-    const activeSimSq = this.adaptiveLevel >= 2 ? 320 * 320 : 460 * 460;
+      this.adaptiveLevel >= 2 ? Math.max(18, Math.floor(baseCivLimit * 0.55)) : baseCivLimit;
+    const activeSimSq = this.adaptiveLevel >= 2 ? 300 * 300 : 420 * 420;
     const visibleSq =
       this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
         ? 290 * 290
@@ -3404,8 +3814,10 @@ export class FaresRacingEngine {
     if (upshift) {
       this.backfireTimer = 0.11;
       this.shiftKick = 0.45;
+      this.audio.playShiftPop(0.75);
     } else if (liftOffPop) {
       this.backfireTimer = 0.085;
+      this.audio.playShiftPop(0.45);
     }
     this.prevGear = gear;
     this.prevGas = gas;
@@ -3442,7 +3854,14 @@ export class FaresRacingEngine {
     if (this.camMode === 2) {
       this.dashCluster.update(speedKmh, this.rpm, redline, gear);
     }
-    this.audio.update(this.rpm, driveThrottle, nt, isDrifting ? Math.min(1, slipSpeed / 14) : 0);
+    this.audio.update(
+      this.rpm,
+      driveThrottle,
+      nt,
+      isDrifting ? Math.min(1, slipSpeed / 14) : 0,
+      brk && !gas,
+      sv
+    );
 
     // City update & Texel-Snapped Sun/Rim follow (aligned with SkyCloudSystem azimuth)
     const baseReflStrength =
@@ -3662,6 +4081,28 @@ export class FaresRacingEngine {
       const mmScaleX = MM / (WORLD_MAX_X - WORLD_MIN_X);
       const mmScaleZ = MM / (WORLD_MAX_Z - WORLD_MIN_Z);
       mg.drawImage(this.minimapBase, 0, 0);
+      // Draw glowing active Mission / Race beacon on minimap
+      const beaconTarget = missionHud
+        ? { x: missionHud.targetX, z: missionHud.targetZ, color: '#ffd24a' }
+        : this.raceStatus === 'go' && raceTargetX !== null && raceTargetZ !== null
+        ? { x: raceTargetX, z: raceTargetZ, color: '#38bdf8' }
+        : null;
+      if (beaconTarget) {
+        const bx = (beaconTarget.x - WORLD_MIN_X) * mmScaleX;
+        const bz = (beaconTarget.z - WORLD_MIN_Z) * mmScaleZ;
+        const rPulse = 5 + Math.sin(now * 6) * 2.5;
+        mg.save();
+        mg.strokeStyle = beaconTarget.color;
+        mg.lineWidth = 2.2;
+        mg.beginPath();
+        mg.arc(bx, bz, rPulse, 0, Math.PI * 2);
+        mg.stroke();
+        mg.fillStyle = beaconTarget.color;
+        mg.beginPath();
+        mg.arc(bx, bz, 3.2, 0, Math.PI * 2);
+        mg.fill();
+        mg.restore();
+      }
       const rColors = ['#14a8ff', '#ffc22e', '#9a5cff', '#ffffff'];
       for (let idx = 0; idx < this.rivals.length; idx++) {
         const r = this.rivals[idx];
@@ -3713,13 +4154,13 @@ export class FaresRacingEngine {
       const totalMins = Math.floor(this.dayPhase * 1440) % 1440;
       const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
       const mm = String(totalMins % 60).padStart(2, '0');
-      const rivalsPositions: { x: number; z: number }[] = [];
+      this._rivalsPosScratch.length = 0;
       for (let ri = 0; ri < this.rivals.length; ri++) {
         if (this.rivals[ri].car.group.visible) {
-          rivalsPositions.push({
-            x: this.rivals[ri].car.group.position.x,
-            z: this.rivals[ri].car.group.position.z,
-          });
+          const slot = this._rivalsPosPool[ri];
+          slot.x = this.rivals[ri].car.group.position.x;
+          slot.z = this.rivals[ri].car.group.position.z;
+          this._rivalsPosScratch.push(slot);
         }
       }
       this.onHudUpdate({
@@ -3754,7 +4195,14 @@ export class FaresRacingEngine {
         playerX: px,
         playerZ: pz,
         playerHeading: this.heading,
-        rivalsPositions,
+        rivalsPositions: this._rivalsPosScratch,
+        fps: Math.round(this.fpsEma),
+        activeMission: missionHud,
+        raceTargetX,
+        raceTargetZ,
+        raceTargetDistM,
+        raceTargetBearingRelRad,
+        activeTrackNameAr: this.raceStatus !== 'free' ? this.activeTrack.nameAr : '',
       });
     }
 
@@ -3786,6 +4234,10 @@ export class FaresRacingEngine {
     this.fxWake.forEach((s) => (s.material as THREE.Material).dispose());
     this.rainGeo?.dispose();
     this.rainMat?.dispose();
+    this.beaconPillar.geometry.dispose();
+    this.beaconRing.geometry.dispose();
+    this.beaconMatPillar.dispose();
+    this.beaconMatRing.dispose();
     if (this.carAssets) {
       disposeSharedCarAssets(this.carAssets);
     }

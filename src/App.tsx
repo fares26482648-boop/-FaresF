@@ -2,29 +2,53 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CARS_CATALOG } from './game/carsCatalog';
 import { FaresRacingEngine } from './game/engine';
 import {
+  INITIAL_MONEY_EGP,
+  RACE_TRACKS,
+  STARTER_CAR_ID,
+} from './game/racesAndMissions';
+import {
+  AeroKit,
   CarUpgrades,
+  ControlSettings,
   DEFAULT_CAR_UPGRADES,
+  DEFAULT_CONTROL_SETTINGS,
   GraphicsSettings,
+  HeadlightTint,
   HudState,
+  MissionResultSummary,
+  RaceDifficulty,
+  RaceResultSummary,
   getGraphicsPresetOverrides,
 } from './game/types';
 import { HudOverlay } from './components/HudOverlay';
-import { GarageModal } from './components/GarageModal';
+import {
+  CarOwnedUpgrades,
+  DEFAULT_OWNED_UPGRADES,
+  GarageModal,
+} from './components/GarageModal';
 import { GovernoratesModal } from './components/GovernoratesModal';
 import { SettingsModal } from './components/SettingsModal';
+import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 
-const STORAGE_KEY = 'fares_racing_state_v3';
-const LEGACY_STORAGE_KEY = 'fares_racing_state_v2';
+const STORAGE_KEY = 'fares_racing_state_v4';
+const LEGACY_V3_KEY = 'fares_racing_state_v3';
+const LEGACY_V2_KEY = 'fares_racing_state_v2';
 
 interface SavedPrefs {
+  moneyEgp: number;
+  ownedCarIds: string[];
+  ownedUpgradesByCar: Record<string, CarOwnedUpgrades>;
+  equippedUpgradesByCar: Record<string, CarUpgrades>;
+  completedMissionIds: string[];
+  difficulty: RaceDifficulty;
+  controlSettings: ControlSettings;
   carId: string;
   colorHex: string;
   rimFinish: 'silver' | 'black' | 'gold';
-  upgrades: CarUpgrades;
   bestRaceTime: number | null;
   settings: GraphicsSettings;
 }
@@ -35,11 +59,17 @@ const DEFAULT_SETTINGS: GraphicsSettings = {
   steeringUi: 'buttons',
 };
 
+function getStarterCar() {
+  return CARS_CATALOG.find((c) => c.id === STARTER_CAR_ID) || CARS_CATALOG[0];
+}
+
 function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): GraphicsSettings {
   const raw = rawSettings || {};
-  const rawQuality = typeof raw.quality === 'string' && ['low', 'medium', 'high', 'ultra', 'extreme'].includes(raw.quality)
-    ? (raw.quality as GraphicsSettings['quality'])
-    : DEFAULT_SETTINGS.quality;
+  const rawQuality =
+    typeof raw.quality === 'string' &&
+    ['low', 'medium', 'high', 'ultra', 'extreme'].includes(raw.quality)
+      ? (raw.quality as GraphicsSettings['quality'])
+      : DEFAULT_SETTINGS.quality;
 
   const baseForPreset: GraphicsSettings = {
     ...getGraphicsPresetOverrides(rawQuality),
@@ -83,28 +113,113 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   return merged;
 }
 
+function sanitizeControlSettings(rawCtrl: Record<string, unknown> | undefined): ControlSettings {
+  const raw = rawCtrl || {};
+  const scale =
+    typeof raw.buttonScale === 'number' && Number.isFinite(raw.buttonScale)
+      ? Math.max(0.85, Math.min(1.45, raw.buttonScale))
+      : DEFAULT_CONTROL_SETTINGS.buttonScale;
+  const sens =
+    typeof raw.wheelSensitivity === 'number' && Number.isFinite(raw.wheelSensitivity)
+      ? Math.max(0.5, Math.min(2.0, raw.wheelSensitivity))
+      : DEFAULT_CONTROL_SETTINGS.wheelSensitivity;
+  const rawOffsets = (raw.offsets && typeof raw.offsets === 'object'
+    ? raw.offsets
+    : {}) as Record<string, { x?: unknown; y?: unknown } | undefined>;
+  const clampOffset = (o: { x?: unknown; y?: unknown } | undefined) => ({
+    x:
+      typeof o?.x === 'number' && Number.isFinite(o.x)
+        ? Math.max(-360, Math.min(360, Math.round(o.x)))
+        : 0,
+    y:
+      typeof o?.y === 'number' && Number.isFinite(o.y)
+        ? Math.max(-300, Math.min(120, Math.round(o.y)))
+        : 0,
+  });
+  return {
+    buttonScale: scale,
+    wheelSensitivity: sens,
+    offsets: {
+      steer: clampOffset(rawOffsets.steer),
+      pedals: clampOffset(rawOffsets.pedals),
+      actions: clampOffset(rawOffsets.actions),
+    },
+  };
+}
+
 function loadPrefs(): SavedPrefs {
+  const starter = getStarterCar();
+  const defaultOwned: CarOwnedUpgrades = {
+    ...DEFAULT_OWNED_UPGRADES,
+    aeroKits: [...DEFAULT_OWNED_UPGRADES.aeroKits],
+    headlightTints: [...DEFAULT_OWNED_UPGRADES.headlightTints],
+  };
+
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const validIds = new Set(CARS_CATALOG.map((c) => c.id));
+      const ownedList: string[] = Array.isArray(parsed.ownedCarIds)
+        ? Array.from(
+            new Set([
+              STARTER_CAR_ID,
+              ...parsed.ownedCarIds.filter((id: unknown): id is string => typeof id === 'string' && validIds.has(id)),
+            ])
+          )
+        : [STARTER_CAR_ID];
+      const safeCarId =
+        typeof parsed.carId === 'string' && ownedList.includes(parsed.carId)
+          ? parsed.carId
+          : STARTER_CAR_ID;
+      const safeCarSpec = CARS_CATALOG.find((c) => c.id === safeCarId) || starter;
+      const diff: RaceDifficulty =
+        parsed.difficulty === 'easy' || parsed.difficulty === 'hard' ? parsed.difficulty : 'medium';
+
       return {
-        carId: parsed.carId || CARS_CATALOG[0].id,
-        colorHex: parsed.colorHex || CARS_CATALOG[0].defaultColor,
-        rimFinish: parsed.rimFinish || 'silver',
-        upgrades: { ...DEFAULT_CAR_UPGRADES, ...(parsed.upgrades || {}) },
+        moneyEgp:
+          typeof parsed.moneyEgp === 'number' && Number.isFinite(parsed.moneyEgp)
+            ? Math.max(0, Math.round(parsed.moneyEgp))
+            : INITIAL_MONEY_EGP,
+        ownedCarIds: ownedList,
+        ownedUpgradesByCar:
+          parsed.ownedUpgradesByCar && typeof parsed.ownedUpgradesByCar === 'object'
+            ? parsed.ownedUpgradesByCar
+            : { [STARTER_CAR_ID]: defaultOwned },
+        equippedUpgradesByCar:
+          parsed.equippedUpgradesByCar && typeof parsed.equippedUpgradesByCar === 'object'
+            ? parsed.equippedUpgradesByCar
+            : { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
+        completedMissionIds: Array.isArray(parsed.completedMissionIds)
+          ? parsed.completedMissionIds.filter((x: unknown): x is string => typeof x === 'string')
+          : [],
+        difficulty: diff,
+        controlSettings: sanitizeControlSettings(parsed.controlSettings),
+        carId: safeCarId,
+        colorHex: typeof parsed.colorHex === 'string' ? parsed.colorHex : safeCarSpec.defaultColor,
+        rimFinish:
+          parsed.rimFinish === 'black' || parsed.rimFinish === 'gold' ? parsed.rimFinish : 'silver',
         bestRaceTime: typeof parsed.bestRaceTime === 'number' ? parsed.bestRaceTime : null,
         settings: sanitizeSettings(parsed.settings),
       };
     }
-    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+
+    // Migrate only graphics settings & best race record from older versions.
+    // Economy always starts cleanly with ONLY the single starter car unlocked.
+    const legacyRaw = localStorage.getItem(LEGACY_V3_KEY) || localStorage.getItem(LEGACY_V2_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw);
       return {
-        carId: CARS_CATALOG[0].id,
-        colorHex: CARS_CATALOG[0].defaultColor,
+        moneyEgp: INITIAL_MONEY_EGP,
+        ownedCarIds: [STARTER_CAR_ID],
+        ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
+        equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
+        completedMissionIds: [],
+        difficulty: 'medium',
+        controlSettings: sanitizeControlSettings(undefined),
+        carId: STARTER_CAR_ID,
+        colorHex: starter.defaultColor,
         rimFinish: 'silver',
-        upgrades: { ...DEFAULT_CAR_UPGRADES },
         bestRaceTime: typeof legacy.bestRaceTime === 'number' ? legacy.bestRaceTime : null,
         settings: sanitizeSettings(legacy.settings),
       };
@@ -112,11 +227,18 @@ function loadPrefs(): SavedPrefs {
   } catch {
     // ignore storage errors
   }
+
   return {
-    carId: CARS_CATALOG[0].id,
-    colorHex: CARS_CATALOG[0].defaultColor,
+    moneyEgp: INITIAL_MONEY_EGP,
+    ownedCarIds: [STARTER_CAR_ID],
+    ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
+    equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
+    completedMissionIds: [],
+    difficulty: 'medium',
+    controlSettings: sanitizeControlSettings(undefined),
+    carId: STARTER_CAR_ID,
+    colorHex: starter.defaultColor,
     rimFinish: 'silver',
-    upgrades: { ...DEFAULT_CAR_UPGRADES },
     bestRaceTime: null,
     settings: DEFAULT_SETTINGS,
   };
@@ -127,6 +249,10 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<FaresRacingEngine | null>(null);
+  const lastRaceRef = useRef<{ trackId: string; difficulty: RaceDifficulty }>({
+    trackId: RACE_TRACKS[0].id,
+    difficulty: initialPrefs.current.difficulty,
+  });
 
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
@@ -134,18 +260,39 @@ export default function App() {
     'جاري تجهيز خريطة مصر وليبيا والسودان والحدود المفتوحة والطرق السريعة...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
+
+  const [moneyEgp, setMoneyEgp] = useState<number>(initialPrefs.current.moneyEgp);
+  const [ownedCarIds, setOwnedCarIds] = useState<string[]>(initialPrefs.current.ownedCarIds);
+  const [ownedUpgradesByCar, setOwnedUpgradesByCar] = useState<Record<string, CarOwnedUpgrades>>(
+    initialPrefs.current.ownedUpgradesByCar
+  );
+  const [equippedUpgradesByCar, setEquippedUpgradesByCar] = useState<Record<string, CarUpgrades>>(
+    initialPrefs.current.equippedUpgradesByCar
+  );
+  const [completedMissionIds, setCompletedMissionIds] = useState<string[]>(
+    initialPrefs.current.completedMissionIds
+  );
+  const [difficulty, setDifficulty] = useState<RaceDifficulty>(initialPrefs.current.difficulty);
+  const [controlSettings, setControlSettings] = useState<ControlSettings>(
+    initialPrefs.current.controlSettings
+  );
+
   const [selectedCarId, setSelectedCarId] = useState(initialPrefs.current.carId);
   const [selectedColor, setSelectedColor] = useState(initialPrefs.current.colorHex);
   const [selectedRim, setSelectedRim] = useState<'silver' | 'black' | 'gold'>(
     initialPrefs.current.rimFinish
   );
-  const [selectedUpgrades, setSelectedUpgrades] = useState<CarUpgrades>(
-    initialPrefs.current.upgrades
-  );
   const [settings, setSettings] = useState<GraphicsSettings>(initialPrefs.current.settings);
+
   const [garageOpen, setGarageOpen] = useState(false);
   const [governoratesOpen, setGovernoratesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [racesOpen, setRacesOpen] = useState(false);
+  const [racesInitialTab, setRacesInitialTab] = useState<'races' | 'missions'>('races');
+  const [layoutEditMode, setLayoutEditMode] = useState(false);
+
+  const [raceResult, setRaceResult] = useState<RaceResultSummary | null>(null);
+  const [missionResult, setMissionResult] = useState<MissionResultSummary | null>(null);
 
   const [hud, setHud] = useState<HudState>({
     speedKmh: 0,
@@ -180,26 +327,76 @@ export default function App() {
     playerZ: -880,
     playerHeading: 0,
     rivalsPositions: [],
+    fps: 60,
+    activeMission: null,
+    raceTargetX: null,
+    raceTargetZ: null,
+    raceTargetDistM: 0,
+    raceTargetBearingRelRad: 0,
+    activeTrackNameAr: '',
   });
 
-  // Persist user preferences & best race record
+  // Persist user economy, garage, missions, controls & graphics preferences
   useEffect(() => {
     try {
       const payload: SavedPrefs = {
+        moneyEgp,
+        ownedCarIds,
+        ownedUpgradesByCar,
+        equippedUpgradesByCar,
+        completedMissionIds,
+        difficulty,
+        controlSettings,
         carId: selectedCarId,
         colorHex: selectedColor,
         rimFinish: selectedRim,
-        upgrades: selectedUpgrades,
         bestRaceTime: hud.bestRaceTime,
         settings,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // ignore
+      // ignore storage errors
     }
-  }, [selectedCarId, selectedColor, selectedRim, selectedUpgrades, hud.bestRaceTime, settings]);
+  }, [
+    moneyEgp,
+    ownedCarIds,
+    ownedUpgradesByCar,
+    equippedUpgradesByCar,
+    completedMissionIds,
+    difficulty,
+    controlSettings,
+    selectedCarId,
+    selectedColor,
+    selectedRim,
+    hud.bestRaceTime,
+    settings,
+  ]);
 
-  // Mount Three.js engine once (async progressive boot so UI stays responsive)
+  const handleRaceComplete = useCallback((summary: RaceResultSummary) => {
+    setMoneyEgp((prev) => prev + summary.totalEgp);
+    setRaceResult(summary);
+  }, []);
+
+  const handleMissionComplete = useCallback((summary: MissionResultSummary) => {
+    if (summary.success) {
+      setMoneyEgp((prev) => prev + summary.rewardEgp);
+      setCompletedMissionIds((prev) =>
+        prev.includes(summary.missionId) ? prev : [...prev, summary.missionId]
+      );
+    }
+    setMissionResult(summary);
+  }, []);
+
+  // Sync completed missions & steering sensitivity with engine
+  useEffect(() => {
+    engineRef.current?.setCompletedMissions(completedMissionIds);
+  }, [completedMissionIds, ready]);
+
+  useEffect(() => {
+    engineRef.current?.setWheelSensitivity(controlSettings.wheelSensitivity);
+  }, [controlSettings.wheelSensitivity, ready]);
+
+  // Mount Three.js engine once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -247,6 +444,10 @@ export default function App() {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('pointerdown', onPointerDown);
 
+    const initialUpgrades =
+      initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
+      DEFAULT_CAR_UPGRADES;
+
     FaresRacingEngine.create(
       container,
       initialPrefs.current.carId,
@@ -264,7 +465,7 @@ export default function App() {
         }
       },
       () => aborted,
-      initialPrefs.current.upgrades
+      initialUpgrades
     )
       .then((engine) => {
         if (aborted) {
@@ -273,6 +474,9 @@ export default function App() {
         }
         activeEngine = engine;
         engineRef.current = engine;
+        engine.setCallbacks(handleRaceComplete, handleMissionComplete);
+        engine.setCompletedMissions(initialPrefs.current.completedMissionIds);
+        engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
         engine.attachMinimap(minimapRef.current);
         setReady(true);
       })
@@ -293,14 +497,97 @@ export default function App() {
       activeEngine?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [handleRaceComplete, handleMissionComplete]);
 
   // Re-attach minimap canvas whenever available
   useEffect(() => {
     engineRef.current?.attachMinimap(minimapRef.current);
   }, [ready]);
 
-  const activeCar = CARS_CATALOG.find((c) => c.id === selectedCarId) || CARS_CATALOG[0];
+  const handleBuyCar = (carId: string, priceEgp: number): boolean => {
+    if (ownedCarIds.includes(carId)) return true;
+    if (moneyEgp < priceEgp) return false;
+    setMoneyEgp((prev) => prev - priceEgp);
+    setOwnedCarIds((prev) => (prev.includes(carId) ? prev : [...prev, carId]));
+    setOwnedUpgradesByCar((prev) => ({
+      ...prev,
+      [carId]: prev[carId] || {
+        ...DEFAULT_OWNED_UPGRADES,
+        aeroKits: [...DEFAULT_OWNED_UPGRADES.aeroKits],
+        headlightTints: [...DEFAULT_OWNED_UPGRADES.headlightTints],
+      },
+    }));
+    setEquippedUpgradesByCar((prev) => ({
+      ...prev,
+      [carId]: prev[carId] || { ...DEFAULT_CAR_UPGRADES },
+    }));
+    engineRef.current?.playPurchaseChime();
+    return true;
+  };
+
+  const handleBuyUpgrade = (
+    carId: string,
+    kind: 'engine' | 'handling' | 'nitro' | 'aero' | 'light',
+    value: number | AeroKit | HeadlightTint,
+    priceEgp: number
+  ): boolean => {
+    if (!ownedCarIds.includes(carId)) return false;
+    if (moneyEgp < priceEgp) return false;
+    setMoneyEgp((prev) => prev - priceEgp);
+    setOwnedUpgradesByCar((prev) => {
+      const current: CarOwnedUpgrades = prev[carId]
+        ? {
+            ...prev[carId],
+            aeroKits: [...prev[carId].aeroKits],
+            headlightTints: [...prev[carId].headlightTints],
+          }
+        : {
+            ...DEFAULT_OWNED_UPGRADES,
+            aeroKits: [...DEFAULT_OWNED_UPGRADES.aeroKits],
+            headlightTints: [...DEFAULT_OWNED_UPGRADES.headlightTints],
+          };
+      if (kind === 'engine') {
+        const s = value as 0 | 1 | 2 | 3;
+        if (s > current.maxEngineStage) current.maxEngineStage = s;
+      } else if (kind === 'handling') {
+        const s = value as 0 | 1 | 2 | 3;
+        if (s > current.maxHandlingStage) current.maxHandlingStage = s;
+      } else if (kind === 'nitro') {
+        const s = value as 0 | 1 | 2 | 3;
+        if (s > current.maxNitroStage) current.maxNitroStage = s;
+      } else if (kind === 'aero') {
+        const kit = value as AeroKit;
+        if (!current.aeroKits.includes(kit)) current.aeroKits.push(kit);
+      } else if (kind === 'light') {
+        const tint = value as HeadlightTint;
+        if (!current.headlightTints.includes(tint)) current.headlightTints.push(tint);
+      }
+      return { ...prev, [carId]: current };
+    });
+    engineRef.current?.playPurchaseChime();
+    return true;
+  };
+
+  const activeCar = CARS_CATALOG.find((c) => c.id === selectedCarId) || getStarterCar();
+
+  const openRacesModal = (tab: 'races' | 'missions' = 'races') => {
+    setRacesInitialTab(tab);
+    setRacesOpen(true);
+  };
+
+  const handleStartRace = (trackId: string, diff: RaceDifficulty) => {
+    lastRaceRef.current = { trackId, difficulty: diff };
+    setDifficulty(diff);
+    setRaceResult(null);
+    setMissionResult(null);
+    engineRef.current?.startRace(trackId, diff);
+  };
+
+  const handleStartMission = (missionId: string) => {
+    setRaceResult(null);
+    setMissionResult(null);
+    engineRef.current?.startMission(missionId);
+  };
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060e18]">
@@ -346,10 +633,24 @@ export default function App() {
       {/* HUD */}
       <HudOverlay
         hud={hud}
+        moneyEgp={moneyEgp}
         carLabel={`${activeCar.brand} ${activeCar.model}`}
         steeringUi={settings.steeringUi}
+        controlSettings={controlSettings}
+        layoutEditMode={layoutEditMode}
+        raceResult={raceResult}
+        missionResult={missionResult}
+        onControlSettingsChange={setControlSettings}
+        onExitLayoutEdit={() => setLayoutEditMode(false)}
         onInput={(partial) => engineRef.current?.setInputs(partial)}
-        onStartRace={() => engineRef.current?.startStreetRace()}
+        onStartRace={() => handleStartRace(lastRaceRef.current.trackId, difficulty)}
+        onOpenRaces={openRacesModal}
+        onCancelMission={() => engineRef.current?.cancelMission()}
+        onDismissRaceResult={() => setRaceResult(null)}
+        onDismissMissionResult={() => setMissionResult(null)}
+        onReplayRace={() =>
+          handleStartRace(lastRaceRef.current.trackId, lastRaceRef.current.difficulty)
+        }
         onCycleCamera={() => engineRef.current?.cycleCamera()}
         onToggleMute={() => {
           const muted = engineRef.current?.toggleMute() ?? false;
@@ -363,21 +664,39 @@ export default function App() {
         minimapRef={minimapRef}
       />
 
-      {/* Garage & Car Showroom Modal */}
+      {/* Car Dealership & Tuning Shop Modal */}
       <GarageModal
         open={garageOpen}
+        moneyEgp={moneyEgp}
+        ownedCarIds={ownedCarIds}
+        ownedUpgradesByCar={ownedUpgradesByCar}
+        equippedUpgradesByCar={equippedUpgradesByCar}
         selectedCarId={selectedCarId}
         selectedColor={selectedColor}
         selectedRim={selectedRim}
-        selectedUpgrades={selectedUpgrades}
+        onBuyCar={handleBuyCar}
+        onBuyUpgrade={handleBuyUpgrade}
         onSelect={(carId, colorHex, rimFinish, upgrades) => {
+          if (!ownedCarIds.includes(carId)) return;
           setSelectedCarId(carId);
           setSelectedColor(colorHex);
           setSelectedRim(rimFinish);
-          setSelectedUpgrades(upgrades);
+          setEquippedUpgradesByCar((prev) => ({ ...prev, [carId]: upgrades }));
           engineRef.current?.selectCar(carId, colorHex, rimFinish, upgrades);
         }}
         onClose={() => setGarageOpen(false)}
+      />
+
+      {/* Races & Governorate Missions Modal */}
+      <RacesAndMissionsModal
+        open={racesOpen}
+        initialTab={racesInitialTab}
+        difficulty={difficulty}
+        completedMissionIds={completedMissionIds}
+        onDifficultyChange={setDifficulty}
+        onStartRace={handleStartRace}
+        onStartMission={handleStartMission}
+        onClose={() => setRacesOpen(false)}
       />
 
       {/* Full Interactive World Map & Quick-Travel Modal */}
@@ -400,14 +719,17 @@ export default function App() {
         onClose={() => setGovernoratesOpen(false)}
       />
 
-      {/* Graphics & Atmosphere Settings Modal */}
+      {/* Graphics, Audio & Tablet Controls Settings Modal */}
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        controlSettings={controlSettings}
         onChange={(next) => {
           setSettings(next);
           engineRef.current?.updateSettings(next);
         }}
+        onControlSettingsChange={setControlSettings}
+        onEnterLayoutEdit={() => setLayoutEditMode(true)}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

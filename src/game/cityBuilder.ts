@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   addMicroNoise,
   createAsphaltTextures,
+  createCurbPaintTexture,
   createBillboardTexture,
   createBorderGateSignTexture,
   createBuildingMaterial,
@@ -633,11 +634,14 @@ export function buildCityWorld(
   } = createWeatheredConcreteTextures(anisotropy);
   trackAniso(concreteMap);
   trackAniso(concreteNorm);
+  const curbPaintMap = trackAniso(createCurbPaintTexture(anisotropy));
   const {
     map: guardrailMap,
+    roughnessMap: guardrailRough,
     normalMap: guardrailNorm,
   } = createGuardrailSteelTextures(anisotropy);
   trackAniso(guardrailMap);
+  trackAniso(guardrailRough);
   trackAniso(guardrailNorm);
   const {
     map: shoulderMap,
@@ -646,9 +650,10 @@ export function buildCityWorld(
   trackAniso(shoulderMap);
   trackAniso(shoulderNorm);
 
-  const injectWetAsphaltShader = (mat: THREE.MeshStandardMaterial, baseRough: number, isStrip = true) => {
+  const injectWetAsphaltShader = (mat: THREE.MeshPhysicalMaterial, baseRough: number, isStrip = true) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRefl = uReflectionBoost;
+      shader.uniforms.uRoadTime = uTime;
       shader.vertexShader =
         'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
         shader.vertexShader.replace(
@@ -659,6 +664,7 @@ export function buildCityWorld(
         );
       shader.fragmentShader =
         `uniform float uRefl;
+         uniform float uRoadTime;
          varying vec3 vWorldRoadPos;
          varying vec2 vRoadStripUv;
          float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -670,39 +676,72 @@ export function buildCityWorld(
                       mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
          }
          float puddleMask(vec2 wp, float wetSpread) {
-           float n = roadNoise(wp * 0.045) * 0.65 + roadNoise(wp * 0.12) * 0.35;
-           return smoothstep(0.62 - wetSpread, 0.80 - wetSpread * 0.55, n);
+           float n = roadNoise(wp * 0.038) * 0.58 + roadNoise(wp * 0.115) * 0.30 + roadNoise(wp * 0.28) * 0.12;
+           return smoothstep(0.58 - wetSpread, 0.77 - wetSpread * 0.58, n);
          }\n` +
         shader.fragmentShader
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
              float reflAmt = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadC = clamp((uRefl - 1.0) * 0.34, 0.0, 0.24);
-             float macroWear = roadNoise(vWorldRoadPos.xz * 0.022) * 0.6 + roadNoise(vWorldRoadPos.xz * 0.11) * 0.4;
-             float fineAggregate = roadNoise(vWorldRoadPos.xz * 2.4);
-             // World-space macro aggregate & bitumen patch variation eliminates tile repetition
-             diffuseColor.rgb *= 0.88 + macroWear * 0.18 + (fineAggregate - 0.5) * 0.08;
+             float wetSpreadC = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
+             float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
+             float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
+             // Multi-octave world-space aggregate & bitumen patch variation eliminates tile repetition at any zoom
+             diffuseColor.rgb *= 0.85 + macroWear * 0.24 + (fineAggregate - 0.5) * 0.11 + (microGrain - 0.5) * 0.06;
+             // Subtle sunlit silica quartz micro-sparkle on fresh asphalt stones
+             float quartz = smoothstep(0.915, 0.992, roadHash(floor(vWorldRoadPos.xz * 18.0)));
+             diffuseColor.rgb += vec3(0.11, 0.108, 0.102) * quartz * (1.0 - wetSpreadC);
              ${
                isStrip
                  ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
-                    float edgeSand = smoothstep(0.43, 0.498, edgeDist) * (0.55 + 0.45 * roadNoise(vWorldRoadPos.xz * 0.25));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.48, 0.35), edgeSand * 0.48);`
+                    float edgeSand = smoothstep(0.425, 0.498, edgeDist) * (0.50 + 0.50 * roadNoise(vWorldRoadPos.xz * 0.28));
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.49, 0.36), edgeSand * 0.54);`
                  : ''
              }
              float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
-             diffuseColor.rgb *= mix(1.0, 0.72, pMaskCol);`
+             diffuseColor.rgb *= mix(1.0, 0.60, pMaskCol);`
+          )
+          .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+             // High-frequency world-space basalt micro-aggregate normal detail (razor sharp right at bumper level)
+             vec2 wpN = vWorldRoadPos.xz * 7.5;
+             float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 2.9) * 0.4;
+             float hX = roadNoise(wpN + vec2(0.08, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.08, 0.0)) * 2.9) * 0.4;
+             float hZ = roadNoise(wpN + vec2(0.0, 0.08)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.08)) * 2.9) * 0.4;
+             vec3 microPerturbW = vec3((hC - hX) * 0.28, 0.0, (hC - hZ) * 0.28);
+             vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
+             normal = normalize(normal + microPerturbV * 0.14);
+
+             float wetSpreadN = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
+             if (pMaskN > 0.02) {
+               vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+               // Smoothly flatten basalt grain inside puddles to mirror-like standing water
+               normal = normalize(mix(normal, flatUpV, pMaskN * 0.94));
+               if (uRefl > 1.05) {
+                 // Subtle animated raindrop ripple perturbation in standing puddles
+                 vec2 rp = vWorldRoadPos.xz * 1.45;
+                 float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
+                 float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
+                 float rAmp = (rip1 + rip2) * 0.024 * pMaskN * clamp((uRefl - 1.05) * 1.4, 0.0, 1.0);
+                 vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
+                 normal = normalize(mix(normal, rippleV, 0.68));
+               }
+             }`
           )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float reflAmtR = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadR = clamp((uRefl - 1.0) * 0.34, 0.0, 0.24);
-             float macroWearR = roadNoise(vWorldRoadPos.xz * 0.05);
+             float wetSpreadR = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
              float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
-             float wetMin = uRefl > 1.05 ? 0.022 : 0.068;
-             float dryRough = clamp(roughnessFactor * (0.90 + macroWearR * 0.22), 0.26, 0.92);
-             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.66, wetMin, pMaskR), reflAmtR);`
+             float wetMin = uRefl > 1.05 ? 0.015 : 0.042;
+             float dryRough = clamp(roughnessFactor * (0.86 + macroWearR * 0.24), 0.22, 0.92);
+             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.64, wetMin, pMaskR), reflAmtR);`
           );
     };
   };
@@ -718,20 +757,23 @@ export function buildCityWorld(
   roadNormal.needsUpdate = true;
 
   const roadMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: roadMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.62,
-      metalness: 0.22,
-      envMapIntensity: 2.35,
+      normalScale: new THREE.Vector2(1.85, 1.85),
+      roughness: 0.55,
+      metalness: 0.28,
+      clearcoat: 0.34,
+      clearcoatRoughness: 0.28,
+      reflectivity: 0.9,
+      envMapIntensity: 2.85,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  injectWetAsphaltShader(roadMat, 0.62, true);
+  injectWetAsphaltShader(roadMat, 0.55, true);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
@@ -740,7 +782,7 @@ export function buildCityWorld(
   const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const roadStudPositions: [number, number][] = [];
-  const guardrailTransforms: [number, number, number][] = [];
+  const guardrailTransforms: [number, number, number, 1 | -1][] = [];
   const jerseyBarrierTransforms: [number, number, number][] = [];
   const chevronPostTransforms: [number, number, number][] = [];
 
@@ -787,7 +829,7 @@ export function buildCityWorld(
       const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
       g.rotateX(-Math.PI / 2);
       const uv = g.attributes.uv;
-      const repY = subLen / 22;
+      const repY = subLen / 16;
       for (let i = 0; i < uv.count; i++) {
         uv.setY(i, uv.getY(i) * repY);
       }
@@ -871,16 +913,33 @@ export function buildCityWorld(
         });
       }
       if ((r.kind === 'coastal' || r.kind === 'desert') && d > 110 && d < len - 110) {
-        for (const sgn of [-1, 1]) {
-          const gx = px + nx * sgn * (r.width * 0.53);
-          const gz = pz + nz * sgn * (r.width * 0.53);
-          if (!overWater(gx, gz)) {
-            guardrailTransforms.push([gx, gz, angle]);
-            if (Math.round(d / lampStep) % 2 === 0) {
-              const cx = px + nx * sgn * (r.width * 0.565);
-              const cz = pz + nz * sgn * (r.width * 0.565);
+        for (const sgn of [-1, 1] as const) {
+          if (Math.round(d / lampStep) % 2 === 0) {
+            const cx = px + nx * sgn * (r.width * 0.575);
+            const cz = pz + nz * sgn * (r.width * 0.575);
+            if (!overWater(cx, cz)) {
               chevronPostTransforms.push([cx, cz, angle + (sgn > 0 ? 0 : Math.PI)]);
             }
+          }
+        }
+      }
+    }
+
+    // Continuous realistic W-beam highway steel guardrail runs along coastal & desert roads
+    if (r.kind === 'coastal' || r.kind === 'desert') {
+      const railStep = 24;
+      for (let d = 96; d < len - 96; d += railStep) {
+        // Periodic emergency / side-track openings near crossover gaps
+        if (Math.floor(d / railStep) % 10 === 0) continue;
+        const px = r.x1 + (dx / len) * d;
+        const pz = r.z1 + (dz / len) * d;
+        const { gov, dist: gDist } = getNearestGovernorate(px, pz);
+        if (gDist < gov.radius + 45) continue;
+        for (const sgn of [-1, 1] as const) {
+          const gx = px + nx * sgn * (r.width * 0.532);
+          const gz = pz + nz * sgn * (r.width * 0.532);
+          if (!overWater(gx, gz)) {
+            guardrailTransforms.push([gx, gz, angle, sgn]);
           }
         }
       }
@@ -891,7 +950,7 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: shoulderMap,
       normalMap: shoulderNorm,
-      normalScale: new THREE.Vector2(1.4, 1.4),
+      normalScale: new THREE.Vector2(1.9, 1.9),
       roughness: 0.92,
       metalness: 0.02,
       polygonOffset: true,
@@ -903,9 +962,18 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: concreteMap,
       normalMap: concreteNorm,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.84,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 0.82,
       metalness: 0.04,
+    })
+  );
+  const curbPaintedMat = track(
+    new THREE.MeshStandardMaterial({
+      map: curbPaintMap,
+      normalMap: concreteNorm,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughness: 0.72,
+      metalness: 0.05,
     })
   );
 
@@ -922,30 +990,34 @@ export function buildCityWorld(
       sg.add(freezeStatic(shm));
     }
     if (sectorCurbs[s].length) {
-      const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbConcreteMat);
+      const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbPaintedMat);
       cm.receiveShadow = true;
       sg.add(freezeStatic(cm));
     }
   }
 
   // Smooth Asphalt Roundabout Junction Discs
+  const juncMat = track(
+    new THREE.MeshPhysicalMaterial({
+      map: intersectionMap,
+      roughnessMap: roadRough,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 0.56,
+      metalness: 0.24,
+      clearcoat: 0.26,
+      clearcoatRoughness: 0.32,
+      reflectivity: 0.82,
+      envMapIntensity: 2.25,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
   {
-    const juncMat = track(
-      new THREE.MeshStandardMaterial({
-        map: intersectionMap,
-        normalMap: roadNormal,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughness: 0.58,
-        metalness: 0.2,
-        envMapIntensity: 1.75,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      })
-    );
-    injectWetAsphaltShader(juncMat, 0.60, false);
+    injectWetAsphaltShader(juncMat, 0.56, false);
     const juncGeos: GeoList = [];
-    const baseDisc = new THREE.CircleGeometry(1, 22);
+    const baseDisc = new THREE.CircleGeometry(1, 28);
     baseDisc.rotateX(-Math.PI / 2);
     junctionSet.forEach(({ x, z, r }) => {
       juncGeos.push([baseDisc, mat4(x, 0.1, z, 0, 0, 0, r, 1, r)]);
@@ -1097,39 +1169,185 @@ export function buildCityWorld(
     scene.add(freezeStatic(jI), freezeStatic(jCapI));
   }
 
-  // Highway Galvanized W-Beam Steel Guardrails (InstancedMesh)
+  // Realistic Composite W-Beam Galvanized Steel Highway Guardrails (4 InstancedMesh hardware layers)
   if (guardrailTransforms.length) {
-    const railGeo = track(
-      mergeGeos([
-        [new THREE.BoxGeometry(0.10, 0.30, 18), mat4(0, 0.58, 0)],
-        [new THREE.BoxGeometry(0.14, 0.08, 18), mat4(0, 0.68, 0)],
-        [new THREE.BoxGeometry(0.14, 0.08, 18), mat4(0, 0.48, 0)],
-        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, -6)],
-        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, 0)],
-        [new THREE.BoxGeometry(0.12, 0.74, 0.14), mat4(0, 0.37, 6)],
-      ])
-    );
-    const railMat = track(
-      new THREE.MeshStandardMaterial({
-        map: guardrailMap,
-        normalMap: guardrailNorm,
-        normalScale: new THREE.Vector2(1.1, 1.1),
-        roughness: 0.36,
-        metalness: 0.82,
-        envMapIntensity: 1.55,
+    // Authentic corrugated W-beam cross-section extruded smoothly along Z (facing +X inward toward road when rotated)
+    const wShape = new THREE.Shape();
+    // Outer curved face profile (bottom lip -> lower ridge -> center valley -> upper ridge -> top lip)
+    const profPts: [number, number][] = [
+      [-0.025, 0.39],
+      [0.015, 0.42],
+      [0.068, 0.47],
+      [0.082, 0.52],
+      [0.062, 0.56],
+      [-0.008, 0.60],
+      [-0.018, 0.63],
+      [-0.008, 0.66],
+      [0.062, 0.70],
+      [0.082, 0.74],
+      [0.068, 0.79],
+      [0.015, 0.84],
+      [-0.025, 0.87],
+    ];
+    wShape.moveTo(profPts[0][0], profPts[0][1]);
+    for (let i = 1; i < profPts.length; i++) wShape.lineTo(profPts[i][0], profPts[i][1]);
+    const thick = 0.022;
+    for (let i = profPts.length - 1; i >= 0; i--) {
+      wShape.lineTo(profPts[i][0] - thick, profPts[i][1]);
+    }
+    wShape.closePath();
+
+    const beamLen = 24.16;
+    const beamGeo = track(
+      new THREE.ExtrudeGeometry(wShape, {
+        depth: beamLen,
+        bevelEnabled: false,
+        curveSegments: 1,
       })
     );
-    const railI = new THREE.InstancedMesh(railGeo, railMat, guardrailTransforms.length);
+    beamGeo.translate(0, 0, -beamLen * 0.5);
+    // Normalize UVs cleanly along beam length (U) and profile height (V) so galvanized texture & bolts align
+    {
+      const pos = beamGeo.attributes.position;
+      const uvAttr = beamGeo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        uvAttr.setXY(i, (z + beamLen * 0.5) / 12.0, (y - 0.39) / 0.48);
+      }
+      uvAttr.needsUpdate = true;
+    }
+    beamGeo.computeVertexNormals();
+
+    // Heavy galvanized I-beam support posts + offset spacer blockouts + base footing collars (every 4m)
+    const postParts: GeoList = [];
+    for (let pz = -10; pz <= 10; pz += 4) {
+      // I-beam web + twin flanges planted firmly into road shoulder
+      postParts.push([new THREE.BoxGeometry(0.14, 1.02, 0.028), mat4(-0.18, 0.43, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.24, 0.43, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.12, 0.43, pz)]);
+      // Heavy steel/polymer offset spacer blockout separating rail from post
+      postParts.push([new THREE.BoxGeometry(0.12, 0.34, 0.11), mat4(-0.075, 0.63, pz)]);
+      // Chamfered steel ground anchor collar plate at shoulder level
+      postParts.push([new THREE.BoxGeometry(0.28, 0.06, 0.28), mat4(-0.18, 0.015, pz)]);
+    }
+    const postGeo = track(mergeGeos(postParts));
+
+    // Bright zinc mounting bolt heads & lap-splice brackets
+    const boltParts: GeoList = [];
+    for (let pz = -10; pz <= 10; pz += 4) {
+      boltParts.push([new THREE.BoxGeometry(0.032, 0.045, 0.045), mat4(0.008, 0.63, pz)]);
+      boltParts.push([new THREE.BoxGeometry(0.028, 0.034, 0.034), mat4(0.078, 0.74, pz)]);
+      boltParts.push([new THREE.BoxGeometry(0.028, 0.034, 0.034), mat4(0.078, 0.52, pz)]);
+    }
+    // Splice cover straps at segment ends & midpoint
+    for (const sz of [-12.0, 0.0, 12.0]) {
+      boltParts.push([new THREE.BoxGeometry(0.026, 0.095, 0.26), mat4(0.088, 0.74, sz)]);
+      boltParts.push([new THREE.BoxGeometry(0.026, 0.095, 0.26), mat4(0.088, 0.52, sz)]);
+    }
+    const hardwareGeo = track(mergeGeos(boltParts));
+
+    // Retroreflective trapezoidal delineator tabs mounted on top of alternating posts
+    const reflParts: GeoList = [];
+    for (const rz of [-8, 0, 8]) {
+      reflParts.push([new THREE.BoxGeometry(0.045, 0.16, 0.11), mat4(0.035, 0.90, rz)]);
+      reflParts.push([new THREE.BoxGeometry(0.055, 0.04, 0.05), mat4(0.035, 0.80, rz)]);
+    }
+    const reflGeo = track(mergeGeos(reflParts));
+
+    const beamMat = track(
+      new THREE.MeshStandardMaterial({
+        map: guardrailMap,
+        roughnessMap: guardrailRough,
+        normalMap: guardrailNorm,
+        normalScale: new THREE.Vector2(1.65, 1.65),
+        roughness: 0.42,
+        metalness: 0.9,
+        envMapIntensity: 2.15,
+      })
+    );
+    const postMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x626b75,
+        normalMap: guardrailNorm,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.58,
+        metalness: 0.72,
+        envMapIntensity: 1.25,
+      })
+    );
+    const boltMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xdbe4ee,
+        roughness: 0.2,
+        metalness: 0.96,
+        envMapIntensity: 2.35,
+      })
+    );
+    const reflAmberMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd24a,
+        emissive: 0xff9f1a,
+        emissiveIntensity: 1.15,
+        roughness: 0.18,
+        metalness: 0.35,
+      })
+    );
+    const reflWhiteMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf4f8ff,
+        emissive: 0xddeeff,
+        emissiveIntensity: 0.95,
+        roughness: 0.18,
+        metalness: 0.35,
+      })
+    );
+
+    const beamI = new THREE.InstancedMesh(beamGeo, beamMat, guardrailTransforms.length);
+    const postI = new THREE.InstancedMesh(postGeo, postMat, guardrailTransforms.length);
+    const boltI = new THREE.InstancedMesh(hardwareGeo, boltMat, guardrailTransforms.length);
+
+    const leftRefls = guardrailTransforms.filter((g) => g[3] === -1);
+    const rightRefls = guardrailTransforms.filter((g) => g[3] === 1);
+    const reflLeftI = leftRefls.length ? new THREE.InstancedMesh(reflGeo, reflAmberMat, leftRefls.length) : null;
+    const reflRightI = rightRefls.length ? new THREE.InstancedMesh(reflGeo, reflWhiteMat, rightRefls.length) : null;
+
     const rObj = new THREE.Object3D();
-    guardrailTransforms.forEach(([gx, gz, ga], idx) => {
-      rObj.position.set(gx, 0.05, gz);
-      rObj.rotation.set(0, ga, 0);
+    let li = 0;
+    let ri = 0;
+    guardrailTransforms.forEach(([gx, gz, ga, sgn], idx) => {
+      // Face the sculpted corrugated W-beam profile inward toward traffic!
+      const yaw = sgn > 0 ? ga + Math.PI : ga;
+      rObj.position.set(gx, 0.04, gz);
+      rObj.rotation.set(0, yaw, 0);
       rObj.updateMatrix();
-      railI.setMatrixAt(idx, rObj.matrix);
+      beamI.setMatrixAt(idx, rObj.matrix);
+      postI.setMatrixAt(idx, rObj.matrix);
+      boltI.setMatrixAt(idx, rObj.matrix);
+      if (sgn === -1 && reflLeftI) reflLeftI.setMatrixAt(li++, rObj.matrix);
+      if (sgn === 1 && reflRightI) reflRightI.setMatrixAt(ri++, rObj.matrix);
     });
-    railI.instanceMatrix.needsUpdate = true;
-    railI.computeBoundingSphere();
-    scene.add(freezeStatic(railI));
+    beamI.castShadow = true;
+    beamI.receiveShadow = true;
+    postI.castShadow = true;
+    postI.receiveShadow = true;
+    beamI.instanceMatrix.needsUpdate = true;
+    postI.instanceMatrix.needsUpdate = true;
+    boltI.instanceMatrix.needsUpdate = true;
+    beamI.computeBoundingSphere();
+    postI.computeBoundingSphere();
+    boltI.computeBoundingSphere();
+    scene.add(freezeStatic(beamI), freezeStatic(postI), freezeStatic(boltI));
+    if (reflLeftI) {
+      reflLeftI.instanceMatrix.needsUpdate = true;
+      reflLeftI.computeBoundingSphere();
+      scene.add(freezeStatic(reflLeftI));
+    }
+    if (reflRightI) {
+      reflRightI.instanceMatrix.needsUpdate = true;
+      reflRightI.computeBoundingSphere();
+      scene.add(freezeStatic(reflRightI));
+    }
   }
 
   // Roadside Reflective Chevron / Kilometre Marker Posts
@@ -1165,10 +1383,11 @@ export function buildCityWorld(
     const studGeo = track(new THREE.BoxGeometry(0.15, 0.035, 0.19));
     const studMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0xffd27a,
-        emissive: 0xffb240,
-        emissiveIntensity: 0.95,
-        roughness: 0.2,
+        color: 0xffe096,
+        emissive: 0xffb838,
+        emissiveIntensity: 1.45,
+        roughness: 0.14,
+        metalness: 0.35,
       })
     );
     const studs = new THREE.InstancedMesh(studGeo, studMat, roadStudPositions.length);
@@ -3853,10 +4072,17 @@ export function buildCityWorld(
         reflectionStrength <= 0.05
           ? 0.0
           : reflectionStrength > 1.05
-            ? 2.85
-            : 1.55 + reflectionStrength * 0.65;
+            ? 3.15
+            : 1.8 + reflectionStrength * 0.78;
       if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.05) {
         roadMat.envMapIntensity = targetEnvBoost;
+        roadMat.clearcoat =
+          reflectionStrength <= 0.05 ? 0.0 : reflectionStrength > 1.05 ? 0.88 : 0.24 + reflectionStrength * 0.22;
+        roadMat.clearcoatRoughness =
+          reflectionStrength > 1.05 ? 0.06 : 0.34 - Math.min(0.16, reflectionStrength * 0.12);
+        juncMat.envMapIntensity = targetEnvBoost * 0.92;
+        juncMat.clearcoat = roadMat.clearcoat;
+        juncMat.clearcoatRoughness = roadMat.clearcoatRoughness;
         const waterBoost =
           reflectionStrength <= 0.05
             ? 0.45

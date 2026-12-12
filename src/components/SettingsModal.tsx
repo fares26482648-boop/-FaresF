@@ -1,6 +1,8 @@
 import React from 'react';
 import { X, Clock, Sparkles } from 'lucide-react';
 import {
+  ControlSettings,
+  DEFAULT_CONTROL_SETTINGS,
   DrawDistance,
   GraphicsSettings,
   LightingQuality,
@@ -18,7 +20,10 @@ import {
 interface SettingsModalProps {
   open: boolean;
   settings: GraphicsSettings;
+  controlSettings: ControlSettings;
   onChange: (next: GraphicsSettings) => void;
+  onControlSettingsChange: (next: ControlSettings) => void;
+  onEnterLayoutEdit: () => void;
   onClose: () => void;
 }
 
@@ -62,7 +67,10 @@ function SegmentedRow<T extends string | number>({
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
+  controlSettings,
   onChange,
+  onControlSettingsChange,
+  onEnterLayoutEdit,
   onClose,
 }) => {
   if (!open) return null;
@@ -280,27 +288,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Touch Steering Mode */}
-          <div>
-            <div className="text-xs font-semibold text-slate-300 mb-2">نمط عجلة القيادة باللمس</div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { id: 'buttons' as SteeringUiMode, label: 'أسهم يمين / يسار' },
-                { id: 'wheel' as SteeringUiMode, label: 'عجلة قيادة تفاعلية' },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onChange({ ...settings, steeringUi: m.id })}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                    settings.steeringUi === m.id
-                      ? 'bg-[#0e324a] border-[#38bdf8] text-white'
-                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+          {/* Tablet & Touch Controls */}
+          <div className="p-4 rounded-2xl border border-sky-400/20 bg-white/[0.03] space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold text-white">تحكم التابلت واللمس</div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  كبّر الأزرار، اضبط حساسية الدريكسيون، أو حرّك الأزرار لمكان مريح ليديك
+                </div>
+              </div>
+              <span className="text-[11px] font-telemetry font-bold text-sky-300 bg-sky-500/15 border border-sky-400/30 rounded-lg px-2 py-0.5">
+                {Math.round(controlSettings.buttonScale * 100)}%
+              </span>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold text-slate-300 mb-2">نمط عجلة القيادة باللمس</div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { id: 'buttons' as SteeringUiMode, label: 'أسهم يمين / يسار' },
+                  { id: 'wheel' as SteeringUiMode, label: 'عجلة قيادة تفاعلية' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChange({ ...settings, steeringUi: m.id })}
+                    className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                      settings.steeringUi === m.id
+                        ? 'bg-[#0e324a] border-[#38bdf8] text-white'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl border border-white/10 bg-black/25 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                  <span>حجم الأزرار</span>
+                  <span className="font-telemetry text-sky-300" dir="ltr">
+                    {Math.round(controlSettings.buttonScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.85}
+                  max={1.45}
+                  step={0.05}
+                  value={controlSettings.buttonScale}
+                  onChange={(e) =>
+                    onControlSettingsChange({
+                      ...controlSettings,
+                      buttonScale: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>صغير (85%)</span>
+                  <span>مريح للتابلت (145%)</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl border border-white/10 bg-black/25 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                  <span>حساسية الدريكسيون</span>
+                  <span className="font-telemetry text-amber-300" dir="ltr">
+                    {controlSettings.wheelSensitivity.toFixed(1)}×
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2.0}
+                  step={0.1}
+                  value={controlSettings.wheelSensitivity}
+                  onChange={(e) =>
+                    onControlSettingsChange({
+                      ...controlSettings,
+                      wheelSensitivity: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>هادئ (0.5×)</span>
+                  <span>سريع (2.0×)</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onEnterLayoutEdit();
+                  onClose();
+                }}
+                className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 border border-sky-400/60 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                تعديل أماكن الأزرار على الشاشة
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onControlSettingsChange({
+                    ...controlSettings,
+                    offsets: {
+                      steer: { ...DEFAULT_CONTROL_SETTINGS.offsets.steer },
+                      pedals: { ...DEFAULT_CONTROL_SETTINGS.offsets.pedals },
+                      actions: { ...DEFAULT_CONTROL_SETTINGS.offsets.actions },
+                    },
+                  })
+                }
+                className="py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-xs font-bold cursor-pointer transition-colors"
+              >
+                إعادة ضبط أماكن الأزرار
+              </button>
             </div>
           </div>
         </div>

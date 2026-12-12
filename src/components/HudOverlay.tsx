@@ -1,13 +1,55 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Car, Clock, Compass, Flag, Gauge, Settings, Volume2, VolumeX } from 'lucide-react';
-import { ControlInputs, HudState, SteeringUiMode } from '../game/types';
+import {
+  Camera,
+  Car,
+  Check,
+  Clock,
+  Compass,
+  Flag,
+  Gauge,
+  Move,
+  Navigation2,
+  RotateCcw,
+  Settings,
+  Target,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { formatEgp } from '../game/racesAndMissions';
+import {
+  ButtonOffset,
+  ControlInputs,
+  ControlSettings,
+  DEFAULT_CONTROL_SETTINGS,
+  HudState,
+  MissionResultSummary,
+  RaceResultSummary,
+  SteeringUiMode,
+} from '../game/types';
+
+type LayoutGroupKey = 'steer' | 'pedals' | 'actions';
 
 interface HudOverlayProps {
   hud: HudState;
+  moneyEgp: number;
   carLabel: string;
   steeringUi: SteeringUiMode;
+  controlSettings: ControlSettings;
+  layoutEditMode: boolean;
+  raceResult: RaceResultSummary | null;
+  missionResult: MissionResultSummary | null;
+  onControlSettingsChange: (next: ControlSettings) => void;
+  onExitLayoutEdit: () => void;
   onInput: (partial: Partial<ControlInputs>) => void;
   onStartRace: () => void;
+  onOpenRaces: (tab?: 'races' | 'missions') => void;
+  onCancelMission: () => void;
+  onDismissRaceResult: () => void;
+  onDismissMissionResult: () => void;
+  onReplayRace: () => void;
   onCycleCamera: () => void;
   onToggleMute: () => void;
   onOpenGarage: () => void;
@@ -18,12 +60,37 @@ interface HudOverlayProps {
   minimapRef: React.RefObject<HTMLCanvasElement | null>;
 }
 
+function formatDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 0) return '0 م';
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)} كم`;
+  return `${Math.round(meters)} م`;
+}
+
+function formatTimerSec(sec: number): string {
+  const s = Math.max(0, sec);
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${rem.toFixed(1).padStart(4, '0')}`;
+}
+
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
+  moneyEgp,
   carLabel,
   steeringUi,
+  controlSettings,
+  layoutEditMode,
+  raceResult,
+  missionResult,
+  onControlSettingsChange,
+  onExitLayoutEdit,
   onInput,
   onStartRace,
+  onOpenRaces,
+  onCancelMission,
+  onDismissRaceResult,
+  onDismissMissionResult,
+  onReplayRace,
   onCycleCamera,
   onToggleMute,
   onOpenGarage,
@@ -35,55 +102,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const [wheelRot, setWheelRot] = useState(0);
+  const [wheelDragging, setWheelDragging] = useState(false);
   const draggingRef = useRef(false);
 
-  // A rival offers a race 20s into free roam, then again every 90s if refused
+  const layoutDragRef = useRef<{
+    group: LayoutGroupKey;
+    startX: number;
+    startY: number;
+    orig: ButtonOffset;
+  } | null>(null);
+
+  // A rival offers a race 22s into free roam, then again every 95s if refused
   const [challenger, setChallenger] = useState<string | null>(null);
-  const racing = hud.raceStatus !== 'free';
+  const busy = hud.raceStatus !== 'free' || Boolean(hud.activeMission) || layoutEditMode;
   useEffect(() => {
     setChallenger(null);
-    if (racing) return;
+    if (busy) return;
     const names = ['كابتن حسن', 'ميدو السريع', 'سارة تيربو', 'عمر الصحراوي'];
     const offer = () => setChallenger(names[Math.floor(Math.random() * names.length)]);
-    const first = window.setTimeout(offer, 20000);
-    const repeat = window.setInterval(offer, 90000);
+    const first = window.setTimeout(offer, 22000);
+    const repeat = window.setInterval(offer, 95000);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(repeat);
     };
-  }, [racing]);
-
-  // Small frame-rate readout so lag can be reported with a number
-  const [fps, setFps] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    let frames = 0;
-    let since = performance.now();
-    const count = (now: number) => {
-      frames++;
-      if (now - since >= 1000) {
-        setFps(Math.round((frames * 1000) / (now - since)));
-        frames = 0;
-        since = now;
-      }
-      raf = requestAnimationFrame(count);
-    };
-    raf = requestAnimationFrame(count);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  useEffect(() => {
-    if (steeringUi !== 'wheel') return;
-    let raf = 0;
-    const relax = () => {
-      if (!draggingRef.current) {
-        setWheelRot((prev) => (prev === 0 ? 0 : Math.abs(prev) < 0.5 ? 0 : prev * 0.82));
-      }
-      raf = requestAnimationFrame(relax);
-    };
-    raf = requestAnimationFrame(relax);
-    return () => cancelAnimationFrame(raf);
-  }, [steeringUi]);
+  }, [busy]);
 
   const updateWheelPointer = (clientX: number, clientY: number) => {
     const el = wheelRef.current;
@@ -101,10 +144,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro') => ({
     onPointerDown: (e: React.PointerEvent) => {
+      if (layoutEditMode) return;
       e.preventDefault();
       onInput({ [key]: true });
     },
     onPointerUp: (e: React.PointerEvent) => {
+      if (layoutEditMode) return;
       e.preventDefault();
       onInput({ [key]: false });
     },
@@ -112,11 +157,59 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     onPointerLeave: () => onInput({ [key]: false }),
   });
 
+  const bindLayoutDrag = (group: LayoutGroupKey) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!layoutEditMode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      layoutDragRef.current = {
+        group,
+        startX: e.clientX,
+        startY: e.clientY,
+        orig: { ...controlSettings.offsets[group] },
+      };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = layoutDragRef.current;
+      if (!layoutEditMode || !drag || drag.group !== group) return;
+      e.preventDefault();
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const nx = Math.max(-360, Math.min(360, Math.round(drag.orig.x + dx)));
+      const ny = Math.max(-300, Math.min(120, Math.round(drag.orig.y + dy)));
+      onControlSettingsChange({
+        ...controlSettings,
+        offsets: {
+          ...controlSettings.offsets,
+          [group]: { x: nx, y: ny },
+        },
+      });
+    },
+    onPointerUp: () => {
+      if (layoutDragRef.current?.group === group) layoutDragRef.current = null;
+    },
+    onPointerCancel: () => {
+      if (layoutDragRef.current?.group === group) layoutDragRef.current = null;
+    },
+  });
+
   const rpmPct = Math.min(100, Math.max(0, (hud.rpm / hud.redlineRpm) * 100));
+  const btnScale = controlSettings.buttonScale;
+  const steerOffset = controlSettings.offsets.steer;
+  const pedalsOffset = controlSettings.offsets.pedals;
+  const actionsOffset = controlSettings.offsets.actions;
+
+  const showRaceArrow =
+    hud.raceStatus === 'go' && hud.raceTargetX !== null && hud.raceTargetZ !== null && !hud.activeMission;
+  const arrowDeg = ((hud.raceTargetBearingRelRad * 180) / Math.PI) * -1;
+  const missionArrowDeg = hud.activeMission
+    ? ((hud.activeMission.bearingRelRad * 180) / Math.PI) * -1
+    : 0;
 
   return (
     <div className="fixed inset-0 pointer-events-none z-20" dir="rtl">
-      {/* Subtle Photorealistic High-Speed Peripheral Vignette */}
+      {/* Subtle High-Speed Peripheral Vignette */}
       <div
         className="fixed inset-0 pointer-events-none transition-opacity duration-200"
         style={{
@@ -127,12 +220,80 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         }}
       />
 
-      {/* Top Right: Brand & Telemetry */}
+      {/* Layout Edit Mode Banner */}
+      {layoutEditMode && (
+        <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-3 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-3 max-w-[95vw]">
+          <div className="flex items-center gap-2 text-xs font-bold text-white">
+            <Move className="w-4 h-4 text-sky-300" />
+            <span>اسحب مجموعات الأزرار لأي مكان مريح على الشاشة</span>
+          </div>
+          <label className="flex items-center gap-2 text-[11px] font-bold text-slate-200">
+            <span>الحجم</span>
+            <input
+              type="range"
+              min={0.85}
+              max={1.45}
+              step={0.05}
+              value={btnScale}
+              onChange={(e) =>
+                onControlSettingsChange({
+                  ...controlSettings,
+                  buttonScale: parseFloat(e.target.value),
+                })
+              }
+              className="w-24 accent-sky-400 cursor-pointer"
+            />
+            <span className="font-telemetry text-sky-300 w-9 text-center" dir="ltr">
+              {Math.round(btnScale * 100)}%
+            </span>
+          </label>
+          <button
+            type="button"
+            onClick={() =>
+              onControlSettingsChange({
+                ...controlSettings,
+                offsets: {
+                  steer: { ...DEFAULT_CONTROL_SETTINGS.offsets.steer },
+                  pedals: { ...DEFAULT_CONTROL_SETTINGS.offsets.pedals },
+                  actions: { ...DEFAULT_CONTROL_SETTINGS.offsets.actions },
+                },
+              })
+            }
+            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>إعادة ضبط</span>
+          </button>
+          <button
+            type="button"
+            onClick={onExitLayoutEdit}
+            className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>حفظ المكان</span>
+          </button>
+        </div>
+      )}
+
+      {/* Top Right: Brand, EGP Balance & Telemetry */}
       <div className="absolute top-3.5 right-3.5 flex flex-col items-end gap-2">
         <div className="flex items-center gap-2 text-base font-black tracking-wide text-[#48dcff] drop-shadow-[0_2px_10px_rgba(0,175,255,0.45)]">
           <span>FARES RACING</span>
           <span className="text-white/80 font-bold text-xs">/ CITY LIFE</span>
         </div>
+
+        {/* EGP Wallet Badge */}
+        <button
+          type="button"
+          onClick={onOpenGarage}
+          className="pointer-events-auto hud-surface hover:bg-[#0e354f] rounded-xl px-3 py-1.5 border border-emerald-400/40 flex items-center gap-2 cursor-pointer transition-colors"
+          title="رصيدك الحالي — اضغط لفتح متجر السيارات"
+        >
+          <Wallet className="w-4 h-4 text-emerald-400" />
+          <span className="font-telemetry text-sm font-extrabold text-emerald-300">
+            {formatEgp(moneyEgp)}
+          </span>
+        </button>
 
         <div className="hud-surface rounded-2xl px-4 py-3 min-w-[172px]">
           <div className="flex items-baseline justify-between gap-3">
@@ -174,7 +335,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             />
           </div>
 
-          {/* Speed & Warning Indicator Lights Strip above Fuel Gauge */}
+          {/* Speed & Warning Indicator Lights Strip */}
           <div className="mt-2 rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
             <div className="flex items-center justify-between text-[9px] font-bold mb-1">
               <span className="text-sky-300/90">لمبات السرعة والتنبيهات</span>
@@ -186,7 +347,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </span>
             </div>
 
-            {/* 8-LED Speed / RPM Shift Progression Bar */}
             <div className="grid grid-cols-8 gap-1 mb-1.5" dir="ltr">
               {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => {
                 const threshold = (idx + 1) * 12;
@@ -207,7 +367,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               })}
             </div>
 
-            {/* Automotive Dashboard Telltale Warning Lamps */}
             <div className="grid grid-cols-6 gap-1 text-[8px] font-bold font-telemetry text-center" dir="ltr">
               <div
                 className={`rounded px-0.5 py-0.5 border transition-colors ${
@@ -215,7 +374,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-rose-400 bg-rose-500/25 text-rose-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="نقل الغيار / RPM عالي"
               >
                 SHIFT
               </div>
@@ -225,7 +383,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-amber-400 bg-amber-500/25 text-amber-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="نظام ABS والانزلاق"
               >
                 ABS
               </div>
@@ -235,7 +392,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-sky-400 bg-sky-500/25 text-sky-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="النيترو"
               >
                 NOS
               </div>
@@ -245,7 +401,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-cyan-400 bg-cyan-500/25 text-cyan-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="مثبت السرعة"
               >
                 CRS
               </div>
@@ -255,7 +410,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-red-400 bg-red-500/25 text-red-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="تحذير الرادار والسرعة"
               >
                 RDR
               </div>
@@ -265,7 +419,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     ? 'border-emerald-400 bg-emerald-500/25 text-emerald-300'
                     : 'border-white/5 bg-white/[0.03] text-slate-500'
                 }`}
-                title="كشافات السيارة"
               >
                 LAMP
               </div>
@@ -327,7 +480,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="hud-surface hover:bg-[#0e354f] text-white px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Car className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#38bdf8]" />
-            <span>السيارات</span>
+            <span>المتجر</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenRaces('races')}
+            className="hud-surface hover:bg-[#0e354f] border border-amber-400/35 text-white px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffd24a]" />
+            <span>سباقات ومهمات</span>
           </button>
           <button
             type="button"
@@ -399,10 +560,87 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </button>
       </div>
 
+      {/* Active Governorate Mission Tracker Bar */}
+      {hud.activeMission && !layoutEditMode && (
+        <div
+          className="pointer-events-auto absolute top-12 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border border-amber-400/60 px-4 py-2.5 flex items-center gap-3 shadow-2xl max-w-[92vw]"
+          dir="rtl"
+        >
+          <div
+            className="w-10 h-10 rounded-full border border-amber-300/60 bg-amber-500/20 flex items-center justify-center shrink-0"
+            title="اتجاه الهدف"
+          >
+            <Navigation2
+              className="w-5 h-5 text-amber-300 transition-transform duration-100"
+              style={{ transform: `rotate(${missionArrowDeg}deg)` }}
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300 truncate">
+              <Target className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{hud.activeMission.titleAr}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-200 mt-0.5">
+              <span>{hud.activeMission.targetLabelAr}</span>
+              <span className="text-sky-300 font-telemetry font-bold">
+                {formatDistance(hud.activeMission.distanceM)}
+              </span>
+              <span className="text-slate-300 font-telemetry">
+                نقطة {Math.min(hud.activeMission.checkpointTotal, hud.activeMission.checkpointIndex + 1)}/
+                {hud.activeMission.checkpointTotal}
+              </span>
+              <span className="text-emerald-300 font-telemetry font-bold">
+                {formatEgp(hud.activeMission.rewardEgp)}
+              </span>
+            </div>
+          </div>
+          <div
+            className={`font-telemetry text-lg font-black px-2.5 py-1 rounded-xl border shrink-0 ${
+              hud.activeMission.timeLeftSec < 15
+                ? 'border-rose-400 bg-rose-500/25 text-rose-300'
+                : 'border-white/15 bg-black/40 text-white'
+            }`}
+            dir="ltr"
+          >
+            {formatTimerSec(hud.activeMission.timeLeftSec)}
+          </div>
+          <button
+            type="button"
+            onClick={onCancelMission}
+            className="w-7 h-7 rounded-lg bg-white/10 hover:bg-rose-500/40 text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+            title="إلغاء المهمة"
+            aria-label="إلغاء المهمة"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Active Race Direction Beacon Arrow */}
+      {showRaceArrow && !layoutEditMode && (
+        <div
+          className="absolute top-12 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border border-sky-400/60 px-4 py-2 flex items-center gap-2.5 shadow-xl"
+          dir="rtl"
+        >
+          <Navigation2
+            className="w-5 h-5 text-sky-300 transition-transform duration-100"
+            style={{ transform: `rotate(${arrowDeg}deg)` }}
+          />
+          <div className="text-xs font-bold text-white">
+            <span>{hud.activeTrackNameAr || 'نقطة التفتيش القادمة'}</span>
+            <span className="text-sky-300 font-telemetry mr-2">
+              {formatDistance(hud.raceTargetDistM)}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Police Pursuit & Speed Radar Alert */}
       {hud.wantedLevel > 0 && (
         <div
-          className="absolute top-14 left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-4 py-2 rounded-xl border border-red-400/75 bg-[#08152ae8] shadow-xl"
+          className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-4 py-2 rounded-xl border border-red-400/75 bg-[#08152ae8] shadow-xl ${
+            hud.activeMission || showRaceArrow ? 'top-28' : 'top-14'
+          }`}
           dir="rtl"
         >
           <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-500" />
@@ -421,7 +659,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Center Toast & Countdown */}
       {hud.toastText && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 hud-surface-subtle px-4 py-1.5 rounded-xl text-sm font-bold text-white whitespace-nowrap">
+        <div className="absolute top-32 left-1/2 -translate-x-1/2 hud-surface-subtle px-4 py-1.5 rounded-xl text-sm font-bold text-white whitespace-nowrap">
           {hud.toastText}
         </div>
       )}
@@ -432,7 +670,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       )}
 
-      {hud.raceStatus === 'free' && challenger && (
+      {/* Rival Challenge Popup */}
+      {!busy && challenger && !raceResult && !missionResult && (
         <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl border border-[#ffd24a] bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
           <div className="text-sm font-bold mb-2">🏁 {challenger} بيتحداك في سباق!</div>
           <div className="flex gap-2 justify-center">
@@ -442,66 +681,235 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 setChallenger(null);
                 onStartRace();
               }}
-              className="px-4 py-2 rounded-lg bg-emerald-600 text-sm font-bold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-bold cursor-pointer"
             >
               قبول التحدي
             </button>
-            <button type="button" onClick={() => setChallenger(null)} className="px-4 py-2 rounded-lg bg-slate-700 text-sm font-bold cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setChallenger(null)}
+              className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-bold cursor-pointer"
+            >
               رفض
             </button>
           </div>
         </div>
       )}
 
-      <div className="absolute top-1 left-1/2 -translate-x-1/2 px-2 rounded bg-black/50 text-[11px] font-bold text-emerald-300">
-        FPS {fps}
+      {/* FPS Badge (sourced directly from engine, zero extra rAF loop) */}
+      <div className="absolute top-1 left-1/2 -translate-x-1/2 px-2 rounded bg-black/50 text-[11px] font-bold text-emerald-300 font-telemetry">
+        FPS {hud.fps}
       </div>
 
-      {/* Start Street Race CTA */}
-      {hud.raceStatus === 'free' && (
-        <button
-          type="button"
-          onClick={onStartRace}
-          className="pointer-events-auto absolute top-[62%] left-1/2 -translate-x-1/2 px-5 py-3 rounded-xl border border-[#5de2ff] bg-[#08283be8] hover:bg-[#0c3b57] text-white font-bold text-sm flex items-center gap-2 shadow-xl transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <Flag className="w-4 h-4 text-[#ffd24a]" />
-          <span>ابدأ سباق الشوارع</span>
-        </button>
+      {/* Free Roam CTAs */}
+      {!busy && !raceResult && !missionResult && (
+        <div className="pointer-events-auto absolute top-[62%] left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenRaces('races')}
+            className="px-5 py-3 rounded-xl border border-[#5de2ff] bg-[#08283be8] hover:bg-[#0c3b57] text-white font-bold text-sm flex items-center gap-2 shadow-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Flag className="w-4 h-4 text-[#ffd24a]" />
+            <span>السباقات والمهمات</span>
+          </button>
+        </div>
       )}
 
+      {/* Race Result Reward Banner */}
+      {raceResult && (
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+          <div className="hud-surface w-full max-w-md rounded-2xl border border-amber-400/60 p-5 space-y-4 shadow-2xl">
+            <div className="text-center space-y-1">
+              <Trophy className="w-10 h-10 text-[#ffd24a] mx-auto" />
+              <div className="text-xl font-black text-white">
+                {raceResult.position === 1
+                  ? 'المركز الأول — بطل السباق!'
+                  : `أنهيت السباق في المركز ${raceResult.position}`}
+              </div>
+              <div className="text-xs text-slate-300">
+                {raceResult.trackNameAr} · الزمن{' '}
+                <span className="font-telemetry text-sky-300 font-bold">
+                  {raceResult.timeSec.toFixed(1)}ث
+                </span>
+              </div>
+            </div>
 
+            <div className="rounded-xl border border-white/10 bg-black/35 p-3.5 space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-300">
+                <span>جائزة المركز</span>
+                <span className="font-telemetry font-bold text-white">
+                  {formatEgp(raceResult.baseReward)}
+                </span>
+              </div>
+              {raceResult.difficultyBonus > 0 && (
+                <div className="flex justify-between text-slate-300">
+                  <span>بونص الصعوبة</span>
+                  <span className="font-telemetry font-bold text-amber-300">
+                    +{formatEgp(raceResult.difficultyBonus)}
+                  </span>
+                </div>
+              )}
+              {raceResult.recordBonus > 0 && (
+                <div className="flex justify-between text-slate-300">
+                  <span>بونص رقم قياسي جديد</span>
+                  <span className="font-telemetry font-bold text-sky-300">
+                    +{formatEgp(raceResult.recordBonus)}
+                  </span>
+                </div>
+              )}
+              <div className="pt-2 border-t border-white/10 flex justify-between text-sm font-black">
+                <span className="text-emerald-300">الإجمالي المضاف لرصيدك</span>
+                <span className="font-telemetry text-emerald-300">
+                  +{formatEgp(raceResult.totalEgp)}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={onReplayRace}
+                className="py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+              >
+                إعادة السباق
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDismissRaceResult();
+                  onOpenRaces('races');
+                }}
+                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#08121f] text-xs font-bold cursor-pointer"
+              >
+                سباق آخر
+              </button>
+              <button
+                type="button"
+                onClick={onDismissRaceResult}
+                className="py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+              >
+                متابعة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mission Result Banner */}
+      {missionResult && (
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+          <div
+            className={`hud-surface w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
+              missionResult.success ? 'border-emerald-400/60' : 'border-rose-400/60'
+            }`}
+          >
+            <div className="text-center space-y-1">
+              <Target
+                className={`w-10 h-10 mx-auto ${
+                  missionResult.success ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              />
+              <div className="text-xl font-black text-white">
+                {missionResult.success ? 'نجحت المهمة!' : 'انتهى الوقت!'}
+              </div>
+              <div className="text-xs text-slate-300">{missionResult.titleAr}</div>
+            </div>
+
+            {missionResult.success ? (
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3.5 text-center space-y-1">
+                <div className="text-xs text-emerald-200">
+                  المكافأة المضافة لرصيدك (المتبقي {missionResult.timeLeftSec.toFixed(1)}ث)
+                </div>
+                <div className="font-telemetry text-2xl font-black text-emerald-300">
+                  +{formatEgp(missionResult.rewardEgp)}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-center text-xs text-rose-200">
+                حاول مرة أخرى بسرعة أعلى للوصول قبل انتهاء الوقت.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onDismissMissionResult();
+                  onOpenRaces('missions');
+                }}
+                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#08121f] text-xs font-bold cursor-pointer"
+              >
+                قائمة المهمات
+              </button>
+              <button
+                type="button"
+                onClick={onDismissMissionResult}
+                className="py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+              >
+                متابعة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Desktop Keyboard Hint */}
       <div className="hidden md:block absolute bottom-52 right-4 text-[11px] text-slate-200/80 drop-shadow">
         WASD / الأسهم قيادة · Shift نيترو · Space دريفت · K مثبت السرعة · C كاميرا
       </div>
 
-      {/* Bottom Driving Controls (LTR physical layout: steering left, pedals right) */}
+      {/* Bottom Driving Controls (LTR physical layout: steering left, pedals/actions right) */}
       <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-end justify-between" dir="ltr">
-        {/* Steering Left/Right OR Wheel */}
-        <div className="pointer-events-auto">
+        {/* Steering Group */}
+        <div
+          {...bindLayoutDrag('steer')}
+          style={{
+            transform: `translate(${steerOffset.x}px, ${steerOffset.y}px) scale(${btnScale})`,
+            transformOrigin: 'bottom left',
+            touchAction: layoutEditMode ? 'none' : undefined,
+          }}
+          className={`pointer-events-auto relative ${
+            layoutEditMode
+              ? 'ring-2 ring-dashed ring-sky-400 bg-sky-500/15 rounded-3xl p-2 cursor-move'
+              : ''
+          }`}
+        >
+          {layoutEditMode && (
+            <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold whitespace-nowrap">
+              التوجيه
+            </span>
+          )}
           {steeringUi === 'wheel' ? (
             <div
               ref={wheelRef}
               onPointerDown={(e) => {
+                if (layoutEditMode) return;
                 e.preventDefault();
                 draggingRef.current = true;
+                setWheelDragging(true);
                 onInput({ wheelDragging: true });
                 wheelRef.current?.setPointerCapture(e.pointerId);
                 updateWheelPointer(e.clientX, e.clientY);
               }}
               onPointerMove={(e) => {
-                if (draggingRef.current) updateWheelPointer(e.clientX, e.clientY);
+                if (!layoutEditMode && draggingRef.current) updateWheelPointer(e.clientX, e.clientY);
               }}
               onPointerUp={() => {
                 draggingRef.current = false;
+                setWheelDragging(false);
+                setWheelRot(0);
                 onInput({ wheelDragging: false, wheelAngle: 0 });
               }}
               onPointerCancel={() => {
                 draggingRef.current = false;
+                setWheelDragging(false);
+                setWheelRot(0);
                 onInput({ wheelDragging: false, wheelAngle: 0 });
               }}
-              style={{ transform: `rotate(${wheelRot}deg)` }}
+              style={{
+                transform: `rotate(${wheelRot}deg)`,
+                transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
+              }}
               className="w-36 h-36 cursor-grab active:cursor-grabbing drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
@@ -518,7 +926,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
+                className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
                 aria-label="يسار"
               >
                 ◀
@@ -526,7 +934,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
+                className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-2xl font-bold shadow-lg cursor-pointer"
                 aria-label="يمين"
               >
                 ▶
@@ -535,12 +943,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* Pedals + Cruise Control / Nitro / Drift */}
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <div className="flex items-center gap-2">
+        {/* Right Controls: Actions + Pedals independently draggable */}
+        <div className="flex flex-col items-end gap-2">
+          {/* Actions Group (Cruise / Nitro / Drift) */}
+          <div
+            {...bindLayoutDrag('actions')}
+            style={{
+              transform: `translate(${actionsOffset.x}px, ${actionsOffset.y}px) scale(${btnScale})`,
+              transformOrigin: 'bottom right',
+              touchAction: layoutEditMode ? 'none' : undefined,
+            }}
+            className={`pointer-events-auto relative flex items-center gap-2 ${
+              layoutEditMode
+                ? 'ring-2 ring-dashed ring-amber-400 bg-amber-500/15 rounded-3xl p-2 cursor-move'
+                : ''
+            }`}
+          >
+            {layoutEditMode && (
+              <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-amber-500 text-[#08121f] text-[10px] font-bold whitespace-nowrap">
+                النيترو والدريفت
+              </span>
+            )}
             <button
               type="button"
-              onClick={onToggleCruise}
+              onClick={() => {
+                if (!layoutEditMode) onToggleCruise();
+              }}
               disabled={hud.raceStatus === 'cd'}
               className={`h-14 sm:h-16 px-3.5 rounded-full border font-bold text-[11px] flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
                 hud.cruiseActive
@@ -555,24 +983,42 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-orange-400/70 bg-[#2a170ecc] active:bg-[#e8591c] text-white text-[11px] font-bold shadow-lg cursor-pointer"
+              className="w-15 h-15 sm:w-16 sm:h-16 rounded-full border border-orange-400/70 bg-[#2a170ecc] active:bg-[#e8591c] text-white text-[11px] font-bold shadow-lg cursor-pointer"
             >
               NITRO
             </button>
             <button
               type="button"
               {...bindBtn('hb')}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-[11px] font-bold shadow-lg cursor-pointer"
+              className="w-15 h-15 sm:w-16 sm:h-16 rounded-full border border-[#9deaff88] bg-[#09283acc] active:bg-[#13a9d9] text-white text-[11px] font-bold shadow-lg cursor-pointer"
             >
               DRIFT
             </button>
           </div>
 
-          <div className="flex items-end gap-2">
+          {/* Pedals Group (Brake / Gas) */}
+          <div
+            {...bindLayoutDrag('pedals')}
+            style={{
+              transform: `translate(${pedalsOffset.x}px, ${pedalsOffset.y}px) scale(${btnScale})`,
+              transformOrigin: 'bottom right',
+              touchAction: layoutEditMode ? 'none' : undefined,
+            }}
+            className={`pointer-events-auto relative flex items-end gap-2 ${
+              layoutEditMode
+                ? 'ring-2 ring-dashed ring-emerald-400 bg-emerald-500/15 rounded-3xl p-2 cursor-move'
+                : ''
+            }`}
+          >
+            {layoutEditMode && (
+              <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold whitespace-nowrap">
+                البنزين والفرامل
+              </span>
+            )}
             <button
               type="button"
               {...bindBtn('brake')}
-              className="w-16 h-24 sm:w-18 sm:h-26 rounded-2xl border border-[#ff8c96aa] bg-[#5a1218cc] active:bg-[#e0283a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="w-17 h-24 sm:w-19 sm:h-26 rounded-2xl border border-[#ff8c96aa] bg-[#5a1218cc] active:bg-[#e0283a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
             >
               <span className="text-xl">▼</span>
               <span className="text-[11px]">فرامل</span>
@@ -580,7 +1026,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('gas')}
-              className="w-20 h-28 sm:w-22 sm:h-32 rounded-2xl border border-[#7dffb099] bg-[#0d4a30cc] active:bg-[#16c46a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="w-21 h-28 sm:w-22 sm:h-32 rounded-2xl border border-[#7dffb099] bg-[#0d4a30cc] active:bg-[#16c46a] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
             >
               <span className="text-2xl">▲</span>
               <span className="text-[11px]">بنزين</span>
