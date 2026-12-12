@@ -246,6 +246,8 @@ const SKY_DOME_FRAG = `
   uniform vec3 uCirrusShade;
   uniform float uStarVis;
   uniform float uMoonMode;
+  uniform sampler2D uPhoto;
+  uniform float uPhotoMix;
 
   varying vec3 vLocalDir;
   varying vec3 vWorldPos;
@@ -385,6 +387,12 @@ const SKY_DOME_FRAG = `
       float bankShade = smoothstep(0.015, hPeak, y);
       vec3 bankCol = mix(uCirrusShade * 0.82, uCirrusLit, bankShade * (0.45 + 0.55 * pow(sunDot, 1.5)));
       sky = mix(sky, bankCol, bankMask * mix(0.24, 0.2, uMoonMode));
+    }
+
+    // Photographed daytime sky (Poly Haven "quarry_03", CC0)
+    if (uPhotoMix > 0.001) {
+      vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
+      sky = mix(sky, linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb, uPhotoMix);
     }
 
     gl_FragColor = vec4(sky, 1.0);
@@ -585,6 +593,8 @@ export class SkyCloudSystem {
         uCirrusShade: { value: pal.cirrusShade.clone() },
         uStarVis: { value: pal.starVisibility },
         uMoonMode: { value: pal.moonMode },
+        uPhoto: { value: null },
+        uPhotoMix: { value: 0 },
       },
       vertexShader: SKY_DOME_VERT,
       fragmentShader: SKY_DOME_FRAG,
@@ -677,7 +687,22 @@ export class SkyCloudSystem {
     this.cloudMesh.renderOrder = -1;
     this.scene.add(this.cloudMesh);
 
+    this.loadPhotoSky();
     this.setDayCycle(initialPhase);
+  }
+
+  private photo: THREE.Texture | null = null;
+  private showClouds = true;
+
+  private loadPhotoSky() {
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}sky/day.jpg`, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      this.photo = tex;
+      this.skyMat.uniforms.uPhoto.value = tex;
+    });
   }
 
   public setDayCycle(phase01: number): DayCycleState {
@@ -740,6 +765,7 @@ export class SkyCloudSystem {
 
   public setQuality(highClouds: boolean, showClouds = true) {
     this.puffMat.uniforms.uCloudQuality.value = highClouds ? 1.0 : 0.0;
+    this.showClouds = showClouds;
     this.cloudMesh.visible = showClouds;
   }
 
@@ -748,11 +774,18 @@ export class SkyCloudSystem {
     this.skyMat.uniforms.uTime.value = elapsedSec;
     this.puffMat.uniforms.uTime.value = elapsedSec;
     this.puffMat.uniforms.uCamPos.value.copy(camPos);
+
+    // The photo is a daytime sky: fade back to the drawn sky for dawn, dusk and night
+    const { nightBlend, goldenBlend } = this.cycleState;
+    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) : 0;
+    this.skyMat.uniforms.uPhotoMix.value = mix;
+    this.cloudMesh.visible = this.showClouds && mix < 0.5;
   }
 
   public dispose() {
     this.scene.remove(this.skyMesh);
     this.scene.remove(this.cloudMesh);
+    this.photo?.dispose();
     this.skyGeom.dispose();
     this.skyMat.dispose();
     this.puffGeom.dispose();
