@@ -1505,12 +1505,26 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.35 : 1.5;
-    // Keep mobile GPU fill-rate under control without downgrading the visual preset.
-    if (this.isMobileViewport()) maxPr = Math.min(maxPr, 1.12);
+    // High-density rendering headroom for capable desktop displays.
+    // This is resolution scaling, not a claim that the game ships native 8K texture assets.
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.55 : 1.75;
+    const mobileViewport = this.isMobileViewport();
+    // Preserve mobile frame pacing; high-resolution texture assets can be streamed separately.
+    if (mobileViewport) maxPr = Math.min(maxPr, 1.12);
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, this.isMobileViewport() ? 1.0 : 1.1);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, this.isMobileViewport() ? 0.9 : 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.2);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.9 : 1.0);
+
+    // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
+    const gl = this.renderer.getContext();
+    const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    const viewWidth = this.container.clientWidth || window.innerWidth;
+    const viewHeight = this.container.clientHeight || window.innerHeight;
+    const hardwarePixelRatioCap = Math.min(
+      maxViewport[0] / Math.max(1, viewWidth),
+      maxViewport[1] / Math.max(1, viewHeight)
+    );
+    maxPr = Math.min(maxPr, hardwarePixelRatioCap);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
