@@ -16,6 +16,7 @@ import {
   ControlSettings,
   DEFAULT_CAR_UPGRADES,
   DEFAULT_CONTROL_SETTINGS,
+  GhostSample,
   GraphicsSettings,
   HeadlightTint,
   HudState,
@@ -56,6 +57,9 @@ interface SavedPrefs {
   driftBest?: number;
   radarBestKmh?: number;
   radioStation?: 0 | 1 | 2 | 3;
+  dailyLastClaimDate?: string;
+  dailyStreak?: number;
+  ghostReplays?: Record<string, GhostSample[]>;
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
@@ -210,6 +214,9 @@ function loadPrefs(): SavedPrefs {
         driftBest: typeof parsed.driftBest === 'number' && Number.isFinite(parsed.driftBest) ? Math.max(0, Math.round(parsed.driftBest)) : 0,
         radarBestKmh: typeof parsed.radarBestKmh === 'number' && Number.isFinite(parsed.radarBestKmh) ? Math.max(0, Math.round(parsed.radarBestKmh)) : 0,
         radioStation: parsed.radioStation === 1 || parsed.radioStation === 2 || parsed.radioStation === 3 ? parsed.radioStation : 0,
+        dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
+        dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
+        ghostReplays: parsed.ghostReplays && typeof parsed.ghostReplays === 'object' ? parsed.ghostReplays : {},
       };
     }
 
@@ -296,8 +303,14 @@ export default function App() {
   const [driftBest, setDriftBest] = useState<number>(initialPrefs.current.driftBest ?? 0);
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
   const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3>(initialPrefs.current.radioStation ?? 0);
+  const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
+  const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
+  const [ghostReplays, setGhostReplays] = useState<Record<string, GhostSample[]>>(initialPrefs.current.ghostReplays ?? {});
   const [photoMode, setPhotoMode] = useState(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilterId>('none');
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const dailyClaimable = dailyLastClaimDate !== todayKey;
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [governoratesOpen, setGovernoratesOpen] = useState(false);
@@ -371,6 +384,9 @@ export default function App() {
         driftBest,
         radarBestKmh,
         radioStation,
+        dailyLastClaimDate,
+        dailyStreak,
+        ghostReplays,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -393,6 +409,9 @@ export default function App() {
     driftBest,
     radarBestKmh,
     radioStation,
+    dailyLastClaimDate,
+    dailyStreak,
+    ghostReplays,
   ]);
 
   const handleRaceComplete = useCallback((summary: RaceResultSummary) => {
@@ -418,6 +437,16 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setWheelSensitivity(controlSettings.wheelSensitivity);
   }, [controlSettings.wheelSensitivity, ready]);
+
+  // Live 3D Showroom Camera activates whenever Garage is open
+  useEffect(() => {
+    engineRef.current?.setShowroomMode(garageOpen);
+  }, [garageOpen, ready]);
+
+  // Live 3D Showroom Camera activates whenever Garage is open
+  useEffect(() => {
+    engineRef.current?.setShowroomMode(garageOpen);
+  }, [garageOpen, ready]);
 
   // Mount Three.js engine once
   useEffect(() => {
@@ -463,6 +492,10 @@ export default function App() {
           activeEngine?.setPhotoMode(next);
           return next;
         });
+        return;
+      }
+      if (k === 'h' && !e.repeat) {
+        activeEngine.honkHorn();
         return;
       }
       keys[k] = true;
@@ -522,6 +555,12 @@ export default function App() {
           onRadarBest: (kmh) => setRadarBestKmh(kmh),
         });
         engine.setCompletedMissions(initialPrefs.current.completedMissionIds);
+        engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
+          setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
+        });
+        engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
+          setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
+        });
         engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
         engine.attachMinimap(minimapRef.current);
         setReady(true);
@@ -736,6 +775,22 @@ export default function App() {
             return next;
           });
         }}
+        onHorn={() => engineRef.current?.honkHorn()}
+        dailyClaimable={dailyClaimable}
+        dailyStreak={dailyStreak}
+        onClaimDailyReward={() => {
+          if (!dailyClaimable) return;
+          const nextStreak = Math.min(7, (dailyStreak || 0) + 1);
+          const rewardEgp = 5000 + nextStreak * 2500;
+          const rewardXp = 100 + nextStreak * 40;
+          setDailyLastClaimDate(todayKey);
+          setDailyStreak(nextStreak);
+          setMoneyEgp((prev) => prev + rewardEgp);
+          setXp((prev) => prev + rewardXp);
+          engineRef.current?.setEconomyStats(xp + rewardXp, driftBest, radarBestKmh);
+          engineRef.current?.playPurchaseChime();
+          engineRef.current?.say(`🎁 مكافأة اليوم ${nextStreak}! +${rewardEgp.toLocaleString('en-US')} ج.م`, 3200);
+        }}
         onTogglePhotoMode={() => {
           setPhotoMode((prev) => {
             const next = !prev;
@@ -783,6 +838,7 @@ export default function App() {
           engineRef.current?.selectCar(carId, colorHex, rimFinish, upgrades);
         }}
         onClose={() => setGarageOpen(false)}
+        onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
       />
 
       {/* Races & Governorate Missions Modal */}

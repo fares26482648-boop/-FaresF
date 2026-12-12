@@ -8,9 +8,11 @@ import {
   Compass,
   Flag,
   Gauge,
+  Gift,
   Image as ImageIcon,
   Lightbulb,
   LightbulbOff,
+  Megaphone,
   Move,
   Music,
   Navigation2,
@@ -67,6 +69,10 @@ interface HudOverlayProps {
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
   onCycleRadio?: () => void;
+  onHorn?: () => void;
+  dailyClaimable?: boolean;
+  dailyStreak?: number;
+  onClaimDailyReward?: () => void;
   onTogglePhotoMode?: () => void;
   onPhotoFilterChange?: (filter: PhotoFilterId) => void;
   onPhotoOrbit?: (dyaw: number, dpitch: number, ddist?: number) => void;
@@ -114,6 +120,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onEmergencyRefuel,
   onToggleCruise,
   onCycleRadio,
+  onHorn,
+  dailyClaimable,
+  dailyStreak,
+  onClaimDailyReward,
   onTogglePhotoMode,
   onPhotoFilterChange,
   onPhotoOrbit,
@@ -607,6 +617,50 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       ? 'ليلي'
                       : 'راديو'}
               </span>
+            </button>
+          )}
+          {onHorn && (
+            <button
+              type="button"
+              onClick={onHorn}
+              className="hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="بوري السيارة (مفتاح H)"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">بوري</span>
+            </button>
+          )}
+          {dailyClaimable && onClaimDailyReward && (
+            <button
+              type="button"
+              onClick={onClaimDailyReward}
+              className="bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)] animate-pulse"
+              title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
+            >
+              <Gift className="w-3.5 h-3.5" />
+              <span>مكافأة اليوم</span>
+            </button>
+          )}
+          {onHorn && (
+            <button
+              type="button"
+              onClick={onHorn}
+              className="hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="بوري السيارة (مفتاح H)"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">بوري</span>
+            </button>
+          )}
+          {dailyClaimable && onClaimDailyReward && (
+            <button
+              type="button"
+              onClick={onClaimDailyReward}
+              className="bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-1.5 sm:py-2 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)] animate-pulse"
+              title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
+            >
+              <Gift className="w-3.5 h-3.5" />
+              <span>مكافأة اليوم</span>
             </button>
           )}
           {onTogglePhotoMode && (

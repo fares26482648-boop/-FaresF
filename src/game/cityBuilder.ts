@@ -101,10 +101,27 @@ export interface CheckpointZone {
   speedLimit: number;
 }
 
+export interface SpeedBumpZone {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface ChallengeGateZone {
+  id: string;
+  x: number;
+  z: number;
+  kind: 'speed' | 'drift';
+  labelAr: string;
+  targetVal: number;
+}
+
 export interface CityWorld {
   solids: Record<string, BuildingCollider[]>;
   fuelStations: FuelStationZone[];
   checkpoints: CheckpointZone[];
+  speedBumps: SpeedBumpZone[];
+  challengeGates: ChallengeGateZone[];
   update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => void;
   checkLampHit: (
     px: number,
@@ -1717,7 +1734,7 @@ export function buildCityWorld(
       // Sculpted aerodynamic cantilevered toll canopy + structural fascia ribs
       const canopy = new THREE.Mesh(tollCanopyGeo, tollBlueMat);
       canopy.position.set(0, 6.25, 0);
-      canopy.castShadow = true;
+      canopy.castShadow = false;
       grp.add(canopy);
 
       const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(39.4, 0.28, 9.6)), tollGoldMat);
@@ -1772,7 +1789,7 @@ export function buildCityWorld(
         grp.add(island);
         const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 5.9, 6.4)), tollBoothMat);
         pillar.position.set(sx, 3.25, 0);
-        pillar.castShadow = true;
+        pillar.castShadow = false;
         grp.add(pillar);
         const boothCap = new THREE.Mesh(track(new THREE.BoxGeometry(2.8, 0.55, 7.1)), tollBlueMat);
         boothCap.position.set(sx, 5.9, 0);
@@ -1851,7 +1868,7 @@ export function buildCityWorld(
 
         const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(40.6, 1.5, 9.6)), borderArchMat);
         canopy.position.set(0, 7.65, 0);
-        canopy.castShadow = true;
+        canopy.castShadow = false;
         bGrp.add(canopy);
 
         const trim = new THREE.Mesh(track(new THREE.BoxGeometry(41.2, 0.48, 10.1)), borderGoldMat);
@@ -1895,7 +1912,7 @@ export function buildCityWorld(
           const col = new THREE.Mesh(track(new THREE.CylinderGeometry(1.65, 2.25, 8.4, 4).rotateY(Math.PI / 4)), tollBoothMat);
           col.scale.set(1.0, 1.0, 2.4);
           col.position.set(sx, 4.6, 0);
-          col.castShadow = true;
+          col.castShadow = false;
           bGrp.add(col);
           const cap = new THREE.Mesh(track(new THREE.BoxGeometry(3.3, 0.65, 8.2)), borderGoldMat);
           cap.position.set(sx, 8.75, 0);
@@ -2038,7 +2055,7 @@ export function buildCityWorld(
       // Lit forecourt canopy with recessed soffit LED strips & steel bumper columns
       const roof = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.72, 20.6)), canopyMat);
       roof.position.set(-4.5, 4.95, 0);
-      roof.castShadow = true;
+      roof.castShadow = false;
       stGrp.add(roof);
       const fascia = new THREE.Mesh(track(new THREE.BoxGeometry(12.2, 0.56, 21.0)), stationGreenMat);
       fascia.position.set(-4.5, 5.45, 0);
@@ -2259,7 +2276,7 @@ export function buildCityWorld(
         trussParts.push([new THREE.BoxGeometry(0.10, 2.25, 0.10), mat4(tx + trussStep * 0.5, 7.75, -0.46, 0, 0, Math.atan2(trussStep * 0.5, 1.6) * ((Math.round(tx / trussStep) % 2) === 0 ? -1 : 1))]);
       }
       const archMesh = new THREE.Mesh(track(mergeGeos(trussParts)), policeNavyMat);
-      archMesh.castShadow = true;
+      archMesh.castShadow = false;
       grp.add(archMesh);
 
       // Framed double-sided LED checkpoint gantry sign with hood visors & downlight floodlights
@@ -2410,7 +2427,7 @@ export function buildCityWorld(
           pCar.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
           const lowerBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.90, 0.54, 4.55)), policeWhiteMat);
           lowerBody.position.y = 0.50;
-          lowerBody.castShadow = true;
+          lowerBody.castShadow = false;
           pCar.add(lowerBody);
           const cabinGlass = new THREE.Mesh(track(new THREE.BoxGeometry(1.52, 0.42, 2.05)), policeGlassMat);
           cabinGlass.position.set(0, 1.02, 0.12);
@@ -2542,7 +2559,7 @@ export function buildCityWorld(
       const board = new THREE.Mesh(bbBoardGeo, bbMats[idx % bbMats.length]);
       board.position.set(bx, 9.2, bz);
       board.rotation.y = brot;
-      board.castShadow = true;
+      board.castShadow = false;
       scene.add(freezeStatic(board));
       distanceGroups.push({ obj: board, x: bx, z: bz });
     });
@@ -2640,7 +2657,7 @@ export function buildCityWorld(
     bStone.castShadow = bStone.receiveShadow = true;
     scene.add(freezeStatic(bStone));
     const bSteel = new THREE.Mesh(track(mergeGeos(bridgeSteelGeos)), bridgeSteelMat);
-    bSteel.castShadow = true;
+    bSteel.castShadow = false;
     scene.add(freezeStatic(bSteel));
     if (bridgeCableGeos.length) {
       scene.add(freezeStatic(new THREE.Mesh(track(mergeGeos(bridgeCableGeos)), bridgeCableMat)));
@@ -4074,7 +4091,7 @@ export function buildCityWorld(
         });
         inst.instanceMatrix.needsUpdate = true;
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-        inst.castShadow = true;
+        inst.castShadow = false;
         inst.receiveShadow = true;
         inst.computeBoundingSphere();
         inst.frustumCulled = true;
@@ -4606,7 +4623,7 @@ export function buildCityWorld(
         [new THREE.SphereGeometry(3.2, 12, 10), mat4(-1460, 25.8, -3620)],
       ];
       const stMesh = new THREE.Mesh(track(mergeGeos(stParts)), sandstoneMat);
-      stMesh.castShadow = true;
+      stMesh.castShadow = false;
       scene.add(stMesh);
     }
 
@@ -4616,7 +4633,7 @@ export function buildCityWorld(
       const lightMat = track(new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.5 }));
       const lh = new THREE.Mesh(lightGeo, lightMat);
       lh.position.set(1760, 28, -3620);
-      lh.castShadow = true;
+      lh.castShadow = false;
       scene.add(lh);
       const beaconTop = new THREE.Mesh(
         track(new THREE.SphereGeometry(3.4, 12, 10)),
@@ -4800,7 +4817,7 @@ export function buildCityWorld(
         ),
         goldAccentMat
       );
-      mogranMesh.castShadow = true;
+      mogranMesh.castShadow = false;
       scene.add(mogranMesh);
       registerBuildingCollider(mx, mz, 15, 15, 38);
 
@@ -4812,7 +4829,7 @@ export function buildCityWorld(
         track(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.45 }))
       );
       psBeacon.position.set(psx, 24, psz);
-      psBeacon.castShadow = true;
+      psBeacon.castShadow = false;
       scene.add(psBeacon);
       const psTop = new THREE.Mesh(
         track(new THREE.SphereGeometry(3.2, 12, 10)),
@@ -4922,7 +4939,7 @@ export function buildCityWorld(
         track(new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.45 }))
       );
       blTower.position.set(blx, 26, blz);
-      blTower.castShadow = true;
+      blTower.castShadow = false;
       scene.add(blTower);
       const blLantern = new THREE.Mesh(
         track(new THREE.SphereGeometry(3.2, 12, 10)),
@@ -4934,10 +4951,162 @@ export function buildCityWorld(
     }
   }
 
+  // --- Egyptian Highway Green Distance Signs, Urban Speed Bumps & Neon Challenge Gates ---
+  const speedBumps: SpeedBumpZone[] = [];
+  const challengeGates: ChallengeGateZone[] = [];
+  const signPoleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.42 });
+  disposables.push(signPoleMat);
+
+  const makeHighwaySignTex = (titleAr: string, distText: string, subAr: string) => {
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 192;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = '#065f46';
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 10;
+    g.strokeRect(12, 12, cv.width - 24, cv.height - 24);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.font = 'bold 50px "Cairo", "Segoe UI", sans-serif';
+    g.fillText(titleAr, 256, 78);
+    g.fillStyle = '#fde047';
+    g.font = 'bold 34px "Cairo", "Segoe UI", sans-serif';
+    g.fillText(`${distText}  ·  ${subAr}`, 256, 140);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    disposables.push(tex);
+    return tex;
+  };
+
+  const signSpecs = [
+    { x: 184, z: -1580, rotY: 0, title: '↑ الإسكندرية · طنطا', dist: '180 كم', sub: 'محور الدلتا السريع' },
+    { x: 136, z: -480, rotY: Math.PI, title: '↑ وسط البلد · القاهرة', dist: '12 كم', sub: 'كورنيش النيل' },
+    { x: 184, z: 320, rotY: 0, title: '↑ أسيوط · الأقصر', dist: '340 كم', sub: 'طريق الصعيد السريع' },
+    { x: -586, z: -920, rotY: Math.PI / 2, title: '↑ الجيزة · الأهرامات', dist: '8 كم', sub: 'طريق الرماية' },
+    { x: 668, z: -1000, rotY: -Math.PI / 2, title: '↑ مطار القاهرة · التجمع', dist: '16 كم', sub: 'الطريق الدائري' },
+    { x: 266, z: 3000, rotY: 0, title: '↑ أسوان · السد العالي', dist: '210 كم', sub: 'جنوب مصر' },
+  ];
+  const signBoardGeo = new THREE.BoxGeometry(10.5, 4.0, 0.24);
+  const signPoleGeo = new THREE.CylinderGeometry(0.18, 0.22, 8.6, 6);
+  disposables.push(signBoardGeo, signPoleGeo);
+  for (const ss of signSpecs) {
+    const tex = makeHighwaySignTex(ss.title, ss.dist, ss.sub);
+    const faceMat = new THREE.MeshBasicMaterial({ map: tex });
+    disposables.push(faceMat);
+    const grp = new THREE.Group();
+    grp.position.set(ss.x, 0, ss.z);
+    grp.rotation.y = ss.rotY;
+    const poleL = new THREE.Mesh(signPoleGeo, signPoleMat);
+    poleL.position.set(-4.0, 4.3, 0);
+    const poleR = new THREE.Mesh(signPoleGeo, signPoleMat);
+    poleR.position.set(4.0, 4.3, 0);
+    const board = new THREE.Mesh(signBoardGeo, [
+      signPoleMat, signPoleMat, signPoleMat, signPoleMat, faceMat, faceMat,
+    ]);
+    board.position.set(0, 7.6, 0);
+    grp.add(poleL, poleR, board);
+    scene.add(freezeStatic(grp));
+  }
+
+  // Yellow & Black Striped Urban Speed Bumps (physical heave jolt when crossed fast)
+  const bumpCv = document.createElement('canvas');
+  bumpCv.width = 256;
+  bumpCv.height = 64;
+  const bg = bumpCv.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    bg.fillStyle = i % 2 === 0 ? '#facc15' : '#18181b';
+    bg.fillRect(i * 32, 0, 32, 64);
+  }
+  const bumpTex = new THREE.CanvasTexture(bumpCv);
+  bumpTex.colorSpace = THREE.SRGBColorSpace;
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.repeat.set(2, 1);
+  const bumpMat = new THREE.MeshStandardMaterial({ map: bumpTex, roughness: 0.72, metalness: 0.05 });
+  const bumpGeo = new THREE.BoxGeometry(16, 0.24, 1.85);
+  disposables.push(bumpTex, bumpMat, bumpGeo);
+
+  const bumpSpecs = [
+    { x: -40, z: -850, rotY: 0 },
+    { x: -40, z: -1120, rotY: 0 },
+    { x: 520, z: -960, rotY: 0 },
+    { x: 520, z: -1140, rotY: 0 },
+    { x: 120, z: -750, rotY: Math.PI / 2 },
+    { x: -240, z: -750, rotY: Math.PI / 2 },
+    { x: 120, z: -1250, rotY: Math.PI / 2 },
+    { x: -220, z: -1250, rotY: Math.PI / 2 },
+  ];
+  for (const bs of bumpSpecs) {
+    const bm = new THREE.Mesh(bumpGeo, bumpMat);
+    bm.position.set(bs.x, 0.1, bs.z);
+    bm.rotation.y = bs.rotY;
+    bm.receiveShadow = true;
+    scene.add(freezeStatic(bm));
+    speedBumps.push({ x: bs.x, z: bs.z, radius: 7.8 });
+  }
+
+  // Neon Speed Trap & Drift Challenge Gates (lightweight additive glow, zero lights)
+  const gateDefs: (ChallengeGateZone & { rotY: number })[] = [
+    { id: 'speed_ring_n', x: 160, z: -1380, rotY: Math.PI / 2, kind: 'speed', labelAr: 'بوابة سرعة الدائري', targetVal: 200 },
+    { id: 'speed_delta', x: 160, z: -2150, rotY: 0, kind: 'speed', labelAr: 'كمين سرعة محور الدلتا', targetVal: 230 },
+    { id: 'speed_south', x: 160, z: 750, rotY: 0, kind: 'speed', labelAr: 'بوابة سرعة طريق الصعيد', targetVal: 220 },
+    { id: 'drift_giza', x: -560, z: -760, rotY: 0, kind: 'drift', labelAr: 'بوابة دريفت الجيزة', targetVal: 1 },
+    { id: 'drift_east', x: 640, z: -1160, rotY: 0, kind: 'drift', labelAr: 'بوابة دريفت التجمع', targetVal: 1 },
+    { id: 'drift_corniche', x: 10, z: -750, rotY: Math.PI / 2, kind: 'drift', labelAr: 'بوابة دريفت الكورنيش', targetVal: 1 },
+  ];
+  const gatePillarGeo = new THREE.CylinderGeometry(0.28, 0.42, 7.2, 8);
+  const gateBeamGeo = new THREE.BoxGeometry(20.5, 0.65, 0.65);
+  const gateStripGeo = new THREE.PlaneGeometry(19.5, 2.2);
+  const speedGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const driftGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xf472b6,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(gatePillarGeo, gateBeamGeo, gateStripGeo, speedGlowMat, driftGlowMat);
+  for (const gd of gateDefs) {
+    const mat = gd.kind === 'speed' ? speedGlowMat : driftGlowMat;
+    const grp = new THREE.Group();
+    grp.position.set(gd.x, 0, gd.z);
+    grp.rotation.y = gd.rotY;
+    const pL = new THREE.Mesh(gatePillarGeo, mat);
+    pL.position.set(-9.8, 3.6, 0);
+    const pR = new THREE.Mesh(gatePillarGeo, mat);
+    pR.position.set(9.8, 3.6, 0);
+    const topBar = new THREE.Mesh(gateBeamGeo, mat);
+    topBar.position.set(0, 7.0, 0);
+    const strip = new THREE.Mesh(gateStripGeo, mat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.y = 0.08;
+    grp.add(pL, pR, topBar, strip);
+    scene.add(freezeStatic(grp));
+    challengeGates.push({
+      id: gd.id,
+      x: gd.x,
+      z: gd.z,
+      kind: gd.kind,
+      labelAr: gd.labelAr,
+      targetVal: gd.targetVal,
+    });
+  }
+
   return {
     solids,
     fuelStations,
     checkpoints,
+    speedBumps,
+    challengeGates,
     update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => {
       uTime.value = now;
       uReflectionBoost.value = reflectionStrength;

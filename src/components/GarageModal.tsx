@@ -59,6 +59,7 @@ interface GarageModalProps {
     upgrades: CarUpgrades
   ) => void;
   onClose: () => void;
+  onOrbitShowroom?: (dyaw: number, dpitch: number) => void;
 }
 
 export const GarageModal: React.FC<GarageModalProps> = ({
@@ -74,6 +75,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   onBuyUpgrade,
   onSelect,
   onClose,
+  onOrbitShowroom,
 }) => {
   const [previewId, setPreviewId] = useState(selectedCarId);
   const [shopMsg, setShopMsg] = useState<string>('');
@@ -247,13 +249,18 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-end bg-black/30 p-3 sm:p-4"
       dir="rtl"
       role="dialog"
       aria-modal="true"
       aria-label="متجر ومعرض السيارات"
+      onPointerMove={(e) => {
+        if (e.buttons === 1 && e.target === e.currentTarget && onOrbitShowroom) {
+          onOrbitShowroom(-e.movementX * 0.01, e.movementY * 0.006);
+        }
+      }}
     >
-      <div className="hud-surface w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="hud-surface w-full max-w-2xl lg:max-w-[54vw] rounded-2xl overflow-hidden flex flex-col max-h-[92vh] border border-sky-400/25 shadow-2xl">
         {/* Header with EGP Wallet */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
           <div>

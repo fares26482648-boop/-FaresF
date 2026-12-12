@@ -317,6 +317,16 @@ export interface HudState {
   photoMode?: boolean;
   photoFilter?: PhotoFilterId;
   radarBestKmh?: number;
+  ghostActive?: boolean;
+  dailyStreak?: number;
+  dailyClaimable?: boolean;
+}
+
+export interface GhostSample {
+  t: number;
+  x: number;
+  z: number;
+  h: number;
 }
 
 export interface ControlInputs {
@@ -329,5 +339,3 @@ export interface ControlInputs {
   wheelAngle: number; // -110 to 110
   wheelDragging: boolean;
 }
-
-

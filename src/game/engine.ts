@@ -11,6 +11,7 @@ import {
   CameraMode,
   ControlInputs,
   DEFAULT_CAR_UPGRADES,
+  GhostSample,
   GraphicsSettings,
   HudState,
   MissionResultSummary,
@@ -187,18 +188,18 @@ const CinematicPostShader = {
         }
       }
 
-      // Natural photographic color balance, warm-sun/cool-shadow split & highlight-preserving filmic contrast
+      // Crisp filmic photographic color balance, warm-sun/cool-shadow split & highlight-preserving contrast
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = (maxC - minC) / max(maxC, 0.001);
-      col = mix(vec3(luma), col, mix(1.02, 1.14 + (1.0 - sat) * 0.11, uColorBoost));
-      float contrastSlope = mix(1.06, 1.13, clamp(uColorBoost - 0.85, 0.0, 1.0));
+      col = mix(vec3(luma), col, mix(1.06, 1.2 + (1.0 - sat) * 0.14, uColorBoost));
+      float contrastSlope = mix(1.09, 1.18, clamp(uColorBoost - 0.85, 0.0, 1.0));
       col = max((col - 0.5) * contrastSlope + 0.5, vec3(0.0));
-      // Subtle cinematic warm-highlight / cool-shadow grading
-      col += mix(vec3(-0.012, 0.0, 0.022), vec3(0.028, 0.012, -0.014), smoothstep(0.2, 0.85, luma)) * clamp(uColorBoost, 0.3, 1.0);
+      // Deeper blacks + crisp warm-highlight / cool-shadow cinema grading
+      col += mix(vec3(-0.016, -0.004, 0.026), vec3(0.036, 0.016, -0.018), smoothstep(0.18, 0.82, luma)) * clamp(uColorBoost, 0.35, 1.0);
       // Smooth photographic highlight rolloff to prevent blown-out sun/chrome clipping
-      col = col / (1.0 + col * 0.075);
+      col = col / (1.0 + col * 0.068);
 
       // Refined optical sun lens glare + subtle volumetric god rays on High/Ultra
       if (uSunVisible > 0.01) {
@@ -294,6 +295,7 @@ interface TrafficEntity {
   cachedDesiredSpeed?: number;
   cachedHazard?: boolean;
   cachedCzMaxSpeed?: number;
+  lodGroup?: THREE.Group;
 }
 
 interface RoadGraphEntry {
@@ -402,8 +404,30 @@ export class FaresRacingEngine {
   private rivals: RivalEntity[] = [];
   private traffic: TrafficEntity[] = [];
   private activeTrafficIndices: number[] = [];
+  private trafficLodBodyGeo: THREE.BoxGeometry | null = null;
+  private trafficLodCabinGeo: THREE.BoxGeometry | null = null;
+  private trafficLodGlassMat: THREE.MeshBasicMaterial | null = null;
+  private trafficLodTailMat: THREE.MeshBasicMaterial | null = null;
+  private trafficLodTailGeo: THREE.BoxGeometry | null = null;
   private lastCityLightNight = -1;
   private lastCityLightGold = -1;
+  private thunderCooldown = 9;
+  private speedBumpCooldown = 0;
+  private gateCooldowns = new Map<string, number>();
+
+  // Ghost Time Attack replay state
+  private ghostGroup: THREE.Group | null = null;
+  private ghostMat: THREE.MeshBasicMaterial | null = null;
+  private ghostReplays: Record<string, GhostSample[]> = {};
+  private ghostRecord: GhostSample[] = [];
+  private ghostSampleTimer = 0;
+  private onSaveGhost?: (trackId: string, samples: GhostSample[]) => void;
+
+  // Live 3D Showroom Camera state (active while Garage is open)
+  private showroomMode = false;
+  private showroomYaw = 0.72;
+  private showroomPitch = 0.24;
+  private showroomDist = 6.2;
 
   private settings: GraphicsSettings;
   private inputs: ControlInputs = {
@@ -640,7 +664,7 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: false,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -685,8 +709,8 @@ export class FaresRacingEngine {
     this.scene.add(this.hemiLight);
     this.sunLight = new THREE.DirectionalLight(0xffc88a, 3.6);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.bias = -0.00018;
-    this.sunLight.shadow.normalBias = 0.014;
+    this.sunLight.shadow.bias = -0.0002;
+    this.sunLight.shadow.normalBias = 0.022;
     this.sunLight.shadow.camera.near = 40;
     this.sunLight.shadow.camera.far = 950;
     this.scene.add(this.sunLight, this.sunLight.target);
@@ -991,6 +1015,32 @@ export class FaresRacingEngine {
     this.scene.add(hGroundPool);
     this.heliGroundPool = hGroundPool;
 
+    // Translucent Neon Cyan Ghost Car for Time Attack Replays
+    const ghostGrp = new THREE.Group();
+    const gMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const gBody = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 4.55), gMat);
+    gBody.position.y = 0.62;
+    const gCab = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.56, 2.15), gMat);
+    gCab.position.set(0, 1.18, 0.12);
+    ghostGrp.add(gBody, gCab);
+    ghostGrp.visible = false;
+    this.scene.add(ghostGrp);
+    this.ghostGroup = ghostGrp;
+    this.ghostMat = gMat;
+
+    // Shared Ultra-Lightweight Traffic LOD Proxy Assets (2-3 simple meshes vs ~25 per car beyond 105m)
+    this.trafficLodBodyGeo = new THREE.BoxGeometry(1.96, 0.68, 4.45);
+    this.trafficLodCabinGeo = new THREE.BoxGeometry(1.56, 0.54, 2.05);
+    this.trafficLodTailGeo = new THREE.BoxGeometry(1.55, 0.16, 0.1);
+    this.trafficLodGlassMat = new THREE.MeshBasicMaterial({ color: 0x101c2c });
+    this.trafficLodTailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
     this.buildMinimapBase();
 
     onProgress?.(56, 'جاري تجهيز سيارتك الفائقة والمنافسين...');
@@ -1145,6 +1195,37 @@ export class FaresRacingEngine {
         car.setEnvMap(this.settings.reflections ? this.envTex : null);
         this.scene.add(car.group);
 
+        // Build ultra-lightweight painted aerodynamic LOD proxy for distant traffic (>105m)
+        let lodGroup: THREE.Group | undefined;
+        if (
+          !isTruck &&
+          this.trafficLodBodyGeo &&
+          this.trafficLodCabinGeo &&
+          this.trafficLodTailGeo &&
+          this.trafficLodGlassMat &&
+          this.trafficLodTailMat
+        ) {
+          const lColor = isPolice
+            ? '#f4f7fb'
+            : isTaxi
+            ? '#facc15'
+            : isBedouin
+            ? bedouinPalette[bedouinCount % bedouinPalette.length]
+            : trafficPalette[i % trafficPalette.length];
+          const lg = new THREE.Group();
+          const lBodyMat = new THREE.MeshBasicMaterial({ color: lColor });
+          const lBody = new THREE.Mesh(this.trafficLodBodyGeo, lBodyMat);
+          lBody.position.y = 0.66;
+          const lCab = new THREE.Mesh(this.trafficLodCabinGeo, this.trafficLodGlassMat);
+          lCab.position.set(0, 1.18, 0.12);
+          const lTail = new THREE.Mesh(this.trafficLodTailGeo, this.trafficLodTailMat);
+          lTail.position.set(0, 0.72, 2.24);
+          lg.add(lBody, lCab, lTail);
+          lg.visible = false;
+          this.scene.add(lg);
+          lodGroup = lg;
+        }
+
         const baseSpd = isHeavyTruck
           ? 11 + Math.random() * 5
           : isMediumTruck
@@ -1160,6 +1241,7 @@ export class FaresRacingEngine {
         this.traffic.push({
           spec: tSpec,
           car,
+          lodGroup,
           sp: baseSpd,
           curSpeed: baseSpd,
           d: 1,
@@ -1408,15 +1490,15 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.35 : q === 'ultra' ? 1.55 : 1.75;
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.15);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.2);
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.35 : 1.5;
+    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.1);
     else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      const targetFar = effDraw === 'short' ? 4400 : effDraw === 'medium' ? 6800 : 9400;
+      const targetFar = effDraw === 'short' ? 4000 : effDraw === 'medium' ? 6200 : 8800;
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -1429,19 +1511,11 @@ export class FaresRacingEngine {
     }
     if (this.bloomPass) {
       const bloomAllowed =
-        this.settings.lightingQuality !== 'low' &&
-        (q === 'ultra' || q === 'extreme') &&
-        this.adaptiveLevel < 2;
+        this.settings.lightingQuality === 'high' &&
+        q === 'extreme' &&
+        this.adaptiveLevel === 0;
       this.bloomPass.enabled = bloomAllowed;
-      const baseBloom =
-        this.settings.lightingQuality === 'medium'
-          ? 0.12
-          : q === 'extreme'
-            ? 0.24
-            : q === 'ultra'
-              ? 0.19
-              : 0.14;
-      this.bloomPass.strength = this.adaptiveLevel === 1 ? baseBloom * 0.65 : baseBloom;
+      this.bloomPass.strength = 0.22;
     }
     if (this.motionBlurPass) {
       this.motionBlurPass.uniforms.uAoStrength.value =
@@ -1449,19 +1523,17 @@ export class FaresRacingEngine {
       this.motionBlurPass.uniforms.uGodRays.value =
         this.settings.lightingQuality === 'high' &&
         this.adaptiveLevel === 0 &&
-        (q === 'high' || q === 'ultra' || q === 'extreme')
+        (q === 'ultra' || q === 'extreme')
           ? q === 'extreme'
-            ? 0.8
-            : q === 'ultra'
-              ? 0.55
-              : 0.35
+            ? 0.72
+            : 0.48
           : 0.0;
       this.motionBlurPass.uniforms.uBlurTaps.value = this.adaptiveLevel >= 1 ? 4.0 : 6.0;
     }
     if (this.sunLight) {
       const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 28 : shQ === 'medium' ? 24 : 18;
-      const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 18) : frustumBase;
+      const frustumBase = shQ === 'high' ? 22 : shQ === 'medium' ? 18 : 14;
+      const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 14) : frustumBase;
       if (this.sunLight.shadow.camera.right !== frustum) {
         this.sunLight.shadow.camera.left = -frustum;
         this.sunLight.shadow.camera.right = frustum;
@@ -1469,7 +1541,7 @@ export class FaresRacingEngine {
         this.sunLight.shadow.camera.bottom = -frustum;
         this.sunLight.shadow.camera.updateProjectionMatrix();
       }
-      this.sunLight.shadow.radius = this.adaptiveLevel >= 1 ? 1.0 : 1.3;
+      this.sunLight.shadow.radius = this.adaptiveLevel >= 1 ? 1.0 : 1.2;
     }
     if (this.playerCar) {
       const allowSpots = this.settings.lightingQuality !== 'low';
@@ -1944,6 +2016,33 @@ export class FaresRacingEngine {
     this.say(names[station], 1600);
   }
 
+  public honkHorn() {
+    this.audio.init();
+    this.audio.playHorn(true);
+  }
+
+  public setShowroomMode(active: boolean) {
+    this.showroomMode = active;
+    if (active) {
+      this.showroomYaw = this.heading + 0.65;
+      this.showroomPitch = 0.22;
+      this.showroomDist = 6.2;
+    } else {
+      this.snapCam = true;
+    }
+  }
+
+  public orbitShowroom(dyaw: number, dpitch: number, ddist = 0) {
+    this.showroomYaw += dyaw;
+    this.showroomPitch = THREE.MathUtils.clamp(this.showroomPitch + dpitch, 0.08, 0.9);
+    this.showroomDist = THREE.MathUtils.clamp(this.showroomDist + ddist, 4.2, 10.5);
+  }
+
+  public setGhostReplays(replays: Record<string, GhostSample[]>, onSave?: (trackId: string, samples: GhostSample[]) => void) {
+    this.ghostReplays = replays || {};
+    this.onSaveGhost = onSave;
+  }
+
   public setPhotoMode(active: boolean, filter?: PhotoFilterId) {
     this.photoMode = active;
     if (filter) this.photoFilter = filter;
@@ -2016,6 +2115,10 @@ export class FaresRacingEngine {
     this.cruiseActive = false;
     this.cd = 3.99;
     this.raceTimer = 0;
+    this.ghostRecord = [];
+    this.ghostSampleTimer = 0;
+    this.ghostRecord = [];
+    this.ghostSampleTimer = 0;
 
     const startWp = track.waypoints[0];
     const nextWp = track.waypoints[1] || startWp;
@@ -2654,6 +2757,46 @@ export class FaresRacingEngine {
       this.applyRuntimeQualityState();
     }
 
+    // Live 3D Showroom Camera: gentle orbiting turntable preview of player's car while Garage is open
+    if (this.showroomMode) {
+      this.showroomYaw += dt * 0.42;
+      const target = this.playerCar.group.position;
+      const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
+      const cy = target.y + 0.85 + Math.sin(this.showroomPitch) * this.showroomDist;
+      const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
+      this.cam.position.set(cx, cy, cz);
+      this.cam.lookAt(target.x, target.y + 0.72, target.z);
+      this.skySystem.update(now, this.cam.position);
+      const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
+      if (usePostShow) {
+        this.composer!.render();
+      } else {
+        this.renderer.render(this.scene, this.cam);
+      }
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+
+    // Live 3D Showroom Camera: gentle orbiting turntable preview of player's car while Garage is open
+    if (this.showroomMode) {
+      this.showroomYaw += dt * 0.42;
+      const target = this.playerCar.group.position;
+      const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
+      const cy = target.y + 0.85 + Math.sin(this.showroomPitch) * this.showroomDist;
+      const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
+      this.cam.position.set(cx, cy, cz);
+      this.cam.lookAt(target.x, target.y + 0.72, target.z);
+      this.skySystem.update(now, this.cam.position);
+      const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
+      if (usePostShow) {
+        this.composer!.render();
+      } else {
+        this.renderer.render(this.scene, this.cam);
+      }
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+
     // Interactive Photo Mode: freeze simulation and smoothly orbit around the car
     if (this.photoMode) {
       const target = this.playerCar.group.position;
@@ -2754,6 +2897,13 @@ export class FaresRacingEngine {
             : 0.0;
     this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 1.4, dt);
     this.sandIntensity = THREE.MathUtils.damp(this.sandIntensity, targetSand, 1.2, dt);
+    if (this.rainIntensity > 0.45) {
+      this.thunderCooldown -= dt;
+      if (this.thunderCooldown <= 0) {
+        this.thunderCooldown = 11 + Math.random() * 14;
+        this.audio.playThunder();
+      }
+    }
     if (this.rainIntensity > 0.15) {
       this.roadWetness = Math.min(1.0, this.roadWetness + dt * 0.16 * this.rainIntensity);
       this.carDust = Math.max(0, this.carDust - dt * 18 * this.rainIntensity);
@@ -3532,7 +3682,40 @@ export class FaresRacingEngine {
     };
 
     if (this.raceStatus === 'go' || this.raceStatus === 'fin') {
-      if (this.raceStatus === 'go') this.raceTimer += dt;
+      if (this.raceStatus === 'go') {
+        this.raceTimer += dt;
+        // Record compact ghost replay sample every 0.15s
+        this.ghostSampleTimer += dt;
+        if (this.ghostSampleTimer >= 0.15 && this.ghostRecord.length < 900) {
+          this.ghostSampleTimer = 0;
+          this.ghostRecord.push({
+            t: Math.round(this.raceTimer * 100) / 100,
+            x: Math.round(px * 10) / 10,
+            z: Math.round(pz * 10) / 10,
+            h: Math.round(this.heading * 1000) / 1000,
+          });
+        }
+        // Update translucent cyan Ghost Car along best recorded replay
+        const ghostData = this.ghostReplays[this.activeTrack.id];
+        if (this.ghostGroup && ghostData && ghostData.length >= 2) {
+          let idx = 0;
+          while (idx < ghostData.length - 2 && ghostData[idx + 1].t < this.raceTimer) idx++;
+          const a = ghostData[idx];
+          const b = ghostData[idx + 1];
+          const span = Math.max(0.01, b.t - a.t);
+          const alpha = THREE.MathUtils.clamp((this.raceTimer - a.t) / span, 0, 1);
+          const gx = a.x + (b.x - a.x) * alpha;
+          const gz = a.z + (b.z - a.z) * alpha;
+          const gh = a.h + wrapAngle(b.h - a.h) * alpha;
+          this.ghostGroup.visible = true;
+          this.ghostGroup.position.set(gx, 0.05, gz);
+          this.ghostGroup.rotation.y = gh;
+        } else if (this.ghostGroup) {
+          this.ghostGroup.visible = false;
+        }
+      } else if (this.ghostGroup) {
+        this.ghostGroup.visible = false;
+      }
 
       // Advance player waypoint
       const pTargetWp = waypoints[Math.min(totalWps - 1, this.playerWpIndex)];
@@ -3719,6 +3902,13 @@ export class FaresRacingEngine {
         const isNewRecord = pos === 1 && (this.bestRaceTime === null || this.raceTimer < this.bestRaceTime);
         if (isNewRecord) {
           this.bestRaceTime = this.raceTimer;
+          if (this.ghostRecord.length >= 4) {
+            this.ghostReplays[this.activeTrack.id] = [...this.ghostRecord];
+            this.onSaveGhost?.(this.activeTrack.id, this.ghostRecord);
+          }
+        } else if (!this.ghostReplays[this.activeTrack.id] && this.ghostRecord.length >= 4) {
+          this.ghostReplays[this.activeTrack.id] = [...this.ghostRecord];
+          this.onSaveGhost?.(this.activeTrack.id, this.ghostRecord);
         }
         const reward = computeRaceRewardEgp(this.activeTrack, this.raceDifficulty, pos, isNewRecord);
         const raceXp = pos === 1 ? 260 : pos === 2 ? 170 : 100;
@@ -3896,19 +4086,20 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 52
+        ? 42
         : this.settings.trafficDensity === 'medium'
-          ? 96
-          : 150;
+          ? 76
+          : 115;
     const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(38, Math.floor(baseCivLimit * 0.62)) : baseCivLimit;
-    const activeSimSq = this.adaptiveLevel >= 2 ? 340 * 340 : 480 * 480;
+      this.adaptiveLevel >= 2 ? Math.max(32, Math.floor(baseCivLimit * 0.6)) : baseCivLimit;
+    const activeSimSq = this.adaptiveLevel >= 2 ? 260 * 260 : 360 * 360;
     const visibleSq =
       this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
-        ? 340 * 340
+        ? 290 * 290
         : this.settings.drawDistance === 'medium'
-          ? 420 * 420
-          : 480 * 480;
+          ? 380 * 380
+          : 440 * 440;
+    const lodDetailSq = this.adaptiveLevel >= 2 ? 72 * 72 : 105 * 105;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -3919,6 +4110,7 @@ export class FaresRacingEngine {
         if (civilianShown > civilianLimit) {
           t.car.group.visible = false;
           t.car.group.matrixWorldAutoUpdate = false;
+          if (t.lodGroup) t.lodGroup.visible = false;
           continue;
         }
       }
@@ -3941,6 +4133,8 @@ export class FaresRacingEngine {
         // Off-screen distant traffic: lightweight road progress & skip expensive AI/matrix updates
         t.car.group.visible = false;
         t.car.group.matrixWorldAutoUpdate = false;
+        if (t.lodGroup) t.lodGroup.visible = false;
+        if (t.lodGroup) t.lodGroup.visible = false;
         if (
           q > 1200 * 1200 ||
           p.x < PLAY_MIN_X ||
@@ -4176,8 +4370,17 @@ export class FaresRacingEngine {
       t.car.tailMaterial.emissiveIntensity = t.braking ? 5.6 : 1.5;
 
       const isVis = distSqToPlayer < visibleSq || isActivePursuit;
-      t.car.group.visible = isVis;
-      t.car.group.matrixWorldAutoUpdate = isVis;
+      const useHighLod = isVis && (!t.lodGroup || distSqToPlayer < lodDetailSq || isActivePursuit);
+      t.car.group.visible = useHighLod;
+      t.car.group.matrixWorldAutoUpdate = useHighLod;
+      if (t.lodGroup) {
+        const useProxy = isVis && !useHighLod;
+        t.lodGroup.visible = useProxy;
+        if (useProxy) {
+          t.lodGroup.position.set(p.x, p.y, p.z);
+          t.lodGroup.rotation.y = tHeading;
+        }
+      }
 
       if (t.car.policeLights && isVis) {
         const strobeRate = isActivePursuit ? 18 : 11;
@@ -4280,6 +4483,7 @@ export class FaresRacingEngine {
 
     // 3D Police Chase Helicopter (active overhead when wantedLevel >= 2)
     this.heliActive = this.wantedLevel >= 2;
+    this.audio.updateHelicopterAudio(this.heliActive);
     if (this.heliGroup && this.heliGroundPool && this.heliMainRotor && this.heliTailRotor) {
       this.heliGroup.visible = this.heliActive;
       this.heliGroundPool.visible = this.heliActive;
@@ -4390,6 +4594,110 @@ export class FaresRacingEngine {
     this.inTunnel = overheadDeckY > 4.2 && this.visualRideY < overheadDeckY - 2.5;
     this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
+
+    // Urban Speed Bumps (physical suspension heave jolt & subtle thump)
+    if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
+    else if (this.city.speedBumps && sv > 5 && this.visualRideY < 1.2) {
+      for (let bi = 0; bi < this.city.speedBumps.length; bi++) {
+        const b = this.city.speedBumps[bi];
+        const bdx = px - b.x;
+        const bdz = pz - b.z;
+        if (bdx * bdx + bdz * bdz < b.radius * b.radius) {
+          this.speedBumpCooldown = 0.7;
+          const jolt = Math.min(2.6, sv * 0.085);
+          this.heaveVel += jolt;
+          this.pitchVel -= jolt * 0.14;
+          this.shake = Math.max(this.shake, Math.min(0.45, sv * 0.012));
+          this.audio.playImpact(0.26);
+          break;
+        }
+      }
+    }
+
+    // Neon Speed Trap & Drift Challenge Gates (EGP + XP rewards)
+    if (this.city.challengeGates) {
+      for (let gi = 0; gi < this.city.challengeGates.length; gi++) {
+        const g = this.city.challengeGates[gi];
+        const cd = this.gateCooldowns.get(g.id) ?? 0;
+        if (cd > 0) {
+          this.gateCooldowns.set(g.id, cd - dt);
+          continue;
+        }
+        const gdx = px - g.x;
+        const gdz = pz - g.z;
+        if (gdx * gdx + gdz * gdz < 11 * 11 && this.visualRideY < 2.2) {
+          if (g.kind === 'speed' && speedKmh >= g.targetVal) {
+            this.gateCooldowns.set(g.id, 18);
+            const bonus = 1500 + Math.round((speedKmh - g.targetVal) * 20);
+            this.onEarnEgp?.(bonus, g.labelAr);
+            this.xp += 85;
+            this.onXpGain?.(85);
+            this.audio.playCheckpointChime();
+            this.say(`⚡ ${g.labelAr} · ${Math.round(speedKmh)} كم/س (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+          } else if (g.kind === 'drift' && (isDrifting || slipSpeed > 5.5)) {
+            this.gateCooldowns.set(g.id, 18);
+            const bonus = 1800;
+            this.onEarnEgp?.(bonus, g.labelAr);
+            this.xp += 95;
+            this.onXpGain?.(95);
+            this.audio.playCheckpointChime();
+            this.say(`🔥 ${g.labelAr} ناجح! (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+          }
+        }
+      }
+    }
+
+    // Urban Speed Bumps (physical suspension heave jolt & subtle thump)
+    if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
+    else if (this.city.speedBumps && sv > 5 && this.visualRideY < 1.2) {
+      for (let bi = 0; bi < this.city.speedBumps.length; bi++) {
+        const b = this.city.speedBumps[bi];
+        const bdx = px - b.x;
+        const bdz = pz - b.z;
+        if (bdx * bdx + bdz * bdz < b.radius * b.radius) {
+          this.speedBumpCooldown = 0.7;
+          const jolt = Math.min(2.6, sv * 0.085);
+          this.heaveVel += jolt;
+          this.pitchVel -= jolt * 0.14;
+          this.shake = Math.max(this.shake, Math.min(0.45, sv * 0.012));
+          this.audio.playImpact(0.26);
+          break;
+        }
+      }
+    }
+
+    // Neon Speed Trap & Drift Challenge Gates (EGP + XP rewards)
+    if (this.city.challengeGates) {
+      for (let gi = 0; gi < this.city.challengeGates.length; gi++) {
+        const g = this.city.challengeGates[gi];
+        const cd = this.gateCooldowns.get(g.id) ?? 0;
+        if (cd > 0) {
+          this.gateCooldowns.set(g.id, cd - dt);
+          continue;
+        }
+        const gdx = px - g.x;
+        const gdz = pz - g.z;
+        if (gdx * gdx + gdz * gdz < 11 * 11 && this.visualRideY < 2.2) {
+          if (g.kind === 'speed' && speedKmh >= g.targetVal) {
+            this.gateCooldowns.set(g.id, 18);
+            const bonus = 1500 + Math.round((speedKmh - g.targetVal) * 20);
+            this.onEarnEgp?.(bonus, g.labelAr);
+            this.xp += 85;
+            this.onXpGain?.(85);
+            this.audio.playCheckpointChime();
+            this.say(`⚡ ${g.labelAr} · ${Math.round(speedKmh)} كم/س (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+          } else if (g.kind === 'drift' && (isDrifting || slipSpeed > 5.5)) {
+            this.gateCooldowns.set(g.id, 18);
+            const bonus = 1800;
+            this.onEarnEgp?.(bonus, g.labelAr);
+            this.xp += 95;
+            this.onXpGain?.(95);
+            this.audio.playCheckpointChime();
+            this.say(`🔥 ${g.labelAr} ناجح! (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+          }
+        }
+      }
+    }
 
     // City update & Texel-Snapped Sun/Rim follow (aligned with SkyCloudSystem azimuth)
     const baseReflStrength =
@@ -4799,7 +5107,23 @@ export class FaresRacingEngine {
     this.dashCluster?.dispose();
     this.playerCar?.dispose();
     this.rivals.forEach((r) => r.car.dispose());
-    this.traffic.forEach((t) => t.car.dispose());
+    this.traffic.forEach((t) => {
+      t.car.dispose();
+      if (t.lodGroup) {
+        t.lodGroup.children.forEach((ch) => {
+          const m = ch as THREE.Mesh;
+          if (m.material && m.material !== this.trafficLodGlassMat && m.material !== this.trafficLodTailMat) {
+            (m.material as THREE.Material).dispose();
+          }
+        });
+      }
+    });
+    this.trafficLodBodyGeo?.dispose();
+    this.trafficLodCabinGeo?.dispose();
+    this.trafficLodTailGeo?.dispose();
+    this.trafficLodGlassMat?.dispose();
+    this.trafficLodTailMat?.dispose();
+    this.ghostMat?.dispose();
     this.fxSparks.forEach((s) => (s.material as THREE.Material).dispose());
     this.fxSmoke.forEach((s) => (s.material as THREE.Material).dispose());
     this.fxExhaust.forEach((s) => (s.material as THREE.Material).dispose());

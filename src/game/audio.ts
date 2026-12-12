@@ -46,6 +46,16 @@ export class RacingAudioEngine {
   private tunnelDelay: DelayNode | null = null;
   private tunnelFeedback: GainNode | null = null;
 
+  // High-speed wind rush
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+
+  // Police helicopter rotor thump
+  private heliGain: GainNode | null = null;
+  private heliFilter: BiquadFilterNode | null = null;
+  private heliLfo: OscillatorNode | null = null;
+  private heliLfoGain: GainNode | null = null;
+
   // Procedural 3-station Egyptian / Racing synth radio
   private radioGain: GainNode | null = null;
   private radioTimer: number | null = null;
@@ -257,6 +267,46 @@ export class RacingAudioEngine {
       sirenFilter.connect(this.sirenGain);
       this.sirenGain.connect(comp);
       this.sirenOsc.start();
+
+      // High-speed Wind Rush (aerodynamic whoosh scaling with velocity)
+      const windSrc = ctx.createBufferSource();
+      windSrc.buffer = noiseBuf;
+      windSrc.loop = true;
+      this.windFilter = ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 320;
+      this.windFilter.Q.value = 0.55;
+      this.windGain = ctx.createGain();
+      this.windGain.gain.value = 0;
+      windSrc.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(comp);
+      windSrc.start();
+
+      // Police Helicopter Rotor Thump (pulsed lowpass noise)
+      const heliSrc = ctx.createBufferSource();
+      heliSrc.buffer = noiseBuf;
+      heliSrc.loop = true;
+      this.heliFilter = ctx.createBiquadFilter();
+      this.heliFilter.type = 'lowpass';
+      this.heliFilter.frequency.value = 145;
+      this.heliGain = ctx.createGain();
+      this.heliGain.gain.value = 0;
+      const heliModGain = ctx.createGain();
+      heliModGain.gain.value = 0.5;
+      this.heliLfo = ctx.createOscillator();
+      this.heliLfo.type = 'sine';
+      this.heliLfo.frequency.value = 11.5;
+      this.heliLfoGain = ctx.createGain();
+      this.heliLfoGain.gain.value = 0.45;
+      this.heliLfo.connect(this.heliLfoGain);
+      this.heliLfoGain.connect(heliModGain.gain);
+      heliSrc.connect(this.heliFilter);
+      this.heliFilter.connect(heliModGain);
+      heliModGain.connect(this.heliGain);
+      this.heliGain.connect(comp);
+      heliSrc.start();
+      this.heliLfo.start();
     } catch {
       // AudioContext unavailable
     }
@@ -394,6 +444,13 @@ export class RacingAudioEngine {
     if (this.nitroGain && this.nitroFilter) {
       this.nitroFilter.frequency.setTargetAtTime(nitro ? 640 + rpmNorm * 380 : 420, now, 0.06);
       this.nitroGain.gain.setTargetAtTime(nitro ? 0.095 : 0, now, 0.05);
+    }
+
+    // High-speed aerodynamic wind rush
+    if (this.windGain && this.windFilter) {
+      const windNorm = Math.min(1, Math.max(0, (speedMs - 14) / 68));
+      this.windFilter.frequency.setTargetAtTime(280 + windNorm * 920, now, 0.08);
+      this.windGain.gain.setTargetAtTime(windNorm * windNorm * 0.075, now, 0.09);
     }
   }
 
@@ -612,6 +669,66 @@ export class RacingAudioEngine {
     this.tunnelFeedback.gain.setTargetAtTime(0.28 + amt * 0.3, now, 0.08);
   }
 
+  playHorn(isDouble = true) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const bursts = isDouble ? [0, 0.2] : [0];
+      for (const offset of bursts) {
+        const dur = isDouble ? 0.14 : 0.36;
+        for (const freq of [392, 493.88]) {
+          const osc = this.ctx.createOscillator();
+          const flt = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now + offset);
+          flt.type = 'lowpass';
+          flt.frequency.setValueAtTime(1600, now + offset);
+          g.gain.setValueAtTime(0.001, now + offset);
+          g.gain.linearRampToValueAtTime(0.095, now + offset + 0.014);
+          g.gain.setValueAtTime(0.09, now + offset + dur - 0.025);
+          g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+          osc.connect(flt);
+          flt.connect(g);
+          g.connect(this.masterGain);
+          osc.start(now + offset);
+          osc.stop(now + offset + dur + 0.02);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  playThunder() {
+    if (!this.ctx || !this.masterGain || !this.noiseBuf || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(165, now);
+      lp.frequency.exponentialRampToValueAtTime(52, now + 1.9);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.24, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now, Math.random() * 0.4, 2.1);
+    } catch {
+      // ignore
+    }
+  }
+
+  updateHelicopterAudio(active: boolean) {
+    if (!this.ctx || !this.heliGain) return;
+    const now = this.ctx.currentTime;
+    this.heliGain.gain.setTargetAtTime(active && !this.muted ? 0.14 : 0, now, 0.14);
+  }
+
   setRadioStation(station: 0 | 1 | 2 | 3) {
     this.radioStation = station;
     this.radioStep = 0;
@@ -739,6 +856,7 @@ export class RacingAudioEngine {
       this.oscHarm?.stop();
       this.oscTurbo?.stop();
       this.sirenOsc?.stop();
+      this.heliLfo?.stop();
       this.ctx?.close();
     } catch {
       // ignore
