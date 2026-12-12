@@ -277,6 +277,39 @@ export default function App() {
   );
   const [engineError, setEngineError] = useState<string | null>(null);
 
+  const [isPortrait, setIsPortrait] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(orientation: portrait)').matches
+  );
+
+  useEffect(() => {
+    const updateOrientation = () => {
+      setIsPortrait(window.matchMedia('(orientation: portrait)').matches);
+    };
+    updateOrientation();
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+    };
+  }, []);
+
+  const requestLandscapeMode = async () => {
+    try {
+      const root = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+      if (!document.fullscreenElement && root.requestFullscreen) {
+        await root.requestFullscreen().catch(() => undefined);
+      }
+      const orientation = (screen as Screen & {
+        orientation?: ScreenOrientation & { lock?: (value: string) => Promise<void> };
+      }).orientation;
+      await orientation?.lock?.('landscape').catch(() => undefined);
+    } catch {
+      // Some mobile browsers only allow orientation locking in installed/fullscreen apps.
+    }
+    setIsPortrait(window.matchMedia('(orientation: portrait)').matches);
+  };
+
   const [moneyEgp, setMoneyEgp] = useState<number>(initialPrefs.current.moneyEgp);
   const [ownedCarIds, setOwnedCarIds] = useState<string[]>(initialPrefs.current.ownedCarIds);
   const [ownedUpgradesByCar, setOwnedUpgradesByCar] = useState<Record<string, CarOwnedUpgrades>>(
@@ -692,6 +725,25 @@ export default function App() {
             : 'none',
         }}
       />
+
+      {isPortrait && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-[#06111e] p-6 text-center" dir="rtl">
+          <div className="max-w-sm space-y-5">
+            <div className="text-6xl" aria-hidden="true">📱↻</div>
+            <h2 className="text-2xl font-black text-[#42d9ff]">FARES RACING</h2>
+            <p className="text-white text-base leading-8">
+              اللعبة مصممة للوضع الأفقي. اضغط على الزر لمحاولة تدوير الشاشة تلقائيًا، أو أدر التابلت/الهاتف بالعرض.
+            </p>
+            <button
+              type="button"
+              onClick={requestLandscapeMode}
+              className="rounded-xl bg-sky-500 px-7 py-3 font-bold text-white shadow-lg"
+            >
+              تشغيل بالوضع الأفقي
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Loading / Error Backdrop */}
       {!ready && (
