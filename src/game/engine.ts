@@ -2084,9 +2084,10 @@ export class FaresRacingEngine {
     this.showroomMode = active;
     if (active) {
       this.showroomYaw = this.heading + 0.65;
-      this.showroomPitch = 0.22;
-      this.showroomDist = 6.2;
+      this.showroomPitch = 0.16;
+      this.showroomDist = 4.6;
     } else {
+      this.cam.clearViewOffset();
       this.snapCam = true;
     }
   }
@@ -2094,7 +2095,7 @@ export class FaresRacingEngine {
   public orbitShowroom(dyaw: number, dpitch: number, ddist = 0) {
     this.showroomYaw += dyaw;
     this.showroomPitch = THREE.MathUtils.clamp(this.showroomPitch + dpitch, 0.08, 0.9);
-    this.showroomDist = THREE.MathUtils.clamp(this.showroomDist + ddist, 4.2, 10.5);
+    this.showroomDist = THREE.MathUtils.clamp(this.showroomDist + ddist, 3.4, 10.5);
   }
 
   public setGhostReplays(replays: Record<string, GhostSample[]>, onSave?: (trackId: string, samples: GhostSample[]) => void) {
@@ -2827,11 +2828,25 @@ export class FaresRacingEngine {
     if (this.showroomMode) {
       this.showroomYaw += dt * 0.42;
       const target = this.playerCar.group.position;
-      const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
-      const cy = target.y + 0.85 + Math.sin(this.showroomPitch) * this.showroomDist;
-      const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * this.showroomDist;
+      // The garage panel covers the left of the screen: centre the car in the free space beside it,
+      // and stand only as far back as needed for the whole car to fit there.
+      const viewW = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const viewH = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const panelW = Math.min(viewW, window.innerWidth >= 1024 ? window.innerWidth * 0.54 : 672) + 16;
+      const freeW = viewW - panelW;
+      const beside = freeW > 200;
+      this.cam.fov = 42;
+      if (beside) this.cam.setViewOffset(viewW, viewH, -panelW / 2, 0, viewW, viewH);
+      else this.cam.clearViewOffset();
+      this.cam.updateProjectionMatrix();
+      const fitW = beside ? freeW : viewW;
+      const fitDist = THREE.MathUtils.clamp((5.0 * viewH) / (2 * Math.tan(THREE.MathUtils.degToRad(21)) * fitW), 4.4, 8);
+      const dist = fitDist * (this.showroomDist / 4.6);
+      const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
+      const cy = target.y + 0.6 + Math.sin(this.showroomPitch) * dist;
+      const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       this.cam.position.set(cx, cy, cz);
-      this.cam.lookAt(target.x, target.y + 0.72, target.z);
+      this.cam.lookAt(target.x, target.y + 0.6, target.z);
       this.skySystem.update(now, this.cam.position);
       const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
       if (usePostShow) {
