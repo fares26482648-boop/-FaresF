@@ -3530,7 +3530,7 @@ export function buildDetailedCar(
     sm.shadowPlaneMat
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.y = 0.036;
+  shadowPlane.position.y = 0.104;
   root.add(shadowPlane);
 
   const underglowHex =
@@ -3559,7 +3559,7 @@ export function buildDetailedCar(
     )
   );
   underglow.rotation.x = -Math.PI / 2;
-  underglow.position.y = 0.06;
+  underglow.position.y = 0.108;
   root.add(underglow);
 
   const headSpots: THREE.SpotLight[] = [];
@@ -3608,7 +3608,7 @@ export function buildDetailedCar(
 
       const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 10.2)), headGroundMat);
       pool.rotation.x = -Math.PI / 2;
-      pool.position.set(s * (frontW * 0.54), 0.054, p.zFront - 5.2);
+      pool.position.set(s * (frontW * 0.54), 0.112, p.zFront - 5.2);
       pool.visible = false;
       root.add(pool);
       headGroundPools.push(pool);
@@ -3620,20 +3620,23 @@ export function buildDetailedCar(
     bodyTiltGroup.add(tailPointLight);
 
     tailGroundGlow = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(p.halfW * 3.1, 3.2)),
+      trackGeo(new THREE.PlaneGeometry(p.halfW * 2.8, 2.85)),
       trackMat(
         new THREE.MeshBasicMaterial({
           map: assets.softGlowTex,
-          color: 0xff1c1c,
+          color: 0xff1e24,
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
         })
       )
     );
     tailGroundGlow.rotation.x = -Math.PI / 2;
-    tailGroundGlow.position.set(0, 0.056, p.zRear + 1.15);
+    tailGroundGlow.position.set(0, 0.114, p.zRear + 0.95);
     root.add(tailGroundGlow);
 
     exhaustPointLight = new THREE.PointLight(0xff7a22, 0, 11, 1.8);

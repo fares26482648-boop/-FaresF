@@ -369,85 +369,104 @@ export function createReflectionEnvTexture(
       g.fillStyle = sky;
       g.fillRect(0, 0, w, horizonY);
 
-      // Soft natural sunlit cloud streaks reflected across hood & roof clearcoat
-      for (let i = 0; i < 32; i++) {
-        const cx = (i / 32) * w + ((i * 37) % 55);
-        const cy = h * (0.11 + ((i * 19) % 25) * 0.01);
-        const rx = 80 + ((i * 41) % 140);
-        const cg = g.createRadialGradient(cx, cy, 4, cx, cy, rx);
-        const col = tod === 'night' ? '150,210,255' : tod === 'golden' ? '255,238,200' : '255,255,255';
-        const op = tod === 'night' ? 0.34 : 0.68;
-        cg.addColorStop(0, `rgba(${col},${op})`);
-        cg.addColorStop(1, `rgba(${col},0)`);
-        g.save();
-        g.translate(cx, cy);
-        g.scale(1.75, 0.32);
-        g.translate(-cx, -cy);
-        g.fillStyle = cg;
-        g.beginPath();
-        g.arc(cx, cy, rx, 0, Math.PI * 2);
-        g.fill();
-        g.restore();
+      // Natural sunlit volumetric cumulus clouds reflected sharply on hood & wet asphalt puddles
+      for (let i = 0; i < 42; i++) {
+        const bx = (i / 42) * w + ((i * 53) % 70);
+        const by = h * (0.14 + ((i * 23) % 26) * 0.01);
+        const sc = 0.75 + ((i * 13) % 10) * 0.07;
+        for (let p = 0; p < 3; p++) {
+          const cx = bx + (p - 1) * 68 * sc;
+          const cy = by - (p === 1 ? 26 : 0) * sc;
+          const rx = (65 + ((i * 29 + p * 17) % 90)) * sc;
+          const cg = g.createRadialGradient(cx, cy - rx * 0.16, 4, cx, cy, rx);
+          const colLit = tod === 'night' ? '150,210,255' : tod === 'golden' ? '255,238,200' : '255,255,255';
+          const colMid = tod === 'night' ? '70,115,175' : tod === 'golden' ? '235,170,120' : '195,220,245';
+          const op = tod === 'night' ? 0.30 : 0.82;
+          cg.addColorStop(0, `rgba(${colLit},${op})`);
+          cg.addColorStop(0.52, `rgba(${colMid},${op * 0.52})`);
+          cg.addColorStop(1, `rgba(${colMid},0)`);
+          g.save();
+          g.translate(cx, cy);
+          g.scale(1.65, 0.44);
+          g.translate(-cx, -cy);
+          g.fillStyle = cg;
+          g.beginPath();
+          g.arc(cx, cy, rx, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
       }
 
-      // Twin crisp zenith softbox specular ribbons for hyper-sharp car hood, roof & fender liquid-metal highlights
-      const ribbon = g.createLinearGradient(0, h * 0.02, 0, h * 0.14);
+      // Soft zenith sky luster (not overblown white) for natural automotive clearcoat specular flow
+      const ribbon = g.createLinearGradient(0, h * 0.02, 0, h * 0.16);
       ribbon.addColorStop(0, 'rgba(255,255,255,0)');
-      ribbon.addColorStop(0.45, tod === 'night' ? 'rgba(182,232,255,0.88)' : 'rgba(255,255,255,1.0)');
+      ribbon.addColorStop(0.45, tod === 'night' ? 'rgba(182,232,255,0.68)' : 'rgba(255,255,255,0.52)');
       ribbon.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = ribbon;
-      g.fillRect(0, h * 0.02, w, h * 0.12);
+      g.fillRect(0, h * 0.02, w, h * 0.14);
 
-      const shoulderRibbon = g.createLinearGradient(0, h * 0.21, 0, h * 0.30);
-      shoulderRibbon.addColorStop(0, 'rgba(255,255,255,0)');
-      shoulderRibbon.addColorStop(0.5, tod === 'night' ? 'rgba(130,205,255,0.48)' : 'rgba(255,250,242,0.72)');
-      shoulderRibbon.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = shoulderRibbon;
-      g.fillRect(0, h * 0.21, w, h * 0.09);
-
-      // Crisp horizon bounce line for sharp door-creases & widebody haunch specular reads
-      const horizonRibbon = g.createLinearGradient(0, horizonY - 14, 0, horizonY + 16);
+      // Crisp horizon atmospheric bounce line for clean fender & puddle grazing contrast
+      const horizonRibbon = g.createLinearGradient(0, horizonY - 12, 0, horizonY + 14);
       horizonRibbon.addColorStop(0, 'rgba(255,255,255,0)');
-      horizonRibbon.addColorStop(0.45, tod === 'night' ? 'rgba(155,222,255,0.82)' : 'rgba(255,253,246,0.98)');
+      horizonRibbon.addColorStop(0.45, tod === 'night' ? 'rgba(155,222,255,0.72)' : 'rgba(248,252,255,0.78)');
       horizonRibbon.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = horizonRibbon;
-      g.fillRect(0, horizonY - 14, w, 30);
+      g.fillRect(0, horizonY - 12, w, 26);
 
-      // Natural ground/asphalt bounce below horizon for crisp lower-flank contrast
+      // Deep dark basalt asphalt reflection floor below horizon for crisp car flank contrast
       const grd = g.createLinearGradient(0, horizonY, 0, h);
-      grd.addColorStop(0.0, tod === 'night' ? '#1e304e' : '#504c47');
-      grd.addColorStop(0.22, '#131822');
-      grd.addColorStop(1.0, '#05070b');
+      grd.addColorStop(0.0, tod === 'night' ? '#1e304e' : '#3a424c');
+      grd.addColorStop(0.24, '#11161e');
+      grd.addColorStop(1.0, '#04060a');
       g.fillStyle = grd;
       g.fillRect(0, horizonY, w, h - horizonY);
 
-      // Architectural & coastal horizon silhouettes
+      // Glass skyscraper skyline + centerpiece spire reflected in wet puddles & clearcoat doors
       let x = 0;
       let step = 0;
       while (x < w) {
-        const bw = 28 + ((step * 19) % 38);
-        const bh = 40 + ((step * 43) % 130);
-        g.fillStyle = tod === 'day' ? 'rgba(24,44,72,0.52)' : 'rgba(6,12,22,0.90)';
-        g.fillRect(x, horizonY - bh, bw - 4, bh);
-        g.fillStyle =
-          tod === 'night'
-            ? 'rgba(150,232,255,0.68)'
-            : tod === 'day'
-            ? 'rgba(240,250,255,0.56)'
-            : 'rgba(255,228,168,0.58)';
-        for (let wy = horizonY - bh + 6; wy < horizonY - 8; wy += 13) {
-          g.fillRect(x + 3, wy, bw - 10, 3);
+        const bw = 34 + ((step * 19) % 46);
+        const bh = step % 17 === 4 ? 235 : 52 + ((step * 47) % 155);
+        if (tod === 'day') {
+          const bGrad = g.createLinearGradient(x, horizonY - bh, x + bw, horizonY);
+          bGrad.addColorStop(0, '#5a9be0');
+          bGrad.addColorStop(0.45, '#255285');
+          bGrad.addColorStop(1, '#152944');
+          g.fillStyle = bGrad;
+          g.fillRect(x, horizonY - bh, bw - 5, bh);
+          // Crisp curtain-glass vertical mullion glints
+          g.fillStyle = 'rgba(220,242,255,0.48)';
+          g.fillRect(x + 3, horizonY - bh + 4, 4, bh - 8);
+          for (let wy = horizonY - bh + 8; wy < horizonY - 10; wy += 12) {
+            g.fillStyle = (wy + step) % 3 === 0 ? 'rgba(255,244,218,0.42)' : 'rgba(195,232,255,0.42)';
+            g.fillRect(x + 4, wy, bw - 12, 3);
+          }
+          // Verdant palm crowns along the lower skyline boulevard
+          if (step % 2 === 0) {
+            g.fillStyle = 'rgba(28,86,36,0.78)';
+            g.beginPath();
+            g.arc(x + bw * 0.5, horizonY - 16, 18, 0, Math.PI * 2);
+            g.fill();
+          }
+        } else {
+          g.fillStyle = 'rgba(6,12,22,0.92)';
+          g.fillRect(x, horizonY - bh, bw - 4, bh);
+          g.fillStyle = tod === 'night' ? 'rgba(150,232,255,0.72)' : 'rgba(255,228,168,0.62)';
+          for (let wy = horizonY - bh + 6; wy < horizonY - 8; wy += 13) {
+            g.fillRect(x + 3, wy, bw - 10, 3);
+          }
         }
         x += bw;
         step++;
       }
 
-      for (let lx = 40; lx < w; lx += 88) {
-        const lg = g.createRadialGradient(lx, horizonY + 10, 2, lx, horizonY + 10, 36);
-        lg.addColorStop(0, tod === 'day' ? 'rgba(255,255,255,0.66)' : 'rgba(255,226,156,0.96)');
+      // Warm golden luxury retail arcade lights along horizon boardwalk edge
+      for (let lx = 36; lx < w; lx += 78) {
+        const lg = g.createRadialGradient(lx, horizonY + 8, 2, lx, horizonY + 8, 34);
+        lg.addColorStop(0, tod === 'day' ? 'rgba(255,214,132,0.62)' : 'rgba(255,226,156,0.96)');
         lg.addColorStop(1, 'rgba(255,190,110,0)');
         g.fillStyle = lg;
-        g.fillRect(lx - 36, horizonY - 26, 72, 72);
+        g.fillRect(lx - 34, horizonY - 26, 68, 68);
       }
 
       const sx = w * 0.5;

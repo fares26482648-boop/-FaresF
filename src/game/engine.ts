@@ -341,30 +341,11 @@ export class FaresRacingEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private cam: THREE.PerspectiveCamera;
-  private readonly usePostProcessing: boolean = true;
+  private readonly usePostProcessing: boolean = false;
   private composer: EffectComposer | null = null;
   private composerRT: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private motionBlurPass: ShaderPass | null = null;
-  private reflectRT: THREE.WebGLRenderTarget | null = null;
-  private reflectCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.25, 4500);
-  private reflectMatrix = new THREE.Matrix4();
-  private reflectBiasMat = new THREE.Matrix4().set(
-    0.5, 0.0, 0.0, 0.5,
-    0.0, 0.5, 0.0, 0.5,
-    0.0, 0.0, 0.5, 0.5,
-    0.0, 0.0, 0.0, 1.0
-  );
-  private reflectPlane = new THREE.Plane();
-  private reflectNormal = new THREE.Vector3(0, 1, 0);
-  private reflectOrigin = new THREE.Vector3(0, 0.08, 0);
-  private reflectClipPlane = new THREE.Vector4();
-  private reflectQ = new THREE.Vector4();
-  private reflectView = new THREE.Vector3();
-  private reflectTarget = new THREE.Vector3();
-  private reflectForward = new THREE.Vector3();
-  private reflectUp = new THREE.Vector3();
-  private reflectRotMat = new THREE.Matrix4();
   private isSoftwareGl: boolean;
   private anisotropy: number;
 
@@ -1539,18 +1520,17 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    // High-density rendering headroom for capable desktop displays.
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.25 : q === 'high' ? 1.5 : q === 'ultra' ? 1.85 : 2;
+    // Balanced high-DPI caps keep native MSAA crisp while guaranteeing smooth 60 FPS fillrate.
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.2 : q === 'high' ? 1.35 : q === 'ultra' ? 1.5 : 1.75;
     const mobileViewport = this.isMobileViewport();
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-    // Preserve mobile/tablet frame pacing and prevent huge Retina tablet FBO allocation
     if (mobileViewport) {
-      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.3 : q === 'high' ? 1.6 : 1.85);
+      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.15 : q === 'high' ? 1.25 : 1.35);
     }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.35);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.15);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.25);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.05);
 
     // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
@@ -1598,7 +1578,7 @@ export class FaresRacingEngine {
     }
     if (this.sunLight) {
       const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 26 : shQ === 'medium' ? 20 : 14;
+      const frustumBase = shQ === 'high' ? 24 : shQ === 'medium' ? 18 : 14;
       const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 14) : frustumBase;
       if (this.sunLight.shadow.camera.right !== frustum) {
         this.sunLight.shadow.camera.left = -frustum;
@@ -1622,7 +1602,8 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
+      const highShadow =
+        this.settings.quality === 'extreme' ? (glMaxTex >= 2048 ? 2048 : 1024) : glMaxTex >= 2048 ? 1536 : 1024;
       const shadowRes = this.isSoftwareGl
         ? 1024
         : this.isMobileViewport()
@@ -1643,124 +1624,6 @@ export class FaresRacingEngine {
     this.applyRuntimeQualityState();
   }
 
-  private setupPlanarReflectionTarget() {
-    this.reflectRT?.dispose();
-    this.reflectRT = null;
-    if (this.isSoftwareGl || !this.settings.reflections || this.settings.reflectionQuality === 'off') {
-      return;
-    }
-    try {
-      const gl = this.renderer.getContext();
-      const supportsHalfFloatRT = Boolean(
-        gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-      );
-      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
-      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-      const scale =
-        this.isMobileViewport()
-          ? 0.38
-          : this.settings.reflectionQuality === 'low'
-            ? 0.38
-            : this.settings.reflectionQuality === 'medium'
-              ? 0.48
-              : 0.56;
-      const rw = Math.max(256, Math.floor(w * scale));
-      const rh = Math.max(144, Math.floor(h * scale));
-      this.reflectRT = new THREE.WebGLRenderTarget(rw, rh, {
-        minFilter: THREE.LinearFilter,
-        magFilter: THREE.LinearFilter,
-        type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
-        depthBuffer: true,
-        stencilBuffer: false,
-        samples: 0,
-      });
-    } catch {
-      this.reflectRT?.dispose();
-      this.reflectRT = null;
-    }
-  }
-
-  private renderPlanarReflections(planarMix: number) {
-    if (
-      !this.reflectRT ||
-      !this.city ||
-      planarMix <= 0.02 ||
-      this.camMode === 2 ||
-      this.visualRideY >= 1.1 ||
-      this.showroomMode
-    ) {
-      this.city?.setPlanarReflection(null, this.reflectMatrix, 0);
-      return;
-    }
-
-    const planeY = 0.08;
-    this.reflectView.copy(this.cam.position);
-    this.reflectCam.position.set(this.reflectView.x, 2 * planeY - this.reflectView.y, this.reflectView.z);
-
-    this.reflectForward.set(0, 0, -1);
-    this.reflectRotMat.extractRotation(this.cam.matrixWorld);
-    this.reflectForward.applyMatrix4(this.reflectRotMat);
-    this.reflectTarget.copy(this.reflectView).add(this.reflectForward);
-    this.reflectTarget.y = 2 * planeY - this.reflectTarget.y;
-
-    this.reflectUp.set(0, 1, 0).applyMatrix4(this.reflectRotMat);
-    this.reflectUp.reflect(this.reflectNormal);
-
-    this.reflectCam.up.copy(this.reflectUp);
-    this.reflectCam.lookAt(this.reflectTarget);
-    this.reflectCam.fov = this.cam.fov;
-    this.reflectCam.aspect = this.cam.aspect;
-    this.reflectCam.near = this.cam.near;
-    this.reflectCam.far = Math.min(this.cam.far, 4200);
-    this.reflectCam.updateMatrixWorld();
-    this.reflectCam.projectionMatrix.copy(this.cam.projectionMatrix);
-
-    // Build projective lookup matrix BEFORE oblique clip modifies projectionMatrix rows
-    this.reflectMatrix.copy(this.reflectBiasMat);
-    this.reflectMatrix.multiply(this.reflectCam.projectionMatrix);
-    this.reflectMatrix.multiply(this.reflectCam.matrixWorldInverse);
-
-    // Oblique near-clip plane in reflection camera space (clips sub-asphalt geometry)
-    this.reflectPlane.setFromNormalAndCoplanarPoint(this.reflectNormal, this.reflectOrigin);
-    this.reflectPlane.applyMatrix4(this.reflectCam.matrixWorldInverse);
-    this.reflectClipPlane.set(
-      this.reflectPlane.normal.x,
-      this.reflectPlane.normal.y,
-      this.reflectPlane.normal.z,
-      this.reflectPlane.constant
-    );
-    const proj = this.reflectCam.projectionMatrix;
-    this.reflectQ.x = (Math.sign(this.reflectClipPlane.x) + proj.elements[8]) / proj.elements[0];
-    this.reflectQ.y = (Math.sign(this.reflectClipPlane.y) + proj.elements[9]) / proj.elements[5];
-    this.reflectQ.z = -1.0;
-    this.reflectQ.w = (1.0 + proj.elements[10]) / proj.elements[14];
-    const denom = this.reflectClipPlane.dot(this.reflectQ);
-    if (Math.abs(denom) > 1e-5) {
-      this.reflectClipPlane.multiplyScalar(2.0 / denom);
-      proj.elements[2] = this.reflectClipPlane.x;
-      proj.elements[6] = this.reflectClipPlane.y;
-      proj.elements[10] = this.reflectClipPlane.z + 1.0 - 0.003;
-      proj.elements[14] = this.reflectClipPlane.w;
-    }
-
-    const prevTarget = this.renderer.getRenderTarget();
-    const prevAutoShadow = this.renderer.shadowMap.autoUpdate;
-    try {
-      this.city.setGroundRoadsVisible(false);
-      this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.setRenderTarget(this.reflectRT);
-      this.renderer.clear();
-      this.renderer.render(this.scene, this.reflectCam);
-      this.city.setPlanarReflection(this.reflectRT.texture, this.reflectMatrix, planarMix);
-    } catch {
-      this.city.setPlanarReflection(null, this.reflectMatrix, 0);
-    } finally {
-      this.renderer.setRenderTarget(prevTarget);
-      this.renderer.shadowMap.autoUpdate = prevAutoShadow;
-      this.city.setGroundRoadsVisible(true);
-    }
-  }
-
   private setupPostProcessing() {
     this.composerRT?.dispose();
     this.composer?.dispose();
@@ -1768,7 +1631,6 @@ export class FaresRacingEngine {
     this.composer = null;
     this.bloomPass = null;
     this.motionBlurPass = null;
-    this.setupPlanarReflectionTarget();
 
     const q = this.settings.quality;
     const mobileViewport = this.isMobileViewport();
@@ -1858,9 +1720,9 @@ export class FaresRacingEngine {
 
   private getEnvIntensityForSettings(): number {
     if (!this.settings.reflections || this.settings.reflectionQuality === 'off') return 0.0;
-    if (this.settings.reflectionQuality === 'low') return 0.78;
-    if (this.settings.reflectionQuality === 'medium') return 1.18;
-    return this.settings.quality === 'extreme' ? 1.55 : 1.38;
+    if (this.settings.reflectionQuality === 'low') return 0.92;
+    if (this.settings.reflectionQuality === 'medium') return 1.35;
+    return this.settings.quality === 'extreme' ? 1.78 : 1.62;
   }
 
   private updateDayNightCycle(phase: number, forceCityUpdate = false) {
@@ -2015,7 +1877,6 @@ export class FaresRacingEngine {
       this.playerCar?.setEnvMap(targetEnv);
       this.rivals.forEach((r) => r.car.setEnvMap(targetEnv));
       this.traffic.forEach((t) => t.car.setEnvMap(targetEnv));
-      this.setupPlanarReflectionTarget();
     }
     this.onResize();
   }
@@ -2901,7 +2762,6 @@ export class FaresRacingEngine {
         this.motionBlurPass.uniforms.uResolution.value.set(Math.max(1, w * pr), Math.max(1, h * pr));
       }
     }
-    this.setupPlanarReflectionTarget();
   }
 
   private afterDraw(cb: () => void) {
@@ -5086,19 +4946,8 @@ export class FaresRacingEngine {
     this.skySystem.update(now, this.cam.position);
     this.worldLife?.update(dt, now, this.cam.position.x, this.cam.position.z);
 
-    // Real-time wet asphalt planar reflection pass (rendered before post-processing / screen render)
-    const planarMix =
-      !this.isSoftwareGl && this.settings.reflections && this.settings.reflectionQuality !== 'off'
-        ? this.settings.reflectionQuality === 'low'
-          ? 0.45
-          : this.settings.reflectionQuality === 'medium'
-            ? 0.72
-            : 0.92
-        : 0.0;
-    this.renderPlanarReflections(planarMix);
-
-    // Consistent zero-hitch render pipeline (never switches FBOs mid-drive!)
-    const usePost = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
+    // Direct hardware MSAA render pipeline (zero duplicate scene passes, zero FBO hitch)
+    const usePost = this.usePostProcessing && !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
 
     if (usePost && this.motionBlurPass) {
       this.motionBlurPass.uniforms.uSpeedFactor.value =
@@ -5350,7 +5199,6 @@ export class FaresRacingEngine {
     if (this.carAssets) {
       disposeSharedCarAssets(this.carAssets);
     }
-    this.reflectRT?.dispose();
     this.composerRT?.dispose();
     this.envDayTex?.dispose();
     this.envGoldenTex?.dispose();

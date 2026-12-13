@@ -44,27 +44,28 @@ export function attachCarModel(
       if (disposed) return;
       const source = (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial;
       // Sharp textures at grazing angles (GLTF textures default to no anisotropic filtering).
-      for (const tex of [source.map, source.normalMap, source.roughnessMap]) {
+      for (const tex of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
         if (tex && tex.anisotropy !== 8) {
           tex.anisotropy = 8;
           tex.needsUpdate = true;
         }
       }
-      // Glossy clearcoat lacquer over metallic cobalt paint.
-      const material = new THREE.MeshPhysicalMaterial({
+      // Glossy clearcoat lacquer over metallic cobalt paint (kept separate from wheels so tires stay matte rubber).
+      const bodyMat = new THREE.MeshPhysicalMaterial({
         map: source.map,
         normalMap: source.normalMap,
         normalScale: source.normalScale.clone(),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.34,
-        metalness: 0.92,
+        roughness: 0.88,
+        metalness: 1.0,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.022,
+        clearcoatRoughness: 0.025,
         reflectivity: 1.0,
+        envMapIntensity: 1.85,
       });
-      // Repaint only the blue bodywork and illuminate crimson taillight clusters.
-      material.onBeforeCompile = (shader) => {
+      // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
+      bodyMat.onBeforeCompile = (shader) => {
         shader.uniforms.uPaint = paint;
         shader.uniforms.uTailGlow = tailGlow;
         shader.fragmentShader =
@@ -73,18 +74,29 @@ export function attachCarModel(
             .replace(
               '#include <map_fragment>',
               `#include <map_fragment>
-               float paintArea = smoothstep(0.12, 0.3, diffuseColor.b - diffuseColor.r);
+               float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
                diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.24, 0.0, 1.18), paintArea);`
             )
             .replace(
               '#include <emissivemap_fragment>',
               `#include <emissivemap_fragment>
-               float tailArea = smoothstep(0.16, 0.42, diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) * smoothstep(0.24, 0.52, diffuseColor.r);
-               totalEmissiveRadiance += vec3(1.0, 0.04, 0.03) * tailArea * uTailGlow;`
+               float maxGB = max(diffuseColor.g, diffuseColor.b);
+               float tailArea = smoothstep(0.28, 0.52, diffuseColor.r - maxGB * 1.45) * smoothstep(0.26, 0.52, diffuseColor.r);
+               totalEmissiveRadiance += vec3(1.0, 0.035, 0.025) * tailArea * uTailGlow;`
             );
       };
-      material.envMapIntensity = 2.55;
-      materials.push(material);
+
+      const wheelMat = new THREE.MeshStandardMaterial({
+        map: source.map,
+        normalMap: source.normalMap,
+        normalScale: source.normalScale.clone(),
+        roughnessMap: source.roughnessMap,
+        metalnessMap: source.metalnessMap,
+        roughness: 0.96,
+        metalness: 1.0,
+        envMapIntensity: 1.25,
+      });
+      materials.push(bodyMat, wheelMat);
 
       // Procedural meshes to hide. Lights, flames and glows use additive or transparent materials and stay.
       root.traverse((o) => {
@@ -95,17 +107,17 @@ export function attachCarModel(
         hidden.push(o);
       });
 
-      const place = (name: string) => {
+      const place = (name: string, mat: THREE.Material) => {
         const part = gltf.scene.getObjectByName(name) as THREE.Mesh;
-        const mesh = new THREE.Mesh(part.geometry, material);
+        const mesh = new THREE.Mesh(part.geometry, mat);
         mesh.castShadow = mesh.receiveShadow = true;
         added.push(mesh);
         return { mesh, at: part.position };
       };
 
-      bodyTiltGroup.add(place('body').mesh);
+      bodyTiltGroup.add(place('body', bodyMat).mesh);
       for (let i = 0; i < 4; i++) {
-        const { mesh, at } = place(`wheel_${i}`);
+        const { mesh, at } = place(`wheel_${i}`, wheelMat);
         const side = at.x < 0 ? -1 : 1;
         const front = at.z < 0;
         const wheel = wheels.find((w) => w.side === side && w.isFront === front);
