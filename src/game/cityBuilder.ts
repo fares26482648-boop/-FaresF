@@ -53,6 +53,7 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from './egyptData';
+import { optimizeStaticScene } from './optimize';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 
@@ -448,16 +449,14 @@ export function buildCityWorld(
         'float macroN = terNoise(vTerrainWPos.xz * 0.012);',
         `float ripplePhase = dot(vTerrainWPos.xz, vec2(-0.94, 0.34)) * 3.1 + terNoise(vTerrainWPos.xz * 0.11) * 7.0;
              float rippleFade = 1.0 - smoothstep(18.0, 75.0, length(vViewPosition));
-             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.12 * rippleFade;
-             // حبيبات الرمل ولمعتها تحت الشمس عن قرب
-             float grain = terHash(mod(floor(vTerrainWPos.xz * 24.0), 289.0));
-             float grainFade = 1.0 - smoothstep(6.0, 34.0, length(vViewPosition));
-             diffuseColor.rgb *= 1.0 + (grain - 0.5) * 0.2 * grainFade;
-             diffuseColor.rgb += vec3(0.34, 0.27, 0.16) * step(0.985, grain) * grainFade;
+             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.075 * rippleFade;
              float macroN = terNoise(vTerrainWPos.xz * 0.012);`
       );
     };
     duneMat.customProgramCacheKey = () => 'egypt-dunes';
+    // خامة الأرض العامة فيها حصى مربع يظهر عن قرب، فالكثيب بلا صورة سطح
+    duneMat.map = null;
+    duneMat.normalMap = null;
 
     const duneCell = lightweightMode ? 7.5 : 5;
     const colDuneDeep = new THREE.Color('#c98f4e');
@@ -493,6 +492,14 @@ export function buildCityWorld(
           }
           g.setAttribute('color', new THREE.BufferAttribute(c, 3));
           g.computeVertexNormals();
+          // تظليل الوش المنحدر (عكس الريح) لإبراز القمم
+          const nrm = g.attributes.normal;
+          for (let i = 0; i < p.count; i++) {
+            const lee = THREE.MathUtils.clamp((nrm.getX(i) * -0.94 + nrm.getZ(i) * 0.34) * 2.4, 0, 1);
+            c[i * 3] *= 1 - lee * 0.3;
+            c[i * 3 + 1] *= 1 - lee * 0.34;
+            c[i * 3 + 2] *= 1 - lee * 0.38;
+          }
           g.computeBoundingSphere();
           const tile = new THREE.Mesh(track(g), duneMat);
           tile.receiveShadow = true;
@@ -714,16 +721,16 @@ export function buildCityWorld(
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
-             float reflAmt = clamp(uRefl, 0.0, 1.0);
+             float reflAmt = clamp((uRefl - 1.0) * 4.0, 0.0, 1.0);
              float wetSpreadC = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
              float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
              float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
              float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
              // Multi-octave world-space aggregate & bitumen patch variation eliminates tile repetition at any zoom
-             diffuseColor.rgb *= 0.85 + macroWear * 0.24 + (fineAggregate - 0.5) * 0.11 + (microGrain - 0.5) * 0.06;
+             diffuseColor.rgb *= 0.85 + macroWear * 0.24 + (fineAggregate - 0.5) * 0.05;
              // Subtle sunlit silica quartz micro-sparkle on fresh asphalt stones
              float quartz = smoothstep(0.915, 0.992, roadHash(floor(vWorldRoadPos.xz * 18.0)));
-             diffuseColor.rgb += vec3(0.11, 0.108, 0.102) * quartz * (1.0 - wetSpreadC);
+             diffuseColor.rgb += vec3(0.02) * quartz * (1.0 - wetSpreadC);
              ${
                isStrip
                  ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
@@ -748,10 +755,10 @@ export function buildCityWorld(
              float hZ = roadNoise(wpN + vec2(0.0, 0.075)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.075)) * 3.1) * 0.4;
              vec3 microPerturbW = vec3((hC - hX) * 0.34, 0.0, (hC - hZ) * 0.34);
              vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
-             normal = normalize(normal + microPerturbV * 0.21);
+             normal = normalize(normal + microPerturbV * 0.05 * (1.0 - smoothstep(6.0, 26.0, length(vViewPosition))));
 
              float wetSpreadN = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
-             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
+             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp((uRefl - 1.0) * 4.0, 0.0, 1.0);
              if (pMaskN > 0.02) {
                vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
                // Smoothly flatten basalt grain inside puddles to mirror-like standing water
@@ -803,13 +810,13 @@ export function buildCityWorld(
       map: roadMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(2.35, 2.35),
-      roughness: 0.48,
-      metalness: 0.28,
-      clearcoat: 0.56,
-      clearcoatRoughness: 0.18,
-      reflectivity: 0.94,
-      envMapIntensity: 3.15,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughness: 0.82,
+      metalness: 0.0,
+      clearcoat: 0.0,
+      clearcoatRoughness: 0.3,
+      reflectivity: 0.3,
+      envMapIntensity: 0.6,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1044,13 +1051,13 @@ export function buildCityWorld(
       map: intersectionMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.56,
-      metalness: 0.24,
-      clearcoat: 0.26,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.84,
+      metalness: 0.0,
+      clearcoat: 0.0,
       clearcoatRoughness: 0.32,
-      reflectivity: 0.82,
-      envMapIntensity: 2.25,
+      reflectivity: 0.3,
+      envMapIntensity: 0.55,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -1134,7 +1141,7 @@ export function buildCityWorld(
       cInst.instanceMatrix.needsUpdate = true;
       cInst.matrixAutoUpdate = false;
       cInst.frustumCulled = false;
-      scene.add(cInst);
+      scene.add(freezeStatic(cInst));
     }
     if (edgeMatrices.length > 0) {
       const eInst = new THREE.InstancedMesh(studGeo, studEdgeMat, edgeMatrices.length);
@@ -1142,7 +1149,7 @@ export function buildCityWorld(
       eInst.instanceMatrix.needsUpdate = true;
       eInst.matrixAutoUpdate = false;
       eInst.frustumCulled = false;
-      scene.add(eInst);
+      scene.add(freezeStatic(eInst));
     }
   }
 
@@ -4942,6 +4949,8 @@ export function buildCityWorld(
     });
   }
 
+  optimizeStaticScene(scene, sectorGroups, distanceGroups, track);
+
   return {
     solids,
     fuelStations,
@@ -4951,18 +4960,14 @@ export function buildCityWorld(
     update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => {
       uTime.value = now;
       uReflectionBoost.value = reflectionStrength;
-      const targetEnvBoost =
-        reflectionStrength <= 0.05
-          ? 0.0
-          : reflectionStrength > 1.05
-            ? 3.15
-            : 1.8 + reflectionStrength * 0.78;
+      // اللمعان للطريق المبلول فقط
+      const wet = reflectionStrength > 1.05;
+      const targetEnvBoost = reflectionStrength <= 0.05 ? 0.0 : wet ? 2.4 : 0.6;
       if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.05) {
         roadMat.envMapIntensity = targetEnvBoost;
-        roadMat.clearcoat =
-          reflectionStrength <= 0.05 ? 0.0 : reflectionStrength > 1.05 ? 0.88 : 0.24 + reflectionStrength * 0.22;
-        roadMat.clearcoatRoughness =
-          reflectionStrength > 1.05 ? 0.06 : 0.34 - Math.min(0.16, reflectionStrength * 0.12);
+        roadMat.clearcoat = wet ? 0.8 : 0.0;
+        roadMat.clearcoatRoughness = wet ? 0.08 : 0.3;
+        roadMat.roughness = wet ? 0.45 : 0.82;
         juncMat.envMapIntensity = targetEnvBoost * 0.92;
         juncMat.clearcoat = roadMat.clearcoat;
         juncMat.clearcoatRoughness = roadMat.clearcoatRoughness;

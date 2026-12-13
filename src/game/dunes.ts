@@ -15,7 +15,7 @@ export interface DuneFieldDef {
 }
 
 export const DUNE_FIELDS: DuneFieldDef[] = [
-  { id: 'dunes_great_sand_sea', nameAr: 'كثبان بحر الرمال العظيم', x: -3300, z: -900, radius: 600, height: 18, spawn: { x: -3390, z: -900, heading: Math.PI / 2 } },
+  { id: 'dunes_great_sand_sea', nameAr: 'كثبان بحر الرمال العظيم', x: -3300, z: -900, radius: 600, height: 18, spawn: { x: -3480, z: -900, heading: 0.95 } },
   { id: 'dunes_farafra', nameAr: 'كثبان الفرافرة', x: -2450, z: 800, radius: 550, height: 15, spawn: { x: -2450, z: 800, heading: Math.PI / 2 } },
   { id: 'dunes_october', nameAr: 'كثبان صحراء أكتوبر', x: -2300, z: -1150, radius: 430, height: 13, spawn: { x: -2300, z: -1150, heading: Math.PI / 2 } },
 ];

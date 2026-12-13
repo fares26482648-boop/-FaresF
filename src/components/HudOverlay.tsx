@@ -166,6 +166,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     };
   }, [busy]);
 
+  useEffect(() => {
+    if (!challenger) return;
+    const hide = window.setTimeout(() => setChallenger(null), 8000);
+    return () => window.clearTimeout(hide);
+  }, [challenger]);
+
   const updateWheelPointer = (clientX: number, clientY: number) => {
     const el = wheelRef.current;
     if (!el) return;
@@ -304,10 +310,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Top Right: Brand, EGP Balance & Telemetry */}
       <div className="hud-top-right absolute top-2 right-2 md:top-3.5 md:right-3.5 flex flex-col items-end gap-1 md:gap-2">
-        <div className="hidden md:flex items-center gap-2 text-base font-black tracking-wide text-[#48dcff] drop-shadow-[0_2px_10px_rgba(0,175,255,0.45)]">
-          <span>FARES RACING</span>
-          <span className="text-white/80 font-bold text-xs">/ CITY LIFE</span>
-        </div>
 
         {/* EGP Wallet & Driver Level Badge */}
         <div className="flex items-center gap-1 md:gap-1.5">
@@ -1085,10 +1087,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       )}
 
-      {/* Desktop Keyboard Hint */}
-      <div className="hidden md:block absolute bottom-52 right-4 text-[11px] text-slate-200/80 drop-shadow">
-        WASD / الأسهم قيادة · Shift نيترو · Space دريفت · L الكشافات · K مثبت السرعة · C كاميرا
-      </div>
 
       {/* Bottom Driving Controls (LTR physical layout: steering left, pedals/actions right, translucent & corner-tucked so road and car stay clear) */}
       <div className="hud-bottom-controls absolute bottom-2 left-2 right-2 md:bottom-3.5 md:left-3.5 md:right-3.5 flex items-end justify-between" dir="ltr">

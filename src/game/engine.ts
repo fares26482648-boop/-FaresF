@@ -76,6 +76,7 @@ import {
   WORLD_MIN_Z,
 } from './egyptData';
 import { getDuneFieldAt } from './dunes';
+import { mergeCarMeshes } from './optimize';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 
@@ -541,6 +542,7 @@ export class FaresRacingEngine {
   private rollVel = 0;
   private heave = 0;
   private heaveVel = 0;
+  private mergedCarGeos: THREE.BufferGeometry[] = [];
   private visualRideY = 0;
   private dunePitch = 0;
   private duneRoll = 0;
@@ -1191,12 +1193,12 @@ export class FaresRacingEngine {
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
 
     const totalTraffic = this.isSoftwareGl
-      ? 60
+      ? 30
       : this.settings.trafficDensity === 'low'
-        ? 75
+        ? 36
         : this.settings.trafficDensity === 'medium'
-          ? 120
-          : 180;
+          ? 56
+          : 80;
     let heavyTruckCount = 0;
     let mediumTruckCount = 0;
     let taxiCount = 0;
@@ -1236,7 +1238,7 @@ export class FaresRacingEngine {
           ? buildHeavyTruck(this.carAssets, heavyTruckCount++, this.anisotropy)
           : isMediumTruck
           ? buildMediumCargoTruck(this.carAssets, mediumTruckCount++, this.anisotropy)
-          : buildDetailedCar(tSpec, this.carAssets, {
+          : buildDetailedCar(i % 3 === 0 && !isBedouin ? { ...tSpec, modelUrl: findCar('chevrolet_camaro_1le').modelUrl } : tSpec, this.carAssets, {
               colorHex: isPolice
                 ? '#f4f7fb'
                 : isTaxi
@@ -1252,6 +1254,7 @@ export class FaresRacingEngine {
               taxiLivery: isTaxi,
             });
         car.setEnvMap(this.settings.reflections ? this.envTex : null);
+        mergeCarMeshes(car.group, (g) => this.mergedCarGeos.push(g));
         this.scene.add(car.group);
 
         // Build ultra-lightweight painted aerodynamic LOD proxy for distant traffic (>105m)
@@ -4757,7 +4760,12 @@ export class FaresRacingEngine {
             : this.settings.quality === 'extreme'
               ? 1.3
               : 1.1;
-    const reflectionStrength = baseReflStrength > 0 ? baseReflStrength + this.roadWetness * 0.65 : 0.0;
+    const reflectionStrength =
+      baseReflStrength <= 0
+        ? 0.0
+        : this.roadWetness > 0.08
+          ? baseReflStrength + this.roadWetness * 0.65
+          : Math.min(baseReflStrength, 0.6);
     this.city.update(dt, now, reflectionStrength, px, pz);
     const snapX = Math.round(px * 2) * 0.5;
     const snapZ = Math.round(pz * 2) * 0.5;
@@ -5156,6 +5164,7 @@ export class FaresRacingEngine {
     this.skySystem?.dispose();
     this.worldLife?.dispose();
     this.city?.dispose();
+    this.mergedCarGeos.forEach((g) => g.dispose());
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
     this.playerCar?.dispose();
