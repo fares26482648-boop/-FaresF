@@ -131,6 +131,8 @@ export interface CityWorld {
   setDayNightState: (nightBlend: number, goldenBlend: number) => void;
   setDrawDistance: (mode: 'short' | 'medium' | 'far') => void;
   setTextureAnisotropy: (aniso: number) => void;
+  setPlanarReflection: (tex: THREE.Texture | null, matrix: THREE.Matrix4, mix: number) => void;
+  setGroundRoadsVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -230,6 +232,12 @@ export function buildCityWorld(
   const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   const uTime = { value: 0 };
   const uReflectionBoost = { value: 1.0 };
+  const dummyReflectTex = track(new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1));
+  dummyReflectTex.needsUpdate = true;
+  const uReflectMap = { value: dummyReflectTex as THREE.Texture };
+  const uReflectMatrix = { value: new THREE.Matrix4() };
+  const uPlanarReflMix = { value: 0.0 };
+  const groundRoadMeshes: THREE.Mesh[] = [];
   let drawDistMode: 'short' | 'medium' | 'far' = 'far';
   const anisoTextures: THREE.Texture[] = [];
   const trackAniso = <T extends THREE.Texture>(tex: T): T => {
@@ -685,19 +693,27 @@ export function buildCityWorld(
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRefl = uReflectionBoost;
       shader.uniforms.uRoadTime = uTime;
+      shader.uniforms.uReflectMap = uReflectMap;
+      shader.uniforms.uReflectMatrix = uReflectMatrix;
+      shader.uniforms.uPlanarReflMix = uPlanarReflMix;
       shader.vertexShader =
-        'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
+        'uniform mat4 uReflectMatrix;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\nvarying vec4 vReflectCoord;\n' +
         shader.vertexShader.replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
-           vWorldRoadPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-           vRoadStripUv = uv;`
+           vec4 roadWorldPos4 = modelMatrix * vec4(transformed, 1.0);
+           vWorldRoadPos = roadWorldPos4.xyz;
+           vRoadStripUv = uv;
+           vReflectCoord = uReflectMatrix * roadWorldPos4;`
         );
       shader.fragmentShader =
         `uniform float uRefl;
          uniform float uRoadTime;
+         uniform sampler2D uReflectMap;
+         uniform float uPlanarReflMix;
          varying vec3 vWorldRoadPos;
          varying vec2 vRoadStripUv;
+         varying vec4 vReflectCoord;
          float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
          float roadNoise(vec2 p) {
            vec2 i = floor(p);
@@ -707,41 +723,37 @@ export function buildCityWorld(
                       mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
          }
          float puddleMask(vec2 wp, float wetSpread) {
-           float n = roadNoise(wp * 0.038) * 0.58 + roadNoise(wp * 0.115) * 0.30 + roadNoise(wp * 0.28) * 0.12;
-           return smoothstep(0.58 - wetSpread, 0.77 - wetSpread * 0.58, n);
+           float n = roadNoise(wp * 0.036) * 0.56 + roadNoise(wp * 0.115) * 0.30 + roadNoise(wp * 0.28) * 0.14;
+           return smoothstep(0.55 - wetSpread, 0.74 - wetSpread * 0.62, n);
          }\n` +
         shader.fragmentShader
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
              float reflAmt = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadC = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float wetSpreadC = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
              float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
              float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
              float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
-             // Multi-octave world-space aggregate & bitumen patch variation eliminates tile repetition at any zoom
              diffuseColor.rgb *= 0.85 + macroWear * 0.24 + (fineAggregate - 0.5) * 0.11 + (microGrain - 0.5) * 0.06;
-             // Subtle sunlit silica quartz micro-sparkle on fresh asphalt stones
              float quartz = smoothstep(0.915, 0.992, roadHash(floor(vWorldRoadPos.xz * 18.0)));
              diffuseColor.rgb += vec3(0.11, 0.108, 0.102) * quartz * (1.0 - wetSpreadC);
              ${
                isStrip
                  ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
-                    float edgeSand = smoothstep(0.425, 0.498, edgeDist) * (0.50 + 0.50 * roadNoise(vWorldRoadPos.xz * 0.28));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.49, 0.36), edgeSand * 0.54);
-                    // Subtle rubber-worn wheel tracks inside highway lanes for authentic photorealism
+                    float edgeSand = smoothstep(0.435, 0.498, edgeDist) * (0.45 + 0.55 * roadNoise(vWorldRoadPos.xz * 0.28));
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.45, 0.33), edgeSand * 0.38);
                     float lanePos = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
                     float tireTrack = smoothstep(0.11, 0.02, abs(lanePos - 0.22));
-                    diffuseColor.rgb *= mix(1.0, 0.87, tireTrack * 0.72);`
+                    diffuseColor.rgb *= mix(1.0, 0.84, tireTrack * 0.75);`
                  : ''
              }
              float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
-             diffuseColor.rgb *= mix(1.0, 0.58, pMaskCol);`
+             diffuseColor.rgb *= mix(1.0, 0.56, pMaskCol);`
           )
           .replace(
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
-             // High-frequency world-space basalt micro-aggregate normal detail (razor sharp right at bumper level)
              vec2 wpN = vWorldRoadPos.xz * 8.2;
              float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 3.1) * 0.4;
              float hX = roadNoise(wpN + vec2(0.075, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.075, 0.0)) * 3.1) * 0.4;
@@ -750,20 +762,18 @@ export function buildCityWorld(
              vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
              normal = normalize(normal + microPerturbV * 0.21);
 
-             float wetSpreadN = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float wetSpreadN = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
              float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
              if (pMaskN > 0.02) {
                vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-               // Smoothly flatten basalt grain inside puddles to mirror-like standing water
                normal = normalize(mix(normal, flatUpV, pMaskN * 0.95));
                if (uRefl > 1.05) {
-                 // Subtle animated raindrop ripple perturbation in standing puddles
                  vec2 rp = vWorldRoadPos.xz * 1.45;
                  float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
                  float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
-                 float rAmp = (rip1 + rip2) * 0.026 * pMaskN * clamp((uRefl - 1.05) * 1.4, 0.0, 1.0);
+                 float rAmp = (rip1 + rip2) * 0.024 * pMaskN * clamp((uRefl - 1.05) * 1.35, 0.0, 1.0);
                  vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
-                 normal = normalize(mix(normal, rippleV, 0.70));
+                 normal = normalize(mix(normal, rippleV, 0.68));
                }
              }`
           )
@@ -771,7 +781,7 @@ export function buildCityWorld(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float reflAmtR = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadR = clamp((uRefl - 1.0) * 0.38, 0.0, 0.28);
+             float wetSpreadR = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
              float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
              float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
              float wetMin = uRefl > 1.05 ? 0.012 : 0.036;
@@ -783,7 +793,30 @@ export function buildCityWorld(
                     dryRough *= mix(1.0, 0.68, tirePol * 0.75);`
                  : ''
              }
-             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.60, wetMin, pMaskR), reflAmtR);`
+             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.55, wetMin, pMaskR), reflAmtR);`
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `if (uPlanarReflMix > 0.01 && vReflectCoord.w > 0.001) {
+               float wetSpreadO = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
+               float pMaskOut = puddleMask(vWorldRoadPos.xz, wetSpreadO) * clamp(uRefl, 0.0, 1.0);
+               vec2 rawUv = vReflectCoord.xy / vReflectCoord.w;
+               if (rawUv.x > 0.0 && rawUv.x < 1.0 && rawUv.y > 0.0 && rawUv.y < 1.0) {
+                 float nX = roadNoise(vWorldRoadPos.xz * 6.8) - 0.5;
+                 float nZ = roadNoise(vWorldRoadPos.xz * 6.8 + 19.3) - 0.5;
+                 float wave = sin(vWorldRoadPos.x * 2.2 + uRoadTime * 2.5) * cos(vWorldRoadPos.z * 1.9 - uRoadTime * 2.0) * 0.0014;
+                 float jitter = mix(0.012, 0.0018, pMaskOut);
+                 vec2 reflUv = clamp(rawUv + vec2(nX * jitter + wave, nZ * jitter * 0.65), vec2(0.002), vec2(0.998));
+                 vec3 planarCol = texture2D(uReflectMap, reflUv).rgb;
+                 float nDotV = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+                 float fresnelP = 0.20 + 0.80 * pow(1.0 - nDotV, 2.5);
+                 float edgeFade = smoothstep(0.0, 0.06, rawUv.x) * smoothstep(1.0, 0.94, rawUv.x) * smoothstep(0.0, 0.08, rawUv.y) * smoothstep(1.0, 0.92, rawUv.y);
+                 float paintLuma = smoothstep(0.55, 0.85, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+                 float mirrorMix = clamp(uPlanarReflMix * (0.26 + 0.74 * pMaskOut) * fresnelP * edgeFade * (1.0 - paintLuma * 0.52), 0.0, 0.88);
+                 outgoingLight = mix(outgoingLight, planarCol * mix(0.78, 1.05, pMaskOut), mirrorMix);
+               }
+             }
+             #include <opaque_fragment>`
           );
     };
   };
@@ -1024,6 +1057,7 @@ export function buildCityWorld(
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
       rm.receiveShadow = true;
+      groundRoadMeshes.push(rm);
       sg.add(freezeStatic(rm));
     }
     if (sectorShoulders[s].length) {
@@ -1068,6 +1102,7 @@ export function buildCityWorld(
     if (juncGeos.length) {
       const jm = new THREE.Mesh(track(mergeGeos(juncGeos)), juncMat);
       jm.receiveShadow = true;
+      groundRoadMeshes.push(jm);
       scene.add(freezeStatic(jm));
     }
   }
@@ -2608,13 +2643,13 @@ export function buildCityWorld(
   );
   const archGlassMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x0c2b48,
-      roughness: 0.05,
-      metalness: 0.88,
+      color: 0x103658,
+      roughness: 0.04,
+      metalness: 0.9,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.025,
       iridescence: 0.35,
-      envMapIntensity: 3.1,
+      envMapIntensity: 3.45,
     })
   );
   const archRailGlassMat = track(
@@ -2947,6 +2982,474 @@ export function buildCityWorld(
   };
   const quarterNightMats = buildPopularQuarters(quarterCtx);
   buildParkedCars(quarterCtx, getSectorFromPos);
+
+  // ── 5B. Cairo Downtown Showcase Boulevard (x = 160, z = -830 .. -1760) ──
+  let monorailTrain: THREE.Group | null = null;
+  {
+    const blvdMat = track(
+      new THREE.MeshStandardMaterial({
+        map: sidewalkTex,
+        normalMap: roadNormalBase,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.72,
+        metalness: 0.05,
+      })
+    );
+    const soilMat = track(new THREE.MeshStandardMaterial({ color: 0x261c14, roughness: 0.96 }));
+    const darkBronzeMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.32, metalness: 0.82 })
+    );
+
+    // Warm Golden Illuminated Luxury Mall Arcade Texture (glows richly even in daylight!)
+    const mallWindowTex = track(
+      makeCanvasTex(
+        1024,
+        512,
+        (g, w, h) => {
+          const bg = g.createLinearGradient(0, 0, 0, h);
+          bg.addColorStop(0, '#1e1b18');
+          bg.addColorStop(0.25, '#6b4720');
+          bg.addColorStop(0.58, '#ffd480');
+          bg.addColorStop(0.88, '#ffb649');
+          bg.addColorStop(1, '#3a2410');
+          g.fillStyle = bg;
+          g.fillRect(0, 0, w, h);
+
+          // 8 Illuminated luxury shop bays with recessed glass columns & warm interior ceiling glow
+          const bays = 8;
+          const bw = w / bays;
+          for (let b = 0; b < bays; b++) {
+            const x0 = b * bw;
+            const grd = g.createRadialGradient(x0 + bw * 0.5, h * 0.58, 8, x0 + bw * 0.5, h * 0.56, bw * 0.65);
+            grd.addColorStop(0, 'rgba(255, 248, 224, 0.98)');
+            grd.addColorStop(0.5, 'rgba(255, 198, 108, 0.85)');
+            grd.addColorStop(1, 'rgba(64, 42, 22, 0.95)');
+            g.fillStyle = grd;
+            g.fillRect(x0 + 8, 22, bw - 16, h - 44);
+
+            // Interior ceiling warm spots & display silhouettes
+            g.fillStyle = 'rgba(255, 252, 236, 0.95)';
+            for (let s = 0; s < 3; s++) {
+              g.beginPath();
+              g.arc(x0 + bw * (0.28 + s * 0.22), 56, 7, 0, Math.PI * 2);
+              g.fill();
+            }
+            // Dark bronze mullion framing
+            g.fillStyle = '#17191d';
+            g.fillRect(x0, 0, 12, h);
+            g.fillRect(x0 + bw - 12, 0, 12, h);
+            g.fillRect(x0, h * 0.48 - 7, bw, 14);
+          }
+          g.fillStyle = '#14161a';
+          g.fillRect(0, 0, w, 24);
+          g.fillRect(0, h - 18, w, 18);
+        },
+        { srgb: true, repeatX: 1, repeatY: 1, anisotropy }
+      )
+    );
+    const mallWarmInteriorMat = track(
+      new THREE.MeshStandardMaterial({
+        map: mallWindowTex,
+        emissiveMap: mallWindowTex,
+        emissive: 0xffd28a,
+        emissiveIntensity: 1.55,
+        roughness: 0.14,
+        metalness: 0.42,
+        envMapIntensity: 2.2,
+      })
+    );
+
+    const mallSignTex = track(
+      makeCanvasTex(
+        1024,
+        192,
+        (g, w, h) => {
+          g.fillStyle = '#14171c';
+          g.fillRect(0, 0, w, h);
+          g.strokeStyle = '#d4af37';
+          g.lineWidth = 4;
+          g.strokeRect(10, 10, w - 20, h - 20);
+          g.fillStyle = '#fff5db';
+          g.font = 'bold 78px "Chakra Petch", "Cairo", sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText('FARES GRAND MALL', w * 0.5, h * 0.52);
+        },
+        { srgb: true, clamp: true, anisotropy }
+      )
+    );
+    const mallSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: mallSignTex,
+        emissiveMap: mallSignTex,
+        emissive: 0xffe4a8,
+        emissiveIntensity: 1.25,
+        roughness: 0.22,
+        metalness: 0.5,
+      })
+    );
+
+    const tileUvBox = (w: number, h: number, d: number, stepU: number, stepV = 1) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      const n = g.attributes.normal;
+      const u = g.attributes.uv;
+      for (let i = 0; i < u.count; i++) {
+        const ax = Math.abs(n.getX(i));
+        const ay = Math.abs(n.getY(i));
+        if (ax > 0.5) {
+          u.setXY(i, u.getX(i) * (d / stepU), u.getY(i) * stepV);
+        } else if (ay > 0.5) {
+          u.setXY(i, u.getX(i) * (w / stepU), u.getY(i) * (d / stepU));
+        } else {
+          u.setXY(i, u.getX(i) * (w / stepU), u.getY(i) * stepV);
+        }
+      }
+      return g;
+    };
+
+    const blvdCurbGeos: GeoList = [];
+    const blvdSwGeos: GeoList = [];
+    const blvdPlanterStoneGeos: GeoList = [];
+    const blvdSoilGeos: GeoList = [];
+    const shrubSpots: [number, number, number][] = [];
+    const flowerSpots: [number, number, number][] = [];
+
+    const blvdSegs: [number, number][] = [
+      [-954, -826],
+      [-1226, -1004],
+      [-1352, -1274],
+    ];
+
+    for (const [z0, z1] of blvdSegs) {
+      const segLen = z1 - z0;
+      const zMid = (z0 + z1) * 0.5;
+      // 3D Yellow & Black Painted Curbs directly flanking x = 142.78 and x = 177.22
+      const curbBox = tileUvBox(0.44, 0.28, segLen, 2.2, 1);
+      blvdCurbGeos.push([curbBox, mat4(142.78, 0.14, zMid)]);
+      blvdCurbGeos.push([curbBox.clone(), mat4(177.22, 0.14, zMid)]);
+
+      // Wide Tiled Pedestrian Sidewalk Esplanades
+      const swG = tileUvBox(18.6, 0.22, segLen, 4.5, 1);
+      blvdSwGeos.push([swG, mat4(133.4, 0.08, zMid)]);
+      blvdSwGeos.push([swG.clone(), mat4(186.6, 0.08, zMid)]);
+
+      // Roadside Stone Planters & Rich Dark Soil
+      const bedLen = Math.max(12, segLen - 8);
+      const pStoneG = tileUvBox(2.05, 0.36, bedLen, 4.0, 1);
+      const soilG = new THREE.BoxGeometry(1.7, 0.1, bedLen - 0.6);
+      blvdPlanterStoneGeos.push([pStoneG, mat4(141.35, 0.22, zMid)]);
+      blvdPlanterStoneGeos.push([pStoneG.clone(), mat4(178.65, 0.22, zMid)]);
+      blvdSoilGeos.push([soilG, mat4(141.35, 0.38, zMid)]);
+      blvdSoilGeos.push([soilG.clone(), mat4(178.65, 0.38, zMid)]);
+
+      // Dense Hedge Bushes & Magenta/Pink/Red Roadside Flowers
+      for (let fz = z0 + 4.8; fz <= z1 - 4.8; fz += 1.05) {
+        for (const fx of [141.35, 178.65]) {
+          shrubSpots.push([fx + (rand() - 0.5) * 0.55, 0.52, fz + (rand() - 0.5) * 0.35]);
+          flowerSpots.push([fx + (rand() - 0.5) * 0.72, 0.68 + rand() * 0.18, fz + (rand() - 0.5) * 0.4]);
+          flowerSpots.push([fx + (rand() - 0.5) * 0.72, 0.72 + rand() * 0.18, fz + (rand() - 0.5) * 0.4]);
+          if (rand() < 0.75) {
+            flowerSpots.push([fx + (rand() - 0.5) * 0.75, 0.64 + rand() * 0.18, fz + (rand() - 0.5) * 0.45]);
+          }
+        }
+      }
+
+      // Tall Date Palms flanking both curbs
+      for (let pz = z0 + 9; pz <= z1 - 8; pz += 18) {
+        palms.push([141.35, pz]);
+        palms.push([178.65, pz]);
+      }
+    }
+
+    // Extra Plaza Palms framing FARES GRAND MALL Esplanade & North Boulevard Extension
+    for (const pz of [-1032, -1074, -1115, -1158, -1200]) {
+      palms.push([131.5, pz]);
+    }
+    for (let pz = -1432; pz >= -1730; pz -= 24) {
+      palms.push([141.4, pz]);
+      palms.push([178.6, pz]);
+    }
+
+    const pushStaticBlvd = (list: GeoList, mat: THREE.Material, cast = false) => {
+      if (!list.length) return;
+      const m = new THREE.Mesh(track(mergeGeos(list)), mat);
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      scene.add(freezeStatic(m));
+    };
+    pushStaticBlvd(blvdCurbGeos, curbPaintedMat, true);
+    pushStaticBlvd(blvdSwGeos, blvdMat, false);
+    pushStaticBlvd(blvdPlanterStoneGeos, curbConcreteMat, true);
+    pushStaticBlvd(blvdSoilGeos, soilMat, false);
+
+    // Instanced Hedges (1 draw call)
+    if (shrubSpots.length) {
+      const bushGeo = track(
+        mergeGeos([
+          [new THREE.IcosahedronGeometry(0.56, 1), mat4(0, 0, 0, 0, 0, 0, 1.15, 0.72, 1.1)],
+          [new THREE.IcosahedronGeometry(0.42, 1), mat4(0.32, 0.08, 0.22, 0, 0.6, 0, 1.0, 0.78, 1.0)],
+          [new THREE.IcosahedronGeometry(0.42, 1), mat4(-0.3, 0.06, -0.24, 0, 1.2, 0, 1.0, 0.75, 1.0)],
+        ])
+      );
+      const bushMat = track(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
+      const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, shrubSpots.length);
+      const tmp = new THREE.Object3D();
+      const tint = new THREE.Color();
+      shrubSpots.forEach(([sx, sy, sz], i) => {
+        const sc = 0.82 + rand() * 0.42;
+        tmp.position.set(sx, sy, sz);
+        tmp.rotation.set(0, rand() * Math.PI * 2, 0);
+        tmp.scale.set(sc, sc * (0.85 + rand() * 0.3), sc);
+        tmp.updateMatrix();
+        bushInst.setMatrixAt(i, tmp.matrix);
+        tint.setHSL(0.28 + rand() * 0.07, 0.56 + rand() * 0.2, 0.24 + rand() * 0.14);
+        bushInst.setColorAt(i, tint);
+      });
+      bushInst.instanceMatrix.needsUpdate = true;
+      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+      bushInst.castShadow = false;
+      bushInst.receiveShadow = true;
+      scene.add(freezeStatic(bushInst));
+    }
+
+    // Instanced Vivid Pink/Magenta/Crimson Flowers (1 draw call)
+    if (flowerSpots.length) {
+      const flGeo = track(new THREE.DodecahedronGeometry(0.19, 0));
+      const flMat = track(new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 }));
+      const flInst = new THREE.InstancedMesh(flGeo, flMat, flowerSpots.length);
+      const tmp = new THREE.Object3D();
+      const flTint = new THREE.Color();
+      const flowerColors = [0xec4899, 0xf43f5e, 0xdb2777, 0xe11d48, 0xfb7185, 0xc026d3];
+      flowerSpots.forEach(([fx, fy, fz], i) => {
+        const sc = 0.72 + rand() * 0.68;
+        tmp.position.set(fx, fy, fz);
+        tmp.rotation.set(rand() * 2, rand() * 3, rand() * 2);
+        tmp.scale.set(sc * 1.15, sc * 0.78, sc * 1.15);
+        tmp.updateMatrix();
+        flInst.setMatrixAt(i, tmp.matrix);
+        flTint.setHex(flowerColors[i % flowerColors.length]);
+        flInst.setColorAt(i, flTint);
+      });
+      flInst.instanceMatrix.needsUpdate = true;
+      if (flInst.instanceColor) flInst.instanceColor.needsUpdate = true;
+      scene.add(freezeStatic(flInst));
+    }
+
+    // Left Side Fore-Gallery ("South Boutique Plaza" clear of Tahrir Obelisk at 90,-930)
+    {
+      const sbX = 115;
+      const sbZ = -898;
+      const sbW = 18;
+      const sbD = 84;
+      const sbGrp = new THREE.Group();
+      const shell = new THREE.Mesh(track(new THREE.BoxGeometry(sbW, 15.5, sbD)), buildingMaterials[0]);
+      shell.position.set(sbX, 7.75, sbZ);
+      shell.castShadow = shell.receiveShadow = true;
+      sbGrp.add(shell);
+
+      const retailStrip = new THREE.Mesh(track(new THREE.BoxGeometry(0.6, 11.2, sbD - 4)), mallWarmInteriorMat);
+      retailStrip.position.set(sbX + sbW * 0.5 + 0.15, 5.8, sbZ);
+      sbGrp.add(retailStrip);
+
+      const upperGlass = new THREE.Mesh(track(new THREE.BoxGeometry(0.65, 3.8, sbD - 2)), archGlassMat);
+      upperGlass.position.set(sbX + sbW * 0.5 + 0.25, 13.4, sbZ);
+      sbGrp.add(upperGlass);
+
+      const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.55, sbD - 2)), darkBronzeMat);
+      canopy.position.set(sbX + sbW * 0.5 + 1.5, 11.3, sbZ);
+      sbGrp.add(canopy);
+
+      scene.add(freezeStatic(sbGrp));
+      registerBuildingCollider(sbX, sbZ, sbW * 0.5, sbD * 0.5, 16);
+      placedBuildings.push({ x: sbX, z: sbZ, r: 46 });
+    }
+
+    // Left Side Flagship Luxury Mall ("FARES GRAND MALL", z = -1214 .. -1016)
+    {
+      const mx = 109;
+      const mz = -1115;
+      const mw = 30;
+      const md = 198;
+      const mallGrp = new THREE.Group();
+
+      // Main Luxury Sandstone & Curtain-Glass Podium
+      const podium = new THREE.Mesh(track(new THREE.BoxGeometry(mw, 19.5, md)), buildingMaterials[0]);
+      podium.position.set(mx, 9.75, mz);
+      podium.castShadow = podium.receiveShadow = true;
+      mallGrp.add(podium);
+
+      // Warm Golden Double-Height Illuminated Shopfronts Facing Boulevard (+X)
+      const retailFacade = new THREE.Mesh(track(new THREE.PlaneGeometry(md - 6, 13.4)), mallWarmInteriorMat);
+      retailFacade.rotation.y = Math.PI / 2;
+      retailFacade.position.set(mx + mw * 0.5 + 0.18, 6.8, mz);
+      mallGrp.add(retailFacade);
+
+      // 3rd Floor Reflective Curtain-Wall Clerestory + Parapet Fascia
+      const upperCurtain = new THREE.Mesh(track(new THREE.BoxGeometry(0.7, 5.2, md - 2)), archGlassMat);
+      upperCurtain.position.set(mx + mw * 0.5 + 0.25, 16.4, mz);
+      mallGrp.add(upperCurtain);
+
+      // Architectural Dark Bronze Mullion Columns + Grand Cantilever Entrance Canopy
+      const mullionParts: GeoList = [
+        [new THREE.BoxGeometry(3.8, 0.75, md), mat4(mx + mw * 0.5 + 1.8, 13.7, mz)],
+        [new THREE.BoxGeometry(4.2, 0.85, md + 1), mat4(mx + mw * 0.5 + 1.9, 19.3, mz)],
+        [new THREE.BoxGeometry(5.6, 0.9, 44), mat4(mx + mw * 0.5 + 2.7, 13.8, mz + 16)],
+      ];
+      for (let dz = -md * 0.5 + 6; dz <= md * 0.5 - 6; dz += 12) {
+        mullionParts.push([new THREE.BoxGeometry(0.95, 19.5, 0.95), mat4(mx + mw * 0.5 + 0.45, 9.75, mz + dz)]);
+      }
+      const mMesh = new THREE.Mesh(track(mergeGeos(mullionParts)), darkBronzeMat);
+      mMesh.castShadow = mMesh.receiveShadow = true;
+      mallGrp.add(mMesh);
+
+      // Warm Canopy Soffit Glow
+      const canopyGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(42, 4.8)), archGoldLedMat);
+      canopyGlow.rotation.x = Math.PI / 2;
+      canopyGlow.rotation.z = Math.PI / 2;
+      canopyGlow.position.set(mx + mw * 0.5 + 2.6, 13.32, mz + 16);
+      mallGrp.add(canopyGlow);
+
+      // Crisp Glowing Architectural Sign ("FARES GRAND MALL") facing both East & South-East
+      const signBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 4.4, 28)), mallSignMat);
+      signBoard.position.set(mx + mw * 0.5 + 3.9, 16.6, mz + 16);
+      mallGrp.add(signBoard);
+
+      // Upper Luxury Hotel & Glass Atrium Towers rising above the Mall roof
+      const t1 = new THREE.Mesh(track(makeRoundedSlabGeo(22, 48, 36, 2.5, 'bldg')), buildingMaterials[2]);
+      t1.position.set(mx - 4, 19.5 + 24, mz - 42);
+      t1.castShadow = t1.receiveShadow = true;
+      const t2 = new THREE.Mesh(track(makeRoundedSlabGeo(22, 62, 34, 2.5, 'bldg')), buildingMaterials[4]);
+      t2.position.set(mx - 4, 19.5 + 31, mz + 38);
+      t2.castShadow = t2.receiveShadow = true;
+      mallGrp.add(t1, t2);
+
+      scene.add(freezeStatic(mallGrp));
+      registerBuildingCollider(mx, mz, mw * 0.5, md * 0.5, 48);
+      placedBuildings.push({ x: mx, z: mz, r: 106 });
+    }
+
+    // Showcase Sleek Curtain-Glass Skyscrapers Framing the Boulevard & Skyline Canyon
+    const showcaseTowers: { x: number; z: number; w: number; d: number; h: number; matIdx: number; crown?: boolean }[] = [
+      // Right side Seg B & C (clear of Cairo Tower at 260,-885)
+      { x: 208, z: -1052, w: 22, d: 38, h: 72, matIdx: 2, crown: true },
+      { x: 210, z: -1152, w: 24, d: 44, h: 98, matIdx: 5, crown: true },
+      { x: 207, z: -1312, w: 22, d: 34, h: 64, matIdx: 4, crown: true },
+      // North of Ring Flyover (z = -1450..-1750) flanking boulevard ahead
+      { x: 118, z: -1472, w: 24, d: 34, h: 108, matIdx: 2, crown: true },
+      { x: 204, z: -1468, w: 24, d: 36, h: 116, matIdx: 5, crown: true },
+      { x: 116, z: -1588, w: 26, d: 38, h: 134, matIdx: 4, crown: true },
+      { x: 206, z: -1584, w: 22, d: 32, h: 92, matIdx: 2, crown: true },
+      { x: 120, z: -1705, w: 24, d: 34, h: 104, matIdx: 5, crown: true },
+    ];
+    for (const st of showcaseTowers) {
+      const shGrp = new THREE.Group();
+      const baseH = st.h * 0.72;
+      const topH = st.h * 0.28;
+      const mainBody = new THREE.Mesh(track(makeRoundedSlabGeo(st.w, baseH, st.d, 2.4, 'bldg')), buildingMaterials[st.matIdx]);
+      mainBody.position.set(st.x, baseH * 0.5, st.z);
+      mainBody.castShadow = mainBody.receiveShadow = true;
+      shGrp.add(mainBody);
+
+      const upperBody = new THREE.Mesh(
+        track(makeRoundedSlabGeo(st.w * 0.78, topH, st.d * 0.78, 2.0, 'bldg')),
+        archGlassMat
+      );
+      upperBody.position.set(st.x, baseH + topH * 0.5, st.z);
+      upperBody.castShadow = upperBody.receiveShadow = true;
+      shGrp.add(upperBody);
+
+      // Ground double-height illuminated lobby glass + bronze mullions
+      const lobby = new THREE.Mesh(track(new THREE.BoxGeometry(st.w + 0.5, 9.5, st.d + 0.5)), mallWarmInteriorMat);
+      lobby.position.set(st.x, 4.75, st.z);
+      shGrp.add(lobby);
+
+      if (st.crown) {
+        const crownLed = new THREE.Mesh(
+          track(makeHollowRectGeo(st.w * 0.8 + 0.6, st.d * 0.8 + 0.6, 0.55, 0.65, 2.0)),
+          archCyanLedMat
+        );
+        crownLed.position.set(st.x, st.h + 0.35, st.z);
+        shGrp.add(crownLed);
+      }
+      scene.add(freezeStatic(shGrp));
+      registerBuildingCollider(st.x, st.z, st.w * 0.5, st.d * 0.5, st.h);
+      placedBuildings.push({ x: st.x, z: st.z, r: Math.hypot(st.w, st.d) * 0.6 });
+    }
+
+    // Iconic Skyline Mega-Spire Tower straight ahead on horizon (234, -1730)
+    {
+      const sx = 234;
+      const sz = -1730;
+      const spireGrp = new THREE.Group();
+      const tierSpecs: [number, number, number][] = [
+        [21, 56, 28],
+        [16.5, 52, 82],
+        [12.5, 48, 132],
+        [8.8, 44, 178],
+        [5.4, 38, 219],
+        [2.6, 28, 252],
+      ];
+      tierSpecs.forEach(([rad, th, cy], idx) => {
+        const tier = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(rad * 0.86, rad, th, 6, 1)),
+          idx % 2 === 0 ? buildingMaterials[5] : archGlassMat
+        );
+        tier.position.set(sx, cy, sz);
+        tier.rotation.y = idx * 0.22;
+        tier.castShadow = tier.receiveShadow = true;
+        spireGrp.add(tier);
+      });
+      const needle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 1.5, 46, 8)), archGlassMat);
+      needle.position.set(sx, 288, sz);
+      spireGrp.add(needle);
+      beacons.push(sx, 312, sz);
+      scene.add(freezeStatic(spireGrp));
+      registerBuildingCollider(sx, sz, 22, 22, 310);
+      placedBuildings.push({ x: sx, z: sz, r: 34 });
+    }
+
+    // Elevated Concrete Monorail Viaduct & Sleek Animated Train crossing ahead at z = -1408
+    {
+      const mz = -1408;
+      const deckY = 10.6;
+      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(820, 1.45, 4.2)), curbConcreteMat);
+      beam.position.set(160, deckY, mz);
+      beam.castShadow = beam.receiveShadow = true;
+      scene.add(freezeStatic(beam));
+
+      const pierGeos: GeoList = [];
+      for (let px = -140; px <= 460; px += 48) {
+        if (Math.abs(px - 160) < 28) continue;
+        pierGeos.push([new THREE.CylinderGeometry(0.95, 1.15, deckY - 0.6, 10), mat4(px, (deckY - 0.6) * 0.5, mz)]);
+        pierGeos.push([new THREE.BoxGeometry(3.2, 1.0, 5.2), mat4(px, deckY - 1.1, mz)]);
+      }
+      if (pierGeos.length) {
+        const pm = new THREE.Mesh(track(mergeGeos(pierGeos)), curbConcreteMat);
+        pm.castShadow = pm.receiveShadow = true;
+        scene.add(freezeStatic(pm));
+      }
+
+      // 3-Car Aerodynamic Cairo Monorail Train
+      const tGrp = new THREE.Group();
+      const bodyMat = track(
+        new THREE.MeshPhysicalMaterial({ color: 0xeef4fa, roughness: 0.22, metalness: 0.45, clearcoat: 0.85 })
+      );
+      const stripeMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0ea5e9, emissiveIntensity: 0.65, roughness: 0.3 })
+      );
+      for (const ox of [-18, 0, 18]) {
+        const carShell = new THREE.Mesh(track(new THREE.BoxGeometry(16.8, 3.1, 3.2)), bodyMat);
+        carShell.position.set(ox, deckY + 2.25, mz);
+        const winBand = new THREE.Mesh(track(new THREE.BoxGeometry(15.4, 1.15, 3.28)), archGlassMat);
+        winBand.position.set(ox, deckY + 2.55, mz);
+        const accentLine = new THREE.Mesh(track(new THREE.BoxGeometry(16.9, 0.36, 3.3)), stripeMat);
+        accentLine.position.set(ox, deckY + 1.55, mz);
+        tGrp.add(carShell, winBand, accentLine);
+      }
+      scene.add(tGrp);
+      monorailTrain = tGrp;
+    }
+  }
 
   for (const gov of EGYPT_GOVERNORATES) {
     let placed = 0;
@@ -5021,6 +5524,11 @@ export function buildCityWorld(
         vs.group.rotation.y = Math.cos(s) >= 0 ? 0 : Math.PI;
       }
 
+      if (monorailTrain) {
+        const monoPhase = ((now * 0.038 + 0.42) % 1.0) * 2.0 - 1.0;
+        monorailTrain.position.x = monoPhase * 340;
+      }
+
       for (let k = LF.length - 1; k >= 0; k--) {
         const f = LF[k];
         const l = LP[f.i];
@@ -5134,6 +5642,16 @@ export function buildCityWorld(
           anisoTextures[i].anisotropy = clamped;
           anisoTextures[i].needsUpdate = true;
         }
+      }
+    },
+    setPlanarReflection: (tex, matrix, mix) => {
+      uReflectMap.value = tex || dummyReflectTex;
+      uReflectMatrix.value.copy(matrix);
+      uPlanarReflMix.value = mix;
+    },
+    setGroundRoadsVisible: (visible) => {
+      for (let i = 0; i < groundRoadMeshes.length; i++) {
+        groundRoadMeshes[i].visible = visible;
       }
     },
     dispose: () => {

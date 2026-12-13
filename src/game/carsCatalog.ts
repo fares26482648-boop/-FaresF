@@ -886,9 +886,9 @@ CARS_CATALOG.push(
     braking: 28,
     massKg: 1700,
     redlineRpm: 6500,
-    defaultColor: '#0a84ff',
+    defaultColor: '#0c5ee8',
     palette: [
-      { name: 'أزرق', hex: '#0a84ff' },
+      { name: 'أزرق ملكي', hex: '#0c5ee8' },
       { name: 'أحمر', hex: '#d71920' },
       { name: 'أصفر', hex: '#f5c518' },
       { name: 'أبيض', hex: '#eef2f5' },

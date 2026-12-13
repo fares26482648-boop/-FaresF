@@ -604,11 +604,16 @@ export function createWorldLifeSystem(
 
   // Busy sidewalk, neighborhood & Egyptian rural village pedestrian clusters
   const pedClusters: { cx: number; cz: number; count: number; spread: number; robe?: boolean }[] = [
-    // Cairo Downtown & Tahrir Obelisk Plaza (starting zone!)
-    { cx: 112, cz: -895, count: 22, spread: 48 },
-    { cx: 215, cz: -865, count: 18, spread: 44 },
-    { cx: 88, cz: -995, count: 14, spread: 42 },
-    { cx: 235, cz: -1080, count: 12, spread: 42 },
+    // Cairo Downtown Showcase Mall Esplanade & Tahrir Obelisk Plaza (starting zone!)
+    { cx: 134, cz: -892, count: 14, spread: 34, robe: true },
+    { cx: 134, cz: -1065, count: 18, spread: 42, robe: true },
+    { cx: 134, cz: -1155, count: 18, spread: 42 },
+    { cx: 186, cz: -895, count: 12, spread: 36 },
+    { cx: 186, cz: -1090, count: 14, spread: 42, robe: true },
+    { cx: 112, cz: -895, count: 14, spread: 38 },
+    { cx: 215, cz: -865, count: 14, spread: 42 },
+    { cx: 88, cz: -995, count: 12, spread: 40 },
+    { cx: 235, cz: -1080, count: 10, spread: 40 },
     { cx: 40, cz: -790, count: 12, spread: 40 },
     // Giza Sphinx Esplanade & Pyramids Promenade
     { cx: -955, cz: -435, count: 14, spread: 48, robe: true },

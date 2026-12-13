@@ -63,7 +63,7 @@ interface SavedPrefs {
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
-  ...getGraphicsPresetOverrides('high'),
+  ...getGraphicsPresetOverrides('ultra'),
   weatherMode: 'auto',
   steeringUi: 'buttons',
 };
