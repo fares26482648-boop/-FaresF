@@ -679,7 +679,7 @@ export default function App() {
       return;
     }
     triggerPresenceBeat();
-    const iv = window.setInterval(triggerPresenceBeat, 15_000);
+    const iv = window.setInterval(triggerPresenceBeat, presenceError ? 6_000 : 15_000);
     const onResume = () => {
       if (document.visibilityState !== 'hidden') {
         triggerPresenceBeat();
@@ -699,7 +699,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('pagehide', onBye);
     };
-  }, [playerId, racerName, accountBanned, lobbyTab, triggerPresenceBeat]);
+  }, [playerId, racerName, accountBanned, lobbyTab, presenceError, triggerPresenceBeat]);
 
   // Subscribe to all real online players & incoming race challenges
   useEffect(() => {
@@ -712,6 +712,7 @@ export default function App() {
       (list) => {
         setOnlinePlayers(list);
         setPresenceError('');
+        setPresenceSynced(true);
       },
       (err) => {
         const msg = err instanceof Error ? err.message : String(err || '');
@@ -733,7 +734,10 @@ export default function App() {
   useEffect(() => {
     if (!playerId || !racerName.trim() || accountBanned || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
     const unsub = subscribeOpenRooms(
-      (rooms) => setOpenRooms(rooms),
+      (rooms) => {
+        setOpenRooms(rooms);
+        setRoomError('');
+      },
       (err) => {
         const msg = err instanceof Error ? err.message : String(err || '');
         if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
@@ -1436,8 +1440,12 @@ export default function App() {
         }
         setMoneyEgp(reg.moneyEgp);
         moneyRef.current = reg.moneyEgp;
-      } else {
-        await syncMyPlayerProgress(progressPayload);
+      } else if (
+        reg.moneyEgp !== moneyRef.current ||
+        reg.selectedCarId !== selectedCarId ||
+        reg.ownedCarIds.length !== ownedCarIds.length
+      ) {
+        await syncMyPlayerProgress({ ...progressPayload, throwOnError: true });
       }
     }
   };

@@ -449,16 +449,22 @@ export function subscribeMyPlayerAccount(
   );
 }
 
-export async function syncMyPlayerProgress(opts: PlayerProgressInput): Promise<void> {
+export async function syncMyPlayerProgress(
+  opts: PlayerProgressInput & { throwOnError?: boolean }
+): Promise<void> {
   if (!isValidPlayerIdFormat(opts.playerId)) return;
+  const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
     await updateDoc(ref, {
       ...buildMutableProgressPayload(opts),
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Non-fatal: player may be banned or offline; live listener enforces bans immediately
+  } catch (err) {
+    if (opts.throwOnError) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+    // Non-fatal during background autosync: player may be banned or offline
   }
 }
 
