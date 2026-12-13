@@ -55,6 +55,7 @@ import {
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
+import { buildBalloons, buildNewLandmarks } from './landmarks';
 
 export interface BuildingCollider {
   x: number;
@@ -2957,6 +2958,8 @@ export function buildCityWorld(
     },
   };
   const quarterNightMats = buildPopularQuarters(quarterCtx);
+  quarterNightMats.push(...buildNewLandmarks(quarterCtx));
+  buildBalloons(scene, track);
   buildParkedCars(quarterCtx, getSectorFromPos);
 
   for (const gov of EGYPT_GOVERNORATES) {

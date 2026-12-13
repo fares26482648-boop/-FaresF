@@ -920,6 +920,9 @@ export function getLocationLabelAr(x: number, z: number, y = 0): string {
   }
 
   // Iconic nearby landmarks
+  for (const m of NEW_LANDMARKS) {
+    if (Math.hypot(x - m.x, z - m.z) < m.radius + 30) return m.nameAr + jamTag;
+  }
   for (const f of DUNE_FIELDS) {
     if (Math.hypot(x - f.x, z - f.z) < f.radius * 0.85) return f.nameAr + jamTag;
   }
@@ -1042,4 +1045,14 @@ export const HARAS: { id: string; nameAr: string; x: number; z: number }[] = [
   { id: 'hara_asyut', nameAr: 'حارة القيسارية — أسيوط', x: 275, z: 1202 },
   { id: 'hara_luxor', nameAr: 'حارة البلد — الأقصر', x: 181, z: 2994 },
   { id: 'hara_aswan', nameAr: 'حارة النوبة — أسوان', x: 138, z: 4386 },
+];
+
+/** Landmarks built in landmarks.ts — each spot is clear of roads, water and popular quarters. */
+export const NEW_LANDMARKS: { id: string; nameAr: string; x: number; z: number; radius: number }[] = [
+  { id: 'saladin_citadel', nameAr: 'قلعة صلاح الدين ومسجد محمد علي', x: 66, z: -852, radius: 58 },
+  { id: 'iconic_tower', nameAr: 'البرج الأيقوني — العاصمة الإدارية', x: 1224, z: -819, radius: 34 },
+  { id: 'st_catherine', nameAr: 'دير سانت كاترين وجبل موسى', x: 2978, z: -1535, radius: 52 },
+  { id: 'shali_fortress', nameAr: 'قلعة شالي — سيوة', x: -3880, z: -2100, radius: 34 },
+  { id: 'abu_simbel_temple', nameAr: 'معبد أبو سمبل', x: -470, z: 4500, radius: 48 },
+  { id: 'white_desert', nameAr: 'الصحراء البيضاء — الفرافرة', x: -3280, z: 1450, radius: 110 },
 ];
