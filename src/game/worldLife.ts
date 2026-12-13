@@ -1165,8 +1165,10 @@ export function createWorldLifeSystem(
         const dzC = p.group.position.z - camZ;
         const dSq = dxC * dxC + dzC * dzC;
         const inRange = dSq <= activeSq;
-        p.group.visible = inRange;
-        p.group.matrixWorldAutoUpdate = inRange;
+        if (p.group.visible !== inRange) {
+          p.group.visible = inRange;
+          p.group.matrixWorldAutoUpdate = inRange;
+        }
         if (!inRange) continue;
 
         const segLen = Math.max(1, Math.hypot(p.x2 - p.x1, p.z2 - p.z1));
@@ -1215,8 +1217,10 @@ export function createWorldLifeSystem(
         const dxC = c.group.position.x - camX;
         const dzC = c.group.position.z - camZ;
         const inRange = dxC * dxC + dzC * dzC <= camelActiveSq;
-        c.group.visible = inRange;
-        c.group.matrixWorldAutoUpdate = inRange;
+        if (c.group.visible !== inRange) {
+          c.group.visible = inRange;
+          c.group.matrixWorldAutoUpdate = inRange;
+        }
         if (!inRange) continue;
 
         const segLen = Math.max(1, Math.hypot(c.x2 - c.x1, c.z2 - c.z1));
@@ -1256,8 +1260,10 @@ export function createWorldLifeSystem(
         const dxC = f.group.position.x - camX;
         const dzC = f.group.position.z - camZ;
         const inRange = dxC * dxC + dzC * dzC <= foxActiveSq;
-        f.group.visible = inRange;
-        f.group.matrixWorldAutoUpdate = inRange;
+        if (f.group.visible !== inRange) {
+          f.group.visible = inRange;
+          f.group.matrixWorldAutoUpdate = inRange;
+        }
         if (!inRange) continue;
 
         const pauseCycle = (now * 0.45 + f.phase) % 6.2;
@@ -1317,8 +1323,10 @@ export function createWorldLifeSystem(
         const dxB = b.cx - camX;
         const dzB = b.cz - camZ;
         const vis = dxB * dxB + dzB * dzB <= birdActiveSq;
-        b.group.visible = vis;
-        b.group.matrixWorldAutoUpdate = vis;
+        if (b.group.visible !== vis) {
+          b.group.visible = vis;
+          b.group.matrixWorldAutoUpdate = vis;
+        }
         if (!vis) continue;
         b.angle += b.speed * dt;
         const bx = b.cx + Math.cos(b.angle) * b.radius;
@@ -1339,8 +1347,10 @@ export function createWorldLifeSystem(
         const dxF = fc.baseX - camX;
         const dzF = fc.z - camZ;
         const vis = dxF * dxF + dzF * dzF <= boatActiveSq;
-        fc.group.visible = vis;
-        fc.group.matrixWorldAutoUpdate = vis;
+        if (fc.group.visible !== vis) {
+          fc.group.visible = vis;
+          fc.group.matrixWorldAutoUpdate = vis;
+        }
         if (!vis) continue;
         fc.z += fc.speed * fc.dir * dt;
         if (fc.z > fc.zMax) {

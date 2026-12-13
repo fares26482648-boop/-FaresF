@@ -4444,7 +4444,10 @@ export function buildCityWorld(
         const sc = sectorCenters[si];
         const sdx = sc.x - camX;
         const sdz = sc.z - camZ;
-        sectorGroups[si].visible = sdx * sdx + sdz * sdz <= secMaxSq;
+        const vis = sdx * sdx + sdz * sdz <= secMaxSq;
+        if (sectorGroups[si].visible !== vis) {
+          sectorGroups[si].visible = vis;
+        }
       }
       const dgDist = drawDistMode === 'short' ? 440 : drawDistMode === 'medium' ? 780 : 1150;
       const dgMaxSq = dgDist * dgDist;

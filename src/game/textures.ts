@@ -116,8 +116,9 @@ export function makeNormalMapFromHeight(
   opts: { repeatX?: number; repeatY?: number; anisotropy?: number } = {}
 ): THREE.DataTexture {
   const texScale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
-  const cw = Math.max(32, Math.min(_maxTextureSize, Math.round(w * texScale)));
-  const ch = Math.max(32, Math.min(_maxTextureSize, Math.round(h * texScale)));
+  const maxNormalSize = Math.min(_maxTextureSize, 256);
+  const cw = Math.max(32, Math.min(maxNormalSize, Math.round(w * texScale)));
+  const ch = Math.max(32, Math.min(maxNormalSize, Math.round(h * texScale)));
   const c = document.createElement('canvas');
   c.width = cw;
   c.height = ch;
@@ -145,7 +146,7 @@ export function makeNormalMapFromHeight(
       const hU = src[(yUp + x) * 4];
       const nx = (hL - hR) * scale;
       const ny = (hU - hD) * scale;
-      const invLen = 1 / Math.hypot(nx, ny, 1.0);
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1.0);
       const idx = (yMid + x) * 4;
       out[idx] = ((nx * invLen * 0.5 + 0.5) * 255) | 0;
       out[idx + 1] = ((ny * invLen * 0.5 + 0.5) * 255) | 0;
