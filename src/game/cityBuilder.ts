@@ -132,8 +132,6 @@ export interface CityWorld {
   setDayNightState: (nightBlend: number, goldenBlend: number) => void;
   setDrawDistance: (mode: 'short' | 'medium' | 'far') => void;
   setTextureAnisotropy: (aniso: number) => void;
-  setPlanarReflection: (tex: THREE.Texture | null, matrix: THREE.Matrix4, mix: number) => void;
-  setGroundRoadsVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -233,12 +231,6 @@ export function buildCityWorld(
   const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   const uTime = { value: 0 };
   const uReflectionBoost = { value: 1.0 };
-  const dummyReflectTex = track(new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1));
-  dummyReflectTex.needsUpdate = true;
-  const uReflectMap = { value: dummyReflectTex as THREE.Texture };
-  const uReflectMatrix = { value: new THREE.Matrix4() };
-  const uPlanarReflMix = { value: 0.0 };
-  const groundRoadMeshes: THREE.Mesh[] = [];
   let drawDistMode: 'short' | 'medium' | 'far' = 'far';
   const anisoTextures: THREE.Texture[] = [];
   const trackAniso = <T extends THREE.Texture>(tex: T): T => {
@@ -701,27 +693,20 @@ export function buildCityWorld(
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRefl = uReflectionBoost;
       shader.uniforms.uRoadTime = uTime;
-      shader.uniforms.uReflectMap = uReflectMap;
-      shader.uniforms.uReflectMatrix = uReflectMatrix;
-      shader.uniforms.uPlanarReflMix = uPlanarReflMix;
       shader.vertexShader =
-        'uniform mat4 uReflectMatrix;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\nvarying vec4 vReflectCoord;\n' +
+        'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
         shader.vertexShader.replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
            vec4 roadWorldPos4 = modelMatrix * vec4(transformed, 1.0);
            vWorldRoadPos = roadWorldPos4.xyz;
-           vRoadStripUv = uv;
-           vReflectCoord = uReflectMatrix * roadWorldPos4;`
+           vRoadStripUv = uv;`
         );
       shader.fragmentShader =
         `uniform float uRefl;
          uniform float uRoadTime;
-         uniform sampler2D uReflectMap;
-         uniform float uPlanarReflMix;
          varying vec3 vWorldRoadPos;
          varying vec2 vRoadStripUv;
-         varying vec4 vReflectCoord;
          float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
          float roadNoise(vec2 p) {
            vec2 i = floor(p);
@@ -731,15 +716,16 @@ export function buildCityWorld(
                       mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
          }
          float puddleMask(vec2 wp, float wetSpread) {
-           float n = roadNoise(wp * 0.036) * 0.56 + roadNoise(wp * 0.115) * 0.30 + roadNoise(wp * 0.28) * 0.14;
-           return smoothstep(0.55 - wetSpread, 0.74 - wetSpread * 0.62, n);
+           vec2 pCoord = vec2(wp.x * 0.044, wp.y * 0.024);
+           float n = roadNoise(pCoord) * 0.56 + roadNoise(wp * 0.11) * 0.30 + roadNoise(wp * 0.28) * 0.14;
+           return smoothstep(0.56 - wetSpread, 0.74 - wetSpread * 0.62, n);
          }\n` +
         shader.fragmentShader
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
              float reflAmt = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadC = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
+             float wetSpreadC = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
              float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
              float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
              float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
@@ -753,11 +739,11 @@ export function buildCityWorld(
                     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.45, 0.33), edgeSand * 0.38);
                     float lanePos = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
                     float tireTrack = smoothstep(0.11, 0.02, abs(lanePos - 0.22));
-                    diffuseColor.rgb *= mix(1.0, 0.84, tireTrack * 0.75);`
+                    diffuseColor.rgb *= mix(1.0, 0.82, tireTrack * 0.78);`
                  : ''
              }
              float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
-             diffuseColor.rgb *= mix(1.0, 0.56, pMaskCol);`
+             diffuseColor.rgb *= mix(1.0, 0.44, pMaskCol);`
           )
           .replace(
             '#include <normal_fragment_maps>',
@@ -770,18 +756,18 @@ export function buildCityWorld(
              vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
              normal = normalize(normal + microPerturbV * 0.05 * (1.0 - smoothstep(6.0, 26.0, length(vViewPosition))));
 
-             float wetSpreadN = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
+             float wetSpreadN = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
              float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
              if (pMaskN > 0.02) {
                vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-               normal = normalize(mix(normal, flatUpV, pMaskN * 0.95));
+               normal = normalize(mix(normal, flatUpV, pMaskN * 0.96));
                if (uRefl > 1.05) {
                  vec2 rp = vWorldRoadPos.xz * 1.45;
                  float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
                  float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
-                 float rAmp = (rip1 + rip2) * 0.024 * pMaskN * clamp((uRefl - 1.05) * 1.35, 0.0, 1.0);
+                 float rAmp = (rip1 + rip2) * 0.006 * pMaskN * clamp((uRefl - 1.05) * 0.85, 0.0, 1.0);
                  vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
-                 normal = normalize(mix(normal, rippleV, 0.68));
+                 normal = normalize(mix(normal, rippleV, 0.35));
                }
              }`
           )
@@ -789,42 +775,19 @@ export function buildCityWorld(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float reflAmtR = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadR = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
+             float wetSpreadR = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
              float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
              float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
-             float wetMin = uRefl > 1.05 ? 0.012 : 0.036;
-             float dryRough = clamp(roughnessFactor * (0.84 + macroWearR * 0.24), 0.20, 0.90);
+             float wetMin = uRefl > 1.05 ? 0.016 : 0.028;
+             float dryRough = clamp(roughnessFactor * (0.88 + macroWearR * 0.22), 0.24, 0.92);
              ${
                isStrip
                  ? `float lanePosR = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
                     float tirePol = smoothstep(0.11, 0.02, abs(lanePosR - 0.22));
-                    dryRough *= mix(1.0, 0.68, tirePol * 0.75);`
+                    dryRough *= mix(1.0, 0.64, tirePol * 0.78);`
                  : ''
              }
-             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.55, wetMin, pMaskR), reflAmtR);`
-          )
-          .replace(
-            '#include <opaque_fragment>',
-            `if (uPlanarReflMix > 0.01 && vReflectCoord.w > 0.001) {
-               float wetSpreadO = clamp((uRefl - 0.52) * 0.36, 0.0, 0.36);
-               float pMaskOut = puddleMask(vWorldRoadPos.xz, wetSpreadO) * clamp(uRefl, 0.0, 1.0);
-               vec2 rawUv = vReflectCoord.xy / vReflectCoord.w;
-               if (rawUv.x > 0.0 && rawUv.x < 1.0 && rawUv.y > 0.0 && rawUv.y < 1.0) {
-                 float nX = roadNoise(vWorldRoadPos.xz * 6.8) - 0.5;
-                 float nZ = roadNoise(vWorldRoadPos.xz * 6.8 + 19.3) - 0.5;
-                 float wave = sin(vWorldRoadPos.x * 2.2 + uRoadTime * 2.5) * cos(vWorldRoadPos.z * 1.9 - uRoadTime * 2.0) * 0.0014;
-                 float jitter = mix(0.012, 0.0018, pMaskOut);
-                 vec2 reflUv = clamp(rawUv + vec2(nX * jitter + wave, nZ * jitter * 0.65), vec2(0.002), vec2(0.998));
-                 vec3 planarCol = texture2D(uReflectMap, reflUv).rgb;
-                 float nDotV = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
-                 float fresnelP = 0.20 + 0.80 * pow(1.0 - nDotV, 2.5);
-                 float edgeFade = smoothstep(0.0, 0.06, rawUv.x) * smoothstep(1.0, 0.94, rawUv.x) * smoothstep(0.0, 0.08, rawUv.y) * smoothstep(1.0, 0.92, rawUv.y);
-                 float paintLuma = smoothstep(0.55, 0.85, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
-                 float mirrorMix = clamp(uPlanarReflMix * (0.26 + 0.74 * pMaskOut) * fresnelP * edgeFade * (1.0 - paintLuma * 0.52), 0.0, 0.88);
-                 outgoingLight = mix(outgoingLight, planarCol * mix(0.78, 1.05, pMaskOut), mirrorMix);
-               }
-             }
-             #include <opaque_fragment>`
+             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.66, wetMin, pMaskR), reflAmtR);`
           );
     };
   };
@@ -1065,8 +1028,6 @@ export function buildCityWorld(
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
       rm.receiveShadow = true;
-      rm.userData.noMerge = true;
-      groundRoadMeshes.push(rm);
       sg.add(freezeStatic(rm));
     }
     if (sectorShoulders[s].length) {
@@ -1111,8 +1072,6 @@ export function buildCityWorld(
     if (juncGeos.length) {
       const jm = new THREE.Mesh(track(mergeGeos(juncGeos)), juncMat);
       jm.receiveShadow = true;
-      jm.userData.noMerge = true;
-      groundRoadMeshes.push(jm);
       scene.add(freezeStatic(jm));
     }
   }
@@ -3257,7 +3216,7 @@ export function buildCityWorld(
       shell.castShadow = shell.receiveShadow = true;
       sbGrp.add(shell);
 
-      const retailStrip = new THREE.Mesh(track(new THREE.BoxGeometry(0.6, 11.2, sbD - 4)), mallWarmInteriorMat);
+      const retailStrip = new THREE.Mesh(track(tileUvBox(0.6, 11.2, sbD - 4, 24, 1)), mallWarmInteriorMat);
       retailStrip.position.set(sbX + sbW * 0.5 + 0.15, 5.8, sbZ);
       sbGrp.add(retailStrip);
 
@@ -3289,7 +3248,10 @@ export function buildCityWorld(
       mallGrp.add(podium);
 
       // Warm Golden Double-Height Illuminated Shopfronts Facing Boulevard (+X)
-      const retailFacade = new THREE.Mesh(track(new THREE.PlaneGeometry(md - 6, 13.4)), mallWarmInteriorMat);
+      const retailFacadeGeo = track(new THREE.PlaneGeometry(md - 6, 13.4));
+      const rfUv = retailFacadeGeo.attributes.uv;
+      for (let ui = 0; ui < rfUv.count; ui++) rfUv.setX(ui, rfUv.getX(ui) * 7);
+      const retailFacade = new THREE.Mesh(retailFacadeGeo, mallWarmInteriorMat);
       retailFacade.rotation.y = Math.PI / 2;
       retailFacade.position.set(mx + mw * 0.5 + 0.18, 6.8, mz);
       mallGrp.add(retailFacade);
@@ -3369,7 +3331,7 @@ export function buildCityWorld(
       shGrp.add(upperBody);
 
       // Ground double-height illuminated lobby glass + bronze mullions
-      const lobby = new THREE.Mesh(track(new THREE.BoxGeometry(st.w + 0.5, 9.5, st.d + 0.5)), mallWarmInteriorMat);
+      const lobby = new THREE.Mesh(track(tileUvBox(st.w + 0.5, 9.5, st.d + 0.5, 22, 1)), mallWarmInteriorMat);
       lobby.position.set(st.x, 4.75, st.z);
       shGrp.add(lobby);
 
@@ -5466,14 +5428,18 @@ export function buildCityWorld(
     update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => {
       uTime.value = now;
       uReflectionBoost.value = reflectionStrength;
-      // اللمعان للطريق المبلول فقط
-      const wet = reflectionStrength > 1.05;
-      const targetEnvBoost = reflectionStrength <= 0.05 ? 0.0 : wet ? 2.4 : 0.6;
+      const targetEnvBoost =
+        reflectionStrength <= 0.05
+          ? 0.0
+          : reflectionStrength > 1.05
+            ? 2.75
+            : 1.55 + reflectionStrength * 0.72;
       if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.05) {
         roadMat.envMapIntensity = targetEnvBoost;
-        roadMat.clearcoat = wet ? 0.8 : 0.0;
-        roadMat.clearcoatRoughness = wet ? 0.08 : 0.3;
-        roadMat.roughness = wet ? 0.45 : 0.82;
+        roadMat.clearcoat =
+          reflectionStrength <= 0.05 ? 0.0 : reflectionStrength > 1.05 ? 0.58 : 0.22 + reflectionStrength * 0.18;
+        roadMat.clearcoatRoughness =
+          reflectionStrength > 1.05 ? 0.06 : 0.28 - Math.min(0.14, reflectionStrength * 0.10);
         juncMat.envMapIntensity = targetEnvBoost * 0.92;
         juncMat.clearcoat = roadMat.clearcoat;
         juncMat.clearcoatRoughness = roadMat.clearcoatRoughness;
@@ -5481,8 +5447,8 @@ export function buildCityWorld(
           reflectionStrength <= 0.05
             ? 0.45
             : reflectionStrength > 1.05
-              ? 3.1
-              : 1.7 + reflectionStrength * 0.7;
+              ? 2.95
+              : 1.65 + reflectionStrength * 0.7;
         seaMat.envMapIntensity = waterBoost;
         nileMat.envMapIntensity = waterBoost;
       }
@@ -5650,16 +5616,6 @@ export function buildCityWorld(
           anisoTextures[i].anisotropy = clamped;
           anisoTextures[i].needsUpdate = true;
         }
-      }
-    },
-    setPlanarReflection: (tex, matrix, mix) => {
-      uReflectMap.value = tex || dummyReflectTex;
-      uReflectMatrix.value.copy(matrix);
-      uPlanarReflMix.value = mix;
-    },
-    setGroundRoadsVisible: (visible) => {
-      for (let i = 0; i < groundRoadMeshes.length; i++) {
-        groundRoadMeshes[i].visible = visible;
       }
     },
     dispose: () => {
