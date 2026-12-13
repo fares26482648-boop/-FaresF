@@ -52,12 +52,37 @@ import {
   WORLD_MAX_Z,
   WORLD_MIN_X,
   WORLD_MIN_Z,
+  NEW_LANDMARKS,
+  distToSegment,
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
+import { buildHeritageCities } from './heritage';
+import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 import { buildBalloons, buildNewLandmarks } from './landmarks';
 
+const FUEL_SPECS: { id: string; t: number; side: 1 | -1; nameAr: string }[] = [
+  { id: 'ring_north_w', t: 0.48, side: -1, nameAr: 'محطة بنزين الدائري الشمالي' },
+  { id: 'ring_south_e', t: 0.16, side: 1, nameAr: 'محطة بنزين الدائري - المنيب' },
+  { id: 'ring_west_n', t: 0.62, side: -1, nameAr: 'محطة بنزين محور المريوطية' },
+  { id: 'cairo_alex_desert', t: 0.28, side: 1, nameAr: 'محطة بنزين القاهرة - الإسكندرية' },
+  { id: 'cairo_alex_desert', t: 0.72, side: -1, nameAr: 'محطة بنزين وادي النطرون' },
+  { id: 'cairo_suez', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق السويس' },
+  { id: 'nile_spine_n', t: 0.52, side: 1, nameAr: 'محطة بنزين بني سويف السريع' },
+  { id: 'nile_spine_s', t: 0.3, side: 1, nameAr: 'محطة بنزين أسيوط الصحراوي' },
+  { id: 'nile_spine_s', t: 0.72, side: -1, nameAr: 'محطة بنزين قنا السريع' },
+  { id: 'coast_alamein', t: 0.45, side: 1, nameAr: 'محطة بنزين العلمين الساحلي' },
+  { id: 'redsea_hurghada', t: 0.5, side: -1, nameAr: 'محطة بنزين طريق البحر الأحمر' },
+  { id: 'luxor_aswan_2', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق أسوان' },
+  { id: 'bahariya_road', t: 0.5, side: 1, nameAr: 'محطة بنزين طريق الواحات' },
+  { id: 'dakhla_road', t: 0.5, side: -1, nameAr: 'محطة بنزين الفرافرة - الداخلة' },
+  { id: 'oweinat_toshka', t: 0.5, side: 1, nameAr: 'محطة بنزين توشكى' },
+  { id: 'siwa_bahariya', t: 0.5, side: -1, nameAr: 'محطة بنزين درب سيوة' },
+];
+
 export interface BuildingCollider {
+  /** Set for walls and rails that are not axis-aligned; hw/hd then hold the bounding box. */
+  obb?: { hw: number; hl: number; heading: number };
   x: number;
   z: number;
   hw: number;
@@ -835,6 +860,28 @@ export function buildCityWorld(
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const roadStudPositions: [number, number][] = [];
   const guardrailTransforms: [number, number, number, 1 | -1][] = [];
+  const stationCentres: [number, number][] = FUEL_SPECS.flatMap((fs): [number, number][] => {
+    const r = EGYPT_ROADS.find((item) => item.id === fs.id);
+    if (!r) return [];
+    const dx = r.x2 - r.x1;
+    const dz = r.z2 - r.z1;
+    const len = Math.max(1, Math.hypot(dx, dz));
+    const off = fs.side * (r.width * 0.5 + 13.5);
+    return [[r.x1 + dx * fs.t + (dz / len) * off, r.z1 + dz * fs.t - (dx / len) * off]];
+  });
+  /** A 24m run fits only if neither end reaches into another road, a station or a sight. */
+  const railSpotFree = (own: (typeof EGYPT_ROADS)[number], x: number, z: number, ux: number, uz: number) => {
+    if (stationCentres.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 34)) return false;
+    if (NEW_LANDMARKS.some((m) => Math.hypot(m.x - x, m.z - z) < m.radius + 60)) return false;
+    for (const k of [-13, 0, 13]) {
+      const px = x + ux * k;
+      const pz = z + uz * k;
+      for (const o of EGYPT_ROADS) {
+        if (o !== own && distToSegment(px, pz, o.x1, o.z1, o.x2, o.z2) < o.width * 0.5 + 7) return false;
+      }
+    }
+    return true;
+  };
   const jerseyBarrierTransforms: [number, number, number][] = [];
   const chevronPostTransforms: [number, number, number][] = [];
 
@@ -933,6 +980,7 @@ export function buildCityWorld(
         }
         const { gov, dist: gDist } = getNearestGovernorate(px, pz);
         if (gDist < gov.radius + 75) continue;
+        if (!railSpotFree(r, px, pz, dx / len, dz / len)) continue;
         jerseyBarrierTransforms.push([px, pz, angle]);
       }
     }
@@ -978,7 +1026,7 @@ export function buildCityWorld(
     }
 
     // Continuous realistic W-beam highway steel guardrail runs along coastal & desert roads
-    if (r.kind === 'coastal' || r.kind === 'desert') {
+    if (r.kind !== 'urban') {
       const railStep = 24;
       for (let d = 96; d < len - 96; d += railStep) {
         // Periodic emergency / side-track openings near crossover gaps
@@ -990,7 +1038,9 @@ export function buildCityWorld(
         for (const sgn of [-1, 1] as const) {
           const gx = px + nx * sgn * (r.width * 0.532);
           const gz = pz + nz * sgn * (r.width * 0.532);
-          if (!overWater(gx, gz)) {
+          const ux = dx / len;
+          const uz = dz / len;
+          if (!overWater(gx, gz) && railSpotFree(r, gx, gz, ux, uz)) {
             guardrailTransforms.push([gx, gz, angle, sgn]);
           }
         }
@@ -1422,19 +1472,27 @@ export function buildCityWorld(
       })
     );
 
-    const beamI = new THREE.InstancedMesh(beamGeo, beamMat, guardrailTransforms.length);
-    const postI = new THREE.InstancedMesh(postGeo, postMat, guardrailTransforms.length);
-    const boltI = new THREE.InstancedMesh(hardwareGeo, boltMat, guardrailTransforms.length);
+    const tiles = new Map<string, typeof guardrailTransforms>();
+    for (const g of guardrailTransforms) {
+      const key = `${Math.floor(g[0] / 900)},${Math.floor(g[1] / 900)}`;
+      let list = tiles.get(key);
+      if (!list) tiles.set(key, (list = []));
+      list.push(g);
+    }
+    tiles.forEach((run) => {
+    const beamI = new THREE.InstancedMesh(beamGeo, beamMat, run.length);
+    const postI = new THREE.InstancedMesh(postGeo, postMat, run.length);
+    const boltI = new THREE.InstancedMesh(hardwareGeo, boltMat, run.length);
 
-    const leftRefls = guardrailTransforms.filter((g) => g[3] === -1);
-    const rightRefls = guardrailTransforms.filter((g) => g[3] === 1);
+    const leftRefls = run.filter((g) => g[3] === -1);
+    const rightRefls = run.filter((g) => g[3] === 1);
     const reflLeftI = leftRefls.length ? new THREE.InstancedMesh(reflGeo, reflAmberMat, leftRefls.length) : null;
     const reflRightI = rightRefls.length ? new THREE.InstancedMesh(reflGeo, reflWhiteMat, rightRefls.length) : null;
 
     const rObj = new THREE.Object3D();
     let li = 0;
     let ri = 0;
-    guardrailTransforms.forEach(([gx, gz, ga, sgn], idx) => {
+    run.forEach(([gx, gz, ga, sgn], idx) => {
       // Face the sculpted corrugated W-beam profile inward toward traffic!
       const yaw = sgn > 0 ? ga + Math.PI : ga;
       rObj.position.set(gx, 0.04, gz);
@@ -1467,6 +1525,7 @@ export function buildCityWorld(
       reflRightI.computeBoundingSphere();
       scene.add(freezeStatic(reflRightI));
     }
+    });
   }
 
   // Roadside Reflective Chevron / Kilometre Marker Posts
@@ -1539,7 +1598,43 @@ export function buildCityWorld(
     }
   };
   const solids: Record<string, BuildingCollider[]> = {};
+  const registerWall = (x: number, z: number, halfAlong: number, halfThick: number, heading: number, h: number) => {
+    const c = Math.abs(Math.cos(heading));
+    const sn = Math.abs(Math.sin(heading));
+    const col: BuildingCollider = {
+      x,
+      z,
+      hw: c * halfThick + sn * halfAlong,
+      hd: sn * halfThick + c * halfAlong,
+      h,
+      obb: { hw: halfThick, hl: halfAlong, heading },
+    };
+    for (let cx = Math.floor((x - col.hw) / 80); cx <= Math.floor((x + col.hw) / 80); cx++) {
+      for (let cz = Math.floor((z - col.hd) / 80); cz <= Math.floor((z + col.hd) / 80); cz++) {
+        (solids[`${cx},${cz}`] ||= []).push(col);
+      }
+    }
+  };
+  const keepClear: [number, number, number][] = [
+    [90, -930, 16],
+    [260, -885, 30],
+    [-1280, -3720, 62],
+    [635, 3160, 92],
+    // Grand mosques built further below
+    [445, -1120, 36],
+    [95, -2300, 36],
+    [75, 400, 36],
+    [-1180, -3560, 36],
+    [140, 2680, 36],
+  ];
   const fuelStations: FuelStationZone[] = [];
+  // Rails and median barriers are solid: cars hit them instead of passing through
+  for (const [gx, gz, ga, sgn] of guardrailTransforms) {
+    // Collider leans away from the road so a fast car cannot slip through
+    const out = 0.35 * sgn;
+    registerWall(gx + Math.cos(ga) * out, gz - Math.sin(ga) * out, 12.1, 0.55, ga, 1);
+  }
+  for (const [bx, bz, ba] of jerseyBarrierTransforms) registerWall(bx, bz, 5.9, 0.42, ba, 1);
   const checkpoints: CheckpointZone[] = [];
   const policeBeaconRedMat = track(
     new THREE.MeshStandardMaterial({
@@ -1729,6 +1824,7 @@ export function buildCityWorld(
     tollCanopyGeo.translate(-19.5, 0, 0);
 
     for (const [tx, tz, trot, tAr, tEn] of tollSpots) {
+      keepClear.push([tx, tz, 26]);
       const grp = new THREE.Group();
       grp.position.set(tx, 0, tz);
       grp.rotation.y = trot;
@@ -1823,52 +1919,11 @@ export function buildCityWorld(
     };
 
     // 28 Illuminated Roadside Fuel & Service Stations across Egypt
-    const fuelSpecs: { id: string; t: number; side: 1 | -1; nameAr: string }[] = [
-      { id: 'ring_north_w', t: 0.48, side: -1, nameAr: 'محطة بنزين الدائري الشمالي' },
-      { id: 'ring_south_e', t: 0.16, side: 1, nameAr: 'محطة بنزين الدائري - المنيب' },
-      { id: 'ring_west_n', t: 0.62, side: -1, nameAr: 'محطة بنزين محور المريوطية' },
-      { id: 'cairo_alex_desert', t: 0.28, side: 1, nameAr: 'محطة بنزين القاهرة - الإسكندرية' },
-      { id: 'cairo_alex_desert', t: 0.72, side: -1, nameAr: 'محطة بنزين وادي النطرون' },
-      { id: 'cairo_suez', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق السويس' },
-      { id: 'nile_spine_n', t: 0.52, side: 1, nameAr: 'محطة بنزين بني سويف السريع' },
-      { id: 'nile_spine_s', t: 0.3, side: 1, nameAr: 'محطة بنزين أسيوط الصحراوي' },
-      { id: 'nile_spine_s', t: 0.72, side: -1, nameAr: 'محطة بنزين قنا السريع' },
-      { id: 'coast_alamein', t: 0.45, side: 1, nameAr: 'محطة بنزين العلمين الساحلي' },
-      { id: 'redsea_hurghada', t: 0.5, side: -1, nameAr: 'محطة بنزين طريق البحر الأحمر' },
-      { id: 'luxor_aswan_2', t: 0.45, side: -1, nameAr: 'محطة بنزين طريق أسوان' },
-      { id: 'bahariya_road', t: 0.5, side: 1, nameAr: 'محطة بنزين طريق الواحات' },
-      { id: 'dakhla_road', t: 0.5, side: -1, nameAr: 'محطة بنزين الفرافرة - الداخلة' },
-      { id: 'oweinat_toshka', t: 0.5, side: 1, nameAr: 'محطة بنزين توشكى' },
-      { id: 'siwa_bahariya', t: 0.5, side: -1, nameAr: 'محطة بنزين درب سيوة' },
-    ];
 
-    const stationShopMat = shopMat;
-    const canopyMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.28 }));
-    const stationGreenMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x10b981, emissiveIntensity: 0.75, roughness: 0.28 })
-    );
-    const fuelBayPadMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x064e3b,
-        emissive: 0x10b981,
-        emissiveIntensity: 0.55,
-        roughness: 0.4,
-      })
-    );
-    const fuelSignTex = track(createFuelBrandTexture('محطة بنزين مصر · 95 / 92', 'تزويد وقود + شحن نيترو فوري', anisotropy));
-    const fuelSignMat = track(
-      new THREE.MeshStandardMaterial({
-        map: fuelSignTex,
-        emissiveMap: fuelSignTex,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.75,
-        roughness: 0.28,
-      })
-    );
-    const pumpMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 }));
+    const stationTemplate = createFuelStationTemplate({ anisotropy, lightweight: lightweightMode, track, merge: mergeGeos });
     const stationBlockedSpots: [number, number][] = [];
 
-    for (const fs of fuelSpecs) {
+    for (const fs of FUEL_SPECS) {
       const rp = resolveRoadPoint(fs.id, fs.t);
       if (!rp) continue;
       const stationOffset = rp.r.width * 0.5 + 13.5;
@@ -1877,97 +1932,13 @@ export function buildCityWorld(
       if (isWaterAt(sx, sz)) continue;
 
       const srot = rp.angle + (fs.side < 0 ? Math.PI : 0);
-      const stGrp = new THREE.Group();
+      const stGrp = stationTemplate.clone();
       stGrp.position.set(sx, 0, sz);
       stGrp.rotation.y = srot;
-
-      // Asphalt forecourt pad bridging right up to the road shoulder
-      const pad = new THREE.Mesh(
-        track(new THREE.BoxGeometry(24, 0.20, 30)),
-        track(new THREE.MeshStandardMaterial({ color: 0x3f4956, roughness: 0.85 }))
-      );
-      pad.position.set(0, 0.10, 0);
-      pad.receiveShadow = true;
-      stGrp.add(pad);
-
-      // Highlighted Emerald Green Refuel Bay on the road-facing side (-7.5m local X)
-      const bayLocalX = -7.5;
-      const refuelBay = new THREE.Mesh(track(new THREE.PlaneGeometry(7.0, 18)), fuelBayPadMat);
-      refuelBay.rotation.x = -Math.PI / 2;
-      refuelBay.position.set(bayLocalX, 0.22, 0);
-      stGrp.add(refuelBay);
-
-      // Glowing perimeter strip
-      const bayTrim = new THREE.Mesh(track(new THREE.BoxGeometry(0.36, 0.14, 18)), stationGreenMat);
-      bayTrim.position.set(bayLocalX - 3.35, 0.22, 0);
-      stGrp.add(bayTrim);
-
-      // Convenience store & cafe building set back at +7.0m local X
-      const store = new THREE.Mesh(track(new THREE.BoxGeometry(8.0, 4.0, 16.0)), stationShopMat);
-      store.position.set(7.0, 2.1, 0);
-      store.castShadow = store.receiveShadow = true;
-      stGrp.add(store);
-
-      // Lit forecourt canopy with recessed soffit LED strips & steel bumper columns
-      const roof = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.72, 20.6)), canopyMat);
-      roof.position.set(-4.5, 4.95, 0);
-      roof.castShadow = false;
-      stGrp.add(roof);
-      const fascia = new THREE.Mesh(track(new THREE.BoxGeometry(12.2, 0.56, 21.0)), stationGreenMat);
-      fascia.position.set(-4.5, 5.45, 0);
-      stGrp.add(fascia);
-      for (const lz of [-6.0, 0, 6.0]) {
-        const ledPanel = new THREE.Mesh(track(new THREE.BoxGeometry(7.2, 0.08, 0.85)), canopyMat);
-        ledPanel.position.set(-4.5, 4.58, lz);
-        stGrp.add(ledPanel);
+      for (const [ix, iz, hw, hl] of FUEL_ISLANDS) {
+        registerWall(sx + Math.cos(srot) * ix + Math.sin(srot) * iz, sz - Math.sin(srot) * ix + Math.cos(srot) * iz, hl, hw, srot, 2.5);
       }
-
-      const canopyBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 1.55, 11.8)), fuelSignMat);
-      canopyBoard.position.set(-10.65, 5.15, 0);
-      stGrp.add(canopyBoard);
-
-      // Raised concrete pump island plinth, composite dispensers & steel bumper bollards
-      const islandMat = track(
-        new THREE.MeshStandardMaterial({ map: concreteMap, normalMap: concreteNorm, roughness: 0.82 })
-      );
-      for (const pz of [-5.5, 5.5]) {
-        const island = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.24, 5.2)), islandMat);
-        island.position.set(-2.4, 0.30, pz + 1.0);
-        stGrp.add(island);
-        const colBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.46, 0.52, 0.85, 12)), islandMat);
-        colBase.position.set(-2.4, 0.65, pz);
-        stGrp.add(colBase);
-        const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.32, 4.6, 12)), canopyMat);
-        col.position.set(-2.4, 2.7, pz);
-        stGrp.add(col);
-        // Multi-part fuel dispenser with screen & overhead arch
-        const pumpBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.86, 1.68, 1.18)), pumpMat);
-        pumpBody.position.set(-2.4, 1.24, pz + 2.1);
-        stGrp.add(pumpBody);
-        const pumpHead = new THREE.Mesh(track(new THREE.BoxGeometry(0.96, 0.38, 1.32)), stationGreenMat);
-        pumpHead.position.set(-2.4, 2.18, pz + 2.1);
-        stGrp.add(pumpHead);
-        const pumpScreen = new THREE.Mesh(track(new THREE.BoxGeometry(0.90, 0.42, 0.64)), canopyMat);
-        pumpScreen.position.set(-2.4, 1.62, pz + 2.1);
-        stGrp.add(pumpScreen);
-        const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.11, 0.92, 8)), stationGreenMat);
-        bollard.position.set(-2.4, 0.72, pz + 3.35);
-        stGrp.add(bollard);
-      }
-
-      // Framed roadside fuel price totem pylon facing traffic
-      const totemBase = new THREE.Mesh(track(new THREE.BoxGeometry(2.0, 0.95, 3.6)), islandMat);
-      totemBase.position.set(-10.6, 0.48, -12.0);
-      stGrp.add(totemBase);
-      const totem = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 9.2, 2.8)), pumpMat);
-      totem.position.set(-10.6, 5.1, -12.0);
-      stGrp.add(totem);
-      const totemFrame = new THREE.Mesh(track(new THREE.BoxGeometry(1.22, 8.8, 2.4)), stationGreenMat);
-      totemFrame.position.set(-10.6, 5.2, -12.0);
-      stGrp.add(totemFrame);
-      const totemPrice = new THREE.Mesh(track(new THREE.BoxGeometry(1.30, 1.2, 1.9)), fuelSignMat);
-      totemPrice.position.set(-10.6, 8.4, -12.0);
-      stGrp.add(totemPrice);
+      keepClear.push([sx, sz, 26]);
 
       scene.add(freezeStatic(stGrp));
       distanceGroups.push({ obj: stGrp, x: sx, z: sz });
@@ -2288,6 +2259,7 @@ export function buildCityWorld(
       const boothWorldX = rp.cx + Math.cos(rp.angle) * shoulderBoothX;
       const boothWorldZ = rp.cz - Math.sin(rp.angle) * shoulderBoothX;
       registerBuildingCollider(boothWorldX, boothWorldZ, 2.6, 3.0, 4.2);
+      keepClear.push([boothWorldX, boothWorldZ, 14]);
     }
 
     // Large Illuminated Highway Billboards across Egypt
@@ -2961,277 +2933,15 @@ export function buildCityWorld(
   quarterNightMats.push(...buildNewLandmarks(quarterCtx));
   buildBalloons(scene, track);
   buildParkedCars(quarterCtx, getSectorFromPos);
+  quarterNightMats.push(
+    ...buildHeritageCities(
+      { ...quarterCtx, addWall: registerWall, sectorOf: getSectorFromPos },
+      placedBuildings.slice(),
+      keepClear
+    )
+  );
 
   for (const gov of EGYPT_GOVERNORATES) {
-    let placed = 0;
-    let attempts = 0;
-    const secIdx = getSectorFromPos(gov.x, gov.z);
-    const targetBlocks = Math.ceil(gov.blocks * (lightweightMode ? 0.8 : 1.4));
-    while (placed < targetBlocks && attempts < gov.blocks * 24) {
-      attempts++;
-      const ang = rand() * Math.PI * 2;
-      const rad = 44 + rand() * (gov.radius - 48);
-      const bx = gov.x + Math.cos(ang) * rad;
-      const bz = gov.z + Math.sin(ang) * rad;
-      const w = 13 + rand() * (gov.hubKind === 'capital' ? 11.5 : 8.5);
-      const d = 13 + rand() * (gov.hubKind === 'capital' ? 11.5 : 8.5);
-      const clearR = Math.hypot(w, d) * 0.58;
-      if (!canPlaceAt(bx, bz, clearR)) continue;
-
-      placed++;
-      placedBuildings.push({ x: bx, z: bz, r: clearR });
-      const h = 16 + Math.pow(rand(), 1.28) * (gov.maxHeight * 0.88 - 16);
-      const v = gov.paletteIndices[Math.floor(rand() * gov.paletteIndices.length)];
-      const archShape = rand();
-      const rotY = rand() * Math.PI * 2; // Organic urban rotation breaks rigid grid!
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      const lp = (ox: number, oy: number, oz: number, rx = 0, ry = 0, rz = 0) =>
-        mat4(bx + ox * cosR + oz * sinR, oy, bz - ox * sinR + oz * cosR, rx, rotY + ry, rz);
-
-      const useCyan = placed % 2 === 0;
-      const ledBucket = useCyan ? sectorCyanLed[secIdx] : sectorGoldLed[secIdx];
-
-      // Sculpted rounded sidewalk plaza plinth under every building
-      sectorPads[secIdx].push([makeRoundedSlabGeo(w + 5.8, 0.24, d + 5.8, 3.2), lp(0, 0.12, 0)]);
-
-      if (placed % 9 === 4) {
-        // NEIGHBOURHOOD MOSQUE: prayer hall, green-trimmed dome, two minarets
-        const hall = 9;
-        sectorBuildings[secIdx][3].push([new THREE.BoxGeometry(w, hall, d), lp(0, 0.24 + hall * 0.5, 0)]);
-        sectorTrim[secIdx].push([makeHollowRectGeo(w + 0.5, d + 0.5, 0.4, 0.7, 0.4), lp(0, 0.24 + hall + 0.35, 0)]);
-        const domeR = Math.min(w, d) * 0.32;
-        sectorBalcony[secIdx].push([new THREE.CylinderGeometry(domeR, domeR, 2, 16), lp(0, 0.24 + hall + 1, 0)]);
-        sectorCopper[secIdx].push([new THREE.SphereGeometry(domeR, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), lp(0, 0.24 + hall + 2, 0)]);
-        sectorGoldLed[secIdx].push([new THREE.ConeGeometry(0.22, 1.8, 6), lp(0, 0.24 + hall + 2.6 + domeR, 0)]);
-        for (const mx of [-w * 0.44, w * 0.44]) {
-          sectorBalcony[secIdx].push([new THREE.CylinderGeometry(0.75, 0.95, 24, 8), lp(mx, 12.24, d * 0.42)]);
-          sectorTrim[secIdx].push([new THREE.CylinderGeometry(1.5, 1.0, 0.7, 8), lp(mx, 18.2, d * 0.42)]);
-          sectorBalcony[secIdx].push([new THREE.CylinderGeometry(0.5, 0.6, 5, 8), lp(mx, 26.74, d * 0.42)]);
-          sectorCopper[secIdx].push([new THREE.ConeGeometry(0.8, 3, 8), lp(mx, 30.74, d * 0.42)]);
-          sectorCyanLed[secIdx].push([new THREE.TorusGeometry(1.45, 0.1, 6, 16).rotateX(Math.PI / 2), lp(mx, 18.65, d * 0.42)]);
-        }
-      } else if (placed % 3 === 1) {
-        // EGYPTIAN APARTMENT BLOCK (عمارة سكنية): balconies, roof rooms and water tanks
-        const floors = 5 + Math.floor(rand() * 7);
-        const bh = floors * 3.2;
-        const facade = [0, 1, 3, 6][Math.floor(rand() * 4)];
-        sectorBuildings[secIdx][facade].push([new THREE.BoxGeometry(w, bh, d), lp(0, 0.24 + bh * 0.5, 0)]);
-        for (let f = 1; f < floors; f++) {
-          const bx0 = f % 2 === 0 ? -w * 0.24 : w * 0.24;
-          for (const side of [-1, 1]) {
-            sectorBalcony[secIdx].push([new THREE.BoxGeometry(w * 0.42, 0.18, 1.3), lp(bx0, 0.24 + f * 3.2, side * (d * 0.5 + 0.6))]);
-            sectorTrim[secIdx].push([new THREE.BoxGeometry(w * 0.42, 0.9, 0.08), lp(bx0, 0.24 + f * 3.2 + 0.54, side * (d * 0.5 + 1.2))]);
-          }
-        }
-        sectorBalcony[secIdx].push([makeHollowRectGeo(w + 0.3, d + 0.3, 0.3, 0.9, 0.1), lp(0, 0.24 + bh + 0.45, 0)]);
-        sectorBalcony[secIdx].push([new THREE.BoxGeometry(w * 0.4, 2.6, d * 0.35), lp(-w * 0.2, 0.24 + bh + 1.3, -d * 0.2)]);
-        for (let k = 0; k < 2; k++) {
-          sectorTrim[secIdx].push([new THREE.CylinderGeometry(0.75, 0.75, 1.5, 10), lp(w * 0.18 + k * 1.7, 0.24 + bh + 0.75, d * 0.22)]);
-        }
-      } else if (h > 44 && archShape < 0.19) {
-        // 1. PARAMETRIC TWISTED RIBBON SKYSCRAPER (Twisted superellipse + helical floor rings + crown halo)
-        const rx = w * 0.48;
-        const rz = d * 0.42;
-        const twist = (placed % 2 === 0 ? 1 : -1) * (0.95 + rand() * 0.45);
-        const glassIdx = v % 2 === 0 ? 2 : 5;
-        sectorBuildings[secIdx][glassIdx].push([makeTwistedTowerGeo(rx, rz, h, twist, 0.72, 0.12, 18, 12), lp(0, 0.24 + h * 0.5, 0)]);
-        // Stepped rounded podium + hollow terrace glass balustrade
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.08, 4.6, d * 1.08, 3.4), lp(0, 0.24 + 2.3, 0)]);
-        sectorHollowRail[secIdx].push([makeHollowRectGeo(w * 1.1, d * 1.1, 0.14, 0.9, 3.4), lp(0, 0.24 + 5.05, 0)]);
-        sectorTrim[secIdx].push([makeHollowRectGeo(w * 1.11, d * 1.11, 0.18, 0.08, 3.4), lp(0, 0.24 + 5.52, 0)]);
-        // Sculpted projecting helical rings rising up the twisted facade
-        for (let f = 0.22; f <= 0.94; f += 0.18) {
-          const rSc = (1.0 - 0.28 * f) * (1.0 - 0.12 * Math.sin(f * Math.PI));
-          sectorBalcony[secIdx].push([
-            makeRoundedSlabGeo(rx * 2.18 * rSc, 0.46, rz * 2.18 * rSc, 2.4 * rSc),
-            lp(0, 0.24 + h * f, 0, 0, f * twist, 0),
-          ]);
-        }
-        // Glowing sky-crown LED ring + tapered spire
-        ledBucket.push([
-          zeroUv(new THREE.TorusGeometry(Math.min(rx, rz) * 0.78, 0.32, 8, 22).rotateX(Math.PI / 2)),
-          lp(0, 0.24 + h + 0.6, 0),
-        ]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.18, rx * 0.35, 11.5, 10)), lp(0, 0.24 + h + 5.8, 0)]);
-      } else if (h > 36 && archShape < 0.36) {
-        // 2. CURVED SAIL / YACHT AERODYNAMIC GLASS TOWER (Burj Al Arab / Alamein silhouette)
-        const glassIdx = v % 2 === 0 ? 5 : 2;
-        sectorBuildings[secIdx][glassIdx].push([makeSailTowerGeo(w * 1.02, d * 0.68, h, 0.56), lp(0, 0.24 + h * 0.5, 0)]);
-        // Sweeping exterior white limestone structural sail fin & spine
-        for (const frac of [0.25, 0.48, 0.70, 0.88]) {
-          sectorBalcony[secIdx].push([
-            zeroUv(new THREE.CylinderGeometry(w * 0.46 * (1 - frac * 0.32), w * 0.48 * (1 - frac * 0.32), 0.55, 16).scale(1.18, 1, 0.68)),
-            lp(frac * w * 0.12, 0.24 + h * frac, 0),
-          ]);
-        }
-        // Dramatic diagonal external steel spine arch rising above roof
-        sectorBalcony[secIdx].push([
-          zeroUv(new THREE.CylinderGeometry(0.32, 0.92, h * 1.12, 10)),
-          lp(-w * 0.36, 0.24 + h * 0.56, 0, 0, 0, -0.14),
-        ]);
-        ledBucket.push([
-          zeroUv(new THREE.CylinderGeometry(0.14, 0.22, h * 1.05, 8)),
-          lp(-w * 0.40, 0.24 + h * 0.54, 0, 0, 0, -0.14),
-        ]);
-        // Cantilevered rooftop circular sky-deck pod
-        sectorGlassRail[secIdx].push([zeroUv(new THREE.CylinderGeometry(3.8, 2.2, 2.4, 16)), lp(w * 0.18, 0.24 + h * 0.92, 0)]);
-        ledBucket.push([zeroUv(new THREE.TorusGeometry(3.85, 0.22, 6, 20).rotateX(Math.PI / 2)), lp(w * 0.18, 0.24 + h * 0.95, 0)]);
-      } else if (h > 42 && archShape < 0.52) {
-        // 3. TWIN-TOWER SKY-PLAZA WITH REAL 3D ENCLOSED GLASS SKYBRIDGE
-        const tW = w * 0.42;
-        const tD = d * 0.66;
-        const glassIdx = v % 2 === 0 ? 4 : 2;
-        const sep = w * 0.34;
-        for (const sgn of [-1, 1]) {
-          const th = sgn < 0 ? h : h * 0.88;
-          sectorBuildings[secIdx][glassIdx].push([makeDiamondTowerGeo(tW * 0.72, th, sgn * 0.22, 10), lp(sgn * sep, 0.24 + th * 0.5, 0)]);
-          // Glowing roof halo on each tower crown
-          ledBucket.push([zeroUv(new THREE.TorusGeometry(tW * 0.58, 0.24, 6, 16).rotateX(Math.PI / 2)), lp(sgn * sep, 0.24 + th + 0.3, 0)]);
-          sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.10, 0.28, 9.0, 8)), lp(sgn * sep, 0.24 + th + 4.6, 0)]);
-        }
-        // Real 3D enclosed glass skybridge linking the twin towers high above the street!
-        const brY = 0.24 + h * 0.62;
-        sectorGlassRail[secIdx].push([makeRoundedSlabGeo(sep * 2.1, 3.2, tD * 0.62, 1.1), lp(0, brY, 0)]);
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(sep * 2.15, 0.42, tD * 0.68, 1.1), lp(0, brY - 1.75, 0)]);
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(sep * 2.15, 0.42, tD * 0.68, 1.1), lp(0, brY + 1.75, 0)]);
-        ledBucket.push([zeroUv(new THREE.BoxGeometry(sep * 1.9, 0.22, tD * 0.66)), lp(0, brY - 1.98, 0)]);
-        // Stepped shared podium plaza connecting bases
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 1.06, 4.2, d * 0.92, 2.8), lp(0, 0.24 + 2.1, 0)]);
-      } else if (archShape < 0.70) {
-        // 4. ORGANIC WAVY TERRACED BALCONY HIGH-RISE (Real 3D cantilevered balcony slabs + transparent hollow glass railings!)
-        const tiers = Math.min(7, Math.max(3, Math.floor(h / 4.8)));
-        const tierH = h / tiers;
-        const coreMatIdx = v === 6 ? 2 : v;
-        for (let ti = 0; ti < tiers; ti++) {
-          const frac = ti / tiers;
-          const wave = Math.sin(ti * 1.35) * 1.25;
-          const tw = Math.max(8, w * (1.0 - frac * 0.16) + wave * 0.55);
-          const td = Math.max(8, d * (1.0 - frac * 0.16) - wave * 0.4);
-          const yBot = 0.24 + ti * tierH;
-          // Recessed building core
-          sectorBuildings[secIdx][coreMatIdx].push([bGeo(tw * 0.84, tierH, td * 0.84), lp(wave * 0.35, yBot + tierH * 0.5, 0)]);
-          // REAL 3D cantilevered concrete balcony floor slab jutting outside the facade
-          sectorBalcony[secIdx].push([makeRoundedSlabGeo(tw + 2.1, 0.38, td + 2.1, 2.8), lp(wave * 0.35, yBot + 0.19, 0)]);
-          // GENUINE HOLLOW see-through glass balustrade + slim metallic handrail!
-          sectorHollowRail[secIdx].push([makeHollowRectGeo(tw + 2.0, td + 2.0, 0.12, 0.88, 2.75), lp(wave * 0.35, yBot + 0.82, 0)]);
-          sectorTrim[secIdx].push([makeHollowRectGeo(tw + 2.02, td + 2.02, 0.16, 0.08, 2.75), lp(wave * 0.35, yBot + 1.28, 0)]);
-        }
-        // Sculpted overhanging roof canopy terrace + hollow rooftop parapet + mechanical penthouse
-        sectorBalcony[secIdx].push([makeRoundedSlabGeo(w * 0.92 + 2.4, 0.52, d * 0.92 + 2.4, 3.2), lp(0, 0.24 + h + 0.26, 0)]);
-        sectorBalcony[secIdx].push([makeHollowRectGeo(w * 0.92 + 2.3, d * 0.92 + 2.3, 0.36, 0.85, 3.1), lp(0, 0.24 + h + 0.94, 0)]);
-        sectorTrim[secIdx].push([makeRoundedSlabGeo(w * 0.42, 2.4, d * 0.42, 1.4), lp(0, 0.24 + h + 1.65, 0)]);
-        ledBucket.push([zeroUv(new THREE.BoxGeometry(w * 0.62, 0.18, d * 0.62)), lp(0, 0.24 + h + 0.58, 0)]);
-      } else if (archShape < 0.86) {
-        // 5. KHEDIVIAL / CLASSIC CAIRO CORNER PALACE (Octagonal stone facade, hollow balustrades, pilasters, copper dome!)
-        const stoneIdx = v === 2 || v === 4 || v === 5 ? 0 : v;
-        const rBase = Math.min(w, d) * 0.58;
-        sectorBuildings[secIdx][stoneIdx].push([cylTowerGeo(rBase, h, 8), lp(0, 0.24 + h * 0.5, 0, 0, Math.PI / 8, 0)]);
-        // Projecting classical stone cornices + genuinely open octagonal balcony balustrades!
-        for (const frac of [0.28, 0.52, 0.76, 1.0]) {
-          const rDeck = Math.min(w, d) * 0.63;
-          sectorBalcony[secIdx].push([
-            zeroUv(new THREE.CylinderGeometry(rDeck, rDeck * 0.98, frac === 1.0 ? 0.85 : 0.42, 8)),
-            lp(0, 0.24 + h * frac, 0, 0, Math.PI / 8, 0),
-          ]);
-          if (frac < 1.0) {
-            sectorHollowRail[secIdx].push([
-              makeHollowOctagonRingGeo(rDeck * 0.98, 0.14, 0.82),
-              lp(0, 0.24 + h * frac + 0.62, 0, 0, Math.PI / 8, 0),
-            ]);
-            sectorTrim[secIdx].push([
-              makeHollowOctagonRingGeo(rDeck * 0.99, 0.18, 0.08),
-              lp(0, 0.24 + h * frac + 1.05, 0, 0, Math.PI / 8, 0),
-            ]);
-          } else {
-            // Classical stone roof parapet ring
-            sectorBalcony[secIdx].push([
-              makeHollowOctagonRingGeo(rDeck * 0.98, 0.34, 0.9),
-              lp(0, 0.24 + h + 0.85, 0, 0, Math.PI / 8, 0),
-            ]);
-          }
-        }
-        // Sculpted ribbed copper-green Cairo Khedivial dome crown + drum & golden finial!
-        const domeR = Math.min(w, d) * 0.34;
-        sectorBalcony[secIdx].push([zeroUv(new THREE.CylinderGeometry(domeR * 1.06, domeR * 1.12, 2.2, 12)), lp(0, 0.24 + h + 1.4, 0)]);
-        sectorCopper[secIdx].push([
-          zeroUv(new THREE.SphereGeometry(domeR, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)),
-          lp(0, 0.24 + h + 2.3, 0),
-        ]);
-        sectorGoldLed[secIdx].push([zeroUv(new THREE.ConeGeometry(0.32, 3.2, 8)), lp(0, 0.24 + h + 2.3 + domeR + 1.4, 0)]);
-        // 8 classical corner pilasters + capitals
-        for (let pi = 0; pi < 8; pi++) {
-          const pa = (pi / 8) * Math.PI * 2 + Math.PI / 8;
-          const rp = rBase;
-          sectorBalcony[secIdx].push([
-            zeroUv(new THREE.CylinderGeometry(0.32, 0.38, h, 8)),
-            lp(Math.cos(pa) * rp, 0.24 + h * 0.5, Math.sin(pa) * rp),
-          ]);
-        }
-      } else {
-        // 6. STEPPED MODERN CORPORATE / RESIDENTIAL TOWER (3D Brise-Soleil Fins, Setback Crown, Parapet & Rooftop HVAC/Helipad!)
-        const bodyMatIdx = v === 6 ? 0 : v;
-        const mainH = h > 28 ? h * 0.72 : h;
-        const topH = h > 28 ? h * 0.28 : 0;
-        sectorBuildings[secIdx][bodyMatIdx].push([bGeo(w, mainH, d), lp(0, 0.24 + mainH * 0.5, 0)]);
-        // 3D Vertical Architectural Brise-Soleil Sun-Breaker Fins along main facades!
-        const finCountX = Math.max(2, Math.floor(w / 4.2));
-        for (let fi = 0; fi < finCountX; fi++) {
-          const fx = -w * 0.42 + (fi / Math.max(1, finCountX - 1)) * (w * 0.84);
-          sectorTrim[secIdx].push([
-            zeroUv(new THREE.BoxGeometry(0.24, mainH * 0.94, 0.58)),
-            lp(fx, 0.24 + mainH * 0.5, d * 0.5 + 0.22),
-          ]);
-          sectorTrim[secIdx].push([
-            zeroUv(new THREE.BoxGeometry(0.24, mainH * 0.94, 0.58)),
-            lp(fx, 0.24 + mainH * 0.5, -d * 0.5 - 0.22),
-          ]);
-        }
-        // Side corner architectural stone pilasters
-        for (const sx of [-w * 0.48, w * 0.48]) {
-          for (const sz of [-d * 0.48, d * 0.48]) {
-            sectorBalcony[secIdx].push([
-              zeroUv(new THREE.BoxGeometry(0.85, mainH + 0.4, 0.85)),
-              lp(sx, 0.24 + mainH * 0.5, sz),
-            ]);
-          }
-        }
-        if (topH > 0) {
-          // Setback upper terrace slab + hollow glass balustrade + upper penthouse volume
-          sectorBalcony[secIdx].push([makeRoundedSlabGeo(w + 1.0, 0.44, d + 1.0, 2.4), lp(0, 0.24 + mainH + 0.2, 0)]);
-          sectorHollowRail[secIdx].push([makeHollowRectGeo(w + 0.85, d + 0.85, 0.12, 0.88, 2.3), lp(0, 0.24 + mainH + 0.85, 0)]);
-          sectorBuildings[secIdx][bodyMatIdx].push([bGeo(w * 0.74, topH, d * 0.74), lp(0, 0.24 + mainH + topH * 0.5, 0)]);
-        }
-        const roofW = topH > 0 ? w * 0.74 : w;
-        const roofD = topH > 0 ? d * 0.74 : d;
-        const roofY = 0.24 + h;
-        // Hollow rooftop parapet wall + mechanical penthouse + chiller boxes + rooftop helipad on tall towers
-        sectorBalcony[secIdx].push([makeHollowRectGeo(roofW + 0.4, roofD + 0.4, 0.34, 0.95, 2.0), lp(0, roofY + 0.47, 0)]);
-        sectorTrim[secIdx].push([makeRoundedSlabGeo(roofW * 0.38, 2.1, roofD * 0.32, 0.8), lp(-roofW * 0.16, roofY + 1.05, -roofD * 0.16)]);
-        sectorTrim[secIdx].push([zeroUv(new THREE.BoxGeometry(1.6, 1.1, 1.2)), lp(roofW * 0.22, roofY + 0.55, -roofD * 0.2)]);
-        if (h > 38) {
-          const padR = Math.min(roofW, roofD) * 0.26;
-          sectorTrim[secIdx].push([zeroUv(new THREE.CylinderGeometry(padR, padR, 0.18, 16)), lp(roofW * 0.14, roofY + 0.09, roofD * 0.14)]);
-          ledBucket.push([zeroUv(new THREE.TorusGeometry(padR * 0.88, 0.14, 6, 20).rotateX(Math.PI / 2)), lp(roofW * 0.14, roofY + 0.22, roofD * 0.14)]);
-        }
-      }
-
-      // Ground-floor storefront arcade + architectural limestone pillars + overhanging entrance canopy
-      sectorShops[secIdx].push([shopGeo(w * 0.96, d * 0.96), lp(0, 0.24 + 1.92, 0)]);
-      for (const cx of [-w * 0.48, w * 0.48]) {
-        for (const cz of [-d * 0.48, d * 0.48]) {
-          sectorBalcony[secIdx].push([zeroUv(new THREE.CylinderGeometry(0.28, 0.34, 4.05, 8)), lp(cx, 0.24 + 2.02, cz)]);
-        }
-      }
-      sectorGlassRail[secIdx].push([makeRoundedSlabGeo(w + 2.1, 0.16, d + 2.1, 2.8), lp(0, 0.24 + 4.05, 0)]);
-      sectorTrim[secIdx].push([makeHollowRectGeo(w + 2.18, d + 2.18, 0.12, 0.22, 2.8), lp(0, 0.24 + 4.05, 0)]);
-      if (h > 44 && placed % 3 !== 1 && placed % 9 !== 4) {
-        beacons.push(bx, 0.24 + h + 11.5, bz);
-      }
-
-      registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h);
-    }
-
     const treeGoal = lightweightMode
       ? (gov.hubKind === 'oasis' ? 14 : 8)
       : (gov.hubKind === 'oasis' ? 32 : 18);

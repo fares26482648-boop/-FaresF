@@ -1192,10 +1192,10 @@ export class FaresRacingEngine {
     const totalTraffic = this.isSoftwareGl
       ? 60
       : this.settings.trafficDensity === 'low'
-        ? 75
+        ? 105
         : this.settings.trafficDensity === 'medium'
-          ? 120
-          : 180;
+          ? 160
+          : 220;
     let heavyTruckCount = 0;
     let mediumTruckCount = 0;
     let taxiCount = 0;
@@ -2686,11 +2686,19 @@ export class FaresRacingEngine {
     let chosenFz = -1;
 
     let chosenRoadId = EGYPT_ROADS[chosenIdx].id;
+    // Most cars go on the streets right around the player so they feel crowded
+    const localPool = candidates.filter((i) => {
+      const r = EGYPT_ROADS[i];
+      return distToSegment(p.x, p.z, r.x1, r.z1, r.x2, r.z2) < 140;
+    });
     for (let attempt = 0; attempt < 8; attempt++) {
       const useDesertPool = Boolean(t.spec.isBedouin4x4) && desertRoadCandidates.length > 0 && Math.random() < 0.72;
       const useCongestionPool = !useDesertPool && !t.isTruck && congestionCandidates.length > 0 && Math.random() < 0.44;
       const useRingPool = !useDesertPool && !useCongestionPool && ringCandidates.length > 0 && Math.random() < 0.55;
-      const pool = useDesertPool
+      const useLocalPool = localPool.length > 0 && Math.random() < 0.8;
+      const pool = useLocalPool
+        ? localPool
+        : useDesertPool
         ? desertRoadCandidates
         : useCongestionPool
         ? congestionCandidates
@@ -2706,7 +2714,7 @@ export class FaresRacingEngine {
       const rdx = road.x2 - road.x1;
       const rdz = road.z2 - road.z1;
       const nearT = ((p.x - road.x1) * rdx + (p.z - road.z1) * rdz) / (g.length * g.length || 1);
-      const along = (Math.random() < 0.5 ? -1 : 1) * (65 + Math.random() * 380);
+      const along = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 260);
       const tVal = THREE.MathUtils.clamp(
         THREE.MathUtils.clamp(nearT, 0, 1) + along / Math.max(1, g.length),
         0.03,
@@ -2728,7 +2736,10 @@ export class FaresRacingEngine {
       bx = cx;
       bz = cz;
       const distP = Math.hypot(cx - p.x, cz - p.z);
-      if (distP > 60 && distP < 1100) break;
+      const crowded = this.traffic.some(
+        (o) => o !== t && o.ready && Math.abs(o.car.group.position.x - cx) < 9 && Math.abs(o.car.group.position.z - cz) < 9
+      );
+      if (distP > 40 && distP < 1100 && !crowded) break;
     }
 
     t.roadIdx = chosenIdx;
@@ -3244,8 +3255,10 @@ export class FaresRacingEngine {
           if (this.seenBuildings.has(b)) continue;
           this.seenBuildings.add(b);
           if (Math.abs(px - b.x) > b.hw + carHalfLen + 1 || Math.abs(pz - b.z) > b.hd + carHalfLen + 1) continue;
+          // Low rails do not reach cars up on a flyover
+          if (b.h <= 1 && this.visualRideY > 1.4) continue;
 
-          const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, b.x, b.z, b.hw, b.hd, 0);
+          const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, b.x, b.z, b.obb?.hw ?? b.hw, b.obb?.hl ?? b.hd, b.obb?.heading ?? 0);
           if (hit) {
             px += hit.nx * hit.pen;
             pz += hit.nz * hit.pen;
@@ -3267,7 +3280,7 @@ export class FaresRacingEngine {
               const hitDistX = b.x - px;
               const hitDistZ = b.z - pz;
               const torqueArm = (hitDistX * hit.nz - hitDistZ * hit.nx) / Math.max(1, carHalfLen);
-              this.angularVel -= THREE.MathUtils.clamp(torqueArm * impactMag * 0.09, -2.4, 2.4);
+              if (!b.obb) this.angularVel -= THREE.MathUtils.clamp(torqueArm * impactMag * 0.09, -2.4, 2.4);
 
               const contactX = px - hit.nx * (carHalfW * 0.8);
               const contactZ = pz - hit.nz * (carHalfW * 0.8);
@@ -4192,12 +4205,12 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 28
+        ? 55
         : this.settings.trafficDensity === 'medium'
-          ? 50
-          : 75;
+          ? 90
+          : 135;
     const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(24, Math.floor(baseCivLimit * 0.6)) : baseCivLimit;
+      this.adaptiveLevel >= 2 ? Math.max(36, Math.floor(baseCivLimit * 0.65)) : baseCivLimit;
     const activeSimSq = this.adaptiveLevel >= 2 ? 230 * 230 : 310 * 310;
     const visibleSq =
       this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
@@ -4205,7 +4218,7 @@ export class FaresRacingEngine {
         : this.settings.drawDistance === 'medium'
           ? 320 * 320
           : 380 * 380;
-    const lodDetailSq = this.adaptiveLevel >= 2 ? 56 * 56 : 78 * 78;
+    const lodDetailSq = this.adaptiveLevel >= 2 ? 44 * 44 : 62 * 62;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -4241,7 +4254,7 @@ export class FaresRacingEngine {
         t.car.group.matrixWorldAutoUpdate = false;
         if (t.lodGroup) t.lodGroup.visible = false;
         if (
-          q > 620 * 620 ||
+          q > 430 * 430 ||
           p.x < PLAY_MIN_X ||
           p.x > PLAY_MAX_X ||
           p.z < PLAY_MIN_Z ||
