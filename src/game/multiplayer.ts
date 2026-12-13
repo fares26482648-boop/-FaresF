@@ -25,7 +25,6 @@ import {
   auth,
   authPersistenceReady,
   db,
-  firebaseProjectId,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -224,15 +223,13 @@ export function formatGoogleAuthErrorAr(err: unknown): {
         code,
         suggestNewTab: false,
         unauthorizedDomain: host,
-        authSettingsUrl: `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/settings`,
-        message: 'هذا النطاق غير مصرح به في Firebase Auth. أضِف النطاق التالي في إعدادات Authorized domains ثم أعد الضغط:',
+        message: 'دخول Google يعمل مباشرة من رابط اللعبة الرسمي، أما على GitHub Pages فيحتاج ربط مشروع Firebase الخاص بك. يمكنك الدخول الآن باسمك للعب فوراً.',
       };
     case 'auth/operation-not-allowed':
       return {
         code,
         suggestNewTab: false,
-        authSettingsUrl: `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`,
-        message: 'دخول Google غير مفعّل بعد في مشروع Firebase (Authentication ← Sign-in method ← Google).',
+        message: 'دخول Google غير مفعّل لهذا الرابط حالياً. يمكنك الدخول الآن باسمك للعب فوراً.',
       };
     case 'auth/network-request-failed':
       return {

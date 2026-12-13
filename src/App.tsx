@@ -1468,7 +1468,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mandatory Clean Account Entry Gate (Instant Racer Name + Google Sign-In, no intrusive red error box) */}
+      {/* Mandatory Clean Player Entry Gate */}
       {authReady && !hasAccount && !engineError && (
         <div
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
@@ -1476,8 +1476,8 @@ export default function App() {
           }`}
           dir="rtl"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-4">
-            <div className="space-y-1">
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
+            <div className="space-y-1.5">
               <div
                 className="text-3xl sm:text-4xl font-black tracking-tight text-[#42d9ff]"
                 dir="ltr"
@@ -1488,12 +1488,12 @@ export default function App() {
                 تسجيل الدخول
               </h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                اكتب اسمك للبدء فوراً وحفظ تقدمك تلقائياً، أو ادخل بحساب Google للعب مع أصدقائك أونلاين.
+                اكتب اسمك مرة واحدة فقط للبدء وحفظ سياراتك ورصيدك وتعديلاتك تلقائياً على جهازك.
               </p>
             </div>
 
             <form
-              className="space-y-2.5"
+              className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 const clean = racerInput.trim().slice(0, 24);
@@ -1517,69 +1517,11 @@ export default function App() {
               <button
                 type="submit"
                 disabled={!racerInput.trim()}
-                className="w-full py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
+                className="w-full py-3.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
               >
                 دخول وبدء اللعب
               </button>
             </form>
-
-            <div className="flex items-center gap-3 text-[11px] text-slate-400">
-              <span className="h-px flex-1 bg-white/10" />
-              <span>أو</span>
-              <span className="h-px flex-1 bg-white/10" />
-            </div>
-
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleSignIn}
-              className="w-full py-3 px-5 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-65 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-3 shadow-lg transition cursor-pointer"
-            >
-              {authBusy ? (
-                <span className="w-5 h-5 rounded-full border-2 border-slate-300 border-t-sky-600 animate-spin" />
-              ) : (
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.09 3.58-5.16 3.58-8.83z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.87-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.1A12 12 0 0 0 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.27 14.29a7.18 7.18 0 0 1 0-4.58v-3.1H1.27a12 12 0 0 0 0 10.78l4-3.1z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.1c.95-2.85 3.6-4.96 6.73-4.96z"
-                  />
-                </svg>
-              )}
-              <span>{authBusy ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}</span>
-            </button>
-
-            {authError && (
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                {authDomainHint
-                  ? 'دخول Google غير مفعّل على هذا الرابط حالياً — ادخل باسمك بالأعلى للعب فوراً.'
-                  : authError}
-                {authSettingsUrl && (
-                  <>
-                    {' '}
-                    <a
-                      href={authSettingsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sky-300 underline hover:text-sky-200 font-bold"
-                    >
-                      تفعيل الرابط
-                    </a>
-                  </>
-                )}
-              </p>
-            )}
 
             {!ready && (
               <div className="space-y-1.5 pt-1">
