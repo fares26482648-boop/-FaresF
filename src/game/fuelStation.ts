@@ -67,14 +67,14 @@ export function createFuelStationTemplate(ctx: Ctx): THREE.Group {
     }),
   });
   const white = std({ color: 0xf4f5f2, roughness: 0.32, metalness: 0.2 });
-  const red = std({ color: 0xc1202a, roughness: 0.3, metalness: 0.25 });
-  const navy = std({ color: 0x14315c, roughness: 0.35, metalness: 0.3 });
-  const steel = std({ color: 0xaeb6bd, roughness: 0.28, metalness: 0.85 });
+  const red = std({ color: 0xe01b24, roughness: 0.3, metalness: 0.25 });
+  const navy = std({ color: 0x124794, roughness: 0.35, metalness: 0.3 });
+  const steel = std({ color: 0xbac2c9, roughness: 0.28, metalness: 0.85 });
   const rubber = std({ color: 0x101114, roughness: 0.7 });
-  const curb = std({ color: 0xc9c5ba, roughness: 0.9 });
-  const yellow = std({ color: 0xf2b705, roughness: 0.45 });
-  const wall = std({ color: 0xe7dcc3, roughness: 0.85 });
-  const glass = std({ color: 0x24465c, roughness: 0.06, metalness: 0.7, emissive: 0xffdca6, emissiveIntensity: 0.22 });
+  const curb = std({ color: 0xd6d1c4, roughness: 0.9 });
+  const yellow = std({ color: 0xfacc15, roughness: 0.42 });
+  const wall = std({ color: 0xf0e5ca, roughness: 0.85 });
+  const glass = std({ color: 0x1b82bd, roughness: 0.08, metalness: 0.65, emissive: 0xffdca6, emissiveIntensity: 0.22 });
   const light = std({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 0.9 });
 
   const brand = glow(
@@ -189,8 +189,8 @@ export function createFuelStationTemplate(ctx: Ctx): THREE.Group {
   const group = new THREE.Group();
   bins.forEach((items, mat) => {
     const mesh = new THREE.Mesh(track(merge(items)), mat);
-    mesh.receiveShadow = true;
-    mesh.castShadow = !ctx.lightweight && mat !== forecourt;
+    mesh.receiveShadow = false;
+    mesh.castShadow = false;
     group.add(mesh);
   });
   return group;

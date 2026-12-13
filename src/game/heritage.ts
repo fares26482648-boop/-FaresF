@@ -69,11 +69,11 @@ interface Style {
 }
 
 const STYLES: Style[] = [
-  { wall: '#dcc49a', trim: '#f0e2c0', shutter: '#3f6450', pointed: false, arched: true, seed: 11 }, // Khedival
-  { wall: '#c9975c', trim: '#ead3a6', shutter: '#5d3d25', pointed: false, arched: false, seed: 23 }, // downtown ochre
-  { wall: '#e0c9a0', stripe: '#a4533a', trim: '#d9c093', shutter: '#4d321f', pointed: true, arched: true, seed: 37 }, // Mamluk ablaq
-  { wall: '#e8ddca', trim: '#c4ae86', shutter: '#6f7f86', pointed: false, arched: true, seed: 53 }, // belle époque
-  { wall: '#bd7f62', trim: '#ecd9bd', shutter: '#35586a', pointed: false, arched: false, seed: 71 },
+  { wall: '#f0cf8e', trim: '#fff1cc', shutter: '#1d7a4f', pointed: false, arched: true, seed: 11 }, // Khedival
+  { wall: '#e69f4c', trim: '#fae0a8', shutter: '#6e3d19', pointed: false, arched: false, seed: 23 }, // downtown ochre
+  { wall: '#f2d9a2', stripe: '#c94524', trim: '#f0d8a1', shutter: '#5c3317', pointed: true, arched: true, seed: 37 }, // Mamluk ablaq
+  { wall: '#f7ead2', trim: '#d6ba82', shutter: '#2e7d96', pointed: false, arched: true, seed: 53 }, // belle époque
+  { wall: '#db7648', trim: '#fbe4c0', shutter: '#19698f', pointed: false, arched: false, seed: 71 },
 ];
 
 function facadeTexture(st: Style, anisotropy: number) {
@@ -268,13 +268,13 @@ export function buildHeritageCities(
 
   const facades = STYLES.map((s) => std({ map: track(facadeTexture(s, ctx.anisotropy)) }));
   const ground = std({ map: track(groundTexture(ctx.anisotropy)) });
-  const stone = std({ color: 0xe6d3aa });
-  const dome = std({ color: 0x5f8f7a, roughness: 0.45, metalness: 0.35 });
-  const gold = std({ color: 0xd9aa3c, roughness: 0.3, metalness: 0.85 });
+  const stone = std({ color: 0xf7e0af });
+  const dome = std({ color: 0x1b8f6e, roughness: 0.42, metalness: 0.35 });
+  const gold = std({ color: 0xf5c527, roughness: 0.28, metalness: 0.85 });
   const iron = std({ map: track(latticeTexture('#23252a', false)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5 });
   const wood = std({ map: track(latticeTexture('#6b4224', true)), alphaTest: 0.5, side: THREE.DoubleSide });
   const inside = std({ color: 0x1b1410 });
-  const awnings = [std({ color: 0x8c2f24 }), std({ color: 0x1f5c43 }), std({ color: 0x1d4670 })];
+  const awnings = [std({ color: 0xc93224 }), std({ color: 0x168556 }), std({ color: 0x1868b0 })];
   const lantern = std({ color: 0xffdf9e, emissive: 0xffb04f, emissiveIntensity: 0.15 });
 
   const sectors = new Map<number, { x: number; z: number; bins: Map<THREE.Material, Items> }>();
@@ -417,7 +417,7 @@ export function buildHeritageCities(
   let mosqueCount = 0;
   for (const gov of EGYPT_GOVERNORATES) {
     const capital = gov.hubKind === 'capital';
-    const budget = Math.round((ctx.lightweight ? 26 : 46) * (capital ? 1.6 : 1));
+    const budget = Math.round(18 * (capital ? 1.5 : 1));
     let placed = 0;
     const style0 = Math.floor(rand() * STYLES.length);
 
@@ -471,8 +471,8 @@ export function buildHeritageCities(
   sectors.forEach((s) => {
     s.bins.forEach((items, mat) => {
       const mesh = new THREE.Mesh(track(merge(items)), mat);
-      mesh.receiveShadow = true;
-      mesh.castShadow = !ctx.lightweight && mat !== iron && mat !== wood;
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
       ctx.addToSector(s.x, s.z, mesh);
     });
   });

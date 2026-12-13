@@ -11,7 +11,6 @@ import {
   createCustomPlateTexture,
   createHoneycombGrilleTexture,
   createLicensePlateTexture,
-  createPaintFlakeNormalMap,
   createPoliceDoorCrestTexture,
   createSmokePuffTexture,
   createSoftGlowTexture,
@@ -75,15 +74,15 @@ export interface BuiltCar {
 }
 
 export interface SharedCarMaterials {
-  carbonMat: THREE.MeshPhysicalMaterial;
+  carbonMat: THREE.MeshStandardMaterial;
   grilleMat: THREE.MeshStandardMaterial;
   intercoolerMat: THREE.MeshStandardMaterial;
   darkTrimMat: THREE.MeshStandardMaterial;
   wheelWellMat: THREE.MeshStandardMaterial;
   chromeMat: THREE.MeshStandardMaterial;
   mirrorGlassMat: THREE.MeshStandardMaterial;
-  glassOpaqueMat: THREE.MeshPhysicalMaterial;
-  clearLensMat: THREE.MeshPhysicalMaterial;
+  glassOpaqueMat: THREE.MeshStandardMaterial;
+  clearLensMat: THREE.MeshStandardMaterial;
   headLedMat: THREE.MeshStandardMaterial;
   drlMat: THREE.MeshStandardMaterial;
   amberMarkerMat: THREE.MeshStandardMaterial;
@@ -92,7 +91,7 @@ export interface SharedCarMaterials {
   plateMat: THREE.MeshStandardMaterial;
   headHaloMat: THREE.SpriteMaterial;
   tailHaloMat: THREE.SpriteMaterial;
-  policeNavyMat: THREE.MeshPhysicalMaterial;
+  policeNavyMat: THREE.MeshStandardMaterial;
   policeGoldMat: THREE.MeshStandardMaterial;
   policeRedMat: THREE.MeshStandardMaterial;
   policeBlueMat: THREE.MeshStandardMaterial;
@@ -124,7 +123,6 @@ export interface SharedCarAssets {
   smokePuffTex: THREE.CanvasTexture;
   volBeamTex: THREE.CanvasTexture;
   wheelBlurTex: THREE.CanvasTexture;
-  paintFlakeNormal: THREE.DataTexture;
   policeCrestTex: THREE.CanvasTexture;
   leatherDarkTex: THREE.CanvasTexture;
   leatherTanTex: THREE.CanvasTexture;
@@ -149,20 +147,16 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
   const smokePuffTex = createSmokePuffTexture();
   const volBeamTex = createVolumetricBeamTexture();
   const wheelBlurTex = createWheelBlurTexture();
-  const paintFlakeNormal = createPaintFlakeNormalMap(anisotropy);
   const policeCrestTex = createPoliceDoorCrestTexture(anisotropy);
 
   const sharedMats: SharedCarMaterials = {
-    carbonMat: new THREE.MeshPhysicalMaterial({
+    carbonMat: new THREE.MeshStandardMaterial({
       map: carbonTex,
       normalMap: carbonNormal,
-      normalScale: new THREE.Vector2(0.82, 0.82),
+      normalScale: new THREE.Vector2(0.7, 0.7),
       color: 0xffffff,
-      roughness: 0.14,
-      metalness: 0.44,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.022,
-      envMapIntensity: 2.4,
+      roughness: 0.24,
+      metalness: 0.42,
     }),
     grilleMat: new THREE.MeshStandardMaterial({
       map: grilleTex,
@@ -200,27 +194,21 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       metalness: 1.0,
       envMapIntensity: 2.3,
     }),
-    glassOpaqueMat: new THREE.MeshPhysicalMaterial({
-      color: 0x070d16,
-      metalness: 0.16,
-      roughness: 0.012,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.006,
-      ior: 1.54,
+    glassOpaqueMat: new THREE.MeshStandardMaterial({
+      color: 0x0c1b2e,
+      metalness: 0.22,
+      roughness: 0.12,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.58,
       depthWrite: false,
-      envMapIntensity: 3.05,
     }),
-    clearLensMat: new THREE.MeshPhysicalMaterial({
+    clearLensMat: new THREE.MeshStandardMaterial({
       color: 0xe8f6ff,
-      metalness: 0.08,
-      roughness: 0.018,
-      clearcoat: 1.0,
+      metalness: 0.12,
+      roughness: 0.14,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.34,
       depthWrite: false,
-      envMapIntensity: 2.2,
     }),
     headLedMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -267,13 +255,10 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       blending: THREE.AdditiveBlending,
       opacity: 0.3,
     }),
-    policeNavyMat: new THREE.MeshPhysicalMaterial({
-      color: 0x0b244e,
-      metalness: 0.62,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.01,
-      envMapIntensity: 2.6,
+    policeNavyMat: new THREE.MeshStandardMaterial({
+      color: 0x0f326e,
+      metalness: 0.45,
+      roughness: 0.22,
     }),
     policeGoldMat: new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -402,7 +387,6 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
     smokePuffTex,
     volBeamTex,
     wheelBlurTex,
-    paintFlakeNormal,
     policeCrestTex,
     leatherDarkTex: leather.darkMap,
     leatherTanTex: leather.tanMap,
@@ -424,7 +408,6 @@ export function setSharedCarTextureAnisotropy(assets: SharedCarAssets, aniso: nu
     assets.carbonNormal,
     assets.grilleTex,
     assets.plateTex,
-    assets.paintFlakeNormal,
     assets.policeCrestTex,
     assets.leatherDarkTex,
     assets.leatherTanTex,
@@ -517,7 +500,6 @@ export function disposeSharedCarAssets(assets: SharedCarAssets) {
   assets.smokePuffTex.dispose();
   assets.volBeamTex.dispose();
   assets.wheelBlurTex.dispose();
-  assets.paintFlakeNormal.dispose();
   assets.policeCrestTex.dispose();
   assets.leatherDarkTex.dispose();
   assets.leatherTanTex.dispose();
@@ -1411,91 +1393,13 @@ export function buildDetailedCar(
   const hasTrackAero = !opts.policeLivery && !opts.taxiLivery && upg.aeroKit !== 'stock';
   const hasWideGtAero = !opts.policeLivery && !opts.taxiLivery && upg.aeroKit === 'wide_gt';
 
-  const uCarWet = { value: 0 };
-  const sheenCol = new THREE.Color(paintColor).lerp(new THREE.Color('#ffffff'), 0.44);
-  const paintMat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial = opts.lightweightPaint
-    ? trackMat(
-        new THREE.MeshStandardMaterial({
-          color: paintColor,
-          metalness: opts.policeLivery ? 0.58 : opts.taxiLivery ? 0.48 : 0.72,
-          roughness: 0.14,
-          envMapIntensity: 2.5,
-        })
-      )
-    : (() => {
-        const pm = trackMat(
-          new THREE.MeshPhysicalMaterial({
-            color: paintColor,
-            metalness: opts.policeLivery ? 0.52 : opts.taxiLivery ? 0.42 : 0.68,
-            roughness: 0.18,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.003,
-            clearcoatNormalMap: assets.paintFlakeNormal,
-            clearcoatNormalScale: new THREE.Vector2(0.065, 0.065),
-            sheen: 0.25,
-            sheenRoughness: 0.16,
-            sheenColor: sheenCol,
-            ior: 1.56,
-            envMapIntensity: 2.48,
-          })
-        );
-        pm.customProgramCacheKey = () => 'car_paint_studio_v2';
-        pm.onBeforeCompile = (shader) => {
-          shader.uniforms.uCarWet = uCarWet;
-          shader.vertexShader = shader.vertexShader
-            .replace(
-              '#include <common>',
-              `#include <common>
-              varying float vCarLocalNrmY;
-              varying vec3 vCarLocalPos;`
-            )
-            .replace(
-              '#include <beginnormal_vertex>',
-              `#include <beginnormal_vertex>
-              vCarLocalNrmY = objectNormal.y;`
-            )
-            .replace(
-              '#include <begin_vertex>',
-              `#include <begin_vertex>
-              vCarLocalPos = position;`
-            );
-          shader.fragmentShader = shader.fragmentShader
-            .replace(
-              '#include <common>',
-              `#include <common>
-              uniform float uCarWet;
-              varying float vCarLocalNrmY;
-              varying vec3 vCarLocalPos;
-              float carBeadHash(vec2 p) {
-                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-              }`
-            )
-            .replace(
-              '#include <lights_fragment_end>',
-              `#include <lights_fragment_end>
-              float carFdl = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.1);
-              reflectedLight.indirectSpecular *= 1.0 + carFdl * (0.28 + uCarWet * 0.26);
-              if (uCarWet > 0.01) {
-                vec2 dropGrid = vCarLocalPos.xz * 34.0 + vec2(vCarLocalPos.y * 8.0, 0.0);
-                vec2 dropCell = floor(dropGrid);
-                vec2 dropUv = fract(dropGrid) - 0.5;
-                float rnd = carBeadHash(dropCell);
-                float dropRadius = 0.16 + rnd * 0.18;
-                float bead = smoothstep(dropRadius, dropRadius * 0.35, length(dropUv)) * step(0.42, rnd);
-                float topMask = smoothstep(-0.1, 0.65, vCarLocalNrmY);
-                reflectedLight.indirectSpecular += vec3(0.16, 0.20, 0.26) * bead * uCarWet * topMask * (0.45 + carFdl);
-              }`
-            )
-            .replace(
-              '#include <aomap_fragment>',
-              `#include <aomap_fragment>
-              float carCavityAo = mix(0.64, 1.04, smoothstep(-0.48, 0.38, vCarLocalNrmY));
-              reflectedLight.indirectDiffuse *= carCavityAo;
-              reflectedLight.indirectSpecular *= mix(0.74, 1.0, smoothstep(-0.42, 0.25, vCarLocalNrmY));`
-            );
-        };
-        return pm;
-      })();
+  const paintMat: THREE.MeshStandardMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: paintColor,
+      metalness: opts.policeLivery ? 0.42 : opts.taxiLivery ? 0.35 : 0.42,
+      roughness: 0.22,
+    })
+  );
 
   const sm = assets.sharedMats;
   const carbonMat = sm.carbonMat;
@@ -1507,20 +1411,16 @@ export function buildDetailedCar(
   const mirrorGlassMat = sm.mirrorGlassMat;
 
   const baseGlassOpacity =
-    upg.windowTint === 'clear' ? 0.24 : upg.windowTint === 'limo' ? 0.80 : 0.44;
+    upg.windowTint === 'clear' ? 0.24 : upg.windowTint === 'limo' ? 0.78 : 0.46;
   const glassMat = opts.detailedInterior
     ? trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: upg.windowTint === 'limo' ? 0x020408 : 0x040910,
-          metalness: 0.18,
-          roughness: 0.01,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.006,
-          ior: 1.54,
+        new THREE.MeshStandardMaterial({
+          color: upg.windowTint === 'limo' ? 0x050a12 : 0x0c1a2e,
+          metalness: 0.22,
+          roughness: 0.12,
           transparent: true,
           opacity: baseGlassOpacity,
           depthWrite: false,
-          envMapIntensity: upg.windowTint === 'limo' ? 3.8 : 3.35,
         })
       )
     : sm.glassOpaqueMat;
@@ -1603,18 +1503,17 @@ export function buildDetailedCar(
     rx = 0,
     ry = 0,
     rz = 0,
-    cast = true
+    _cast = true
   ) => {
-    const finalCast = cast && isHeroCar;
     if (!Array.isArray(mat)) {
-      queueStatic(geo, mat, x, y, z, rx, ry, rz, finalCast);
+      queueStatic(geo, mat, x, y, z, rx, ry, rz, false);
       return null;
     }
     const m = new THREE.Mesh(trackGeo(geo), mat);
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
-    m.castShadow = finalCast;
-    m.receiveShadow = true;
+    m.castShadow = false;
+    m.receiveShadow = false;
     bodyTiltGroup.add(m);
     return m;
   };
@@ -2552,7 +2451,7 @@ export function buildDetailedCar(
     const wingPivot = new THREE.Group();
     wingPivot.position.set(0, wy, wz);
     const blade = new THREE.Mesh(trackGeo(createAirfoilWingBlade(wingSpan, hasWideGtAero ? 0.36 : 0.32)), carbonMat);
-    blade.castShadow = isHeroCar;
+    blade.castShadow = false;
     wingPivot.add(blade);
     if (hasWideGtAero) {
       const upperGurney = new THREE.Mesh(trackGeo(createAirfoilWingBlade(wingSpan * 0.94, 0.16)), carbonMat);
@@ -2597,7 +2496,7 @@ export function buildDetailedCar(
     const wingPivot = new THREE.Group();
     wingPivot.position.set(0, wy, wz);
     const blade = new THREE.Mesh(trackGeo(createAirfoilWingBlade(rearW * 1.56, 0.25)), carbonMat);
-    blade.castShadow = isHeroCar;
+    blade.castShadow = false;
     wingPivot.add(blade);
     bodyTiltGroup.add(wingPivot);
     activeWing = wingPivot;
@@ -2933,7 +2832,6 @@ export function buildDetailedCar(
   cockpitHandsGroup.visible = false;
   const wheelHandGroup = new THREE.Group();
   wheelHandGroup.visible = false;
-  let cockpitFillLight: THREE.PointLight | null = null;
 
   const [cz0, , cz1, , cz3] = [
     spec.cabinProfile[0][0] * LONG_STRETCH,
@@ -2955,9 +2853,6 @@ export function buildDetailedCar(
   bodyTiltGroup.add(cockpitAnchor);
 
   if (opts.detailedInterior) {
-    cockpitFillLight = new THREE.PointLight(0xfff1de, 0, 2.6, 1.4);
-    cockpitFillLight.position.set(driverX * 0.45, eyeY + 0.08, eyeZ + 0.06);
-    bodyTiltGroup.add(cockpitFillLight);
 
     const leatherDarkMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -3249,12 +3144,12 @@ export function buildDetailedCar(
   }
 
   // Flush all queued static body/trim/lighting/interior batches into 1 merged mesh per material!
-  staticBatches.forEach(({ items, cast }, mat) => {
+  staticBatches.forEach(({ items }, mat) => {
     if (!items.length) return;
     const mergedGeo = trackGeo(mergeCarGeos(items));
     const mesh = new THREE.Mesh(mergedGeo, mat);
-    mesh.castShadow = cast && isHeroCar;
-    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
     if (mat === clearLensMat) mesh.renderOrder = 3;
     bodyTiltGroup.add(mesh);
   });
@@ -3313,8 +3208,8 @@ export function buildDetailedCar(
       suspPivot.add(spinGroup);
 
       const tireMesh = new THREE.Mesh(trackGeo(createRoundedTireGeo(wr, tireW, tireRadSegs)), tireMat);
-      tireMesh.castShadow = isHeroCar;
-      tireMesh.receiveShadow = true;
+      tireMesh.castShadow = false;
+      tireMesh.receiveShadow = false;
       spinGroup.add(tireMesh);
 
       if (isHeroCar) {
@@ -3586,18 +3481,12 @@ export function buildDetailedCar(
       depthWrite: false,
     })
   );
-  let tailPointLight: THREE.PointLight | null = null;
+  const tailPointLight: THREE.PointLight | null = null;
   let tailGroundGlow: THREE.Mesh | null = null;
-  let exhaustPointLight: THREE.PointLight | null = null;
+  const exhaustPointLight: THREE.PointLight | null = null;
 
   if (opts.withLights) {
     for (const s of [-1, 1]) {
-      const sl = new THREE.SpotLight(opticsPalette.spot, 210, 75, 0.5, 0.55, 1.25);
-      sl.position.set(s * (frontW * 0.6), 0.62, p.zFront);
-      sl.target.position.set(s * (frontW * 0.6), 0.12, -28);
-      bodyTiltGroup.add(sl, sl.target);
-      headSpots.push(sl);
-
       const beamGeo = trackGeo(new THREE.CylinderGeometry(0.10, 1.35, 12, 14, 1, true));
       beamGeo.translate(0, -6, 0);
       beamGeo.rotateX(-Math.PI / 2 + 0.055);
@@ -3613,11 +3502,6 @@ export function buildDetailedCar(
       root.add(pool);
       headGroundPools.push(pool);
     }
-
-    tailPointLight = new THREE.PointLight(0xff1e1e, 0, 14, 1.8);
-    tailPointLight.position.set(0, 0.68, p.zRear + 0.6);
-    tailPointLight.visible = false;
-    bodyTiltGroup.add(tailPointLight);
 
     tailGroundGlow = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(p.halfW * 2.8, 2.85)),
@@ -3638,14 +3522,8 @@ export function buildDetailedCar(
     tailGroundGlow.rotation.x = -Math.PI / 2;
     tailGroundGlow.position.set(0, 0.114, p.zRear + 0.95);
     root.add(tailGroundGlow);
-
-    exhaustPointLight = new THREE.PointLight(0xff7a22, 0, 11, 1.8);
-    exhaustPointLight.position.set(0, 0.36, p.zRear + 0.65);
-    exhaustPointLight.visible = false;
-    bodyTiltGroup.add(exhaustPointLight);
   }
 
-  let currentEnvEnabled = true;
   let currentWetness = 0;
   let currentDust = 0;
   const basePaintColorObj = paintMat.color.clone();
@@ -3653,21 +3531,8 @@ export function buildDetailedCar(
   const applySurfaceSheen = () => {
     const w = THREE.MathUtils.clamp(currentWetness, 0, 1);
     const d = THREE.MathUtils.clamp(currentDust, 0, 1) * (1 - w * 0.85);
-    uCarWet.value = w;
-    paintMat.color.copy(basePaintColorObj).lerp(dustColorObj, d * 0.44);
-    if (opts.lightweightPaint) {
-      paintMat.roughness = 0.14 - w * 0.065 + d * 0.32;
-      paintMat.envMapIntensity = currentEnvEnabled ? 2.5 + w * 0.6 - d * 1.15 : 0;
-    } else {
-      paintMat.roughness = 0.18 - w * 0.09 + d * 0.36;
-      paintMat.envMapIntensity = currentEnvEnabled ? 2.48 + w * 0.55 - d * 1.2 : 0;
-    }
-    if (glassMat !== sm.glassOpaqueMat) {
-      glassMat.envMapIntensity = currentEnvEnabled ? 3.35 + w * 0.65 - d * 0.6 : 0;
-    }
-    if (rotorMat !== sm.rotorMat) {
-      rotorMat.envMapIntensity = currentEnvEnabled ? 2.6 : 0;
-    }
+    paintMat.color.copy(basePaintColorObj).lerp(dustColorObj, d * 0.22);
+    paintMat.roughness = 0.22 - w * 0.08 + d * 0.22;
   };
 
   const model = spec.modelUrl
@@ -3700,10 +3565,7 @@ export function buildDetailedCar(
       model?.setPaintColor(hex);
       applySurfaceSheen();
     },
-    setEnvMap: (env: THREE.Texture | null) => {
-      currentEnvEnabled = Boolean(env);
-      applySurfaceSheen();
-    },
+    setEnvMap: () => {},
     setNightBeamIntensity: (factor: number) => {
       headBeamMat.opacity = factor * 0.14;
       headBeams.forEach((b) => {
@@ -3719,7 +3581,6 @@ export function buildDetailedCar(
       glassMat.opacity = active ? 0.05 : opts.detailedInterior ? baseGlassOpacity : 0.68;
       cockpitHandsGroup.visible = active;
       wheelHandGroup.visible = active;
-      if (cockpitFillLight) cockpitFillLight.intensity = active ? 1.65 : 0;
     },
     setRainWetness: (wetness: number) => {
       const clamped = THREE.MathUtils.clamp(wetness, 0, 1);

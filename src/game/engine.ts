@@ -1,9 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { applyCarUpgrades, CARS_CATALOG } from './carsCatalog';
 import {
   CarSpec,
@@ -29,7 +24,6 @@ import {
   RaceTrackDef,
 } from './racesAndMissions';
 import {
-  createReflectionEnvTexture,
   createSoftGlowTexture,
   DynamicDashboardCluster,
   setMaxTextureSize,
@@ -42,7 +36,6 @@ import {
   createSharedCarAssets,
   disposeSharedCarAssets,
   LONG_STRETCH,
-  setSharedCarEnvMap,
   setSharedCarTextureAnisotropy,
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
@@ -78,164 +71,6 @@ import {
 import { getDuneFieldAt } from './dunes';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
-
-const CinematicPostShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uSpeedFactor: { value: 0.0 },
-    uNitro: { value: 0.0 },
-    uSunScreenPos: { value: new THREE.Vector2(0.5, 0.7) },
-    uSunVisible: { value: 0.0 },
-    uAoStrength: { value: 1.0 },
-    uImpactFlash: { value: 0.0 },
-    uRadarFlash: { value: 0.0 },
-    uColorBoost: { value: 1.0 },
-    uResolution: { value: new THREE.Vector2(1920, 1080) },
-    uSharpness: { value: 0.46 },
-    uGodRays: { value: 0.0 },
-    uChromatic: { value: 0.0 },
-    uBlurTaps: { value: 6.0 },
-    uRain: { value: 0.0 },
-    uTime: { value: 0.0 },
-    uCockpitView: { value: 0.0 },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float uSpeedFactor;
-    uniform float uNitro;
-    uniform vec2 uSunScreenPos;
-    uniform float uSunVisible;
-    uniform float uAoStrength;
-    uniform float uImpactFlash;
-    uniform float uRadarFlash;
-    uniform float uColorBoost;
-    uniform vec2 uResolution;
-    uniform float uSharpness;
-    uniform float uGodRays;
-    uniform float uChromatic;
-    uniform float uBlurTaps;
-    uniform float uRain;
-    uniform float uTime;
-    uniform float uCockpitView;
-    varying vec2 vUv;
-
-    float rainDropHash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-    }
-
-    void main() {
-      vec2 sampleUv = vUv;
-      float rainGlint = 0.0;
-      if (uRain > 0.01) {
-        vec2 gridScale = mix(vec2(20.0, 10.0), vec2(26.0, 13.0), uCockpitView);
-        vec2 rUv = vUv * gridScale;
-        rUv.y += uTime * mix(1.4, 2.3, uCockpitView);
-        vec2 cell = floor(rUv);
-        vec2 f = fract(rUv) - 0.5;
-        float rnd = rainDropHash(cell);
-        vec2 dropPos = vec2((rnd - 0.5) * 0.45, sin(uTime * 1.8 + rnd * 6.2831) * 0.18);
-        vec2 dVec = f - dropPos;
-        dVec.y *= 0.62;
-        float rMask = smoothstep(0.22, 0.04, length(dVec)) * step(0.62, rnd) * uRain;
-        float refractGain = mix(0.004, 0.015, uCockpitView);
-        sampleUv = clamp(sampleUv + dVec * (rMask * refractGain), 0.0, 1.0);
-        rainGlint = rMask * mix(0.045, 0.12, uCockpitView);
-      }
-
-      vec2 dir = sampleUv - 0.5;
-      float dist = length(dir);
-      float blurAmt = 0.0;
-      float caAmt = uChromatic * (uSpeedFactor * 0.0022 + uNitro * 0.0038) * smoothstep(0.28, 0.92, dist);
-      vec3 col;
-      if (blurAmt < 0.0005) {
-        col = texture2D(tDiffuse, sampleUv).rgb;
-        if (caAmt > 0.0002) {
-          vec2 caVec = dir * caAmt;
-          col.r = texture2D(tDiffuse, sampleUv + caVec).r;
-          col.b = texture2D(tDiffuse, sampleUv - caVec).b;
-        }
-        if (uSharpness > 0.01) {
-          vec2 px = 1.0 / max(uResolution, vec2(1.0));
-          vec3 blurAvg = (
-            texture2D(tDiffuse, sampleUv + vec2(px.x, 0.0)).rgb +
-            texture2D(tDiffuse, sampleUv - vec2(px.x, 0.0)).rgb +
-            texture2D(tDiffuse, sampleUv + vec2(0.0, px.y)).rgb +
-            texture2D(tDiffuse, sampleUv - vec2(0.0, px.y)).rgb
-          ) * 0.25;
-          col = max(col + (col - blurAvg) * uSharpness, vec3(0.0));
-        }
-      } else {
-        col = vec3(0.0);
-        float taps = min(6.0, max(4.0, uBlurTaps));
-        for (int i = 0; i < 6; i++) {
-          if (float(i) >= taps) break;
-          float t = float(i) / (taps - 1.0) - 0.5;
-          col += texture2D(tDiffuse, sampleUv + dir * (t * blurAmt)).rgb;
-        }
-        col /= taps;
-        if (caAmt > 0.0002) {
-          vec2 caVec = dir * caAmt;
-          col.r = mix(col.r, texture2D(tDiffuse, sampleUv + caVec).r, 0.55);
-          col.b = mix(col.b, texture2D(tDiffuse, sampleUv - caVec).b, 0.55);
-        }
-      }
-
-      // Crisp filmic photographic color balance, warm-sun/cool-shadow split & highlight-preserving contrast
-      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float maxC = max(col.r, max(col.g, col.b));
-      float minC = min(col.r, min(col.g, col.b));
-      float sat = (maxC - minC) / max(maxC, 0.001);
-      col = mix(vec3(luma), col, mix(1.06, 1.2 + (1.0 - sat) * 0.14, uColorBoost));
-      float contrastSlope = mix(1.09, 1.18, clamp(uColorBoost - 0.85, 0.0, 1.0));
-      col = max((col - 0.5) * contrastSlope + 0.5, vec3(0.0));
-      // Deeper blacks + crisp warm-highlight / cool-shadow cinema grading
-      col += mix(vec3(-0.016, -0.004, 0.026), vec3(0.036, 0.016, -0.018), smoothstep(0.18, 0.82, luma)) * clamp(uColorBoost, 0.35, 1.0);
-      // Smooth photographic highlight rolloff to prevent blown-out sun/chrome clipping
-      col = col / (1.0 + col * 0.068);
-
-      // Refined optical sun lens glare + subtle volumetric god rays on High/Ultra
-      if (uSunVisible > 0.01) {
-        vec2 sunDiff = (vUv - uSunScreenPos) * vec2(1.55, 1.0);
-        float sunDist = length(sunDiff);
-        float sunCore = exp(-sunDist * 5.2) * 0.14 * uSunVisible;
-        col += vec3(1.0, 0.87, 0.64) * sunCore;
-
-        if (uGodRays > 0.01) {
-          vec2 deltaUv = (vUv - uSunScreenPos) * 0.042;
-          vec2 rayUv = vUv;
-          float shaft = 0.0;
-          float weight = 1.0;
-          for (int g = 0; g < 3; g++) {
-            rayUv -= deltaUv;
-            vec3 sCol = texture2D(tDiffuse, clamp(rayUv, 0.0, 1.0)).rgb;
-            float skyLum = smoothstep(0.6, 1.18, dot(sCol, vec3(0.3, 0.59, 0.11)));
-            shaft += skyLum * weight;
-            weight *= 0.72;
-          }
-          float falloff = exp(-sunDist * 2.3) * uSunVisible * uGodRays;
-          col += vec3(1.0, 0.85, 0.58) * (shaft * 0.028 * falloff);
-        }
-      }
-
-      if (rainGlint > 0.001) {
-        col += vec3(0.75, 0.88, 1.0) * rainGlint;
-      }
-
-      // Impact flash, Speed Radar camera flash & subtle corner depth framing
-      col = mix(col, col + vec3(0.24, 0.16, 0.08), uImpactFlash * 0.3);
-      col = mix(col, vec3(0.95, 0.98, 1.0), clamp(uRadarFlash * 0.65, 0.0, 0.65));
-      float vig = 1.0 - smoothstep(0.55, 1.04, dist) * (0.07 + uAoStrength * 0.055);
-      gl_FragColor = vec4(max(col * vig, 0.0), 1.0);
-    }
-  `,
-};
 
 const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا أمامية', 'كاميرا داخلية', 'كاميرا سينمائية'];
 
@@ -341,25 +176,12 @@ export class FaresRacingEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private cam: THREE.PerspectiveCamera;
-  private readonly usePostProcessing: boolean = false;
-  private composer: EffectComposer | null = null;
-  private composerRT: THREE.WebGLRenderTarget | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
-  private motionBlurPass: ShaderPass | null = null;
   private isSoftwareGl: boolean;
   private anisotropy: number;
 
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
-  private rimLight: THREE.DirectionalLight;
-  private impactLight: THREE.PointLight;
   private skySystem!: SkyCloudSystem;
-  private envDayTex: THREE.Texture | null = null;
-  private envGoldenTex: THREE.Texture | null = null;
-  private envNightTex: THREE.Texture | null = null;
-  private envTex: THREE.Texture | null = null;
-  private activeEnvBand: 'day' | 'golden' | 'night' | '' = '';
-  private pmrem: THREE.PMREMGenerator;
 
   private city!: CityWorld;
   private worldLife: WorldLifeSystem | null = null;
@@ -494,8 +316,8 @@ export class FaresRacingEngine {
   private heliBeaconB: THREE.MeshBasicMaterial | null = null;
   private heliActive = false;
   private heliOrbitAngle = 0;
-  private _cSandFog = new THREE.Color(0xd2a46a);
-  private _cDawnFog = new THREE.Color(0xdeb99a);
+  private _cSandFog = new THREE.Color(0xd8a866);
+  private _cDawnFog = new THREE.Color(0xe8bd98);
 
   // 3D Glowing Checkpoint Beacon (shared for Races & Missions)
   private beaconGroup: THREE.Group;
@@ -591,18 +413,15 @@ export class FaresRacingEngine {
   private _v3CamLook = new THREE.Vector3();
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
-  private _cDayHemiSky = new THREE.Color(0x9fd0f8);
-  private _cDayHemiGnd = new THREE.Color(0x5c584e);
-  private _cDaySun = new THREE.Color(0xfff8ec);
-  private _cDayRim = new THREE.Color(0xa8d2f8);
-  private _cGoldHemiSky = new THREE.Color(0x9bb7dc);
-  private _cGoldHemiGnd = new THREE.Color(0x56483b);
-  private _cGoldSun = new THREE.Color(0xffdca8);
-  private _cGoldRim = new THREE.Color(0x96bde6);
-  private _cNightHemiSky = new THREE.Color(0x405a82);
-  private _cNightHemiGnd = new THREE.Color(0x141820);
-  private _cNightSun = new THREE.Color(0xb8d0ee);
-  private _cNightRim = new THREE.Color(0x5288c4);
+  private _cDayHemiSky = new THREE.Color(0x7cc8ff);
+  private _cDayHemiGnd = new THREE.Color(0x7a6342);
+  private _cDaySun = new THREE.Color(0xfffdf2);
+  private _cGoldHemiSky = new THREE.Color(0xffad66);
+  private _cGoldHemiGnd = new THREE.Color(0x6b4b32);
+  private _cGoldSun = new THREE.Color(0xffc660);
+  private _cNightHemiSky = new THREE.Color(0x3b63a3);
+  private _cNightHemiGnd = new THREE.Color(0x161c28);
+  private _cNightSun = new THREE.Color(0xc4dcff);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -623,9 +442,7 @@ export class FaresRacingEngine {
     if (!this.destroyed) {
       try {
         this.applyRendererQuality();
-        this.setupPostProcessing();
         if (this.skySystem) {
-          this.bakeEnvironmentMaps();
           this.updateDayNightCycle(this.dayPhase, true);
         }
       } catch {
@@ -723,8 +540,8 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
@@ -734,28 +551,16 @@ export class FaresRacingEngine {
 
     this.scene = new THREE.Scene();
     const aspect = viewW / viewH;
-    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 9200);
-    this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
-    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 6200);
+    this.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    // Lighting rig (Sun + Cool Sky Rim Fill for crisp sculpted body highlights)
-    this.hemiLight = new THREE.HemisphereLight(0xb9a6d8, 0x6b5a4a, 1.3);
+    // Fast, crisp 2-light rig (Hemisphere + Sun Directional, zero shadow maps or extra per-pixel lights)
+    this.hemiLight = new THREE.HemisphereLight(0x7cc8ff, 0x7a6342, 1.48);
     this.scene.add(this.hemiLight);
-    this.sunLight = new THREE.DirectionalLight(0xffc88a, 3.6);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.bias = -0.0002;
-    this.sunLight.shadow.normalBias = 0.022;
-    this.sunLight.shadow.camera.near = 40;
-    this.sunLight.shadow.camera.far = 950;
+    this.sunLight = new THREE.DirectionalLight(0xfffdf2, 3.45);
+    this.sunLight.castShadow = false;
     this.scene.add(this.sunLight, this.sunLight.target);
     this.applyRendererQuality();
-
-    this.rimLight = new THREE.DirectionalLight(0x8ec8ff, 1.15);
-    this.scene.add(this.rimLight, this.rimLight.target);
-
-    this.impactLight = new THREE.PointLight(0xff8c28, 0, 18, 1.8);
-    this.impactLight.visible = false; // every extra light is paid for on every pixel
-    this.scene.add(this.impactLight);
 
     this.minimapBase = document.createElement('canvas');
     this.minimapBase.width = 240;
@@ -807,33 +612,20 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    const maxGpuTex = this.renderer.capabilities.maxTextureSize || 2048;
-    setMaxTextureSize(this.isMobileViewport() && this.settings.textureQuality !== 'high' ? Math.min(maxGpuTex, 1024) : Math.min(maxGpuTex, 2048));
-    const texScale =
-      this.isSoftwareGl || this.settings.textureQuality === 'low'
-        ? 0.5
-        : this.settings.textureQuality === 'medium'
-          ? 0.75
-          : 1.0;
+    const maxGpuTex = this.renderer.capabilities.maxTextureSize || 1024;
+    setMaxTextureSize(this.isMobileViewport() ? Math.min(maxGpuTex, 512) : Math.min(maxGpuTex, 1024));
+    const texScale = this.isSoftwareGl || this.settings.textureQuality === 'low' ? 0.5 : 0.75;
     setTextureDetailScale(texScale);
 
     const softGlow = createSoftGlowTexture();
     const initAniso =
-      this.settings.textureQuality === 'low'
-        ? Math.min(2, this.anisotropy)
-        : this.settings.textureQuality === 'medium'
-          ? Math.min(4, this.anisotropy)
-          : this.anisotropy;
+      this.settings.textureQuality === 'low' ? Math.min(2, this.anisotropy) : Math.min(4, this.anisotropy);
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
-    this.scene.background = new THREE.Color(0xdcd0be);
-    this.scene.fog = new THREE.Fog(0xdcd0be, 460, 5200);
+    this.scene.background = new THREE.Color(0x9bd3ff);
+    this.scene.fog = new THREE.Fog(0x9bd3ff, 1400, 6200);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
-    this.skySystem.setQuality(
-      this.settings.quality === 'ultra' || this.settings.quality === 'extreme',
-      this.settings.quality !== 'low' && this.settings.lightingQuality !== 'low'
-    );
-    this.bakeEnvironmentMaps();
+    this.skySystem.setQuality(false, true);
     this.updateDayNightCycle(this.dayPhase, true);
 
     onProgress?.(32, 'جاري بناء مدن مصر والحارات الشعبية والطرق...');
@@ -852,7 +644,7 @@ export class FaresRacingEngine {
           withLights: false,
           lightweightPaint: true,
         }),
-      this.isSoftwareGl || this.settings.quality === 'low'
+      true
     );
     this.city.setDrawDistance(this.settings.drawDistance);
     await yieldFrame();
@@ -1114,7 +906,6 @@ export class FaresRacingEngine {
       upgrades: this.playerUpgrades,
     });
     this.playerCar.group.position.set(152, 0, -880);
-    this.playerCar.setEnvMap(this.settings.reflections ? this.envTex : null);
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.audio.setEngineType(this.playerSpec.engineType);
@@ -1133,7 +924,6 @@ export class FaresRacingEngine {
         withLights: false,
         rimFinish: rivalRims[idx],
       });
-      car.setEnvMap(this.settings.reflections ? this.envTex : null);
       car.group.visible = false;
       this.scene.add(car.group);
       return {
@@ -1190,38 +980,36 @@ export class FaresRacingEngine {
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
 
     const totalTraffic = this.isSoftwareGl
-      ? 60
+      ? 32
       : this.settings.trafficDensity === 'low'
-        ? 105
-        : this.settings.trafficDensity === 'medium'
-          ? 160
-          : 220;
+        ? 42
+        : 58;
     let heavyTruckCount = 0;
     let mediumTruckCount = 0;
     let taxiCount = 0;
     let bedouinCount = 0;
     for (let batchStart = 0; batchStart < totalTraffic; batchStart += 20) {
-      onProgress?.(68 + Math.round((batchStart / totalTraffic) * 24), 'جاري تشغيل حركة المرور الكثيفة والشرطة والتاكسي وسيارات البدو...');
+      onProgress?.(68 + Math.round((batchStart / totalTraffic) * 24), 'جاري تشغيل حركة المرور السريعة...');
       await yieldFrame();
       if (this.destroyed || isAborted?.()) return;
 
       const batchEnd = Math.min(totalTraffic, batchStart + 20);
       for (let i = batchStart; i < batchEnd; i++) {
-        const isPolice = i % 15 === 0; // 12 Police Interceptors
-        const isHeavyTruck = !isPolice && i % 9 === 1 && heavyTruckCount < 14; // 14 Heavy 40ft Semi-Trucks
-        const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && mediumTruckCount < 18; // 18 Medium Cargo Trucks
-        const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && taxiCount < 28; // 28 Cairo White/Black Taxis
+        const isPolice = i % 10 === 0;
+        const isHeavyTruck = !isPolice && i % 9 === 1 && heavyTruckCount < 4;
+        const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && mediumTruckCount < 6;
+        const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && taxiCount < 10;
         const isBedouin =
           !isPolice &&
           !isHeavyTruck &&
           !isMediumTruck &&
           !isTaxi &&
           (i % 5 === 4 || i % 7 === 5) &&
-          bedouinCount < 28; // 28 Bedouin Desert 4x4s
+          bedouinCount < 10;
         const isTruck = isHeavyTruck || isMediumTruck;
 
         const tSpec = isPolice
-          ? policeSpecs[Math.floor(i / 15) % policeSpecs.length]
+          ? policeSpecs[Math.floor(i / 10) % policeSpecs.length]
           : isTaxi
           ? taxiSpecs[taxiCount % taxiSpecs.length]
           : isBedouin
@@ -1232,9 +1020,9 @@ export class FaresRacingEngine {
         if (isBedouin) bedouinCount++;
 
         const car = isHeavyTruck
-          ? buildHeavyTruck(this.carAssets, heavyTruckCount++, this.anisotropy)
+          ? buildHeavyTruck(this.carAssets, heavyTruckCount++, initAniso)
           : isMediumTruck
-          ? buildMediumCargoTruck(this.carAssets, mediumTruckCount++, this.anisotropy)
+          ? buildMediumCargoTruck(this.carAssets, mediumTruckCount++, initAniso)
           : buildDetailedCar(tSpec, this.carAssets, {
               colorHex: isPolice
                 ? '#f4f7fb'
@@ -1250,7 +1038,6 @@ export class FaresRacingEngine {
               policeLivery: isPolice,
               taxiLivery: isTaxi,
             });
-        car.setEnvMap(this.settings.reflections ? this.envTex : null);
         this.scene.add(car.group);
 
         // Build ultra-lightweight painted aerodynamic LOD proxy for distant traffic (>105m)
@@ -1328,11 +1115,10 @@ export class FaresRacingEngine {
       }
     }
 
-    onProgress?.(95, 'جاري تحسين الإضاءة والانطلاق...');
+    onProgress?.(95, 'جاري تشغيل المشهد...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.setupPostProcessing();
     this.cam.position.set(152, 2.28, -874.15);
     this.cam.lookAt(152, 0.96, -886.5);
     this.skySystem.update(0, this.cam.position);
@@ -1509,30 +1295,21 @@ export class FaresRacingEngine {
     );
   }
 
-  private getEffectiveDrawDistance(): 'short' | 'medium' | 'far' {
-    if (this.isSoftwareGl) return 'short';
-    if (this.adaptiveLevel === 2) {
-      return this.isMobileViewport() ? 'short' : this.settings.drawDistance === 'far' ? 'medium' : 'short';
-    }
-    if (this.isMobileViewport() && this.adaptiveLevel === 1 && this.settings.drawDistance === 'far') return 'medium';
-    return this.settings.drawDistance;
+  private getEffectiveDrawDistance(): 'short' | 'medium' {
+    if (this.isSoftwareGl || this.adaptiveLevel === 2) return 'short';
+    return this.settings.drawDistance === 'short' ? 'short' : 'medium';
   }
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    // Balanced DPI caps keep native MSAA crisp while guaranteeing smooth 60 FPS fillrate.
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.25 : q === 'ultra' ? 1.35 : 1.5;
     const mobileViewport = this.isMobileViewport();
+    let maxPr = q === 'low' ? 1.0 : mobileViewport ? 1.15 : 1.3;
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-    if (mobileViewport) {
-      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.1 : q === 'high' ? 1.2 : 1.25);
-    }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.0);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.15);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.1);
     else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
 
-    // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
     const hardwarePixelRatioCap = Math.min(
@@ -1544,191 +1321,18 @@ export class FaresRacingEngine {
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      const targetFar = effDraw === 'short' ? 4000 : effDraw === 'medium' ? 6200 : 8800;
+      const targetFar = effDraw === 'short' ? 3800 : 5600;
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
       }
     }
     this.city?.setDrawDistance(effDraw);
-
-    if (this.rimLight) {
-      this.rimLight.visible = this.settings.lightingQuality !== 'low';
-    }
-    if (this.bloomPass) {
-      const bloomAllowed =
-        this.settings.lightingQuality !== 'low' &&
-        (q === 'high' || q === 'ultra' || q === 'extreme') &&
-        this.adaptiveLevel <= 1;
-      this.bloomPass.enabled = bloomAllowed;
-      this.bloomPass.strength = 0.25;
-    }
-    if (this.motionBlurPass) {
-      this.motionBlurPass.uniforms.uAoStrength.value =
-        this.settings.ambientOcclusion && this.adaptiveLevel < 2 ? 1.0 : 0.0;
-      this.motionBlurPass.uniforms.uGodRays.value =
-        this.settings.lightingQuality === 'high' &&
-        this.adaptiveLevel === 0 &&
-        (q === 'ultra' || q === 'extreme')
-          ? q === 'extreme'
-            ? 0.72
-            : 0.48
-          : 0.0;
-      this.motionBlurPass.uniforms.uBlurTaps.value = this.adaptiveLevel >= 1 ? 4.0 : 6.0;
-    }
-    if (this.sunLight) {
-      const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 20 : shQ === 'medium' ? 15 : 12;
-      const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 12) : frustumBase;
-      if (this.sunLight.shadow.camera.right !== frustum) {
-        this.sunLight.shadow.camera.left = -frustum;
-        this.sunLight.shadow.camera.right = frustum;
-        this.sunLight.shadow.camera.top = frustum;
-        this.sunLight.shadow.camera.bottom = -frustum;
-        this.sunLight.shadow.camera.updateProjectionMatrix();
-      }
-      this.sunLight.shadow.radius = 1.0;
-    }
-    if (this.playerCar) {
-      const allowSpots = this.settings.lightingQuality !== 'low';
-      this.playerCar.headSpots.forEach((s) => {
-        s.visible = allowSpots;
-      });
-    }
   }
 
   private applyRendererQuality() {
-    const shQ = this.settings.shadowQuality;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
-    const nextShadowType =
-      this.settings.quality === 'extreme' && !this.isMobileViewport() ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    if (this.renderer.shadowMap.type !== nextShadowType) {
-      this.renderer.shadowMap.type = nextShadowType;
-      this.renderer.shadowMap.needsUpdate = true;
-    }
-    if (this.sunLight) {
-      const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow =
-        this.settings.quality === 'extreme' ? (glMaxTex >= 2048 ? 1536 : 1024) : 1024;
-      const shadowRes = this.isSoftwareGl
-        ? 512
-        : this.isMobileViewport()
-          ? 1024
-          : shQ === 'high'
-            ? highShadow
-            : shQ === 'medium'
-              ? 1024
-              : 512;
-      if (this.sunLight.shadow.mapSize.x !== shadowRes) {
-        this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-        if (this.sunLight.shadow.map) {
-          this.sunLight.shadow.map.dispose();
-          this.sunLight.shadow.map = null;
-        }
-      }
-    }
+    this.renderer.shadowMap.enabled = false;
     this.applyRuntimeQualityState();
-  }
-
-  private setupPostProcessing() {
-    this.composerRT?.dispose();
-    this.composer?.dispose();
-    this.composerRT = null;
-    this.composer = null;
-    this.bloomPass = null;
-    this.motionBlurPass = null;
-
-    const q = this.settings.quality;
-    const mobileViewport = this.isMobileViewport();
-    // On phones/tablets, skip heavy offscreen EffectComposer FBOs unless Ultra/Extreme is explicitly requested
-    if (!this.usePostProcessing || this.isSoftwareGl || q === 'low' || (mobileViewport && q !== 'ultra' && q !== 'extreme')) {
-      return;
-    }
-    try {
-      const gl = this.renderer.getContext();
-      const supportsHalfFloatRT = Boolean(
-        gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-      );
-      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
-      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-      const pr = this.renderer.getPixelRatio();
-      const rw = Math.max(1, Math.floor(w * pr));
-      const rh = Math.max(1, Math.floor(h * pr));
-      // Use samples: 0 on HalfFloat render targets to eliminate MSAA resolve stalls on tablets & mobile GPUs
-      const rt = new THREE.WebGLRenderTarget(rw, rh, {
-        type: supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
-        samples: 0,
-      });
-      this.composerRT = rt;
-
-      const composer = new EffectComposer(this.renderer, rt);
-      composer.setPixelRatio(pr);
-      composer.setSize(w, h);
-      composer.addPass(new RenderPass(this.scene, this.cam));
-
-      if ((q === 'high' || q === 'ultra' || q === 'extreme') && !mobileViewport) {
-        const bw = Math.max(1, Math.floor(w * 0.34));
-        const bh = Math.max(1, Math.floor(h * 0.34));
-        const bloom = new UnrealBloomPass(
-          new THREE.Vector2(bw, bh),
-          0.25,
-          0.42,
-          0.86
-        );
-        composer.addPass(bloom);
-        this.bloomPass = bloom;
-      }
-
-      const motionBlur = new ShaderPass(CinematicPostShader);
-      motionBlur.enabled = true;
-      motionBlur.uniforms.uAoStrength.value = this.settings.ambientOcclusion ? 1.0 : 0.0;
-      motionBlur.uniforms.uColorBoost.value = q === 'extreme' ? 1.2 : q === 'ultra' ? 1.12 : q === 'high' ? 1.06 : 1.0;
-      motionBlur.uniforms.uResolution.value.set(rw, rh);
-      motionBlur.uniforms.uSharpness.value = q === 'extreme' ? 0.28 : q === 'ultra' ? 0.24 : q === 'high' ? 0.2 : 0.12;
-      motionBlur.uniforms.uGodRays.value = q === 'extreme' ? 0.9 : q === 'ultra' ? 0.65 : q === 'high' ? 0.4 : 0.0;
-      motionBlur.uniforms.uChromatic.value = 0.0;
-      motionBlur.uniforms.uBlurTaps.value = 6.0;
-      composer.addPass(motionBlur);
-      this.motionBlurPass = motionBlur;
-
-      composer.addPass(new OutputPass());
-      this.composer = composer;
-      this.applyRuntimeQualityState();
-    } catch {
-      this.composerRT?.dispose();
-      this.composer?.dispose();
-      this.composerRT = null;
-      this.composer = null;
-      this.bloomPass = null;
-      this.motionBlurPass = null;
-    }
-  }
-
-  private bakeEnvironmentMaps() {
-    this.envDayTex?.dispose();
-    this.envGoldenTex?.dispose();
-    this.envNightTex?.dispose();
-    const reflQ = this.settings.reflectionQuality;
-    const compactEnv = this.isSoftwareGl || this.settings.quality === 'low' || reflQ === 'low' || reflQ === 'off';
-    const highResEnv =
-      !this.isSoftwareGl && reflQ === 'high' && (this.settings.quality === 'ultra' || this.settings.quality === 'extreme');
-
-    for (const tod of ['day', 'golden', 'night'] as const) {
-      const refl = createReflectionEnvTexture(tod, this.anisotropy, compactEnv, highResEnv);
-      const tex = this.pmrem.fromEquirectangular(refl).texture;
-      refl.dispose();
-      if (tod === 'day') this.envDayTex = tex;
-      else if (tod === 'golden') this.envGoldenTex = tex;
-      else this.envNightTex = tex;
-    }
-    this.activeEnvBand = '';
-  }
-
-  private getEnvIntensityForSettings(): number {
-    if (!this.settings.reflections || this.settings.reflectionQuality === 'off') return 0.0;
-    if (this.settings.reflectionQuality === 'low') return 0.92;
-    if (this.settings.reflectionQuality === 'medium') return 1.35;
-    return this.settings.quality === 'extreme' ? 1.78 : 1.62;
   }
 
   private updateDayNightCycle(phase: number, forceCityUpdate = false) {
@@ -1753,56 +1357,41 @@ export class FaresRacingEngine {
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(st.fogColor);
       if (this.sandIntensity > 0.01) {
-        this.scene.background.lerp(this._cSandFog, this.sandIntensity * 0.72);
+        this.scene.background.lerp(this._cSandFog, this.sandIntensity * 0.65);
       }
-      // Subtle dawn mist warmth around 06:00-08:00 (phase ~0.24 - 0.34)
-      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.075);
+      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.07);
       if (dawnMask > 0.01) {
-        this.scene.background.lerp(this._cDawnFog, dawnMask * 0.32);
+        this.scene.background.lerp(this._cDawnFog, dawnMask * 0.14);
       }
     }
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(st.fogColor);
-      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.075);
+      const dawnMask = Math.max(0, 1 - Math.abs(phase - 0.28) / 0.07);
       if (dawnMask > 0.01) {
-        this.scene.fog.color.lerp(this._cDawnFog, dawnMask * 0.36);
+        this.scene.fog.color.lerp(this._cDawnFog, dawnMask * 0.14);
       }
       if (this.sandIntensity > 0.01) {
-        this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.78);
+        this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const fogScale = effDraw === 'short' ? 0.58 : effDraw === 'medium' ? 0.84 : 1.08;
       this.scene.fog.near =
-        (950 * db + 800 * gb + 640 * nb) *
-        (effDraw === 'short' ? 0.72 : 1.0) *
-        (1 - this.sandIntensity * 0.62 - dawnMask * 0.22);
+        (1750 * db + 1400 * gb + 1000 * nb) *
+        (effDraw === 'short' ? 0.85 : 1.0) *
+        (1 - this.sandIntensity * 0.6);
       this.scene.fog.far =
-        (5600 * db + 5000 * gb + 3600 * nb) *
-        fogScale *
-        (1 - this.rainIntensity * 0.28 - this.sandIntensity * 0.58 - dawnMask * 0.18);
+        (6400 * db + 5600 * gb + 4200 * nb) *
+        (effDraw === 'short' ? 0.82 : 1.0) *
+        (1 - this.rainIntensity * 0.22 - this.sandIntensity * 0.55);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.3 * db + 1.22 * gb + 0.86 * nb;
+    this.hemiLight.intensity = 1.48 * db + 1.38 * gb + 0.96 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.55 * db + 3.45 * gb + 1.5 * nb) * (1 - this.rainIntensity * 0.32);
+    this.sunLight.intensity = (3.45 * db + 3.35 * gb + 1.55 * nb) * (1 - this.rainIntensity * 0.25);
 
-    setMixed(this.rimLight.color, this._cDayRim, this._cGoldRim, this._cNightRim);
-    this.rimLight.intensity = 0.85 * db + 0.92 * gb + 0.7 * nb;
-
-    this.renderer.toneMappingExposure = 1.06 * db + 1.09 * gb + 1.12 * nb;
-
-    const band: 'day' | 'golden' | 'night' = nb > 0.5 ? 'night' : gb > 0.35 ? 'golden' : 'day';
-    const reflOn = this.settings.reflections && this.settings.reflectionQuality !== 'off';
-    if (band !== this.activeEnvBand) {
-      this.activeEnvBand = band;
-      this.envTex = band === 'night' ? this.envNightTex : band === 'golden' ? this.envGoldenTex : this.envDayTex;
-      // Updating scene.environment swaps IBL smoothly across all cars & roads with ZERO shader recompiles!
-      this.scene.environment = reflOn ? this.envTex : null;
-      this.scene.environmentIntensity = this.getEnvIntensityForSettings();
-    }
+    this.renderer.toneMappingExposure = 1.18 * db + 1.22 * gb + 1.18 * nb;
 
     if (
       this.city &&
@@ -1816,56 +1405,24 @@ export class FaresRacingEngine {
     }
 
     const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
-    const autoSpot = 40 + nb * 420 + gb * 180 + this.rainIntensity * 110;
     const beamFactor =
       this.headlightsOverride === false
         ? 0
         : this.headlightsOverride === true
           ? Math.max(autoBeam, 0.9)
           : autoBeam;
-    const spotInt =
-      this.headlightsOverride === false
-        ? 0
-        : this.headlightsOverride === true
-          ? Math.max(autoSpot, 380)
-          : autoSpot;
-    const allowSpots = this.settings.lightingQuality !== 'low';
-    this.playerCar?.headSpots.forEach((s) => {
-      s.visible = allowSpots && this.headlightsOverride !== false;
-      s.intensity = spotInt;
-    });
     this.playerCar?.setNightBeamIntensity(beamFactor);
   }
 
   public updateSettings(next: GraphicsSettings) {
-    const reflOnPrev = this.settings.reflections && this.settings.reflectionQuality !== 'off';
-    const reflOnNext = next.reflections && next.reflectionQuality !== 'off';
-    const reflChanged = reflOnPrev !== reflOnNext || next.reflectionQuality !== this.settings.reflectionQuality;
-    const qualityChanged = next.quality !== this.settings.quality;
     const texChanged = next.textureQuality !== this.settings.textureQuality;
-    const shadowsChanged = next.shadows !== this.settings.shadows || next.shadowQuality !== this.settings.shadowQuality;
-
     this.settings = { ...next };
     if (!next.adaptiveQuality) {
       this.adaptiveLevel = 0;
     }
     this.applyRendererQuality();
-    if (qualityChanged || shadowsChanged) {
-      this.skySystem?.setQuality(
-        next.quality === 'ultra' || next.quality === 'extreme',
-        next.quality !== 'low' && next.lightingQuality !== 'low'
-      );
-      this.setupPostProcessing();
-      if (qualityChanged || reflChanged) {
-        this.bakeEnvironmentMaps();
-      }
-      this.updateDayNightCycle(this.dayPhase, true);
-    } else if (next.lightingQuality) {
-      this.skySystem?.setQuality(
-        next.quality === 'ultra' || next.quality === 'extreme',
-        next.quality !== 'low' && next.lightingQuality !== 'low'
-      );
-    }
+    this.skySystem?.setQuality(false, true);
+    this.updateDayNightCycle(this.dayPhase, true);
 
     if (texChanged) {
       const aniso = this.getEffectiveAnisotropy();
@@ -1873,16 +1430,6 @@ export class FaresRacingEngine {
       if (this.carAssets) {
         setSharedCarTextureAnisotropy(this.carAssets, aniso);
       }
-    }
-
-    if (reflChanged || qualityChanged) {
-      const targetEnv = reflOnNext ? this.envTex : null;
-      this.scene.environment = targetEnv;
-      this.scene.environmentIntensity = this.getEnvIntensityForSettings();
-      setSharedCarEnvMap(this.carAssets, targetEnv);
-      this.playerCar?.setEnvMap(targetEnv);
-      this.rivals.forEach((r) => r.car.setEnvMap(targetEnv));
-      this.traffic.forEach((t) => t.car.setEnvMap(targetEnv));
     }
     this.onResize();
   }
@@ -1932,7 +1479,6 @@ export class FaresRacingEngine {
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, rotY, 0);
-    this.playerCar.setEnvMap(this.settings.reflections ? this.envTex : null);
     this.updateDayNightCycle(this.dayPhase);
     this.playerCar.setInteriorView(this.camMode === 2);
     this.scene.add(this.playerCar.group);
@@ -1988,17 +1534,9 @@ export class FaresRacingEngine {
   public toggleHeadlights(): boolean {
     const next = !this.getEffectiveLightsOn();
     this.headlightsOverride = next;
-    const allowSpots = this.settings.lightingQuality !== 'low';
     const nb = this.dayCycleNightBlend;
-    const gb = this.dayCycleGoldenBlend * (1 - nb);
     const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + this.dayCycleGoldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
-    const autoSpot = 40 + nb * 420 + gb * 180 + this.rainIntensity * 110;
     const beamFactor = next ? Math.max(autoBeam, 0.9) : 0;
-    const spotInt = next ? Math.max(autoSpot, 380) : 0;
-    this.playerCar?.headSpots.forEach((s) => {
-      s.visible = allowSpots && next;
-      s.intensity = spotInt;
-    });
     this.playerCar?.setNightBeamIntensity(beamFactor);
     this.say(next ? '💡 تم تشغيل كشافات السيارة' : '🌙 تم إطفاء كشافات السيارة', 1400);
     return next;
@@ -2105,7 +1643,7 @@ export class FaresRacingEngine {
       this.showroomDist = 4.6;
       // Render at the screen's sharper resolution while the car is on display
       if (!this.isSoftwareGl) {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.3));
         this.onResize();
       }
     } else {
@@ -2158,11 +1696,7 @@ export class FaresRacingEngine {
       const cz = target.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
       this.cam.position.set(cx, cy, cz);
       this.cam.lookAt(target.x, target.y + 0.78, target.z);
-      if (!this.isSoftwareGl && this.settings.quality !== 'low' && this.composer) {
-        this.composer.render();
-      } else {
-        this.renderer.render(this.scene, this.cam);
-      }
+      this.renderer.render(this.scene, this.cam);
       return this.renderer.domElement.toDataURL('image/png');
     } catch {
       return null;
@@ -2556,8 +2090,6 @@ export class FaresRacingEngine {
     this.shake = Math.max(this.shake, Math.min(1.8, strength));
     this.impactFlash = Math.max(this.impactFlash, Math.min(1.0, strength * 0.85));
     const p = this.playerCar.group.position;
-    this.impactLight.position.set(hitX ?? p.x, 1.2, hitZ ?? p.z);
-    this.impactLight.intensity = Math.min(28, 10 + strength * 16);
     if (now - this.lastImpactSoundTime > 0.22) {
       this.audio.playImpact(strength);
       this.lastImpactSoundTime = now;
@@ -2777,15 +2309,6 @@ export class FaresRacingEngine {
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    if (this.composer) {
-      const pr = this.renderer.getPixelRatio();
-      this.composer.setPixelRatio(pr);
-      this.composer.setSize(w, h);
-      this.bloomPass?.setSize(Math.max(1, Math.floor(w * 0.34)), Math.max(1, Math.floor(h * 0.34)));
-      if (this.motionBlurPass?.uniforms.uResolution) {
-        this.motionBlurPass.uniforms.uResolution.value.set(Math.max(1, w * pr), Math.max(1, h * pr));
-      }
-    }
   }
 
   private afterDraw(cb: () => void) {
@@ -2889,22 +2412,7 @@ export class FaresRacingEngine {
       this.cam.position.set(cx, cy, cz);
       this.cam.lookAt(target.x, target.y + 0.6, target.z);
       this.skySystem.update(now, this.cam.position);
-      const usePostShow = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
-      if (usePostShow) {
-        try {
-          this.composer!.render();
-        } catch {
-          this.composer?.dispose();
-          this.composerRT?.dispose();
-          this.composer = null;
-          this.composerRT = null;
-          this.bloomPass = null;
-          this.motionBlurPass = null;
-          this.renderer.render(this.scene, this.cam);
-        }
-      } else {
-        this.renderer.render(this.scene, this.cam);
-      }
+      this.renderer.render(this.scene, this.cam);
       if (this.isSoftwareGl) this.afterDraw(this.tick);
       else this.frameId = requestAnimationFrame(this.tick);
       return;
@@ -2919,22 +2427,7 @@ export class FaresRacingEngine {
       this.cam.position.set(cx, cy, cz);
       this.cam.lookAt(target.x, target.y + 0.78, target.z);
       this.skySystem.update(now, this.cam.position);
-      const usePostPhoto = !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
-      if (usePostPhoto) {
-        try {
-          this.composer!.render();
-        } catch {
-          this.composer?.dispose();
-          this.composerRT?.dispose();
-          this.composer = null;
-          this.composerRT = null;
-          this.bloomPass = null;
-          this.motionBlurPass = null;
-          this.renderer.render(this.scene, this.cam);
-        }
-      } else {
-        this.renderer.render(this.scene, this.cam);
-      }
+      this.renderer.render(this.scene, this.cam);
       if (performance.now() - this.lastHudEmit > 80) {
         this.lastHudEmit = performance.now();
         this.onHudUpdate({
@@ -3517,15 +3010,6 @@ export class FaresRacingEngine {
     const brakingNow = brk || hb;
     this.playerCar.tailMaterial.emissiveIntensity = brakingNow ? 6.2 : 0.3 + this.dayCycleNightBlend * 1.9;
     this.playerCar.setTailGlow?.(brakingNow ? 5.2 : 0.14 + this.dayCycleNightBlend * 1.85);
-    if (this.playerCar.tailPointLight) {
-      const targetTailLight = brakingNow ? 9.5 : this.dayCycleNightBlend * 2.5;
-      this.playerCar.tailPointLight.intensity = THREE.MathUtils.damp(
-        this.playerCar.tailPointLight.intensity,
-        targetTailLight,
-        14,
-        dt
-      );
-    }
     if (this.playerCar.tailGroundGlow) {
       const tggMat = this.playerCar.tailGroundGlow.material as THREE.MeshBasicMaterial;
       const targetTailGround = brakingNow
@@ -3711,9 +3195,7 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update 3D Sparks, Turbulent Tire Smoke, Exhaust Vapor, Wheel Wake & Impact Flash Light
-    this.impactLight.intensity = THREE.MathUtils.damp(this.impactLight.intensity, 0, 12, dt);
-    this.impactLight.visible = this.impactLight.intensity > 0.15;
+    // Update 3D Sparks, Turbulent Tire Smoke, Exhaust Vapor & Wheel Wake
     this.impactFlash = THREE.MathUtils.damp(this.impactFlash, 0, 10, dt);
 
     const sparkFloor = this.visualRideY > 1 ? this.visualRideY + 0.08 : 0.08;
@@ -4212,22 +3694,11 @@ export class FaresRacingEngine {
     let activeChasers = 0;
     let minPoliceDist = 9999;
     let civilianShown = 0;
-    const baseCivLimit =
-      this.settings.trafficDensity === 'low'
-        ? 55
-        : this.settings.trafficDensity === 'medium'
-          ? 90
-          : 135;
-    const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(36, Math.floor(baseCivLimit * 0.65)) : baseCivLimit;
-    const activeSimSq = this.adaptiveLevel >= 2 ? 230 * 230 : 310 * 310;
-    const visibleSq =
-      this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
-        ? 250 * 250
-        : this.settings.drawDistance === 'medium'
-          ? 320 * 320
-          : 380 * 380;
-    const lodDetailSq = this.adaptiveLevel >= 2 ? 44 * 44 : 62 * 62;
+    const baseCivLimit = this.settings.trafficDensity === 'low' ? 28 : 42;
+    const civilianLimit = this.adaptiveLevel >= 2 ? 22 : baseCivLimit;
+    const activeSimSq = this.adaptiveLevel >= 2 ? 175 * 175 : 210 * 210;
+    const visibleSq = this.settings.drawDistance === 'short' ? 190 * 190 : 250 * 250;
+    const lodDetailSq = 48 * 48;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -4680,22 +4151,6 @@ export class FaresRacingEngine {
         bf.scale.set(0.8 + Math.random() * 0.6, 0.7 + Math.random() * 0.85, 0.8 + Math.random() * 0.6);
       }
     }
-    if (this.playerCar.exhaustPointLight) {
-      if (nt) {
-        this.playerCar.exhaustPointLight.color.setHex(0x2ebdff);
-        this.playerCar.exhaustPointLight.intensity = 15 + Math.random() * 6;
-      } else if (bfActive) {
-        this.playerCar.exhaustPointLight.color.setHex(0xff7d1e);
-        this.playerCar.exhaustPointLight.intensity = 14 + Math.random() * 5;
-      } else {
-        this.playerCar.exhaustPointLight.intensity = THREE.MathUtils.damp(
-          this.playerCar.exhaustPointLight.intensity,
-          0,
-          18,
-          dt
-        );
-      }
-    }
 
     const speedKmh = sv * 3.6;
     if (this.camMode === 2) {
@@ -4774,18 +4229,8 @@ export class FaresRacingEngine {
       }
     }
 
-    // City update & Texel-Snapped Sun/Rim follow (aligned with SkyCloudSystem azimuth)
-    const baseReflStrength =
-      !this.settings.reflections || this.settings.reflectionQuality === 'off'
-        ? 0.0
-        : this.settings.reflectionQuality === 'low'
-          ? 0.55
-          : this.settings.reflectionQuality === 'medium'
-            ? 0.96
-            : this.settings.quality === 'extreme'
-              ? 1.3
-              : 1.1;
-    const reflectionStrength = baseReflStrength > 0 ? baseReflStrength + this.roadWetness * 0.65 : 0.0;
+    // City update & Sun follow (aligned with SkyCloudSystem azimuth)
+    const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
     const snapX = Math.round(px * 2) * 0.5;
     const snapZ = Math.round(pz * 2) * 0.5;
@@ -4796,8 +4241,6 @@ export class FaresRacingEngine {
       snapZ + this._sunDir.z * sunDist
     );
     this.sunLight.target.position.set(snapX, 0, snapZ);
-    this.rimLight.position.set(snapX - this._sunDir.x * 280, 150, snapZ + 220);
-    this.rimLight.target.position.set(snapX, 0, snapZ);
 
     // Camera choreography (4 modes — natural velocity-aligned lag + G-force weight + spring smoothness)
     const velHeading = sv > 5 && this.vf > 1 ? Math.atan2(-this.vx, -this.vz) : this.heading;
@@ -4967,54 +4410,8 @@ export class FaresRacingEngine {
     this.skySystem.update(now, this.cam.position);
     this.worldLife?.update(dt, now, this.cam.position.x, this.cam.position.z);
 
-    // Direct hardware MSAA render pipeline (zero duplicate scene passes, zero FBO hitch)
-    const usePost = this.usePostProcessing && !this.isSoftwareGl && this.settings.quality !== 'low' && Boolean(this.composer);
-
-    if (usePost && this.motionBlurPass) {
-      this.motionBlurPass.uniforms.uSpeedFactor.value =
-        this.settings.motionBlur && sv >= 20 ? THREE.MathUtils.clamp((sv - 20) / 72, 0, 1) : 0.0;
-      this.motionBlurPass.uniforms.uNitro.value = this.settings.motionBlur && nt ? 1.0 : 0.0;
-      this.motionBlurPass.uniforms.uAoStrength.value =
-        this.settings.ambientOcclusion && this.adaptiveLevel < 2 ? 1.0 : 0.0;
-      this.motionBlurPass.uniforms.uImpactFlash.value = this.impactFlash;
-      this.motionBlurPass.uniforms.uRadarFlash.value = this.radarFlash;
-      this.motionBlurPass.uniforms.uRain.value = this.rainIntensity;
-      this.motionBlurPass.uniforms.uTime.value = now;
-      this.motionBlurPass.uniforms.uCockpitView.value = this.camMode === 2 ? 1.0 : 0.0;
-
-      if (this.dayCycleNightBlend < 0.72) {
-        this.cam.getWorldDirection(this._v3b);
-        const toSunDot = this._v3b.dot(
-          this._v3a.set(
-            this.sunLight.position.x - this.cam.position.x,
-            this.sunLight.position.y - this.cam.position.y,
-            this.sunLight.position.z - this.cam.position.z
-          ).normalize()
-        );
-        this._v3a.copy(this.sunLight.position).project(this.cam);
-        this.motionBlurPass.uniforms.uSunScreenPos.value.set(
-          this._v3a.x * 0.5 + 0.5,
-          this._v3a.y * 0.5 + 0.5
-        );
-        this.motionBlurPass.uniforms.uSunVisible.value =
-          THREE.MathUtils.clamp((toSunDot - 0.55) / 0.45, 0, 1) * (1 - this.dayCycleNightBlend / 0.72);
-      } else {
-        this.motionBlurPass.uniforms.uSunVisible.value = 0.0;
-      }
-      try {
-        this.composer!.render();
-      } catch {
-        this.composer?.dispose();
-        this.composerRT?.dispose();
-        this.composer = null;
-        this.composerRT = null;
-        this.bloomPass = null;
-        this.motionBlurPass = null;
-        this.renderer.render(this.scene, this.cam);
-      }
-    } else {
-      this.renderer.render(this.scene, this.cam);
-    }
+    // Direct hardware MSAA render pipeline (zero post-processing passes, zero FBO hitch)
+    this.renderer.render(this.scene, this.cam);
 
     const perfNow = performance.now();
 
@@ -5220,12 +4617,6 @@ export class FaresRacingEngine {
     if (this.carAssets) {
       disposeSharedCarAssets(this.carAssets);
     }
-    this.composerRT?.dispose();
-    this.envDayTex?.dispose();
-    this.envGoldenTex?.dispose();
-    this.envNightTex?.dispose();
-    this.pmrem.dispose();
-    this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);

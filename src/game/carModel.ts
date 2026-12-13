@@ -45,24 +45,20 @@ export function attachCarModel(
       const source = (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial;
       // Sharp textures at grazing angles (GLTF textures default to no anisotropic filtering).
       for (const tex of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
-        if (tex && tex.anisotropy !== 16) {
-          tex.anisotropy = 16;
+        if (tex && tex.anisotropy !== 4) {
+          tex.anisotropy = 4;
           tex.needsUpdate = true;
         }
       }
-      // Glossy clearcoat lacquer over metallic cobalt paint (kept separate from wheels so tires stay matte rubber).
-      const bodyMat = new THREE.MeshPhysicalMaterial({
+      const bodyMat = new THREE.MeshStandardMaterial({
         map: source.map,
         normalMap: source.normalMap,
         normalScale: source.normalScale.clone(),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.74,
-        metalness: 1.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.035,
-        reflectivity: 0.92,
-        envMapIntensity: 1.65,
+        roughness: 0.24,
+        metalness: 0.45,
+        envMapIntensity: 0.0,
       });
       // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
       bodyMat.onBeforeCompile = (shader) => {
@@ -75,7 +71,7 @@ export function attachCarModel(
               '#include <map_fragment>',
               `#include <map_fragment>
                float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
-               diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.24, 0.0, 1.18), paintArea);`
+               diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.44, 0.0, 1.3), paintArea);`
             )
             .replace(
               '#include <emissivemap_fragment>',
@@ -110,7 +106,8 @@ export function attachCarModel(
       const place = (name: string, mat: THREE.Material) => {
         const part = gltf.scene.getObjectByName(name) as THREE.Mesh;
         const mesh = new THREE.Mesh(part.geometry, mat);
-        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
         added.push(mesh);
         return { mesh, at: part.position };
       };

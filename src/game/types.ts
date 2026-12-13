@@ -67,15 +67,15 @@ export interface CarSpec {
   modelUrl?: string;
 }
 
-export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'extreme';
-export type ShadowQuality = 'off' | 'low' | 'medium' | 'high';
-export type ReflectionQuality = 'off' | 'low' | 'medium' | 'high';
-export type LightingQuality = 'low' | 'medium' | 'high';
-export type TextureQuality = 'low' | 'medium' | 'high';
-export type TrafficDensity = 'low' | 'medium' | 'high';
-export type DrawDistance = 'short' | 'medium' | 'far';
+export type QualityPreset = 'low' | 'medium';
+export type ShadowQuality = 'off';
+export type ReflectionQuality = 'off';
+export type LightingQuality = 'low';
+export type TextureQuality = 'low' | 'medium';
+export type TrafficDensity = 'low' | 'medium';
+export type DrawDistance = 'short' | 'medium';
 export type WeatherMode = 'auto' | 'clear' | 'rain' | 'sandstorm';
-export type TargetFps = 30 | 60 | 120;
+export type TargetFps = 30 | 60;
 export type TimeOfDay = 'golden' | 'night' | 'day';
 export type CameraMode = 0 | 1 | 2 | 3; // 0: Chase, 1: Close Hood, 2: Cockpit Interior, 3: Cinematic
 export type SteeringUiMode = 'buttons' | 'wheel';
@@ -131,74 +131,38 @@ export interface GraphicsSettings {
 export function getGraphicsPresetOverrides(
   quality: QualityPreset
 ): Omit<GraphicsSettings, 'steeringUi' | 'weatherMode'> {
-  switch (quality) {
-    case 'low':
-      return {
-        quality: 'low',
-        shadowQuality: 'off',
-        reflectionQuality: 'off',
-        lightingQuality: 'low',
-        textureQuality: 'low',
-        trafficDensity: 'low',
-        drawDistance: 'short',
-        targetFps: 30,
-        adaptiveQuality: true,
-        motionBlur: false,
-        reflections: false,
-        ambientOcclusion: false,
-        shadows: false,
-      };
-    case 'medium':
-      return {
-        quality: 'medium',
-        shadowQuality: 'low',
-        reflectionQuality: 'low',
-        lightingQuality: 'medium',
-        textureQuality: 'medium',
-        trafficDensity: 'medium',
-        drawDistance: 'medium',
-        targetFps: 60,
-        adaptiveQuality: true,
-        motionBlur: false,
-        reflections: true,
-        ambientOcclusion: false,
-        shadows: true,
-      };
-    case 'high':
-      return {
-        quality: 'high',
-        shadowQuality: 'medium',
-        reflectionQuality: 'high',
-        lightingQuality: 'high',
-        textureQuality: 'high',
-        trafficDensity: 'medium',
-        drawDistance: 'far',
-        targetFps: 60,
-        adaptiveQuality: true,
-        motionBlur: true,
-        reflections: true,
-        ambientOcclusion: true,
-        shadows: true,
-      };
-    case 'ultra':
-    case 'extreme':
-    default:
-      return {
-        quality,
-        shadowQuality: 'high',
-        reflectionQuality: 'high',
-        lightingQuality: 'high',
-        textureQuality: 'high',
-        trafficDensity: 'high',
-        drawDistance: 'far',
-        targetFps: 60,
-        adaptiveQuality: true,
-        motionBlur: true,
-        reflections: true,
-        ambientOcclusion: true,
-        shadows: true,
-      };
+  if (quality === 'low') {
+    return {
+      quality: 'low',
+      shadowQuality: 'off',
+      reflectionQuality: 'off',
+      lightingQuality: 'low',
+      textureQuality: 'low',
+      trafficDensity: 'low',
+      drawDistance: 'short',
+      targetFps: 60,
+      adaptiveQuality: true,
+      motionBlur: false,
+      reflections: false,
+      ambientOcclusion: false,
+      shadows: false,
+    };
   }
+  return {
+    quality: 'medium',
+    shadowQuality: 'off',
+    reflectionQuality: 'off',
+    lightingQuality: 'low',
+    textureQuality: 'medium',
+    trafficDensity: 'medium',
+    drawDistance: 'medium',
+    targetFps: 60,
+    adaptiveQuality: true,
+    motionBlur: false,
+    reflections: false,
+    ambientOcclusion: false,
+    shadows: false,
+  };
 }
 
 export type RaceDifficulty = 'easy' | 'medium' | 'hard';

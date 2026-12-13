@@ -51,7 +51,7 @@ export function buildPopularQuarters(ctx: Ctx): THREE.MeshStandardMaterial[] {
     track(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.04, ...extra }));
 
   const walls: THREE.Material[] = [
-    ...['#d8b98a', '#c98a63', '#e5d6b4', '#9fb4a6', '#c7a06a'].map((c) =>
+    ...['#eec482', '#e2844c', '#f5e2b5', '#4eb898', '#dfa556'].map((c) =>
       track(createMudPlasterMaterial(c, ctx.anisotropy))
     ),
     track(createRuralBrickMaterial(ctx.anisotropy)),
@@ -60,14 +60,14 @@ export function buildPopularQuarters(ctx: Ctx): THREE.MeshStandardMaterial[] {
   const darkGlass = std(0x1a2430, 0.25);
   const bulbs = std(0xfff1c2, 0.4, { emissive: 0xffc966, emissiveIntensity: 0.2 });
   const paint: THREE.Material[] = [
-    std(0x2f6b4f), // shutters
-    std(0x5b3a22), // wood
-    std(0x8b8d8a), // concrete
+    std(0x1b8c58), // shutters
+    std(0x6e421f), // wood
+    std(0x9ca09c), // concrete
     std(0x2a2b2e, 0.6), // iron
-    std(0xb3261e),
-    std(0x1d5fa8),
-    std(0xe0a526),
-    std(0xf2efe6),
+    std(0xd9261c),
+    std(0x1b75d1),
+    std(0xfacc15),
+    std(0xfaf8f2),
     std(0x4a443d, 0.95), // paving
     std(0x6a6258, 0.95), // cross paving
   ];
@@ -246,7 +246,7 @@ export function buildPopularQuarters(ctx: Ctx): THREE.MeshStandardMaterial[] {
 
     bins.forEach((items, mat) => {
       const mesh = new THREE.Mesh(track(merge(items)), mat);
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       mesh.castShadow = false;
       ctx.addToSector(ox, oz, mesh);
     });
@@ -273,10 +273,10 @@ export function buildParkedCars(ctx: Ctx, getSector: (x: number, z: number) => n
   const trim = track(merge(dark));
   const bodyMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.45 }));
   const trimMat = track(new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.3, metalness: 0.4 }));
-  const colors = [0xf1f5f9, 0x1f2937, 0x9ca3af, 0x8a1c2b, 0x1d4ed8, 0xd6d3d1, 0x3f6212, 0xf5c518];
+  const colors = [0xf8fafc, 0x1e293b, 0x94a3b8, 0xdc2626, 0x2563eb, 0x16a34a, 0xfacc15, 0xf97316];
 
   const spots = new Map<number, { x: number; z: number; a: number; c: number }[]>();
-  const perCity = ctx.lightweight ? 16 : 30;
+  const perCity = 10;
   for (const gov of EGYPT_GOVERNORATES) {
     const roads = EGYPT_ROADS.filter((r) => {
       const dx = r.x2 - r.x1;

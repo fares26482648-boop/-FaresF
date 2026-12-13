@@ -63,7 +63,7 @@ interface SavedPrefs {
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
-  ...getGraphicsPresetOverrides('high'),
+  ...getGraphicsPresetOverrides('medium'),
   weatherMode: 'auto',
   steeringUi: 'buttons',
 };
@@ -74,11 +74,8 @@ function getStarterCar() {
 
 function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): GraphicsSettings {
   const raw = rawSettings || {};
-  const rawQuality =
-    typeof raw.quality === 'string' &&
-    ['low', 'medium', 'high', 'ultra', 'extreme'].includes(raw.quality)
-      ? (raw.quality as GraphicsSettings['quality'])
-      : DEFAULT_SETTINGS.quality;
+  const rawQuality: GraphicsSettings['quality'] =
+    raw.quality === 'low' ? 'low' : 'medium';
 
   const baseForPreset: GraphicsSettings = {
     ...getGraphicsPresetOverrides(rawQuality),
@@ -93,32 +90,30 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   delete merged.bloom;
   delete merged.timeOfDay;
 
-  if (!['off', 'low', 'medium', 'high'].includes(merged.shadowQuality)) {
-    merged.shadowQuality = baseForPreset.shadowQuality;
+  merged.quality = rawQuality;
+  merged.shadowQuality = 'off';
+  merged.reflectionQuality = 'off';
+  merged.lightingQuality = 'low';
+  merged.shadows = false;
+  merged.reflections = false;
+  merged.motionBlur = false;
+  merged.ambientOcclusion = false;
+
+  if (merged.textureQuality !== 'low' && merged.textureQuality !== 'medium') {
+    merged.textureQuality = 'medium';
   }
-  if (!['off', 'low', 'medium', 'high'].includes(merged.reflectionQuality)) {
-    merged.reflectionQuality = baseForPreset.reflectionQuality;
+  if (merged.trafficDensity !== 'low' && merged.trafficDensity !== 'medium') {
+    merged.trafficDensity = 'medium';
   }
-  if (!['low', 'medium', 'high'].includes(merged.lightingQuality)) {
-    merged.lightingQuality = baseForPreset.lightingQuality;
-  }
-  if (!['low', 'medium', 'high'].includes(merged.textureQuality)) {
-    merged.textureQuality = baseForPreset.textureQuality;
-  }
-  if (!['low', 'medium', 'high'].includes(merged.trafficDensity)) {
-    merged.trafficDensity = baseForPreset.trafficDensity;
-  }
-  if (!['short', 'medium', 'far'].includes(merged.drawDistance)) {
-    merged.drawDistance = baseForPreset.drawDistance;
+  if (merged.drawDistance !== 'short' && merged.drawDistance !== 'medium') {
+    merged.drawDistance = 'medium';
   }
   if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
     merged.weatherMode = 'auto';
   }
-  merged.targetFps = merged.targetFps === 30 || merged.targetFps === 120 ? merged.targetFps : 60;
+  merged.targetFps = merged.targetFps === 30 ? 30 : 60;
   merged.adaptiveQuality = typeof merged.adaptiveQuality === 'boolean' ? merged.adaptiveQuality : true;
   merged.steeringUi = merged.steeringUi === 'wheel' ? 'wheel' : 'buttons';
-  merged.shadows = merged.shadowQuality !== 'off';
-  merged.reflections = merged.reflectionQuality !== 'off';
   return merged;
 }
 
@@ -568,10 +563,9 @@ export default function App() {
           quality: 'low',
           shadowQuality: 'off',
           shadows: false,
-          reflectionQuality:
-            initialPrefs.current.settings.reflectionQuality === 'off' ? 'off' : 'low',
-          reflections: initialPrefs.current.settings.reflectionQuality !== 'off',
-          lightingQuality: 'medium',
+          reflectionQuality: 'off',
+          reflections: false,
+          lightingQuality: 'low',
           textureQuality: 'low',
           trafficDensity: 'low',
           drawDistance: 'medium',

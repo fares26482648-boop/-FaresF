@@ -186,19 +186,19 @@ export function createWorldLifeSystem(
     trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.58 }))
   );
   const shirtMats = [
-    0x27456d,
-    0x8b2f2f,
-    0xe7e5df,
-    0x265c57,
-    0x9e7d3b,
-    0x3b4450,
-    0x4b425c,
-    0x8c4a2e,
-    0x242c37,
-    0xc8bba4,
-    0x3e4f46,
+    0x1d68c4,
+    0xd62828,
+    0xfafafa,
+    0x0e8c7f,
+    0xe69f00,
+    0x3b82f6,
+    0x7c3aed,
+    0xe85d22,
+    0x1e293b,
+    0xe8d5b5,
+    0x16a34a,
   ].map((hex) => trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.84 })));
-  const hijabMats = [0xebe9e4, 0x222933, 0x693420, 0x22544f, 0x73273a, 0xb8bec7].map((hex) =>
+  const hijabMats = [0xfcfaf5, 0x1e293b, 0xa83222, 0x0e8c7f, 0xbe185d, 0x60a5fa].map((hex) =>
     trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.82 }))
   );
   const pantsMats = [0x222b38, 0x181e28, 0x3a414c, 0x5c4f41, 0x243852].map((hex) =>
@@ -276,15 +276,15 @@ export function createWorldLifeSystem(
     return tex;
   };
 
-  const camelFurTex = createFurTexture('#c29864', '#8f6639', '#dfba89');
-  const camelFurMats = [0xcfa571, 0xdfb987, 0xbc8e58, 0xa87c4b].map((hex) =>
-    trackMat(new THREE.MeshStandardMaterial({ map: camelFurTex, color: hex, roughness: 0.90 }))
+  const camelFurTex = createFurTexture('#d69e54', '#9e6828', '#f0c47d');
+  const camelFurMats = [0xe3aa5e, 0xf2bf77, 0xd1944b, 0xbd813d].map((hex) =>
+    trackMat(new THREE.MeshStandardMaterial({ map: camelFurTex, color: hex, roughness: 0.88 }))
   );
   const saduSpecs: [string, string][] = [
-    ['#8c2224', '#d4a038'],
-    ['#1e4d6b', '#d97706'],
-    ['#7c4a1d', '#eab308'],
-    ['#1c523d', '#c2410c'],
+    ['#c81e24', '#facc15'],
+    ['#1d63b8', '#f59e0b'],
+    ['#a1551a', '#fde047'],
+    ['#15804d', '#ea580c'],
   ];
   const saddleBlanketMats = saduSpecs.map(([pHex, aHex]) =>
     trackMat(new THREE.MeshStandardMaterial({ map: createSaduRugTexture(pHex, aHex), roughness: 0.78 }))
@@ -353,8 +353,8 @@ export function createWorldLifeSystem(
   camelTailGeo.translate(0, -0.32, 0);
 
   // Shared Anatomical Geometries & Fur Materials for Giza Desert / Fennec Foxes (ثعالب الصحراء والفنك)
-  const foxFurTex = createFurTexture('#d9a76a', '#a9743f', '#f0cf9e');
-  const foxFurMats = [0xdfb072, 0xd49c5a, 0xe4bc82, 0xc7894a].map((hex) =>
+  const foxFurTex = createFurTexture('#ebaa58', '#b87228', '#ffda96');
+  const foxFurMats = [0xf0b15b, 0xe69c45, 0xf5c473, 0xd98736].map((hex) =>
     trackMat(new THREE.MeshStandardMaterial({ map: foxFurTex, color: hex, roughness: 0.86 }))
   );
   const foxCreamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4ead8, roughness: 0.88 }));
@@ -643,8 +643,9 @@ export function createWorldLifeSystem(
 
   let pedIdx = 0;
   for (const cl of pedClusters) {
-    for (let i = 0; i < cl.count; i++) {
-      const a = (i / cl.count) * Math.PI * 2 + pedIdx * 0.37;
+    const count = Math.max(3, Math.ceil(cl.count * 0.45));
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + pedIdx * 0.37;
       const r = 8 + ((i * 19) % Math.max(10, cl.spread));
       spawnPedestrian(cl.cx + Math.cos(a) * r, cl.cz + Math.sin(a) * r, pedIdx++, Boolean(cl.robe));
     }
@@ -699,7 +700,7 @@ export function createWorldLifeSystem(
     const body = new THREE.Mesh(camelBodyGeo, furMat);
     body.position.set(0, 1.44, 0);
     body.castShadow = false;
-    body.receiveShadow = true;
+    body.receiveShadow = false;
     grp.add(body);
 
     const hump = new THREE.Mesh(camelHumpGeo, furMat);
@@ -831,7 +832,7 @@ export function createWorldLifeSystem(
     [-1760, 290],
     [-1440, 345],
   ];
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 16; i++) {
     const [ax, az] = camelAnchorZones[i % camelAnchorZones.length];
     const jitterX = Math.sin(i * 2.4) * 24;
     const jitterZ = Math.cos(i * 1.9) * 24;
@@ -1003,7 +1004,7 @@ export function createWorldLifeSystem(
     [-1960, 220],
     [580, 6810],
   ];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 8; i++) {
     const [fx, fz] = foxAnchorZones[i % foxAnchorZones.length];
     const jitterX = Math.cos(i * 2.1) * 18;
     const jitterZ = Math.sin(i * 1.7) * 18;
@@ -1031,7 +1032,7 @@ export function createWorldLifeSystem(
     [560, 3140, 42, 75], // Luxor
     [410, 8160, 46, 95], // Khartoum Nile
   ];
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < 16; i++) {
     const [cx, cz, baseAlt, baseRad] = birdCenters[i % birdCenters.length];
     const mat = i % 3 === 0 ? birdMatWhite : birdMatDark;
     const grp = new THREE.Group();
@@ -1104,7 +1105,7 @@ export function createWorldLifeSystem(
     { x: -160, zMin: 2650, zMax: 3450 },
     { x: 245, zMin: 7650, zMax: 8450 },
   ];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 8; i++) {
     const lane = feluccaLanes[i % feluccaLanes.length];
     const grp = new THREE.Group();
     const hull = new THREE.Mesh(hullGeo, hullMat);
@@ -1156,8 +1157,8 @@ export function createWorldLifeSystem(
 
   return {
     update: (dt: number, now: number, camX: number, camZ: number) => {
-      const activeSq = 250 * 250;
-      const limbDetailSq = 140 * 140;
+      const activeSq = 155 * 155;
+      const limbDetailSq = 90 * 90;
       for (let i = 0; i < pedestrians.length; i++) {
         const p = pedestrians[i];
         const dxC = p.group.position.x - camX;
@@ -1208,7 +1209,7 @@ export function createWorldLifeSystem(
         p.bodyPivot.rotation.y = Math.sin(walkT) * 0.06;
       }
 
-      const camelActiveSq = 560 * 560;
+      const camelActiveSq = 300 * 300;
       for (let i = 0; i < camels.length; i++) {
         const c = camels[i];
         const dxC = c.group.position.x - camX;
@@ -1249,7 +1250,7 @@ export function createWorldLifeSystem(
         c.tail.rotation.z = Math.sin(gPhase * 1.3) * 0.14;
       }
 
-      const foxActiveSq = 460 * 460;
+      const foxActiveSq = 260 * 260;
       for (let i = 0; i < foxes.length; i++) {
         const f = foxes[i];
         const dxC = f.group.position.x - camX;
@@ -1310,7 +1311,7 @@ export function createWorldLifeSystem(
       }
 
       // Soaring Desert Falcons & Nile Birds
-      const birdActiveSq = 760 * 760;
+      const birdActiveSq = 440 * 440;
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
         const dxB = b.cx - camX;
@@ -1332,7 +1333,7 @@ export function createWorldLifeSystem(
       }
 
       // Animated Nile Felucca Sailboats
-      const boatActiveSq = 860 * 860;
+      const boatActiveSq = 480 * 480;
       for (let i = 0; i < feluccas.length; i++) {
         const fc = feluccas[i];
         const dxF = fc.baseX - camX;

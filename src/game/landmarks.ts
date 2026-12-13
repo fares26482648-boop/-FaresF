@@ -31,16 +31,16 @@ export function buildNewLandmarks(ctx: Ctx): THREE.MeshStandardMaterial[] {
     track(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }));
   const plaster = (c: string) => track(createMudPlasterMaterial(c, ctx.anisotropy));
 
-  const sandstone = plaster('#c9a06a');
-  const limestone = plaster('#e3d4b0');
-  const mud = plaster('#b98a58');
-  const chalk = std(0xf3eee2, 0.95);
-  const granite = plaster('#9a6a4c');
+  const sandstone = plaster('#e3ad62');
+  const limestone = plaster('#f5e4b8');
+  const mud = plaster('#d49552');
+  const chalk = std(0xfaf6ec, 0.95);
+  const granite = plaster('#b86e46');
   const dark = std(0x241a12, 0.9);
-  const silver = std(0xc9d3dc, 0.28, 0.85);
-  const gold = std(0xe2b53d, 0.25, 0.9);
-  const glass = std(0x2a4f6e, 0.12, 0.8, { emissive: 0x7fb8ff, emissiveIntensity: 0.05 });
-  const lamp = std(0xffe2b0, 0.5, 0, { emissive: 0xffb85c, emissiveIntensity: 0.2 });
+  const silver = std(0xd8e3ec, 0.26, 0.85);
+  const gold = std(0xf5c527, 0.24, 0.9);
+  const glass = std(0x1884cc, 0.12, 0.8, { emissive: 0x7fb8ff, emissiveIntensity: 0.08 });
+  const lamp = std(0xffe8b8, 0.5, 0, { emissive: 0xffc04d, emissiveIntensity: 0.25 });
 
   for (const mark of NEW_LANDMARKS) {
     const { x: ox, z: oz } = mark;
@@ -126,14 +126,14 @@ export function buildNewLandmarks(ctx: Ctx): THREE.MeshStandardMaterial[] {
       put(gold, box(0.35, 3, 0.35), 8, 28, 2);
       put(gold, box(1.8, 0.35, 0.35), 8, 28.5, 2);
       put(limestone, box(10, 6, 8), 9, 3, 16);
-      for (let i = 0; i < 5; i++) put(std(0x2f4a22), new THREE.ConeGeometry(1.4, 8, 8), -17 + i * 2.5, 4, 17);
+      for (let i = 0; i < 5; i++) put(std(0x1b7a2e), new THREE.ConeGeometry(1.4, 8, 8), -17 + i * 2.5, 4, 17);
       solid(-6, 6, 12, 18, 11);
       solid(8, 2, 5, 5, 22);
       solid(9, 16, 10, 8, 6);
     } else if (mark.id === 'shali_fortress') {
       // Siwa's salt-mud citadel: a mound of crumbling towers
       put(mud, cyl(17, 27, 8, 14), 0, 4, 0);
-      for (let i = 0; i < 46; i++) {
+      for (let i = 0; i < 26; i++) {
         const a = rand() * Math.PI * 2;
         const r = Math.sqrt(rand()) * 19;
         const h = 4 + (1 - r / 19) * 15 + rand() * 4;
@@ -147,7 +147,7 @@ export function buildNewLandmarks(ctx: Ctx): THREE.MeshStandardMaterial[] {
       solid(0, 0, 44, 44, 20);
     } else if (mark.id === 'white_desert') {
       // Wind-carved chalk mushrooms and pinnacles of Farafra
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 36; i++) {
         const a = rand() * Math.PI * 2;
         const r = 14 + Math.sqrt(rand()) * (mark.radius - 14);
         const px = Math.cos(a) * r;
@@ -182,8 +182,8 @@ export function buildNewLandmarks(ctx: Ctx): THREE.MeshStandardMaterial[] {
 
     bins.forEach((items, mat) => {
       const mesh = new THREE.Mesh(track(merge(items)), mat);
-      mesh.receiveShadow = true;
-      mesh.castShadow = !ctx.lightweight;
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
       ctx.addToSector(ox, oz, mesh);
     });
   }
@@ -193,7 +193,7 @@ export function buildNewLandmarks(ctx: Ctx): THREE.MeshStandardMaterial[] {
 
 /** Hot-air balloons drifting over Luxor. They animate themselves while on screen. */
 export function buildBalloons(scene: THREE.Scene, track: Ctx['track']) {
-  const colours = [0xd7263d, 0xf5b700, 0x1b77c5, 0x2a9d5c, 0xf46036, 0x7b4bb7];
+  const colours = [0xf01e3c, 0xffcc00, 0x0088ee, 0x16b858, 0xff5518, 0x8c3cf0];
   const profile = [[1.4, 0], [3.4, 2], [6.6, 6], [7.6, 9.5], [6.8, 13], [4.4, 15.4], [0.01, 16.4]].map(
     ([r, y]) => new THREE.Vector2(r, y)
   );

@@ -261,10 +261,7 @@ export function buildCityWorld(
 
   let seed = 42;
   const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const uTime = { value: 0 };
-  const uReflectionBoost = { value: 1.0 };
-  const uRoadWetness = { value: 0.0 };
-  let drawDistMode: 'short' | 'medium' | 'far' = 'far';
+  let drawDistMode: 'short' | 'medium' | 'far' = 'medium';
   const anisoTextures: THREE.Texture[] = [];
   const trackAniso = <T extends THREE.Texture>(tex: T): T => {
     track(tex);
@@ -313,23 +310,23 @@ export function buildCityWorld(
   const terrainDetailTex = trackAniso(createDesertTerrainTexture(anisotropy));
 
   {
-    const segsX = lightweightMode ? 120 : 200;
-    const segsZ = lightweightMode ? 120 : 200;
+    const segsX = 96;
+    const segsZ = 96;
     const tGeo = new THREE.PlaneGeometry(11600, 11600, segsX, segsZ);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(100, 0, 100);
     const pos = tGeo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
 
-    const colDelta = new THREE.Color('#42682f');
-    const colDeltaCrop = new THREE.Color('#577a3b');
-    const colWestSand = new THREE.Color('#d2a66a');
-    const colWestDuneCrest = new THREE.Color('#e4c694');
-    const colCoastSand = new THREE.Color('#dfcaa0');
-    const colSinaiRock = new THREE.Color('#a86848');
-    const colRedRock = new THREE.Color('#91694b');
-    const colPeakCap = new THREE.Color('#cbb192');
-    const colRiverBed = new THREE.Color('#192c34');
+    const colDelta = new THREE.Color('#249e38');
+    const colDeltaCrop = new THREE.Color('#3ec44e');
+    const colWestSand = new THREE.Color('#ebb054');
+    const colWestDuneCrest = new THREE.Color('#ffd478');
+    const colCoastSand = new THREE.Color('#f5d896');
+    const colSinaiRock = new THREE.Color('#cc6438');
+    const colRedRock = new THREE.Color('#b86c3e');
+    const colPeakCap = new THREE.Color('#dfc092');
+    const colRiverBed = new THREE.Color('#10445e');
     const tmp = new THREE.Color();
     const tmpFarm = new THREE.Color();
 
@@ -418,84 +415,22 @@ export function buildCityWorld(
       new THREE.MeshStandardMaterial({
         map: terrainDetailTex,
         normalMap: terrainNormal,
-        normalScale: new THREE.Vector2(1.55, 1.55),
+        normalScale: new THREE.Vector2(1.2, 1.2),
         vertexColors: true,
-        roughness: 0.88,
-        metalness: 0.03,
+        roughness: 0.86,
+        metalness: 0.02,
       })
     );
-    terrainMat.onBeforeCompile = (shader) => {
-      shader.vertexShader =
-        'varying vec3 vTerrainWPos;\nvarying vec3 vTerrainWNrm;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vTerrainWPos = transformed;
-           vTerrainWNrm = normalize(objectNormal);`
-        );
-      shader.fragmentShader =
-        `varying vec3 vTerrainWPos;
-         varying vec3 vTerrainWNrm;
-         float terHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-         float terNoise(vec2 p) {
-           vec2 i = floor(p);
-           vec2 f = fract(p);
-           f = f * f * (3.0 - 2.0 * f);
-           return mix(mix(terHash(i), terHash(i + vec2(1.0, 0.0)), f.x),
-                      mix(terHash(i + vec2(0.0, 1.0)), terHash(i + vec2(1.0, 1.0)), f.x), f.y);
-         }\n` +
-        shader.fragmentShader
-          .replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-             float macroN = terNoise(vTerrainWPos.xz * 0.012);
-             float detailN = terNoise(vTerrainWPos.xz * 0.22);
-             float slope = 1.0 - clamp(vTerrainWNrm.y, 0.0, 1.0);
-             // Break up texture tiling across Sahara & Nile plains with minimal ALU
-             diffuseColor.rgb *= 0.85 + macroN * 0.24 + (detailN - 0.5) * 0.14;
-             // Sedimentary sandstone/limestone rock strata on mountain & escarpment slopes
-             float strata = 0.5 + 0.5 * sin(vTerrainWPos.y * 0.68 + macroN * 3.8);
-             vec3 rockTint = mix(vec3(0.42, 0.34, 0.26), vec3(0.68, 0.57, 0.44), strata);
-             diffuseColor.rgb = mix(diffuseColor.rgb, rockTint, smoothstep(0.10, 0.38, slope) * 0.72);
-             // Damp alluvial/coastal shoreline darkening near water level
-             float wetBank = smoothstep(0.65, -0.35, vTerrainWPos.y) * step(-0.55, vTerrainWPos.y);
-             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.64, wetBank * 0.65);`
-          )
-          .replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-             float gritR = terNoise(vTerrainWPos.xz * 0.45);
-             float wetBankR = smoothstep(0.45, -0.30, vTerrainWPos.y);
-             roughnessFactor = clamp(mix(0.80 + gritR * 0.16, 0.28, wetBankR * 0.65), 0.22, 0.96);`
-          );
-    };
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
-    terrainMesh.receiveShadow = true;
+    terrainMesh.receiveShadow = false;
     scene.add(freezeStatic(terrainMesh));
 
-    // 1B. شبكة كثبان رملية عالية الدقة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
-    const duneMat = track(terrainMat.clone());
-    duneMat.onBeforeCompile = (shader, renderer) => {
-      terrainMat.onBeforeCompile(shader, renderer);
-      // خطوط الرمل التي ترسمها الرياح، تختفي مع المسافة لمنع التشويش
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'float macroN = terNoise(vTerrainWPos.xz * 0.012);',
-        `float ripplePhase = dot(vTerrainWPos.xz, vec2(-0.94, 0.34)) * 3.1 + terNoise(vTerrainWPos.xz * 0.11) * 7.0;
-             float rippleFade = 1.0 - smoothstep(18.0, 75.0, length(vViewPosition));
-             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.12 * rippleFade;
-             // حبيبات الرمل ولمعتها تحت الشمس عن قرب
-             float grain = terHash(mod(floor(vTerrainWPos.xz * 24.0), 289.0));
-             float grainFade = 1.0 - smoothstep(6.0, 34.0, length(vViewPosition));
-             diffuseColor.rgb *= 1.0 + (grain - 0.5) * 0.2 * grainFade;
-             diffuseColor.rgb += vec3(0.34, 0.27, 0.16) * step(0.985, grain) * grainFade;
-             float macroN = terNoise(vTerrainWPos.xz * 0.012);`
-      );
-    };
-    duneMat.customProgramCacheKey = () => 'egypt-dunes';
+    // 1B. شبكة كثبان رملية خفيفة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
+    const duneMat = terrainMat;
 
-    const duneCell = lightweightMode ? 7.5 : 5;
-    const colDuneDeep = new THREE.Color('#c98f4e');
-    const colDuneRidge = new THREE.Color('#f1d3a0');
+    const duneCell = 8.5;
+    const colDuneDeep = new THREE.Color('#d99438');
+    const colDuneRidge = new THREE.Color('#ffe08a');
     for (const f of DUNE_FIELDS) {
       const half = f.radius + 70;
       const tiles = 6;
@@ -529,67 +464,28 @@ export function buildCityWorld(
           g.computeVertexNormals();
           g.computeBoundingSphere();
           const tile = new THREE.Mesh(track(g), duneMat);
-          tile.receiveShadow = true;
+          tile.receiveShadow = false;
           scene.add(freezeStatic(tile));
         }
       }
     }
   }
 
-  // 2. Animated Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
+  // 2. Vibrant Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
   const waterNormal = trackAniso(createWaterNormalMap(anisotropy));
-  const createWaterMaterial = (baseHex: number, shallowHex: string) => {
-    const mat = track(
+  const createWaterMaterial = (baseHex: number) =>
+    track(
       new THREE.MeshStandardMaterial({
         color: baseHex,
         normalMap: waterNormal,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughness: 0.08,
-        metalness: 0.76,
-        envMapIntensity: 2.5,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.18,
+        metalness: 0.25,
       })
     );
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = uTime;
-      shader.vertexShader =
-        'uniform float uTime;\nvarying vec3 vWorldW;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vec4 wpW = modelMatrix * vec4(transformed, 1.0);
-           vWorldW = wpW.xyz;
-           transformed.y += sin(wpW.x * 0.04 + uTime * 1.6) * 0.16
-                          + cos(wpW.z * 0.05 + uTime * 1.25) * 0.14;`
-        );
-      shader.fragmentShader =
-        'uniform float uTime;\nvarying vec3 vWorldW;\n' +
-        shader.fragmentShader
-          .replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-             float waveTone = 0.5 + 0.5 * sin(vWorldW.x * 0.045 + vWorldW.z * 0.035 + uTime * 1.3);
-             diffuseColor.rgb = mix(${shallowHex}, diffuseColor.rgb, 0.45 + waveTone * 0.28);`
-          )
-          .replace(
-            '#include <normal_fragment_maps>',
-            `vec3 rip1 = texture2D(normalMap, vWorldW.xz / 27.0 + uTime * vec2(0.031, 0.019)).xyz * 2.0 - 1.0;
-             vec3 rip2 = texture2D(normalMap, vWorldW.zx / 83.0 - uTime * vec2(0.012, 0.021)).xyz * 2.0 - 1.0;
-             float ripFade = 1.0 / (1.0 + length(vViewPosition) * 0.004);
-             vec2 rip = (rip1.xy + rip2.xy) * 0.38 * ripFade;
-             normal = normalize((viewMatrix * vec4(rip.x, 1.0, rip.y, 0.0)).xyz);`
-          )
-          .replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-             float glint = sin(vWorldW.x * 0.38 + uTime * 2.5) * cos(vWorldW.z * 0.42 - uTime * 2.1);
-             roughnessFactor = clamp(roughnessFactor + glint * 0.03, 0.04, 0.18);`
-          );
-    };
-    return mat;
-  };
 
-  const seaMat = createWaterMaterial(0x0b7aa8, 'vec3(0.06, 0.62, 0.72)');
-  const nileMat = createWaterMaterial(0x0b5f82, 'vec3(0.05, 0.48, 0.56)');
+  const seaMat = createWaterMaterial(0x0099dd);
+  const nileMat = createWaterMaterial(0x0974c4);
 
   // Mediterranean Sea 
   const medSea = new THREE.Mesh(track(new THREE.PlaneGeometry(12400, 4800, 110, 28)), seaMat);
@@ -715,114 +611,6 @@ export function buildCityWorld(
   trackAniso(shoulderMap);
   trackAniso(shoulderNorm);
 
-  const injectWetAsphaltShader = (mat: THREE.MeshPhysicalMaterial, baseRough: number, isStrip = true) => {
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uRefl = uReflectionBoost;
-      shader.uniforms.uWetness = uRoadWetness;
-      shader.uniforms.uRoadTime = uTime;
-      shader.vertexShader =
-        'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
-        shader.vertexShader.replace(
-          '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>
-           vec4 roadWorldPos4 = modelMatrix * vec4(transformed, 1.0);
-           vWorldRoadPos = roadWorldPos4.xyz;
-           vRoadStripUv = uv;`
-        );
-      shader.fragmentShader =
-        `uniform float uRefl;
-         uniform float uWetness;
-         uniform float uRoadTime;
-         varying vec3 vWorldRoadPos;
-         varying vec2 vRoadStripUv;
-         float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-         float roadNoise(vec2 p) {
-           vec2 i = floor(p);
-           vec2 f = fract(p);
-           f = f * f * (3.0 - 2.0 * f);
-           return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), f.x),
-                      mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
-         }
-         float puddleMask(vec2 wp, float wetSpread) {
-           vec2 pCoord = vec2(wp.x * 0.044, wp.y * 0.024);
-           float n = roadNoise(pCoord) * 0.56 + roadNoise(wp * 0.11) * 0.30 + roadNoise(wp * 0.28) * 0.14;
-           return smoothstep(0.56 - wetSpread, 0.74 - wetSpread * 0.62, n);
-         }\n` +
-        shader.fragmentShader
-          .replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-             float wetAmt = clamp(uWetness, 0.0, 1.0);
-             float wetSpreadC = clamp((wetAmt - 0.12) * 0.38, 0.0, 0.34);
-             float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
-             float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
-             float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
-             diffuseColor.rgb *= 0.90 + macroWear * 0.18 + (fineAggregate - 0.5) * 0.09 + (microGrain - 0.5) * 0.05;
-             float quartz = smoothstep(0.915, 0.992, roadHash(floor(vWorldRoadPos.xz * 18.0)));
-             diffuseColor.rgb += vec3(0.11, 0.108, 0.102) * quartz * (1.0 - wetSpreadC);
-             ${
-               isStrip
-                 ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
-                    float edgeSand = smoothstep(0.435, 0.498, edgeDist) * (0.45 + 0.55 * roadNoise(vWorldRoadPos.xz * 0.28));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.45, 0.33), edgeSand * 0.34);
-                    float lanePos = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
-                    float tireTrack = smoothstep(0.11, 0.02, abs(lanePos - 0.22));
-                    diffuseColor.rgb *= mix(1.0, 0.88, tireTrack * 0.68);`
-                 : ''
-             }
-             float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * smoothstep(0.08, 0.45, wetAmt);
-             diffuseColor.rgb *= mix(1.0, 0.44, pMaskCol);`
-          )
-          .replace(
-            '#include <normal_fragment_maps>',
-            `#include <normal_fragment_maps>
-             vec2 wpN = vWorldRoadPos.xz * 8.2;
-             float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 3.1) * 0.4;
-             float hX = roadNoise(wpN + vec2(0.075, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.075, 0.0)) * 3.1) * 0.4;
-             float hZ = roadNoise(wpN + vec2(0.0, 0.075)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.075)) * 3.1) * 0.4;
-             vec3 microPerturbW = vec3((hC - hX) * 0.32, 0.0, (hC - hZ) * 0.32);
-             vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
-             normal = normalize(normal + microPerturbV * 0.19);
-
-             float wetAmtN = clamp(uWetness, 0.0, 1.0);
-             float wetSpreadN = clamp((wetAmtN - 0.12) * 0.38, 0.0, 0.34);
-             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * smoothstep(0.08, 0.45, wetAmtN);
-             if (pMaskN > 0.02) {
-               vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-               normal = normalize(mix(normal, flatUpV, pMaskN * 0.96));
-               if (wetAmtN > 0.55) {
-                 vec2 rp = vWorldRoadPos.xz * 1.45;
-                 float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
-                 float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
-                 float rAmp = (rip1 + rip2) * 0.006 * pMaskN * clamp((wetAmtN - 0.55) * 1.8, 0.0, 1.0);
-                 vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
-                 normal = normalize(mix(normal, rippleV, 0.35));
-               }
-             }`
-          )
-          .replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-             float reflAmtR = clamp(uRefl, 0.0, 1.0);
-             float wetAmtR = clamp(uWetness, 0.0, 1.0);
-             float wetSpreadR = clamp((wetAmtR - 0.12) * 0.38, 0.0, 0.34);
-             float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
-             float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * smoothstep(0.08, 0.45, wetAmtR);
-             float wetMin = wetAmtR > 0.55 ? 0.018 : 0.032;
-             float dryRough = clamp(roughnessFactor * (0.90 + macroWearR * 0.18), 0.36, 0.94);
-             ${
-               isStrip
-                 ? `float lanePosR = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
-                    float tirePol = smoothstep(0.11, 0.02, abs(lanePosR - 0.22));
-                    dryRough *= mix(1.0, 0.78, tirePol * 0.72);`
-                 : ''
-             }
-             float drySheenRough = mix(${baseRough.toFixed(2)}, dryRough * 0.88, reflAmtR);
-             roughnessFactor = mix(drySheenRough, wetMin, pMaskR);`
-          );
-    };
-  };
-
   const roadMap = trackAniso(roadMapBase.clone());
   roadMap.repeat.set(1, 1);
   roadMap.needsUpdate = true;
@@ -834,23 +622,17 @@ export function buildCityWorld(
   roadNormal.needsUpdate = true;
 
   const roadMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: roadMap,
-      roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.85, 1.85),
-      roughness: 0.62,
-      metalness: 0.12,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.42,
-      reflectivity: 0.65,
-      envMapIntensity: 1.05,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughness: 0.56,
+      metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  if (!lightweightMode) injectWetAsphaltShader(roadMat, 0.62, true);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
@@ -1083,41 +865,35 @@ export function buildCityWorld(
     const sg = sectorGroups[s];
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
-      rm.receiveShadow = true;
+      rm.receiveShadow = false;
       sg.add(freezeStatic(rm));
     }
     if (sectorShoulders[s].length) {
       const shm = new THREE.Mesh(track(mergeGeos(sectorShoulders[s])), shoulderMat);
-      shm.receiveShadow = true;
+      shm.receiveShadow = false;
       sg.add(freezeStatic(shm));
     }
     if (sectorCurbs[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbPaintedMat);
-      cm.receiveShadow = true;
+      cm.receiveShadow = false;
       sg.add(freezeStatic(cm));
     }
   }
 
   // Smooth Asphalt Roundabout Junction Discs
   const juncMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: intersectionMap,
-      roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.64,
-      metalness: 0.12,
-      clearcoat: 0.06,
-      clearcoatRoughness: 0.45,
-      reflectivity: 0.6,
-      envMapIntensity: 1.0,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughness: 0.58,
+      metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
   );
   {
-    if (!lightweightMode) injectWetAsphaltShader(juncMat, 0.64, false);
     const juncGeos: GeoList = [];
     const baseDisc = new THREE.CircleGeometry(1, 28);
     baseDisc.rotateX(-Math.PI / 2);
@@ -1127,7 +903,7 @@ export function buildCityWorld(
     baseDisc.dispose();
     if (juncGeos.length) {
       const jm = new THREE.Mesh(track(mergeGeos(juncGeos)), juncMat);
-      jm.receiveShadow = true;
+      jm.receiveShadow = false;
       scene.add(freezeStatic(jm));
     }
   }
@@ -1332,7 +1108,7 @@ export function buildCityWorld(
     jI.instanceMatrix.needsUpdate = true;
     jCapI.instanceMatrix.needsUpdate = true;
     jI.castShadow = false;
-    jI.receiveShadow = true;
+    jI.receiveShadow = false;
     jI.computeBoundingSphere();
     jCapI.computeBoundingSphere();
     scene.add(freezeStatic(jI), freezeStatic(jCapI));
@@ -1429,28 +1205,25 @@ export function buildCityWorld(
         map: guardrailMap,
         roughnessMap: guardrailRough,
         normalMap: guardrailNorm,
-        normalScale: new THREE.Vector2(1.65, 1.65),
+        normalScale: new THREE.Vector2(1.4, 1.4),
         roughness: 0.42,
-        metalness: 0.9,
-        envMapIntensity: 2.15,
+        metalness: 0.8,
       })
     );
     const postMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0x626b75,
+        color: 0x6b7480,
         normalMap: guardrailNorm,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughness: 0.58,
-        metalness: 0.72,
-        envMapIntensity: 1.25,
+        metalness: 0.65,
       })
     );
     const boltMat = track(
       new THREE.MeshStandardMaterial({
         color: 0xdbe4ee,
-        roughness: 0.2,
-        metalness: 0.96,
-        envMapIntensity: 2.35,
+        roughness: 0.25,
+        metalness: 0.85,
       })
     );
     const reflAmberMat = track(
@@ -1505,9 +1278,9 @@ export function buildCityWorld(
       if (sgn === 1 && reflRightI) reflRightI.setMatrixAt(ri++, rObj.matrix);
     });
     beamI.castShadow = false;
-    beamI.receiveShadow = true;
+    beamI.receiveShadow = false;
     postI.castShadow = false;
-    postI.receiveShadow = true;
+    postI.receiveShadow = false;
     beamI.instanceMatrix.needsUpdate = true;
     postI.instanceMatrix.needsUpdate = true;
     boltI.instanceMatrix.needsUpdate = true;
@@ -1776,18 +1549,16 @@ export function buildCityWorld(
       [160, 120, 0, 'بوابة طريق الصعيد الصحراوي الحر', 'UPPER EGYPT EXPRESSWAY GATE'],
     ];
     const tollBlueMat = track(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0c345a,
-        roughness: 0.28,
-        metalness: 0.68,
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.18,
+      new THREE.MeshStandardMaterial({
+        color: 0x0e5ca8,
+        roughness: 0.34,
+        metalness: 0.45,
       })
     );
-    const tollGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.22, metalness: 0.88 }));
+    const tollGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xf5b800, roughness: 0.28, metalness: 0.72 }));
     const tollBoothMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0xe2e8f0,
+        color: 0xeef3f8,
         map: concreteMap,
         normalMap: concreteNorm,
         normalScale: new THREE.Vector2(0.85, 0.85),
@@ -1795,13 +1566,12 @@ export function buildCityWorld(
       })
     );
     const tollGlassMat = track(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0ea5e9,
+      new THREE.MeshStandardMaterial({
+        color: 0x18b4f5,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.42,
-        roughness: 0.06,
-        metalness: 0.25,
-        clearcoat: 1.0,
+        emissiveIntensity: 0.45,
+        roughness: 0.14,
+        metalness: 0.2,
       })
     );
     const tollGreenLedMat = track(
@@ -1976,11 +1746,11 @@ export function buildCityWorld(
     ];
 
     const policeWhiteMat = track(
-      new THREE.MeshPhysicalMaterial({ color: 0xf4f7fb, roughness: 0.08, metalness: 0.58, clearcoat: 1.0, clearcoatRoughness: 0.02 })
+      new THREE.MeshStandardMaterial({ color: 0xf8fbff, roughness: 0.22, metalness: 0.3 })
     );
-    const policeNavyMat = track(new THREE.MeshStandardMaterial({ color: 0x0b244e, roughness: 0.28, metalness: 0.55 }));
+    const policeNavyMat = track(new THREE.MeshStandardMaterial({ color: 0x0e3470, roughness: 0.34, metalness: 0.4 }));
     const policeGlassMat = track(
-      new THREE.MeshPhysicalMaterial({ color: 0x091322, roughness: 0.04, metalness: 0.25, clearcoat: 1.0 })
+      new THREE.MeshStandardMaterial({ color: 0x0d213d, roughness: 0.14, metalness: 0.2 })
     );
     const policeSilverMat = track(new THREE.MeshStandardMaterial({ color: 0xdbe3ed, roughness: 0.2, metalness: 0.88 }));
     const policeHeadMat = track(
@@ -2056,7 +1826,7 @@ export function buildCityWorld(
       for (const sx of [-halfSpan, halfSpan]) {
         const pl = new THREE.Mesh(plinthGeo, jerseyMat);
         pl.position.set(sx, 0.36, 0);
-        pl.castShadow = pl.receiveShadow = true;
+        pl.castShadow = pl.receiveShadow = false;
         grp.add(pl);
       }
 
@@ -2138,7 +1908,7 @@ export function buildCityWorld(
       grp.add(bPlinth);
       const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 3.05, 4.8)), policeWhiteMat);
       booth.position.set(shoulderBoothX, 1.90, 0);
-      booth.castShadow = booth.receiveShadow = true;
+      booth.castShadow = booth.receiveShadow = false;
       grp.add(booth);
       const liveryStripe = new THREE.Mesh(track(new THREE.BoxGeometry(3.88, 0.44, 4.88)), policeNavyMat);
       liveryStripe.position.set(shoulderBoothX, 1.15, 0);
@@ -2225,7 +1995,7 @@ export function buildCityWorld(
         for (const bz of [-11.5, 11.5]) {
           const jBar = new THREE.Mesh(njBarrierGeo, jerseyMat);
           jBar.position.set(sgn * (rp.r.width * 0.48), 0, bz);
-          jBar.castShadow = jBar.receiveShadow = true;
+          jBar.castShadow = jBar.receiveShadow = false;
           grp.add(jBar);
         }
 
@@ -2454,7 +2224,7 @@ export function buildCityWorld(
     addBridgeAt(335, 4320, 168, 14.5, 0, false); // Aswan High Dam Crest Bridge
 
     const bStone = new THREE.Mesh(track(mergeGeos(bridgeStoneGeos)), bridgeStoneMat);
-    bStone.castShadow = bStone.receiveShadow = true;
+    bStone.castShadow = bStone.receiveShadow = false;
     scene.add(freezeStatic(bStone));
     const bSteel = new THREE.Mesh(track(mergeGeos(bridgeSteelGeos)), bridgeSteelMat);
     bSteel.castShadow = false;
@@ -2541,32 +2311,32 @@ export function buildCityWorld(
 
     if (flyRoadGeos.length) {
       const fr = new THREE.Mesh(track(mergeGeos(flyRoadGeos)), roadMat);
-      fr.receiveShadow = true;
+      fr.receiveShadow = false;
       scene.add(freezeStatic(fr));
     }
     if (flyDeckGeos.length) {
       const fd = new THREE.Mesh(track(mergeGeos(flyDeckGeos)), flyDeckMat);
       fd.castShadow = false;
-      fd.receiveShadow = true;
+      fd.receiveShadow = false;
       scene.add(freezeStatic(fd));
     }
     if (flyWallGeos.length) {
       const fw = new THREE.Mesh(track(mergeGeos(flyWallGeos)), flyWallMat);
       fw.castShadow = false;
-      fw.receiveShadow = true;
+      fw.receiveShadow = false;
       scene.add(freezeStatic(fw));
     }
   }
 
   // 5. All 27 Governorate Hubs — Upgraded High-Detail Multi-Tier Architecture
   const buildingMaterials = [
-    ['#d9c5a3', 0], // 0: Cairo Cream Sandstone
-    ['#c8ad86', 0], // 1: Upper Egypt Limestone
-    ['#345773', 1], // 2: Curtain Glass Blue
-    ['#e8dec9', 0], // 3: Mediterranean White Stucco
-    ['#263746', 1], // 4: Dark Steel Glass
-    ['#86aec0', 1], // 5: Coastal Azure Glass
-    ['#b87858', 2], // 6: Terracotta Nile Brick
+    ['#eed09d', 0], // 0: Vibrant Cairo Cream Sandstone
+    ['#dfb575', 0], // 1: Warm Upper Egypt Limestone
+    ['#1d6fb8', 1], // 2: Vivid Curtain Glass Blue
+    ['#f5f0e4', 0], // 3: Crisp Mediterranean White Stucco
+    ['#1e3a5f', 1], // 4: Rich Navy Steel Glass
+    ['#38bdf8', 1], // 5: Bright Coastal Azure Glass
+    ['#d46a43', 2], // 6: Rich Terracotta Nile Brick
   ].map(([hex, st]) => track(createBuildingMaterial(hex as string, st as number, anisotropy)));
 
   const sidewalkTex = track(createSidewalkTexture(anisotropy));
@@ -2582,7 +2352,7 @@ export function buildCityWorld(
   // ── Dedicated Next-Gen Architectural Contrast Materials (Zero Flat Cubes!) ──
   const balconySlabMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xf1ebe0,
+      color: 0xf7f2e8,
       map: concreteMap,
       normalMap: concreteNorm,
       normalScale: new THREE.Vector2(0.75, 0.75),
@@ -2591,36 +2361,28 @@ export function buildCityWorld(
     })
   );
   const archGlassMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x103658,
-      roughness: 0.04,
-      metalness: 0.9,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.025,
-      iridescence: 0.35,
-      envMapIntensity: 3.45,
+    new THREE.MeshStandardMaterial({
+      color: 0x0e6fb8,
+      roughness: 0.14,
+      metalness: 0.55,
     })
   );
   const archRailGlassMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x9ecae8,
+    new THREE.MeshStandardMaterial({
+      color: 0x5cc4f5,
       transparent: true,
-      opacity: 0.44,
-      roughness: 0.06,
-      metalness: 0.65,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      opacity: 0.46,
+      roughness: 0.16,
+      metalness: 0.35,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
   const copperDomeMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x3b7a6b,
-      roughness: 0.34,
-      metalness: 0.76,
-      clearcoat: 0.45,
-      envMapIntensity: 2.2,
+    new THREE.MeshStandardMaterial({
+      color: 0x169c78,
+      roughness: 0.36,
+      metalness: 0.48,
     })
   );
   const archGoldLedMat = track(
@@ -2967,27 +2729,27 @@ export function buildCityWorld(
       if (!arr.length) return;
       const m = new THREE.Mesh(track(mergeGeos(arr)), buildingMaterials[idx]);
       m.castShadow = false;
-      m.receiveShadow = true;
+      m.receiveShadow = false;
       sg.add(freezeStatic(m));
     });
     if (sectorShops[s].length) {
       const sm = new THREE.Mesh(track(mergeGeos(sectorShops[s])), shopMat);
-      sm.receiveShadow = true;
+      sm.receiveShadow = false;
       sg.add(freezeStatic(sm));
     }
     if (sectorTrim[s].length) {
       const tm = new THREE.Mesh(track(mergeGeos(sectorTrim[s])), trimSteelMat);
-      tm.receiveShadow = true;
+      tm.receiveShadow = false;
       sg.add(freezeStatic(tm));
     }
     if (sectorBalcony[s].length) {
       const bm = new THREE.Mesh(track(mergeGeos(sectorBalcony[s])), balconySlabMat);
-      bm.receiveShadow = true;
+      bm.receiveShadow = false;
       sg.add(freezeStatic(bm));
     }
     if (sectorGlassRail[s].length) {
       const gm = new THREE.Mesh(track(mergeGeos(sectorGlassRail[s])), archGlassMat);
-      gm.receiveShadow = true;
+      gm.receiveShadow = false;
       sg.add(freezeStatic(gm));
     }
     if (sectorHollowRail[s].length) {
@@ -2996,7 +2758,7 @@ export function buildCityWorld(
     }
     if (sectorCopper[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCopper[s])), copperDomeMat);
-      cm.receiveShadow = true;
+      cm.receiveShadow = false;
       sg.add(freezeStatic(cm));
     }
     if (sectorGoldLed[s].length) {
@@ -3009,7 +2771,7 @@ export function buildCityWorld(
     }
     if (sectorPads[s].length) {
       const pm = new THREE.Mesh(track(mergeGeos(sectorPads[s])), swMat);
-      pm.receiveShadow = true;
+      pm.receiveShadow = false;
       sg.add(freezeStatic(pm));
     }
   }
@@ -3255,7 +3017,7 @@ export function buildCityWorld(
       if (!list.length) return;
       const m = new THREE.Mesh(track(mergeGeos(list)), mat);
       m.castShadow = false;
-      m.receiveShadow = true;
+      m.receiveShadow = false;
       scene.add(freezeStatic(m));
     };
     pushRuralBatch(ruralBrickGeos, ruralBrickMat, true);
@@ -3514,34 +3276,6 @@ export function buildCityWorld(
   }
 
   {
-    const applyWindSway = (m: THREE.Material, amp: number, backlitLeaf = false) => {
-      m.onBeforeCompile = (shader) => {
-        shader.uniforms.uT = uTime;
-        shader.uniforms.uA = { value: amp };
-        shader.vertexShader =
-          'uniform float uT;\nuniform float uA;\n' +
-          shader.vertexShader.replace(
-            '#include <begin_vertex>',
-            `#include <begin_vertex>
-             float ph=0.0;
-             #ifdef USE_INSTANCING
-             ph=instanceMatrix[3].x*0.13+instanceMatrix[3].z*0.09;
-             #endif
-             float hh=max(position.y,0.0)/7.0;
-             float w=hh*hh*uA;
-             transformed.x+=sin(uT*1.5+ph)*w+sin(uT*3.1+ph*2.0+position.z)*w*0.25*hh;
-             transformed.z+=cos(uT*1.2+ph)*w*0.7;
-             transformed.y+=sin(uT*4.0+position.x*2.0+ph)*0.04*hh*hh*hh;`
-          );
-        if (backlitLeaf) {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <dithering_fragment>',
-            `#include <dithering_fragment>
-             gl_FragColor.rgb += diffuseColor.rgb * vec3(0.08, 0.11, 0.02);`
-          );
-        }
-      };
-    };
 
     const barkT = track(
       makeCanvasTex(
@@ -3586,23 +3320,23 @@ export function buildCityWorld(
     );
     const leafT = track(
       makeCanvasTex(
-        1024,
-        1024,
+        512,
+        512,
         (g) => {
-          for (let i = 0; i < 1600; i++) {
+          for (let i = 0; i < 800; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const rad = Math.sqrt(Math.random()) * 440;
-            const x = 512 + Math.cos(ang) * rad;
-            const y = 512 + Math.sin(ang) * rad;
-            const hue = 96 + Math.random() * 28;
-            const sat = 42 + Math.random() * 24;
-            const light = 15 + Math.random() * 19;
+            const rad = Math.sqrt(Math.random()) * 220;
+            const x = 256 + Math.cos(ang) * rad;
+            const y = 256 + Math.sin(ang) * rad;
+            const hue = 98 + Math.random() * 28;
+            const sat = 62 + Math.random() * 20;
+            const light = 26 + Math.random() * 16;
             g.fillStyle = `hsl(${hue},${sat}%,${light}%)`;
             g.save();
             g.translate(x, y);
             g.rotate(Math.random() * Math.PI * 2);
-            const lw = 24 + Math.random() * 20;
-            const lh = 9 + Math.random() * 7;
+            const lw = 14 + Math.random() * 11;
+            const lh = 5 + Math.random() * 4;
             g.beginPath();
             g.moveTo(-lw, 0);
             g.quadraticCurveTo(-lw * 0.3, -lh, lw * 0.4, -lh * 0.55);
@@ -3617,10 +3351,13 @@ export function buildCityWorld(
     );
     const frondT = track(
       makeCanvasTex(
-        1024,
-        256,
-        (g, w) => {
-          g.strokeStyle = '#476d22';
+        512,
+        128,
+        (g) => {
+          g.save();
+          g.scale(0.5, 0.5);
+          const w = 1024;
+          g.strokeStyle = '#3c8c22';
           g.lineWidth = 8;
           g.beginPath();
           g.moveTo(0, 128);
@@ -3630,7 +3367,7 @@ export function buildCityWorld(
             const frac = x / w;
             const len = 114 * Math.sin(Math.pow(frac, 0.72) * Math.PI * 0.92 + 0.14);
             for (const s of [-1, 1]) {
-              g.fillStyle = `hsl(${88 + Math.random() * 24},52%,${18 + frac * 16}%)`;
+              g.fillStyle = `hsl(${94 + Math.random() * 24},68%,${26 + frac * 18}%)`;
               g.beginPath();
               g.moveTo(x - 2.5, 128);
               g.quadraticCurveTo(x + 22, 128 + s * len * 0.55, x + 50, 128 + s * len);
@@ -3638,6 +3375,7 @@ export function buildCityWorld(
               g.fill();
             }
           }
+          g.restore();
         },
         { srgb: true, anisotropy, clamp: true }
       )
@@ -3669,15 +3407,11 @@ export function buildCityWorld(
     const barkMat = track(new THREE.MeshStandardMaterial({ map: palmBarkT, roughness: 0.92 }));
     const barkMat2 = track(new THREE.MeshStandardMaterial({ map: barkT, roughness: 0.92 }));
     const frMat = track(
-      new THREE.MeshStandardMaterial({ map: frondT, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.70, envMapIntensity: 0.42 })
+      new THREE.MeshStandardMaterial({ map: frondT, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.72 })
     );
     const lfMat = track(
-      new THREE.MeshStandardMaterial({ map: leafT, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.78, envMapIntensity: 0.32 })
+      new THREE.MeshStandardMaterial({ map: leafT, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.78 })
     );
-    applyWindSway(barkMat, 0.32, false);
-    applyWindSway(frMat, 0.32, true);
-    applyWindSway(barkMat2, 0.14, false);
-    applyWindSway(lfMat, 0.16, true);
 
     const dObj = new THREE.Object3D();
     const instantiate = (
@@ -3709,7 +3443,7 @@ export function buildCityWorld(
           inst.instanceMatrix.needsUpdate = true;
           if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
           inst.castShadow = false;
-          inst.receiveShadow = true;
+          inst.receiveShadow = false;
           inst.computeBoundingSphere();
           if (inst.boundingSphere) inst.boundingSphere.radius += 6;
           inst.frustumCulled = true;
@@ -3751,7 +3485,7 @@ export function buildCityWorld(
     instantiate(
       [
         [mergeGeos(palmTrunkParts), barkMat, true],
-        [mergeGeos(fl), frMat, false, () => new THREE.Color().setHSL(0.24 + Math.random() * 0.04, 0.4, 0.74 + Math.random() * 0.2)],
+        [mergeGeos(fl), frMat, false, () => new THREE.Color().setHSL(0.26 + Math.random() * 0.04, 0.68, 0.74 + Math.random() * 0.18)],
       ],
       palms
     );
@@ -3786,7 +3520,7 @@ export function buildCityWorld(
     instantiate(
       [
         [mergeGeos(og), barkMat2, true],
-        [mergeGeos(oc), lfMat, false, () => new THREE.Color().setHSL(0.24 + Math.random() * 0.06, 0.44, 0.72 + Math.random() * 0.26)],
+        [mergeGeos(oc), lfMat, false, () => new THREE.Color().setHSL(0.26 + Math.random() * 0.06, 0.72, 0.72 + Math.random() * 0.22)],
       ],
       oaks
     );
@@ -3831,7 +3565,7 @@ export function buildCityWorld(
     const rockSectorSpots: [number, number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
     const scrubSectorSpots: [number, number, number][][] = Array.from({ length: TOTAL_SECTORS }, () => []);
 
-    for (let bi = 0; bi < (lightweightMode ? 520 : 1900); bi++) {
+    for (let bi = 0; bi < 450; bi++) {
       const rx = WORLD_MIN_X + 260 + rand() * (WORLD_SPAN_X - 520);
       const rz = WORLD_MIN_Z + 260 + rand() * (WORLD_SPAN_Z - 520);
       if (isWaterAt(rx, rz)) continue;
@@ -3859,13 +3593,13 @@ export function buildCityWorld(
           rMatTmp.scale.set(sc * (0.85 + rand() * 0.4), sc * (0.7 + rand() * 0.5), sc * (0.85 + rand() * 0.4));
           rMatTmp.updateMatrix();
           inst.setMatrixAt(i, rMatTmp.matrix);
-          rTint.setHSL(0.08 + rand() * 0.04, 0.24 + rand() * 0.12, 0.62 + rand() * 0.22);
+          rTint.setHSL(0.08 + rand() * 0.04, 0.34 + rand() * 0.14, 0.65 + rand() * 0.2);
           inst.setColorAt(i, rTint);
         });
         inst.instanceMatrix.needsUpdate = true;
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
         inst.castShadow = false;
-        inst.receiveShadow = true;
+        inst.receiveShadow = false;
         inst.computeBoundingSphere();
         inst.frustumCulled = true;
         sectorGroups[s].add(freezeStatic(inst));
@@ -3880,12 +3614,12 @@ export function buildCityWorld(
           rMatTmp.scale.set(sc, sc * (0.75 + rand() * 0.45), sc);
           rMatTmp.updateMatrix();
           inst.setMatrixAt(i, rMatTmp.matrix);
-          rTint.setHSL(0.18 + rand() * 0.08, 0.28 + rand() * 0.16, 0.48 + rand() * 0.22);
+          rTint.setHSL(0.2 + rand() * 0.08, 0.48 + rand() * 0.16, 0.5 + rand() * 0.2);
           inst.setColorAt(i, rTint);
         });
         inst.instanceMatrix.needsUpdate = true;
         if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-        inst.receiveShadow = true;
+        inst.receiveShadow = false;
         inst.computeBoundingSphere();
         inst.frustumCulled = true;
         sectorGroups[s].add(freezeStatic(inst));
@@ -3965,7 +3699,7 @@ export function buildCityWorld(
       const mesh = new THREE.Mesh(g, pyrMat);
       mesh.position.set(px, height * 0.5, pz);
       mesh.castShadow = false;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       scene.add(mesh);
 
       // Physical 3D Stepped Megalithic Masonry Tiers along pyramid slopes so edges & silhouette show real limestone courses!
@@ -3986,7 +3720,7 @@ export function buildCityWorld(
 
       const tierMesh = new THREE.Mesh(track(mergeGeos(tierGeos)), pyrMat);
       tierMesh.castShadow = false;
-      tierMesh.receiveShadow = true;
+      tierMesh.receiveShadow = false;
       scene.add(tierMesh);
 
       if (majorMonument) {
@@ -4006,7 +3740,7 @@ export function buildCityWorld(
         }
         const entMesh = new THREE.Mesh(track(mergeGeos(entParts)), sandstoneMat);
         entMesh.castShadow = false;
-        entMesh.receiveShadow = true;
+        entMesh.receiveShadow = false;
         scene.add(entMesh);
 
         const tunnel = new THREE.Mesh(track(new THREE.BoxGeometry(8, 7.5, 7.5)), darkPortalMat);
@@ -4021,7 +3755,7 @@ export function buildCityWorld(
         const cap = new THREE.Mesh(capG, pyrCapMat);
         cap.position.set(px, height - capH * 0.5 + 0.35, pz);
         cap.castShadow = false;
-        cap.receiveShadow = true;
+        cap.receiveShadow = false;
         scene.add(cap);
       }
       registerBuildingCollider(px, pz, baseSize * 0.48, baseSize * 0.48, height);
@@ -4072,7 +3806,7 @@ export function buildCityWorld(
       }
       const sMesh = new THREE.Mesh(track(mergeGeos(parts)), sandstoneMat);
       sMesh.castShadow = false;
-      sMesh.receiveShadow = true;
+      sMesh.receiveShadow = false;
       sphinx.add(sMesh);
       const crest = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 2.6, 1.2)), goldAccentMat);
       crest.position.set(12.8, 20.6, 0);
@@ -4090,7 +3824,7 @@ export function buildCityWorld(
       ];
       const gMesh = new THREE.Mesh(track(mergeGeos(gParts)), sandstoneMat);
       gMesh.castShadow = false;
-      gMesh.receiveShadow = true;
+      gMesh.receiveShadow = false;
       scene.add(gMesh);
       const gGold = new THREE.Mesh(track(new THREE.BoxGeometry(6.6, 1.1, 18)), goldAccentMat);
       gGold.position.set(-920, 16.8, -510);
@@ -4145,7 +3879,7 @@ export function buildCityWorld(
       }
       const ctMesh = new THREE.Mesh(track(mergeGeos(ctParts)), towerStoneMat);
       ctMesh.castShadow = false;
-      ctMesh.receiveShadow = true;
+      ctMesh.receiveShadow = false;
       scene.add(ctMesh);
       const ctWindow = new THREE.Mesh(track(new THREE.CylinderGeometry(13.65, 12.8, 4.4, 24)), towerGlowMat);
       ctWindow.position.set(ctX, 171.6, ctZ);
@@ -4159,7 +3893,7 @@ export function buildCityWorld(
       const obZ = -930;
       const graniteMat = track(
         new THREE.MeshStandardMaterial({
-          color: 0xc27b68,
+          color: 0xd47d64,
           map: concreteMap,
           normalMap: concreteNorm,
           normalScale: new THREE.Vector2(1.1, 1.1),
@@ -4179,7 +3913,7 @@ export function buildCityWorld(
         graniteMat
       );
       obMesh.castShadow = false;
-      obMesh.receiveShadow = true;
+      obMesh.receiveShadow = false;
       scene.add(obMesh);
       const tip = new THREE.Mesh(track(new THREE.ConeGeometry(1.78, 5.2, 4).rotateY(Math.PI / 4)), goldAccentMat);
       tip.position.set(obX, 42.4, obZ);
@@ -4223,22 +3957,18 @@ export function buildCityWorld(
       );
       const mosqueEmeraldMat = track(
         new THREE.MeshStandardMaterial({
-          color: 0x0f5c46,
+          color: 0x10805e,
           roughness: 0.34,
-          metalness: 0.22,
-          envMapIntensity: 1.4,
+          metalness: 0.2,
         })
       );
       const domeMat = track(
-        new THREE.MeshPhysicalMaterial({
+        new THREE.MeshStandardMaterial({
           map: dmMap,
           normalMap: dmNorm,
-          normalScale: new THREE.Vector2(2.1, 2.1),
+          normalScale: new THREE.Vector2(1.8, 1.8),
           roughness: 0.38,
           metalness: 0.08,
-          clearcoat: 0.28,
-          clearcoatRoughness: 0.35,
-          envMapIntensity: 1.45,
         })
       );
       const mosqueWinGlowMat = track(
@@ -4352,16 +4082,16 @@ export function buildCityWorld(
 
       const mMesh = new THREE.Mesh(track(mergeGeos(mParts)), mosqueStoneMat);
       mMesh.castShadow = false;
-      mMesh.receiveShadow = true;
+      mMesh.receiveShadow = false;
       const tMesh = new THREE.Mesh(track(mergeGeos(trimParts)), mosqueTrimMat);
       tMesh.castShadow = false;
-      tMesh.receiveShadow = true;
+      tMesh.receiveShadow = false;
       const emMesh = new THREE.Mesh(track(mergeGeos(emParts)), mosqueEmeraldMat);
       emMesh.castShadow = false;
-      emMesh.receiveShadow = true;
+      emMesh.receiveShadow = false;
       const dMesh = new THREE.Mesh(track(mergeGeos(dParts)), domeMat);
       dMesh.castShadow = false;
-      dMesh.receiveShadow = true;
+      dMesh.receiveShadow = false;
       const wMesh = new THREE.Mesh(track(mergeGeos(wParts)), mosqueWinGlowMat);
       const cMesh = new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat);
       scene.add(mMesh, tMesh, emMesh, dMesh, wMesh, cMesh);
@@ -4371,19 +4101,17 @@ export function buildCityWorld(
     {
       const bibGeo = track(new THREE.CylinderGeometry(40, 40, 16, 28));
       const bibMat = track(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x1e6091,
-          roughness: 0.15,
-          metalness: 0.74,
-          clearcoat: 1.0,
-          envMapIntensity: 2.3,
+        new THREE.MeshStandardMaterial({
+          color: 0x1680c4,
+          roughness: 0.25,
+          metalness: 0.48,
         })
       );
       const bib = new THREE.Mesh(bibGeo, bibMat);
       bib.position.set(-1280, 6.0, -3720);
       bib.rotation.x = 0.24;
       bib.castShadow = false;
-      bib.receiveShadow = true;
+      bib.receiveShadow = false;
       scene.add(bib);
       registerBuildingCollider(-1280, -3720, 38, 38, 22);
 
@@ -4398,7 +4126,7 @@ export function buildCityWorld(
       ];
       const qMesh = new THREE.Mesh(track(mergeGeos(qParts)), pyrCapMat);
       qMesh.castShadow = false;
-      qMesh.receiveShadow = true;
+      qMesh.receiveShadow = false;
       scene.add(qMesh);
       registerBuildingCollider(-1620, -3765, 25, 25, 30);
 
@@ -4499,23 +4227,23 @@ export function buildCityWorld(
       ];
       const luxMesh = new THREE.Mesh(track(mergeGeos(luxParts)), sandstoneMat);
       luxMesh.castShadow = false;
-      luxMesh.receiveShadow = true;
+      luxMesh.receiveShadow = false;
       scene.add(luxMesh);
       registerBuildingCollider(lx, lz, 36, 34, 32);
 
       // Aswan High Dam Monumental Wall spanning the Nile at z = 4320 (clear of x=240 highway)
       const damWall = new THREE.Mesh(
         track(new THREE.BoxGeometry(170, 22, 34)),
-        track(new THREE.MeshStandardMaterial({ color: 0xa5947c, roughness: 0.85 }))
+        track(new THREE.MeshStandardMaterial({ color: 0xbda788, roughness: 0.85 }))
       );
       damWall.position.set(398, 6.0, 4320);
       damWall.castShadow = false;
-      damWall.receiveShadow = true;
+      damWall.receiveShadow = false;
       scene.add(damWall);
       registerBuildingCollider(398, 4320, 85, 17, 22);
 
-      // Traditional Nubian Heritage Village Homes beside Aswan Nile (authentic earthy mineral pigments)
-      const nubianColors = [0x3b6992, 0xc28a3d, 0x994a44, 0x3b735f];
+      // Traditional Nubian Heritage Village Homes beside Aswan Nile (vibrant authentic mineral pigments)
+      const nubianColors = [0x1d7ed6, 0xf2a024, 0xd93b30, 0x18a378];
       nubianColors.forEach((hex, idx) => {
         const nx = 92;
         const nz = 4150 + idx * 42;
@@ -4523,7 +4251,7 @@ export function buildCityWorld(
         const house = new THREE.Mesh(track(new THREE.BoxGeometry(16, 7.5, 16)), nMat);
         house.position.set(nx, 3.75, nz);
         house.castShadow = false;
-        house.receiveShadow = true;
+        house.receiveShadow = false;
         scene.add(house);
         const dome = new THREE.Mesh(track(new THREE.SphereGeometry(5.6, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), pyrCapMat);
         dome.position.set(nx, 7.5, nz);
@@ -4624,7 +4352,7 @@ export function buildCityWorld(
     const bm = new THREE.Mesh(bumpGeo, bumpMat);
     bm.position.set(bs.x, 0.1, bs.z);
     bm.rotation.y = bs.rotY;
-    bm.receiveShadow = true;
+    bm.receiveShadow = false;
     scene.add(freezeStatic(bm));
     speedBumps.push({ x: bs.x, z: bs.z, radius: 7.8 });
   }
@@ -4693,35 +4421,12 @@ export function buildCityWorld(
     update: (
       dt: number,
       now: number,
-      reflectionStrength: number,
+      _reflectionStrength: number,
       camX: number,
       camZ: number,
-      roadWetness = 0
+      _roadWetness = 0
     ) => {
-      uTime.value = now;
-      uReflectionBoost.value = reflectionStrength;
-      uRoadWetness.value = roadWetness;
-      const wetBlend = THREE.MathUtils.clamp(roadWetness, 0, 1);
-      const targetEnvBoost =
-        reflectionStrength <= 0.05
-          ? 0.0
-          : THREE.MathUtils.lerp(0.95 + Math.min(0.45, reflectionStrength * 0.25), 2.55, wetBlend);
-      if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.04) {
-        roadMat.envMapIntensity = targetEnvBoost;
-        roadMat.clearcoat =
-          reflectionStrength <= 0.05 ? 0.0 : THREE.MathUtils.lerp(0.08, 0.56, wetBlend);
-        roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.42, 0.07, wetBlend);
-        juncMat.envMapIntensity = targetEnvBoost * 0.92;
-        juncMat.clearcoat = roadMat.clearcoat * 0.85;
-        juncMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, 0.09, wetBlend);
-        const waterBoost =
-          reflectionStrength <= 0.05
-            ? 0.45
-            : 1.45 + reflectionStrength * 0.55;
-        seaMat.envMapIntensity = waterBoost;
-        nileMat.envMapIntensity = waterBoost;
-      }
-      const secDist = drawDistMode === 'short' ? 1150 : drawDistMode === 'medium' ? 1650 : 2300;
+      const secDist = drawDistMode === 'short' ? 900 : 1250;
       const secMaxSq = secDist * secDist;
       for (let si = 0; si < TOTAL_SECTORS; si++) {
         const sc = sectorCenters[si];
@@ -4729,7 +4434,7 @@ export function buildCityWorld(
         const sdz = sc.z - camZ;
         sectorGroups[si].visible = sdx * sdx + sdz * sdz <= secMaxSq;
       }
-      const dgDist = drawDistMode === 'short' ? 440 : drawDistMode === 'medium' ? 660 : 920;
+      const dgDist = drawDistMode === 'short' ? 320 : 480;
       const dgMaxSq = dgDist * dgDist;
       for (let di = 0; di < distanceGroups.length; di++) {
         const dg = distanceGroups[di];

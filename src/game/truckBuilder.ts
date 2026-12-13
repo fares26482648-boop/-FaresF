@@ -12,28 +12,28 @@ export interface TruckLiverySpec {
 
 export const TRUCK_LIVERIES: TruckLiverySpec[] = [
   {
-    cabColor: '#133a6e',
+    cabColor: '#0284c7',
     companyAr: 'شركة النيل للنقل الثقيل',
     subEn: 'NILE HEAVY LOGISTICS · EGYPT',
     stripeHex: '#0ea5e9',
   },
   {
-    cabColor: '#8c1d24',
+    cabColor: '#dc2626',
     companyAr: 'القاهرة للشحن الدولي',
     subEn: 'CAIRO EXPRESS FREIGHT',
-    stripeHex: '#dc2626',
+    stripeHex: '#f97316',
   },
   {
-    cabColor: '#0f5e42',
+    cabColor: '#059669',
     companyAr: 'ناقلات السويس اللوجستية',
     subEn: 'SUEZ CANAL CARGO LINE',
     stripeHex: '#10b981',
   },
   {
-    cabColor: '#b45309',
+    cabColor: '#f59e0b',
     companyAr: 'الأهرام لنقل البضائع',
     subEn: 'GIZA OVERLAND TRANSPORT',
-    stripeHex: '#f59e0b',
+    stripeHex: '#eab308',
   },
 ];
 
@@ -97,13 +97,10 @@ export function buildHeavyTruck(
   const amberMarkerMat = sm.amberMarkerMat;
 
   const paintMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: spec.cabColor,
-      metalness: 0.44,
-      roughness: 0.18,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 2.35,
+      metalness: 0.34,
+      roughness: 0.24,
     })
   );
 
@@ -242,7 +239,7 @@ export function buildHeavyTruck(
     trailerRoofMat, // -z front bulkhead
   ]);
   trailerBox.position.set(0, 2.42, 2.30);
-  trailerBox.castShadow = trailerBox.receiveShadow = true;
+  trailerBox.castShadow = trailerBox.receiveShadow = false;
   bodyTiltGroup.add(trailerBox);
 
   // Trailer Rear Doors Latch Bars + Underride Guard + License Plate + Tail Light Bars
@@ -269,11 +266,11 @@ export function buildHeavyTruck(
   }
 
   // Merge batched static truck meshes (ultra-low draw calls!)
-  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, cast: boolean) => {
+  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, _cast: boolean) => {
     if (!items.length) return;
     const m = new THREE.Mesh(trackGeo(mergeTruckGeos(items)), mat);
-    m.castShadow = cast;
-    m.receiveShadow = true;
+    m.castShadow = false;
+    m.receiveShadow = false;
     bodyTiltGroup.add(m);
   };
   pushBatch(cabPaintItems, paintMat, true);
@@ -390,14 +387,11 @@ export function buildHeavyTruck(
     underglow,
     cockpitAnchor,
     setPaintColor: (hex: string) => paintMat.color.set(hex),
-    setEnvMap: (env: THREE.Texture | null) => {
-      paintMat.envMap = env;
-      paintMat.needsUpdate = true;
-    },
+    setEnvMap: () => {},
     setNightBeamIntensity: () => {},
     setInteriorView: () => {},
     setRainWetness: (w: number) => {
-      paintMat.roughness = 0.22 - Math.min(1, Math.max(0, w)) * 0.1;
+      paintMat.roughness = 0.24 - Math.min(1, Math.max(0, w)) * 0.08;
     },
     setDust: () => {},
     dispose: () => {
@@ -408,28 +402,28 @@ export function buildHeavyTruck(
 
 export const EGYPT_MEDIUM_TRUCK_LIVERIES: TruckLiverySpec[] = [
   {
-    cabColor: '#f1f5f9',
+    cabColor: '#ffffff',
     companyAr: 'شركة الدلتا لتوزيع البضائع',
     subEn: 'DELTA EGYPT CARGO · JUMBO',
     stripeHex: '#0284c7',
   },
   {
-    cabColor: '#b91c1c',
+    cabColor: '#dc2626',
     companyAr: 'نقل الصعيد والوادي السريع',
     subEn: 'UPPER EGYPT LOGISTICS',
-    stripeHex: '#f59e0b',
+    stripeHex: '#fbbf24',
   },
   {
-    cabColor: '#1e3a8a',
+    cabColor: '#1d4ed8',
     companyAr: 'القاهرة الكبرى للتموين والشحن',
     subEn: 'GREATER CAIRO DISTRIBUTION',
     stripeHex: '#10b981',
   },
   {
-    cabColor: '#047857',
+    cabColor: '#059669',
     companyAr: 'تعاونية الخضر والفاكهة - مصر',
     subEn: 'EGYPT FARM FRESH TRANSPORT',
-    stripeHex: '#eab308',
+    stripeHex: '#facc15',
   },
 ];
 
@@ -469,13 +463,10 @@ export function buildMediumCargoTruck(
   const amberMarkerMat = sm.amberMarkerMat;
 
   const cabPaintMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: spec.cabColor,
-      metalness: 0.45,
-      roughness: 0.16,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.05,
-      envMapIntensity: 2.5,
+      metalness: 0.34,
+      roughness: 0.24,
     })
   );
   const cargoTex = trackTex(
@@ -570,7 +561,7 @@ export function buildMediumCargoTruck(
     cargoSideMat,
   ]);
   cargoBox.position.set(0, 1.84, 1.08);
-  cargoBox.castShadow = cargoBox.receiveShadow = true;
+  cargoBox.castShadow = cargoBox.receiveShadow = false;
   bodyTiltGroup.add(cargoBox);
 
   // Lower Bed Steel Apron & Stake Side Rubrails
@@ -589,11 +580,11 @@ export function buildMediumCargoTruck(
   medRearPlate.position.set(0, 0.50, 3.54);
   bodyTiltGroup.add(medRearPlate);
 
-  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, cast: boolean) => {
+  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, _cast: boolean) => {
     if (!items.length) return;
     const m = new THREE.Mesh(trackGeo(mergeTruckGeos(items)), mat);
-    m.castShadow = cast;
-    m.receiveShadow = true;
+    m.castShadow = false;
+    m.receiveShadow = false;
     bodyTiltGroup.add(m);
   };
   pushBatch(cabItems, cabPaintMat, true);
@@ -700,14 +691,11 @@ export function buildMediumCargoTruck(
     underglow,
     cockpitAnchor,
     setPaintColor: (hex: string) => cabPaintMat.color.set(hex),
-    setEnvMap: (env: THREE.Texture | null) => {
-      cabPaintMat.envMap = env;
-      cabPaintMat.needsUpdate = true;
-    },
+    setEnvMap: () => {},
     setNightBeamIntensity: () => {},
     setInteriorView: () => {},
     setRainWetness: (w: number) => {
-      cabPaintMat.roughness = 0.2 - Math.min(1, Math.max(0, w)) * 0.09;
+      cabPaintMat.roughness = 0.24 - Math.min(1, Math.max(0, w)) * 0.08;
     },
     setDust: () => {},
     dispose: () => {

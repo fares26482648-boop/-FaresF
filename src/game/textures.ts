@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TimeOfDay } from './types';
 
 let _textureDetailScale = 1.0;
-let _maxTextureSize = 2048;
+let _maxTextureSize = 1024;
 
 export function setTextureDetailScale(scale: number) {
   _textureDetailScale = Math.max(0.35, Math.min(1.0, scale));
@@ -10,7 +10,7 @@ export function setTextureDetailScale(scale: number) {
 
 export function setMaxTextureSize(maxSize: number) {
   if (Number.isFinite(maxSize) && maxSize >= 256) {
-    _maxTextureSize = Math.min(4096, Math.max(512, Math.floor(maxSize)));
+    _maxTextureSize = Math.min(1024, Math.max(256, Math.floor(maxSize)));
   }
 }
 
@@ -69,7 +69,7 @@ export function addMicroNoise(
 ) {
   const cw = ctx.canvas.width;
   const ch = ctx.canvas.height;
-  const effCount = Math.max(1, Math.round(count * ((cw * ch) / Math.max(1, w * h))));
+  const effCount = Math.max(1, Math.min(24000, Math.round(count * 0.18 * ((cw * ch) / Math.max(1, w * h)))));
   const img = ctx.getImageData(0, 0, cw, ch);
   const d = img.data;
   const invA = 1 - alpha;
@@ -169,8 +169,8 @@ export function makeNormalMapFromHeight(
 
 export function createSkyTexture(tod: TimeOfDay, anisotropy: number): THREE.CanvasTexture {
   const tex = makeCanvasTex(
-    4096,
-    2048,
+    1024,
+    512,
     (g, w, h) => {
       const horizonY = h * 0.52;
       const skyGrad = g.createLinearGradient(0, 0, 0, horizonY + 12);
@@ -622,15 +622,15 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
 
 export function createDesertTerrainTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
-    1024,
-    1024,
+    512,
+    512,
     (g, w, h) => {
-      g.fillStyle = '#ece2cf';
+      g.fillStyle = '#f2cf88';
       g.fillRect(0, 0, w, h);
 
       // Wind-swept sand ripple shading matching normal map frequency
       for (let y = 0; y < h; y += 18) {
-        g.strokeStyle = 'rgba(156,126,84,0.22)';
+        g.strokeStyle = 'rgba(214,155,58,0.24)';
         g.lineWidth = 5;
         g.beginPath();
         for (let x = 0; x <= w; x += 24) {
@@ -711,37 +711,35 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 export function createAsphaltTextures(anisotropy: number) {
   const repeatY = 1960 / 11;
   const map = makeCanvasTex(
-    2048,
-    2048,
+    1024,
+    1024,
     (g, actualW, actualH) => {
-      // Rich sun-baked charcoal-basalt asphalt base with subtle mineral warmth
-      g.fillStyle = '#26292e';
+      // Rich crisp dark asphalt base
+      g.fillStyle = '#1c2028';
       g.fillRect(0, 0, actualW, actualH);
-      // Multi-scale crushed granite, basalt & limestone aggregate grain
-      addMicroNoise(g, actualW, actualH, 165000, 0.135, 1);
-      addMicroNoise(g, actualW, actualH, 48000, 0.085, 2);
-      addMicroNoise(g, actualW, actualH, 14000, 0.055, 3);
-      addMicroNoise(g, actualW, actualH, 3200, 0.04, 6);
+      addMicroNoise(g, actualW, actualH, 42000, 0.11, 1);
 
       // Sharp quartz, calcite & basalt mineral flecks embedded across surface
-      for (let i = 0; i < 14000; i++) {
+      for (let i = 0; i < 2600; i++) {
         const fx = (i * 7919) % actualW;
         const fy = (i * 6271) % actualH;
         const mod = i % 7;
         g.fillStyle =
           mod === 0
-            ? 'rgba(206,202,192,0.22)'
+            ? 'rgba(206,202,192,0.18)'
             : mod === 1
-            ? 'rgba(155,148,136,0.18)'
+            ? 'rgba(155,148,136,0.14)'
             : mod === 2
-            ? 'rgba(120,126,138,0.16)'
-            : 'rgba(12,14,17,0.26)';
+            ? 'rgba(120,126,138,0.14)'
+            : 'rgba(12,14,17,0.22)';
         const s = mod === 0 ? 1.5 : 2.0;
         g.fillRect(fx, fy, s, s);
       }
 
-      const w = actualW;
-      const h = actualH;
+      g.save();
+      g.scale(actualW / 2048, actualH / 2048);
+      const w = 2048;
+      const h = 2048;
 
       // Subtle bitumen asphalt mottling blotches for realistic aged road surface
       for (let bi = 0; bi < 42; bi++) {
@@ -865,12 +863,12 @@ export function createAsphaltTextures(anisotropy: number) {
         g.fillRect(w - 44, ry + 22, 24, 3);
       }
 
-      // Thermoplastic painted lines (sharp retroreflective white & amber with micro edge texture)
-      g.fillStyle = 'rgba(234,236,238,0.92)';
+      // Thermoplastic painted lines (sharp pure white & vivid amber)
+      g.fillStyle = 'rgba(255,255,255,0.96)';
       g.fillRect(52, 0, 26, h);
       g.fillRect(w - 78, 0, 26, h);
 
-      g.fillStyle = 'rgba(232,235,238,0.92)';
+      g.fillStyle = 'rgba(255,255,255,0.96)';
       for (let dy = 60; dy < h; dy += 512) {
         g.fillRect(344, dy, 22, 270);
         g.fillRect(574, dy, 22, 270);
@@ -880,16 +878,16 @@ export function createAsphaltTextures(anisotropy: number) {
         g.fillRect(w - 820, dy, 22, 270);
       }
 
-      // Double amber/yellow median lines
-      g.fillStyle = 'rgba(226,172,40,0.95)';
+      // Vivid double amber/yellow median lines
+      g.fillStyle = 'rgba(255,196,0,0.98)';
       g.fillRect(w / 2 - 24, 0, 15, h);
       g.fillRect(w / 2 + 9, 0, 15, h);
 
       for (let sy = 40; sy < h; sy += 128) {
         for (const sx of [w / 2 - 44, w / 2 + 34]) {
-          g.fillStyle = '#ffcf4a';
+          g.fillStyle = '#ffe040';
           g.fillRect(sx, sy, 10, 16);
-          g.fillStyle = 'rgba(255,255,255,0.85)';
+          g.fillStyle = 'rgba(255,255,255,0.9)';
           g.fillRect(sx + 2, sy + 2, 6, 4);
         }
       }
@@ -937,6 +935,7 @@ export function createAsphaltTextures(anisotropy: number) {
         const wx = laneXs[wi % laneXs.length] + ((wi * 11) % 14) - 2;
         g.fillRect(wx, wy, 3 + (wi % 5), 5 + (wi % 10));
       }
+      g.restore();
     },
     { srgb: true, repeatX: 1, repeatY, anisotropy, willReadFrequently: true }
   );
@@ -2314,12 +2313,12 @@ export function createBuildingMaterial(
   const isGlassTower = style === 1;
   const isHeritage = style === 2;
 
-  const mk = (mode: 0 | 1 | 2) =>
+  const mk = (mode: 0 | 1) =>
     makeCanvasTex(
-      1024,
-      1280,
+      512,
+      640,
       (g, actualW, actualH) => {
-        g.fillStyle = mode === 0 ? baseHex : mode === 1 ? '#000000' : 'rgb(216,226,0)';
+        g.fillStyle = mode === 0 ? baseHex : '#000000';
         g.fillRect(0, 0, actualW, actualH);
         if (mode === 0) {
           addMicroNoise(g, actualW, actualH, 22000, 0.044, 1);
@@ -2392,12 +2391,6 @@ export function createBuildingMaterial(
               g.fillStyle = isHeritage ? 'rgba(255,244,226,0.34)' : 'rgba(255,255,255,0.26)';
               g.fillRect(0, fy + 11, w, 6);
             }
-          }
-        } else if (mode === 2 && isGlassTower) {
-          // Brushed aluminum spandrels & structural curtain-wall sheen
-          g.fillStyle = 'rgb(135,195,95)';
-          for (let r = 0; r < rows; r++) {
-            g.fillRect(0, Math.round(r * cellH), w, 20);
           }
         }
 
@@ -2489,7 +2482,7 @@ export function createBuildingMaterial(
                 g.fillStyle = '#5c646c';
                 for (let k = 5; k < 26; k += 5) g.fillRect(ax + 6, ay + k, 32, 2.5);
               }
-            } else if (mode === 1) {
+            } else {
               if (isLit) {
                 const gr = g.createLinearGradient(0, y, 0, y + hh);
                 if (isCool) {
@@ -2506,155 +2499,22 @@ export function createBuildingMaterial(
                 g.fillRect(x + ww / 2 - 3, y, 6, hh);
                 g.fillRect(x, y + hh * 0.42, ww, 5);
               }
-            } else {
-              g.fillStyle = isGlassTower ? 'rgb(255,10,245)' : 'rgb(255,22,225)';
-              g.fillRect(x, y, ww, hh);
             }
           }
         }
         g.restore();
       },
-      { srgb: mode !== 2, anisotropy, willReadFrequently: mode === 0 }
+      { srgb: true, anisotropy, willReadFrequently: mode === 0 }
     );
 
-  const normalMap = makeNormalMapFromHeight(
-    512,
-    640,
-    (g, actualW, actualH) => {
-      g.fillStyle = '#dcdcdc';
-      g.fillRect(0, 0, actualW, actualH);
-      addMicroNoise(g, actualW, actualH, 14000, 0.08, 1);
-      g.save();
-      g.scale(actualW / 512, actualH / 640);
-      const w = 512;
-      const h = 640;
-      const cellW = w / cols;
-      const cellH = h / rows;
-
-      if (isHeritage) {
-        g.fillStyle = '#9a9a9a';
-        for (let y = 0; y < h; y += 13) g.fillRect(0, y, w, 1.5);
-      } else if (!isGlassTower) {
-        g.fillStyle = '#b4b4b4';
-        for (let y = 0; y < h; y += 27) g.fillRect(0, y, w, 1.5);
-        for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 1.5, h);
-      }
-
-      for (let r = 0; r < rows; r++) {
-        const fy = Math.round(r * cellH);
-        g.fillStyle = '#ffffff';
-        g.fillRect(0, fy, w, isGlassTower ? 10 : 8);
-        for (let q = 0; q < cols; q++) {
-          const x = isGlassTower ? 4 + q * cellW : 14 + q * cellW;
-          const y = isGlassTower ? 9 + r * cellH : 16 + r * cellH;
-          const ww = isGlassTower ? cellW - 8 : cellW - 28;
-          const hh = isGlassTower ? cellH - 16 : cellH - 30;
-          g.fillStyle = '#202020';
-          g.fillRect(x, y, ww, hh);
-          g.fillStyle = '#cecece';
-          g.fillRect(x + ww / 2 - 2, y, 4, hh);
-          g.fillRect(x, y + hh * 0.42, ww, 3);
-          if (!isGlassTower) {
-            // Protruding stone window sill
-            g.fillStyle = '#fafafa';
-            g.fillRect(x - 4, y + hh + 2, ww + 8, 4);
-            if (isHeritage) {
-              g.fillRect(x - 6, y - 8, ww + 12, 5);
-            }
-          }
-        }
-      }
-      g.restore();
-    },
-    4.6,
-    { anisotropy }
-  );
-
-  const dataMap = mk(2);
-  const mat = new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     map: mk(0),
     emissiveMap: mk(1),
     emissive: 0xffffff,
-    emissiveIntensity: 1.48,
-    normalMap,
-    normalScale: new THREE.Vector2(2.65, 2.65),
-    roughnessMap: dataMap,
-    metalnessMap: dataMap,
-    roughness: 1,
-    metalness: 1,
-    clearcoat: isGlassTower ? 1.0 : 0.28,
-    clearcoatRoughness: isGlassTower ? 0.032 : 0.3,
-    reflectivity: isGlassTower ? 1.0 : 0.74,
-    envMapIntensity: isGlassTower ? 3.35 : 2.15,
+    emissiveIntensity: 1.4,
+    roughness: isGlassTower ? 0.28 : 0.56,
+    metalness: isGlassTower ? 0.42 : 0.12,
   });
-
-  // Real-time 3D Interior Parallax Mapping + Architectural Fresnel Sky Reflection
-  mat.customProgramCacheKey = () => `fares-bldg-parallax-${isGlassTower ? 'glass' : 'stone'}`;
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      'varying vec3 vBldgWorldPos;\nvarying vec3 vBldgWorldNorm;\nvarying vec2 vBldgUv;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-         vec4 bWp = modelMatrix * vec4(transformed, 1.0);
-         vBldgWorldPos = bWp.xyz;
-         vBldgWorldNorm = normalize(mat3(modelMatrix) * objectNormal);
-         vBldgUv = uv;`
-      );
-    shader.fragmentShader =
-      'varying vec3 vBldgWorldPos;\nvarying vec3 vBldgWorldNorm;\nvarying vec2 vBldgUv;\n' +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-           vec3 bN = normalize(vBldgWorldNorm);
-           vec3 bV = normalize(cameraPosition - vBldgWorldPos);
-           float bFresnel = pow(1.0 - max(0.0, abs(dot(bN, bV))), 3.4);
-           // Only apply interior 3D room depth on vertical / curved facade walls (not flat roofs)
-           if (abs(bN.y) < 0.72) {
-             vec3 bT = normalize(cross(vec3(0.0, 1.0, 0.0), bN) + vec3(0.0001, 0.0, 0.0));
-             vec3 bB = vec3(0.0, 1.0, 0.0);
-             vec2 grid = vec2(4.0, 6.0);
-             vec2 cellF = fract(vBldgUv * grid);
-             vec2 cellId = floor(vBldgUv * grid);
-             float isWin = ${isGlassTower ? 'step(0.04, cellF.x) * step(cellF.x, 0.96) * step(0.06, cellF.y) * step(cellF.y, 0.94)' : 'step(0.11, cellF.x) * step(cellF.x, 0.89) * step(0.13, cellF.y) * step(cellF.y, 0.87)'};
-             if (isWin > 0.5) {
-               // Ray-cast simplified 3D interior room box (floor, ceiling, recessed walls) shifted by viewing angle!
-               float denom = max(0.28, abs(dot(bV, bN)));
-               vec2 par = vec2(dot(bV, bT), dot(bV, bB)) / denom;
-               vec2 interiorUv = cellF - par * 0.24;
-               float inRoom = step(0.02, interiorUv.x) * step(interiorUv.x, 0.98) * step(0.02, interiorUv.y) * step(interiorUv.y, 0.98);
-               float ceilingLit = smoothstep(0.76, 0.94, interiorUv.y) * step(0.2, interiorUv.x) * step(interiorUv.x, 0.8);
-               float floorShade = smoothstep(0.02, 0.26, interiorUv.y);
-               float roomSeed = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);
-               vec3 roomTint = mix(vec3(1.0, 0.82, 0.58), vec3(0.66, 0.86, 1.0), step(0.55, roomSeed));
-               float depthAO = mix(0.66, 1.0, inRoom) * mix(0.78, 1.05, floorShade);
-               diffuseColor.rgb = diffuseColor.rgb * depthAO + roomTint * ceilingLit * ${isGlassTower ? '0.26' : '0.18'};
-               // Crisp sky reflection Fresnel rim across architectural glass panes
-               vec3 skyRefl = mix(vec3(0.52, 0.72, 0.96), vec3(1.0, 0.86, 0.68), clamp(bV.y * 1.4, 0.0, 1.0));
-               diffuseColor.rgb = mix(diffuseColor.rgb, skyRefl, bFresnel * ${isGlassTower ? '0.58' : '0.32'});
-             } else {
-               // Subtle vertical weathering & ambient occlusion darkening near building corners
-               float facadeVar = 0.92 + 0.14 * sin(vBldgWorldPos.y * 0.08 + vBldgWorldPos.x * 0.04);
-               diffuseColor.rgb *= facadeVar;
-             }
-           }`
-        )
-        .replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
-           // Enhance warm recessed ceiling glow in lit rooms visible only at interior perspective angles
-           if (abs(vBldgWorldNorm.y) < 0.72) {
-             vec3 eN = normalize(vBldgWorldNorm);
-             vec3 eV = normalize(cameraPosition - vBldgWorldPos);
-             vec2 eCell = fract(vBldgUv * vec2(4.0, 6.0));
-             float eParY = (dot(eV, vec3(0.0, 1.0, 0.0)) / max(0.32, abs(dot(eV, eN)))) * 0.18;
-             float eCeil = smoothstep(0.72, 0.92, eCell.y - eParY);
-             totalEmissiveRadiance *= mix(0.86, 1.38, eCeil);
-           }`
-        );
-  };
-  return mat;
 }
 
 export function createShopMaterial(anisotropy: number): THREE.MeshStandardMaterial {
@@ -2867,7 +2727,6 @@ export function createShopMaterial(anisotropy: number): THREE.MeshStandardMateri
     metalnessMap: dataMap,
     roughness: 1,
     metalness: 1,
-    envMapIntensity: 1.45,
   });
 }
 
@@ -3622,7 +3481,7 @@ export function createCurbPaintTexture(anisotropy: number): THREE.CanvasTexture 
     128,
     (g, w, h) => {
       for (let x = 0; x < w; x += 128) {
-        g.fillStyle = (x / 128) % 2 === 0 ? '#d8a62a' : '#26292e';
+        g.fillStyle = (x / 128) % 2 === 0 ? '#f5b800' : '#1c2026';
         g.fillRect(x, 0, 128, h);
       }
       addMicroNoise(g, w, h, 18000, 0.16, 1);
