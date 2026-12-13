@@ -41,6 +41,7 @@ import {
   dismissRaceInvite,
   ensureUserProfile,
   finishMultiplayerRaceAndClaim,
+  formatGoogleAuthErrorAr,
   joinBettingRoom,
   leaveBettingRoom,
   markRoomRacing,
@@ -383,6 +384,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authSuggestNewTab, setAuthSuggestNewTab] = useState(false);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
@@ -1176,12 +1178,17 @@ export default function App() {
   };
 
   const handleSignIn = async () => {
+    if (authBusy) return;
     setAuthBusy(true);
     setAuthError('');
+    setAuthSuggestNewTab(false);
     try {
       await signInWithGooglePlayer();
-    } catch {
-      setAuthError('تعذر تسجيل الدخول بحساب Google. حاول مرة أخرى.');
+    } catch (err) {
+      console.error('[GoogleAuth Error]', err);
+      const parsed = formatGoogleAuthErrorAr(err);
+      setAuthError(parsed.message);
+      setAuthSuggestNewTab(parsed.suggestNewTab);
     } finally {
       setAuthBusy(false);
     }
@@ -1467,8 +1474,18 @@ export default function App() {
             ) : (
               <div className="space-y-3">
                 {authError && (
-                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
-                    {authError}
+                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2 leading-relaxed">
+                    <div>{authError}</div>
+                    {authSuggestNewTab && typeof window !== 'undefined' && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
+                      >
+                        فتح اللعبة في تبويب مستقل
+                      </a>
+                    )}
                   </div>
                 )}
                 <button

@@ -1,4 +1,4 @@
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { browserPopupRedirectResolver, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -172,8 +172,80 @@ export function normalizeRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 }
 
+export function formatGoogleAuthErrorAr(err: unknown): {
+  message: string;
+  code: string;
+  suggestNewTab: boolean;
+} {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/popup-blocked':
+      return {
+        code,
+        suggestNewTab: true,
+        message: 'المتصفح منع نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة أو افتح اللعبة في تبويب مستقل.',
+      };
+    case 'auth/popup-closed-by-user':
+      return {
+        code,
+        suggestNewTab: false,
+        message: 'تم إغلاق نافذة Google قبل إتمام الدخول. اضغط مرة أخرى واختر حسابك.',
+      };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        suggestNewTab: false,
+        message: 'يوجد طلب تسجيل دخول قيد الفتح بالفعل، انتظر لحظة ثم اضغط مرة واحدة.',
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        suggestNewTab: false,
+        message: `هذا النطاق غير مصرح به في Firebase Auth. أضِف (${host}) ضمن Authorized domains في إعدادات Firebase.`,
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        suggestNewTab: false,
+        message: 'دخول Google غير مفعّل بعد في مشروع Firebase (Authentication ← Sign-in method ← Google).',
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        suggestNewTab: false,
+        message: 'تعذر الاتصال بخدمة Google. تحقق من الإنترنت وأعد المحاولة.',
+      };
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+      return {
+        code,
+        suggestNewTab: true,
+        message: 'هذه النافذة المدمجة تقيد تخزين تسجيل الدخول. افتح اللعبة في تبويب جديد أو في متصفح Chrome.',
+      };
+    case 'auth/internal-error':
+      return {
+        code,
+        suggestNewTab: true,
+        message: 'حدث خطأ داخلي من نافذة Google داخل المعاينة. جرّب فتح اللعبة في تبويب مستقل ثم سجّل الدخول.',
+      };
+    default:
+      return {
+        code: code || 'unknown',
+        suggestNewTab: true,
+        message: code
+          ? `تعذر تسجيل الدخول بحساب Google (${code}). جرّب فتح اللعبة في تبويب جديد أو أعد المحاولة.`
+          : 'تعذر تسجيل الدخول بحساب Google. حاول مرة أخرى.',
+      };
+  }
+}
+
 export async function signInWithGooglePlayer(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
+  const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
   return cred.user;
 }
 
