@@ -338,7 +338,7 @@ function buildMutableProgressPayload(opts: PlayerProgressInput) {
 
   return {
     displayName: clampName(opts.displayName),
-    moneyEgp: Math.round(clampNumber(opts.moneyEgp, 0, 1_000_000_000)),
+    moneyEgp: Math.round(clampNumber(opts.moneyEgp, 0, 1_000_000_000_000)),
     selectedCarId,
     selectedColor: clampColor(opts.selectedColor, spec.defaultColor),
     selectedRim: clampRim(opts.selectedRim),
@@ -498,7 +498,7 @@ export async function adminUpdatePlayerMoney(
   newMoneyEgp: number
 ): Promise<void> {
   const path = `playerAccounts/${player.playerId}`;
-  const clamped = Math.round(clampNumber(newMoneyEgp, 0, 1_000_000_000));
+  const clamped = Math.round(clampNumber(newMoneyEgp, 0, 1_000_000_000_000));
   const nextSeq = Math.min(1_000_000, Math.round(player.adminMoneySeq || 0) + 1);
   try {
     await updateDoc(doc(db, 'playerAccounts', player.playerId), {

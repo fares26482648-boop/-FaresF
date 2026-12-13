@@ -485,7 +485,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         <input
                           type="number"
                           min={0}
-                          max={1_000_000_000}
+                          max={1_000_000_000_000}
                           value={draftMoney}
                           onChange={(e) =>
                             setMoneyDrafts((prev) => ({

@@ -326,7 +326,7 @@ export async function ensureUserProfile(
   const displayName = clampName(user.displayName, user.email?.split('@')[0] || 'متسابق');
 
   const cleanLocal: CloudSavePayload = {
-    moneyEgp: Math.round(clampNumber(localSave.moneyEgp, 0, 1_000_000_000)),
+    moneyEgp: Math.round(clampNumber(localSave.moneyEgp, 0, 1_000_000_000_000)),
     selectedCarId: clampCarId(localSave.selectedCarId),
     selectedColor: clampColor(localSave.selectedColor),
     selectedRim: clampRim(localSave.selectedRim),
@@ -352,7 +352,7 @@ export async function ensureUserProfile(
 
       const merged: PlayerProfile = {
         displayName: String(d.displayName || displayName).slice(0, 48),
-        moneyEgp: Math.round(clampNumber(Number(d.moneyEgp ?? cleanLocal.moneyEgp), 0, 1_000_000_000)),
+        moneyEgp: Math.round(clampNumber(Number(d.moneyEgp ?? cleanLocal.moneyEgp), 0, 1_000_000_000_000)),
         wins: Math.round(clampNumber(Number(d.wins ?? 0), 0, 1_000_000)),
         races: Math.round(clampNumber(Number(d.races ?? 0), 0, 1_000_000)),
         selectedCarId: clampCarId(String(d.selectedCarId || cleanLocal.selectedCarId)),
@@ -412,7 +412,7 @@ export async function syncCloudSave(
   try {
     await updateDoc(doc(db, 'users', uid), {
       displayName: clampName(displayName),
-      moneyEgp: Math.round(clampNumber(save.moneyEgp, 0, 1_000_000_000)),
+      moneyEgp: Math.round(clampNumber(save.moneyEgp, 0, 1_000_000_000_000)),
       selectedCarId: clampCarId(save.selectedCarId),
       selectedColor: clampColor(save.selectedColor),
       selectedRim: clampRim(save.selectedRim),
