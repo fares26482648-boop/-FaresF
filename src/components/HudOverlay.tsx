@@ -648,7 +648,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onClaimDailyReward}
-              className="hidden md:flex bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-2 rounded-xl text-[11px] font-extrabold items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)] animate-pulse"
+              className="hidden md:flex bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-2 rounded-xl text-[11px] font-extrabold items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)]"
               title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
             >
               <Gift className="w-3.5 h-3.5" />

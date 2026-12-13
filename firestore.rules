@@ -1,0 +1,250 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidHexColor(hex) {
+      return hex is string && hex.size() >= 4 && hex.size() <= 16 && hex.matches('^#[0-9a-fA-F]{3,8}$');
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'displayName', 'moneyEgp', 'wins', 'races',
+          'selectedCarId', 'selectedColor', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'displayName', 'moneyEgp', 'wins', 'races',
+          'selectedCarId', 'selectedColor', 'createdAt', 'updatedAt'
+        ])
+        && userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+        && data.moneyEgp is number && data.moneyEgp >= 0 && data.moneyEgp <= 1000000000
+        && data.wins is number && data.wins >= 0 && data.wins <= 1000000
+        && data.races is number && data.races >= 0 && data.races <= 1000000
+        && data.selectedCarId is string && isValidId(data.selectedCarId) && data.selectedCarId.size() <= 64
+        && isValidHexColor(data.selectedColor)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaceRoom(data, roomId) {
+      return data.keys().hasAll([
+          'code', 'hostUid', 'hostName', 'trackId', 'trackNameAr',
+          'betEgp', 'potEgp', 'maxPlayers', 'playerCount', 'status',
+          'startAtMs', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'hostUid', 'hostName', 'trackId', 'trackNameAr',
+          'betEgp', 'potEgp', 'maxPlayers', 'playerCount', 'status',
+          'startAtMs', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(roomId)
+        && data.code == roomId
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
+        && data.trackId is string && isValidId(data.trackId) && data.trackId.size() <= 64
+        && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
+        && data.betEgp is number && data.betEgp >= 0 && data.betEgp <= 5000000
+        && data.potEgp is number && data.potEgp >= 0 && data.potEgp <= 20000000
+        && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 4
+        && data.playerCount is number && data.playerCount >= 0 && data.playerCount <= 4
+        && data.status in ['waiting', 'countdown', 'racing', 'finished']
+        && data.startAtMs is number && data.startAtMs >= 0
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && data.winnerName is string && data.winnerName.size() <= 48
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, playerId) {
+      return data.keys().hasAll([
+          'uid', 'name', 'carId', 'colorHex', 'slotIndex',
+          'ready', 'betPaid', 'payoutClaimed',
+          'x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex',
+          'finished', 'finishTimeMs', 'joinedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'carId', 'colorHex', 'slotIndex',
+          'ready', 'betPaid', 'payoutClaimed',
+          'x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex',
+          'finished', 'finishTimeMs', 'joinedAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == playerId && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.carId is string && isValidId(data.carId) && data.carId.size() <= 64
+        && isValidHexColor(data.colorHex)
+        && data.slotIndex is number && data.slotIndex >= 0 && data.slotIndex <= 3
+        && data.ready is bool
+        && data.betPaid is bool
+        && data.payoutClaimed is bool
+        && data.x is number && data.x >= -20000 && data.x <= 20000
+        && data.y is number && data.y >= -500 && data.y <= 5000
+        && data.z is number && data.z >= -20000 && data.z <= 20000
+        && data.heading is number && data.heading >= -20 && data.heading <= 20
+        && data.speedKmh is number && data.speedKmh >= 0 && data.speedKmh <= 650
+        && data.wpIndex is number && data.wpIndex >= 0 && data.wpIndex <= 50
+        && data.finished is bool
+        && data.finishTimeMs is number && data.finishTimeMs >= 0 && data.finishTimeMs <= 3600000
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Private User Profile & Wallet (Owner-only PII isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'moneyEgp', 'wins', 'races',
+          'selectedCarId', 'selectedColor', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Public Multiplayer Betting Race Rooms (Zero PII)
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && resource.data.status == 'waiting';
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidRaceRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().playerCount == 1
+        && incoming().potEgp == incoming().betEgp
+        && incoming().startAtMs == 0
+        && incoming().winnerUid == ''
+        && incoming().winnerName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && isValidRaceRoom(incoming(), roomId)
+        && existing().status != 'finished'
+        && incoming().code == existing().code
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().trackId == existing().trackId
+        && incoming().trackNameAr == existing().trackNameAr
+        && incoming().betEgp == existing().betEgp
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Join or Leave waiting room updates count & pot
+          (existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && incoming().potEgp == incoming().betEgp * incoming().playerCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'potEgp', 'updatedAt']))
+          ||
+          // Action B: Host starts countdown when at least 2 players joined
+          (existing().status == 'waiting'
+            && existing().hostUid == request.auth.uid
+            && existing().playerCount >= 2
+            && incoming().status == 'countdown'
+            && incoming().startAtMs > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startAtMs', 'updatedAt']))
+          ||
+          // Action C: Participant transitions countdown -> racing
+          (existing().status == 'countdown'
+            && incoming().status == 'racing'
+            && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          // Action D: Joined racer crosses finish first -> locks terminal state & winner
+          (existing().status == 'racing'
+            && incoming().status == 'finished'
+            && incoming().winnerUid == request.auth.uid
+            && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'winnerName', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomId)
+        && existing().hostUid == request.auth.uid
+        && existing().status == 'waiting'
+        && existing().playerCount <= 1;
+
+      // 3. Room Players Subcollection (Master Gate checks parent room exists)
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId);
+        allow list: if isSignedIn() && resource.data.uid is string;
+        allow create: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidRoomPlayer(incoming(), playerId)
+          && incoming().betPaid == true
+          && incoming().payoutClaimed == false
+          && incoming().finished == false
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
+        allow update: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidRoomPlayer(incoming(), playerId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().betPaid == existing().betPaid
+          && incoming().updatedAt == request.time
+          && (
+            // Action A: Pre-race car / ready toggle
+            incoming().diff(existing()).affectedKeys().hasOnly(['carId', 'colorHex', 'ready', 'name', 'updatedAt'])
+            ||
+            // Action B: Live race telemetry & finish state
+            incoming().diff(existing()).affectedKeys().hasOnly(['x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex', 'finished', 'finishTimeMs', 'updatedAt'])
+            ||
+            // Action C: Winner marks payout claimed once
+            (existing().payoutClaimed == false
+              && incoming().payoutClaimed == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['payoutClaimed', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
+      }
+    }
+  }
+}

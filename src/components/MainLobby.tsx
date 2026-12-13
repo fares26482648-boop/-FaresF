@@ -1,0 +1,847 @@
+import React, { useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  Car,
+  Check,
+  Copy,
+  LogIn,
+  LogOut,
+  Play,
+  Settings,
+  ShieldCheck,
+  Trophy,
+  Users,
+  Wallet,
+  Wrench,
+} from 'lucide-react';
+import { CARS_CATALOG } from '../game/carsCatalog';
+import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
+import {
+  normalizeRoomCode,
+  type PlayerProfile,
+  type RaceRoomDoc,
+  type RoomPlayerDoc,
+} from '../game/multiplayer';
+
+export type LobbyTab = 'home' | 'cars' | 'friends';
+
+interface MainLobbyProps {
+  open: boolean;
+  tab: LobbyTab;
+  onTabChange: (tab: LobbyTab) => void;
+  moneyEgp: number;
+  ownedCarIds: string[];
+  selectedCarId: string;
+  selectedColor: string;
+  previewCarId: string;
+  previewColor: string;
+  onPreviewCar: (carId: string, colorHex: string) => void;
+  onSelectOwnedCar: (carId: string, colorHex: string) => void;
+  onBuyCar: (carId: string, priceEgp: number) => boolean;
+  onEnterGame: () => void;
+  onOpenGarage: () => void;
+  onOpenSettings: () => void;
+  onOrbitShowroom: (dyaw: number, dpitch: number) => void;
+
+  // Online Multiplayer Betting Props
+  authUser: User | null;
+  authBusy: boolean;
+  authError: string;
+  playerProfile: PlayerProfile | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+
+  openRooms: RaceRoomDoc[];
+  activeRoom: RaceRoomDoc | null;
+  roomPlayers: RoomPlayerDoc[];
+  roomBusy: boolean;
+  roomError: string;
+  onCreateRoom: (trackId: string, betEgp: number, maxPlayers: number) => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onToggleReady: () => void;
+  onHostStartRoom: () => void;
+}
+
+const BET_PRESETS = [0, 10_000, 25_000, 50_000, 100_000, 250_000];
+
+export const MainLobby: React.FC<MainLobbyProps> = ({
+  open,
+  tab,
+  onTabChange,
+  moneyEgp,
+  ownedCarIds,
+  selectedCarId,
+  selectedColor,
+  previewCarId,
+  previewColor,
+  onPreviewCar,
+  onSelectOwnedCar,
+  onBuyCar,
+  onEnterGame,
+  onOpenGarage,
+  onOpenSettings,
+  onOrbitShowroom,
+  authUser,
+  authBusy,
+  authError,
+  playerProfile,
+  onSignIn,
+  onSignOut,
+  openRooms,
+  activeRoom,
+  roomPlayers,
+  roomBusy,
+  roomError,
+  onCreateRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  onToggleReady,
+  onHostStartRoom,
+}) => {
+  const [selectedTrackId, setSelectedTrackId] = useState(RACE_TRACKS[0].id);
+  const [betAmount, setBetAmount] = useState(25_000);
+  const [maxPlayers, setMaxPlayers] = useState(4);
+  const [joinCode, setJoinCode] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [carFilter, setCarFilter] = useState<'all' | 'owned'>('all');
+  const [buyFeedback, setBuyFeedback] = useState('');
+
+  const dragRef = useRef<{ x: number; y: number } | null>(null);
+
+  const previewSpec = useMemo(
+    () => CARS_CATALOG.find((c) => c.id === previewCarId) || CARS_CATALOG[0],
+    [previewCarId]
+  );
+
+  const filteredCars = useMemo(() => {
+    if (carFilter === 'owned') {
+      return CARS_CATALOG.filter((c) => ownedCarIds.includes(c.id));
+    }
+    return CARS_CATALOG;
+  }, [carFilter, ownedCarIds]);
+
+  const myPlayerDoc = authUser
+    ? roomPlayers.find((p) => p.uid === authUser.uid) || null
+    : null;
+  const isHost = Boolean(authUser && activeRoom && activeRoom.hostUid === authUser.uid);
+  const canHostStart = Boolean(isHost && activeRoom && roomPlayers.length >= 2);
+
+  if (!open) return null;
+
+  const handleCopyCode = async () => {
+    if (!activeRoom) return;
+    try {
+      await navigator.clipboard.writeText(activeRoom.code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard unavailable in sandboxed frame
+    }
+  };
+
+  const handleBuyPreview = (carId: string) => {
+    const price = getCarPriceEgp(carId);
+    const ok = onBuyCar(carId, price);
+    if (ok) {
+      const spec = CARS_CATALOG.find((c) => c.id === carId);
+      setBuyFeedback(`تم شراء ${spec?.arLabel || 'السيارة'} بنجاح`);
+      if (spec) onSelectOwnedCar(spec.id, previewColor || spec.defaultColor);
+    } else {
+      setBuyFeedback('رصيدك غير كافٍ لشراء هذه السيارة');
+    }
+    window.setTimeout(() => setBuyFeedback(''), 2200);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, input, select, [data-lobby-interactive]')) {
+      return;
+    }
+    dragRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    const dx = e.clientX - dragRef.current.x;
+    const dy = e.clientY - dragRef.current.y;
+    dragRef.current = { x: e.clientX, y: e.clientY };
+    onOrbitShowroom(-dx * 0.0085, dy * 0.0045);
+  };
+
+  const handlePointerUp = () => {
+    dragRef.current = null;
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex flex-col justify-between pointer-events-auto"
+      dir="rtl"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+    >
+      {/* Top 3-zone navigation bar */}
+      <header
+        data-lobby-interactive
+        className="w-full px-4 sm:px-6 py-3 bg-[#060e18]/92 border-b border-white/10 flex items-center justify-between gap-4 shrink-0"
+      >
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="text-lg sm:text-xl font-black tracking-tight text-[#38bdf8] whitespace-nowrap" dir="ltr">
+            FARES RACING
+          </span>
+        </div>
+
+        <nav className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'home' as const, label: 'ساحة الانتظار' },
+            { id: 'cars' as const, label: `جميع السيارات (${CARS_CATALOG.length})` },
+            { id: 'friends' as const, label: 'سباق الأصدقاء والرهان' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                tab === item.id
+                  ? 'bg-[#0ea5e9] text-white'
+                  : 'text-slate-200 hover:bg-white/10'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#ffd24a] font-telemetry whitespace-nowrap">
+            <Wallet className="w-4 h-4 text-amber-300" />
+            <span>{formatEgp(moneyEgp)}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onEnterGame}
+            className="px-3.5 sm:px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-slate-950" />
+            <span>دخول اللعبة</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area per Tab */}
+      <div className="flex-1 min-h-0 flex items-end md:items-stretch justify-between p-3 sm:p-5 overflow-hidden">
+        {/* TAB 1: Main Waiting Room (3D Car takes center stage) */}
+        {tab === 'home' && (
+          <div className="w-full self-end flex flex-col gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+              <div
+                data-lobby-interactive
+                className="bg-[#07121f]/90 border border-white/15 rounded-2xl p-4 sm:p-5 max-w-md space-y-3"
+              >
+                <div className="space-y-1">
+                  <h1 className="text-xl sm:text-2xl font-black text-white">
+                    {previewSpec.arLabel}
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 font-telemetry">
+                    <span>{previewSpec.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{previewSpec.horsepower} حصان</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{previewSpec.maxSpeedKmh} كم/س</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {previewSpec.palette.map((sw) => {
+                    const active = previewColor.toLowerCase() === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.hex}
+                        type="button"
+                        onClick={() => onPreviewCar(previewSpec.id, sw.hex)}
+                        title={sw.name}
+                        className={`w-7 h-7 rounded-full cursor-pointer border-2 transition-transform ${
+                          active ? 'border-white scale-110' : 'border-white/25 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                        aria-label={sw.name}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="sm:hidden flex items-center gap-1.5 text-xs font-bold text-[#ffd24a] font-telemetry">
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>{formatEgp(moneyEgp)}</span>
+                </div>
+
+                <div className="text-[11px] text-slate-400">
+                  اسحب في منتصف الشاشة لتدوير السيارة بالكامل
+                </div>
+              </div>
+
+              <div
+                data-lobby-interactive
+                className="flex flex-wrap items-center gap-2 sm:gap-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={onEnterGame}
+                  className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-slate-950" />
+                  <span>ابدأ القيادة الحرة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTabChange('friends')}
+                  className="px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Trophy className="w-4 h-4" />
+                  <span>تحدى أصدقاءك بالرهان</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTabChange('cars')}
+                  className="px-4 py-3 rounded-xl bg-[#07121f]/92 hover:bg-[#0f243d] border border-white/20 text-white font-bold text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Car className="w-4 h-4 text-[#38bdf8]" />
+                  <span>جميع السيارات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenGarage}
+                  className="px-3.5 py-3 rounded-xl bg-[#07121f]/92 hover:bg-[#0f243d] border border-white/20 text-white font-bold text-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-sky-300" />
+                  <span>التعديل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="px-3.5 py-3 rounded-xl bg-[#07121f]/92 hover:bg-[#0f243d] border border-white/20 text-white font-bold text-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  aria-label="الإعدادات"
+                >
+                  <Settings className="w-4 h-4 text-[#ffd24a]" />
+                  <span>الإعدادات</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: All Cars Showcase (Live 3D preview on left/top, full catalog drawer on right) */}
+        {tab === 'cars' && (
+          <div className="w-full h-full flex items-end md:items-stretch justify-start">
+            <aside
+              data-lobby-interactive
+              data-showroom-panel
+              className="w-full md:w-[440px] lg:w-[480px] max-h-[58vh] md:max-h-full bg-[#07121f]/94 border border-white/15 rounded-2xl flex flex-col overflow-hidden"
+            >
+              <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-white">
+                    معرض جميع السيارات
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    اختر أي سيارة لمعاينتها فوراً ثلاثية الأبعاد
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 bg-white/5 p-1 rounded-lg shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCarFilter('all')}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      carFilter === 'all' ? 'bg-[#0ea5e9] text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    الكل ({CARS_CATALOG.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCarFilter('owned')}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      carFilter === 'owned' ? 'bg-[#0ea5e9] text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    مملوكة ({ownedCarIds.length})
+                  </button>
+                </div>
+              </div>
+
+              {buyFeedback && (
+                <div className="px-4 py-2 bg-[#0ea5e9]/20 border-b border-[#38bdf8]/30 text-xs font-bold text-sky-200">
+                  {buyFeedback}
+                </div>
+              )}
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+                {filteredCars.map((car) => {
+                  const owned = ownedCarIds.includes(car.id);
+                  const isActiveSelected = selectedCarId === car.id;
+                  const isPreviewed = previewCarId === car.id;
+                  const price = getCarPriceEgp(car.id);
+                  const canAfford = moneyEgp >= price;
+
+                  return (
+                    <div
+                      key={car.id}
+                      className={`p-3 rounded-xl border transition-colors cursor-pointer ${
+                        isPreviewed
+                          ? 'bg-[#0d2842] border-[#38bdf8]'
+                          : 'bg-white/5 border-white/10 hover:bg-white/10'
+                      }`}
+                      onClick={() =>
+                        onPreviewCar(
+                          car.id,
+                          isPreviewed
+                            ? previewColor
+                            : car.id === selectedCarId
+                              ? selectedColor
+                              : car.defaultColor
+                        )
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-white truncate">
+                            {car.arLabel}
+                          </div>
+                          <div className="text-[11px] text-slate-300 font-telemetry mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>{car.category}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{car.horsepower} حصان</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{car.maxSpeedKmh} كم/س</span>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-left">
+                          {owned ? (
+                            <span className="text-xs font-bold text-emerald-300">
+                              {isActiveSelected ? 'السيارة الحالية' : 'مملوكة'}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-bold text-[#ffd24a] font-telemetry">
+                              {formatEgp(price)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {car.palette.slice(0, 5).map((sw) => (
+                            <button
+                              key={sw.hex}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPreviewCar(car.id, sw.hex);
+                              }}
+                              className={`w-5 h-5 rounded-full border cursor-pointer ${
+                                isPreviewed && previewColor.toLowerCase() === sw.hex.toLowerCase()
+                                  ? 'border-white scale-110'
+                                  : 'border-white/30'
+                              }`}
+                              style={{ backgroundColor: sw.hex }}
+                              aria-label={sw.name}
+                            />
+                          ))}
+                        </div>
+
+                        {owned ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectOwnedCar(
+                                car.id,
+                                isPreviewed ? previewColor : car.defaultColor
+                              );
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                              isActiveSelected
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white'
+                            }`}
+                          >
+                            {isActiveSelected ? 'مختارة ✓' : 'اختيار للسباق'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleBuyPreview(car.id);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
+                              canAfford
+                                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                                : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            {canAfford ? 'شراء الآن' : 'الرصيد غير كافٍ'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* TAB 3: Friends Online Betting Races */}
+        {tab === 'friends' && (
+          <div className="w-full h-full flex items-end md:items-stretch justify-start">
+            <aside
+              data-lobby-interactive
+              data-showroom-panel
+              className="w-full md:w-[480px] lg:w-[520px] max-h-[68vh] md:max-h-full bg-[#07121f]/95 border border-white/15 rounded-2xl flex flex-col overflow-hidden"
+            >
+              <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                    <Users className="w-5 h-5 text-amber-400" />
+                    <span>سباق الأصدقاء والرهان</span>
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    تسابق مع أصدقائك أونلاين والفائز يأخذ مجموع الرهان بالكامل
+                  </p>
+                </div>
+                {authUser && (
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-slate-200 font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>خروج</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+                {!authUser ? (
+                  <div className="space-y-4 py-6 text-center">
+                    <ShieldCheck className="w-12 h-12 text-[#38bdf8] mx-auto" />
+                    <div className="space-y-1">
+                      <h3 className="text-base font-extrabold text-white">
+                        سجّل دخولك لبدء سباقات الأصدقاء
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed max-w-sm mx-auto">
+                        يتم حفظ رصيدك، غرف الانتظار، الرهانات، وجوائز الفوز بشكل فوري وآمن بينك وبين أصدقائك على جميع الأجهزة.
+                      </p>
+                    </div>
+                    {authError && (
+                      <p className="text-xs text-rose-300 font-bold">{authError}</p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={onSignIn}
+                      className="mx-auto px-6 py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-60 text-white font-extrabold text-sm flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{authBusy ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول بحساب Google'}</span>
+                    </button>
+                  </div>
+                ) : activeRoom ? (
+                  /* ACTIVE WAITING ROOM */
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-[#0b2036] border border-amber-400/40 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs text-slate-300">كود الغرفة (أرسله لأصدقائك)</div>
+                          <div
+                            className="text-2xl font-black text-white tracking-[0.22em] font-telemetry mt-0.5"
+                            dir="ltr"
+                          >
+                            {activeRoom.code}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCopyCode}
+                          className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedCode ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                          <span>{copiedCode ? 'تم النسخ' : 'نسخ الكود'}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs">
+                        <span className="text-slate-200 font-bold">{activeRoom.trackNameAr}</span>
+                        <span className="text-amber-300 font-extrabold font-telemetry">
+                          مجموع الجائزة: {formatEgp(activeRoom.potEgp)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-300 font-telemetry">
+                        <span>رهان الدخول: {formatEgp(activeRoom.betEgp)}</span>
+                        <span>اللاعبون: {roomPlayers.length} / {activeRoom.maxPlayers}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-slate-300">اللاعبون في ساحة الانتظار</div>
+                      {roomPlayers.map((p) => {
+                        const car = CARS_CATALOG.find((c) => c.id === p.carId);
+                        return (
+                          <div
+                            key={p.uid}
+                            className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                                style={{ backgroundColor: p.colorHex }}
+                              />
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-white truncate">
+                                  {p.name} {p.uid === activeRoom.hostUid ? '· المضيف' : ''}
+                                </div>
+                                <div className="text-[11px] text-slate-300 truncate">
+                                  {car?.arLabel || p.carId}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-bold shrink-0 ${
+                                p.ready ? 'text-emerald-300' : 'text-amber-300'
+                              }`}
+                            >
+                              {p.ready ? 'جاهز ✓' : 'ينتظر'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {roomError && (
+                      <div className="text-xs text-rose-300 font-bold">{roomError}</div>
+                    )}
+
+                    <div className="flex flex-col gap-2">
+                      {!isHost && (
+                        <button
+                          type="button"
+                          disabled={roomBusy}
+                          onClick={onToggleReady}
+                          className={`w-full py-3 rounded-xl font-extrabold text-sm cursor-pointer ${
+                            myPlayerDoc?.ready
+                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                              : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                          }`}
+                        >
+                          {myPlayerDoc?.ready ? 'إلغاء الاستعداد' : 'أنا جاهز للسباق'}
+                        </button>
+                      )}
+
+                      {isHost && (
+                        <button
+                          type="button"
+                          disabled={!canHostStart || roomBusy}
+                          onClick={onHostStartRoom}
+                          className={`w-full py-3 rounded-xl font-black text-sm flex items-center justify-center gap-2 ${
+                            canHostStart
+                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                              : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <Trophy className="w-4 h-4" />
+                          <span>
+                            {roomPlayers.length < 2
+                              ? 'بانتظار دخول صديق واحد على الأقل...'
+                              : 'ابدأ سباق الرهان الآن'}
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={roomBusy}
+                        onClick={onLeaveRoom}
+                        className="w-full py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold text-xs cursor-pointer"
+                      >
+                        مغادرة الغرفة واسترداد الرهان
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  /* CREATE OR JOIN ROOM */
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between text-xs pb-2 border-b border-white/10">
+                      <span className="text-white font-bold">
+                        {playerProfile?.displayName || authUser.displayName || 'متسابق'}
+                      </span>
+                      <span className="text-slate-300 font-telemetry">
+                        انتصارات: {playerProfile?.wins ?? 0} · رصيدك: {formatEgp(moneyEgp)}
+                      </span>
+                    </div>
+
+                    {/* Create room section */}
+                    <div className="space-y-3">
+                      <h3 className="text-sm font-extrabold text-white">إنشاء غرفة رهان جديدة</h3>
+
+                      <div className="space-y-1">
+                        <label className="text-xs text-slate-300 font-semibold">اختر المضمار</label>
+                        <select
+                          value={selectedTrackId}
+                          onChange={(e) => setSelectedTrackId(e.target.value)}
+                          className="w-full rounded-xl bg-[#0c1d30] border border-white/15 px-3 py-2.5 text-xs text-white font-bold"
+                        >
+                          {RACE_TRACKS.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.nameAr} ({t.distanceLabelAr})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs text-slate-300 font-semibold">
+                          قيمة الرهان لكل لاعب (الفائز يأخذ الكل)
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {BET_PRESETS.map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => setBetAmount(amt)}
+                              className={`py-2 rounded-lg text-xs font-bold font-telemetry cursor-pointer ${
+                                betAmount === amt
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10'
+                              }`}
+                            >
+                              {amt === 0 ? 'مجاني' : amt.toLocaleString('en-US')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-slate-300 font-semibold">عدد اللاعبين</span>
+                        <div className="flex items-center gap-1.5">
+                          {[2, 3, 4].map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => setMaxPlayers(cnt)}
+                              className={`w-9 py-1.5 rounded-lg text-xs font-bold font-telemetry cursor-pointer ${
+                                maxPlayers === cnt
+                                  ? 'bg-[#0ea5e9] text-white'
+                                  : 'bg-white/5 text-slate-300 border border-white/10'
+                              }`}
+                            >
+                              {cnt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={roomBusy || moneyEgp < betAmount}
+                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers)}
+                        className={`w-full py-3 rounded-xl font-black text-sm ${
+                          moneyEgp >= betAmount
+                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                            : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {roomBusy
+                          ? 'جاري الإنشاء...'
+                          : moneyEgp < betAmount
+                            ? 'رصيدك غير كافٍ لهذا الرهان'
+                            : `إنشاء غرفة · جائزة متوقعة ${formatEgp(betAmount * maxPlayers)}`}
+                      </button>
+                    </div>
+
+                    {/* Join by code */}
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                      <h3 className="text-sm font-extrabold text-white">انضمام بكود صديقك</h3>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={joinCode}
+                          onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
+                          placeholder="مثال: ABC123"
+                          maxLength={6}
+                          dir="ltr"
+                          className="flex-1 rounded-xl bg-[#0c1d30] border border-white/15 px-3 py-2.5 text-sm font-telemetry font-bold tracking-widest text-white uppercase placeholder:text-slate-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={roomBusy || joinCode.length !== 6}
+                          onClick={() => onJoinRoom(joinCode)}
+                          className={`px-4 py-2.5 rounded-xl font-extrabold text-xs whitespace-nowrap ${
+                            joinCode.length === 6
+                              ? 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white cursor-pointer'
+                              : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          انضمام
+                        </button>
+                      </div>
+                    </div>
+
+                    {roomError && (
+                      <div className="text-xs text-rose-300 font-bold">{roomError}</div>
+                    )}
+
+                    {/* Live open rooms list */}
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                      <div className="text-xs font-bold text-slate-300">
+                        غرف انتظار متاحة الآن ({openRooms.length})
+                      </div>
+                      {openRooms.length === 0 ? (
+                        <p className="text-xs text-slate-400 py-2">
+                          لا توجد غرف مفتوحة حالياً — أنشئ غرفة وأرسل الكود لأصدقائك.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {openRooms.map((rm) => (
+                            <div
+                              key={rm.code}
+                              className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-white truncate">
+                                  {rm.hostName} · {rm.trackNameAr}
+                                </div>
+                                <div className="text-[11px] text-slate-300 font-telemetry mt-0.5">
+                                  رهان: {formatEgp(rm.betEgp)} · {rm.playerCount}/{rm.maxPlayers} لاعبين
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={roomBusy || moneyEgp < rm.betEgp}
+                                onClick={() => onJoinRoom(rm.code)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
+                                  moneyEgp >= rm.betEgp
+                                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                                    : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                                }`}
+                              >
+                                دخول
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

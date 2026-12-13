@@ -106,13 +106,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-5 sm:p-6 space-y-5 max-h-[78vh] overflow-y-auto">
-          {/* Lightweight Performance Presets */}
+          {/* Quality & Smoothness Presets */}
           <div>
-            <div className="text-xs font-semibold text-slate-300 mb-2.5">وضع الأداء السلس (بدون لاج)</div>
+            <div className="text-xs font-semibold text-slate-300 mb-2.5">جودة الصورة والأداء</div>
             <div className="grid grid-cols-2 gap-2.5">
               {[
-                { id: 'low' as const, label: 'ULTRA SMOOTH', sub: 'أقصى سلاسة · بدون أي تهنيج' },
-                { id: 'medium' as const, label: 'CLEAR & SMOOTH', sub: 'صورة واضحة وألوان زاهية وسلسة' },
+                { id: 'low' as const, label: 'ULTRA SMOOTH', sub: 'أقصى سلاسة للهواتف الضعيفة' },
+                { id: 'medium' as const, label: 'CLEAR & SMOOTH', sub: 'توازن مثالي بين الوضوح والسرعة' },
+                { id: 'high' as const, label: 'HIGH CLARITY', sub: 'نقاء عالٍ ومنظور بعيد واضح' },
+                { id: 'ultra' as const, label: 'ULTRA SHARP', sub: 'أقصى دقة وتفاصيل للكمبيوتر' },
               ].map((q) => (
                 <button
                   key={q.id}
@@ -133,14 +135,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Lightweight Performance & Gameplay Controls */}
+          {/* Performance, Visual Clarity & Gameplay Controls */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <SegmentedRow<TextureQuality>
-              label="وضوح الخامات (Textures)"
+              label="وضوح الخامات والمباني"
               value={settings.textureQuality}
               options={[
-                { id: 'low', label: 'خفيف وسريع' },
-                { id: 'medium', label: 'واضح وسلس' },
+                { id: 'low', label: 'خفيف' },
+                { id: 'medium', label: 'واضح' },
+                { id: 'high', label: 'فائق' },
               ]}
               onSelect={(textureQuality) => onChange({ ...settings, textureQuality })}
             />
@@ -151,16 +154,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               options={[
                 { id: 'low', label: 'قليلة' },
                 { id: 'medium', label: 'متوازنة' },
+                { id: 'high', label: 'زحمة' },
               ]}
               onSelect={(trafficDensity) => onChange({ ...settings, trafficDensity })}
             />
 
             <SegmentedRow<DrawDistance>
-              label="مسافة الرؤية (Draw Distance)"
+              label="مسافة الرؤية والمنظور البعيد"
               value={settings.drawDistance}
               options={[
                 { id: 'short', label: 'قريبة' },
-                { id: 'medium', label: 'متوازنة' },
+                { id: 'medium', label: 'متوسطة' },
+                { id: 'far', label: 'بعيدة' },
               ]}
               onSelect={(drawDistance) => onChange({ ...settings, drawDistance })}
             />

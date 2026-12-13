@@ -34,7 +34,31 @@ import {
 } from './components/GarageModal';
 import { GovernoratesModal } from './components/GovernoratesModal';
 import { SettingsModal } from './components/SettingsModal';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth, testFirestoreConnection } from './firebase';
+import {
+  createBettingRoom,
+  ensureUserProfile,
+  finishMultiplayerRaceAndClaim,
+  joinBettingRoom,
+  leaveBettingRoom,
+  markRoomRacing,
+  pushLocalRaceTelemetry,
+  signInWithGooglePlayer,
+  signOutPlayer,
+  startRoomCountdown,
+  subscribeOpenRooms,
+  subscribeRoom,
+  subscribeRoomPlayers,
+  syncUserWallet,
+  updateRoomPlayerPreRace,
+  type PlayerProfile,
+  type RaceRoomDoc,
+  type RoomPlayerDoc,
+} from './game/multiplayer';
+import { formatEgp } from './game/racesAndMissions';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
+import { MainLobby, type LobbyTab } from './components/MainLobby';
 
 const STORAGE_KEY = 'fares_racing_state_v4';
 const LEGACY_V3_KEY = 'fares_racing_state_v3';
@@ -75,7 +99,9 @@ function getStarterCar() {
 function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): GraphicsSettings {
   const raw = rawSettings || {};
   const rawQuality: GraphicsSettings['quality'] =
-    raw.quality === 'low' ? 'low' : 'medium';
+    raw.quality === 'low' || raw.quality === 'high' || raw.quality === 'ultra'
+      ? raw.quality
+      : 'medium';
 
   const baseForPreset: GraphicsSettings = {
     ...getGraphicsPresetOverrides(rawQuality),
@@ -99,13 +125,25 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   merged.motionBlur = false;
   merged.ambientOcclusion = false;
 
-  if (merged.textureQuality !== 'low' && merged.textureQuality !== 'medium') {
+  if (
+    merged.textureQuality !== 'low' &&
+    merged.textureQuality !== 'medium' &&
+    merged.textureQuality !== 'high'
+  ) {
     merged.textureQuality = 'medium';
   }
-  if (merged.trafficDensity !== 'low' && merged.trafficDensity !== 'medium') {
+  if (
+    merged.trafficDensity !== 'low' &&
+    merged.trafficDensity !== 'medium' &&
+    merged.trafficDensity !== 'high'
+  ) {
     merged.trafficDensity = 'medium';
   }
-  if (merged.drawDistance !== 'short' && merged.drawDistance !== 'medium') {
+  if (
+    merged.drawDistance !== 'short' &&
+    merged.drawDistance !== 'medium' &&
+    merged.drawDistance !== 'far'
+  ) {
     merged.drawDistance = 'medium';
   }
   if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
@@ -299,7 +337,7 @@ export default function App() {
       if (!document.fullscreenElement && root.requestFullscreen) {
         await root.requestFullscreen().catch(() => undefined);
       }
-      const orientation = (screen as Screen & {
+      const orientation = (window.screen as Screen & {
         orientation?: ScreenOrientation & { lock?: (value: string) => Promise<void> };
       }).orientation;
       await orientation?.lock?.('landscape').catch(() => undefined);
@@ -324,6 +362,35 @@ export default function App() {
   const [controlSettings, setControlSettings] = useState<ControlSettings>(
     initialPrefs.current.controlSettings
   );
+
+  // Main Waiting-Room Lobby & Online Multiplayer Betting State
+  const [screen, setScreen] = useState<'lobby' | 'playing'>('lobby');
+  const [lobbyTab, setLobbyTab] = useState<LobbyTab>('home');
+  const [previewCarId, setPreviewCarId] = useState<string>(initialPrefs.current.carId);
+  const [previewColor, setPreviewColor] = useState<string>(initialPrefs.current.colorHex);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
+
+  const [openRooms, setOpenRooms] = useState<RaceRoomDoc[]>([]);
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const [activeRoom, setActiveRoom] = useState<RaceRoomDoc | null>(null);
+  const [roomPlayers, setRoomPlayers] = useState<RoomPlayerDoc[]>([]);
+  const [roomBusy, setRoomBusy] = useState(false);
+  const [roomError, setRoomError] = useState('');
+  const [mpRaceActive, setMpRaceActive] = useState(false);
+  const [mpResult, setMpResult] = useState<{
+    won: boolean;
+    winnerName: string;
+    potEgp: number;
+    trackNameAr: string;
+  } | null>(null);
+  const mpStartedCodeRef = useRef<string | null>(null);
+  const mpFinishedCodeRef = useRef<string | null>(null);
+  const moneyRef = useRef(moneyEgp);
+  moneyRef.current = moneyEgp;
 
   const [selectedCarId, setSelectedCarId] = useState(initialPrefs.current.carId);
   const [selectedColor, setSelectedColor] = useState(initialPrefs.current.colorHex);
@@ -470,10 +537,195 @@ export default function App() {
     engineRef.current?.setWheelSensitivity(controlSettings.wheelSensitivity);
   }, [controlSettings.wheelSensitivity, ready]);
 
-  // Live 3D Showroom Camera activates whenever Garage is open
+  // Live 3D Showroom Camera activates whenever Lobby or Garage is open
   useEffect(() => {
-    engineRef.current?.setShowroomMode(garageOpen);
-  }, [garageOpen, ready]);
+    engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
+  }, [garageOpen, screen, ready]);
+
+  // Boot Firestore connection check & subscribe to Firebase Auth state
+  useEffect(() => {
+    void testFirestoreConnection();
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (!user) {
+        setPlayerProfile(null);
+        setActiveRoomCode(null);
+        setActiveRoom(null);
+        setRoomPlayers([]);
+        return;
+      }
+      try {
+        const profile = await ensureUserProfile(
+          user,
+          moneyRef.current,
+          initialPrefs.current.carId,
+          initialPrefs.current.colorHex
+        );
+        setPlayerProfile(profile);
+        setMoneyEgp(profile.moneyEgp);
+      } catch {
+        // Structured error logged in firebase.ts
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Subscribe to open waiting rooms when browsing Friends tab
+  useEffect(() => {
+    if (!authUser || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
+    const unsub = subscribeOpenRooms(
+      (rooms) => setOpenRooms(rooms),
+      () => setRoomError('تعذر تحديث قائمة الغرف حالياً')
+    );
+    return unsub;
+  }, [authUser, screen, lobbyTab, activeRoomCode]);
+
+  // Subscribe to active room & its players
+  useEffect(() => {
+    if (!authUser || !activeRoomCode) return;
+    const unsubRoom = subscribeRoom(activeRoomCode, (room) => {
+      if (!room) {
+        setActiveRoom(null);
+        setActiveRoomCode(null);
+        setMpRaceActive(false);
+        return;
+      }
+      setActiveRoom(room);
+    });
+    const unsubPlayers = subscribeRoomPlayers(activeRoomCode, (players) => {
+      setRoomPlayers(players);
+    });
+    return () => {
+      unsubRoom();
+      unsubPlayers();
+    };
+  }, [authUser, activeRoomCode]);
+
+  // Feed remote opponent poses to 3D engine smoothly
+  useEffect(() => {
+    if (!mpRaceActive || !authUser) return;
+    const remotes = roomPlayers
+      .filter((p) => p.uid !== authUser.uid)
+      .map((p) => ({
+        uid: p.uid,
+        name: p.name,
+        carId: p.carId,
+        colorHex: p.colorHex,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        heading: p.heading,
+        speedKmh: p.speedKmh,
+      }));
+    engineRef.current?.setMultiplayerOpponents(remotes);
+  }, [roomPlayers, mpRaceActive, authUser]);
+
+  // React to room lifecycle transitions (countdown -> race -> finished)
+  useEffect(() => {
+    if (!activeRoom || !authUser || !ready) return;
+
+    if (
+      (activeRoom.status === 'countdown' || activeRoom.status === 'racing') &&
+      mpStartedCodeRef.current !== activeRoom.code
+    ) {
+      mpStartedCodeRef.current = activeRoom.code;
+      mpFinishedCodeRef.current = null;
+      const myDoc = roomPlayers.find((p) => p.uid === authUser.uid);
+      const slotIndex = myDoc?.slotIndex ?? 0;
+
+      // Ensure player uses their real owned car (never a lobby preview)
+      const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
+      engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+
+      setScreen('playing');
+      setGarageOpen(false);
+      setRacesOpen(false);
+      setGovernoratesOpen(false);
+      setSettingsOpen(false);
+      setMpResult(null);
+      setMpRaceActive(true);
+
+      const code = activeRoom.code;
+      const myName = playerProfile?.displayName || authUser.displayName || 'متسابق';
+      engineRef.current?.startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
+        if (mpFinishedCodeRef.current === code) return;
+        mpFinishedCodeRef.current = code;
+        try {
+          const outcome = await finishMultiplayerRaceAndClaim(
+            code,
+            authUser.uid,
+            myName,
+            finishTimeMs
+          );
+          if (outcome.newMoneyEgp !== null) {
+            setMoneyEgp(outcome.newMoneyEgp);
+          }
+          setMpResult({
+            won: outcome.won,
+            winnerName: outcome.winnerName,
+            potEgp: outcome.potEgp,
+            trackNameAr: activeRoom.trackNameAr,
+          });
+        } catch {
+          setMpResult({
+            won: false,
+            winnerName: activeRoom.winnerName || 'الفائز',
+            potEgp: activeRoom.potEgp,
+            trackNameAr: activeRoom.trackNameAr,
+          });
+        }
+      });
+
+      if (activeRoom.hostUid === authUser.uid && activeRoom.status === 'countdown') {
+        window.setTimeout(() => {
+          void markRoomRacing(code);
+        }, 3800);
+      }
+    }
+
+    if (activeRoom.status === 'finished' && mpRaceActive && mpFinishedCodeRef.current !== activeRoom.code) {
+      mpFinishedCodeRef.current = activeRoom.code;
+      setMpResult({
+        won: activeRoom.winnerUid === authUser.uid,
+        winnerName: activeRoom.winnerName || 'الفائز',
+        potEgp: activeRoom.potEgp,
+        trackNameAr: activeRoom.trackNameAr,
+      });
+    }
+  }, [
+    activeRoom,
+    authUser,
+    ready,
+    roomPlayers,
+    equippedUpgradesByCar,
+    selectedCarId,
+    selectedColor,
+    selectedRim,
+    playerProfile,
+    mpRaceActive,
+  ]);
+
+  // Throttled live position sync (250ms = 4 Hz) while racing friends online
+  useEffect(() => {
+    if (!mpRaceActive || !activeRoomCode || !authUser) return;
+    if (activeRoom?.status === 'finished') return;
+    const timer = window.setInterval(() => {
+      const tel = engineRef.current?.getLocalRaceTelemetry();
+      if (tel) {
+        void pushLocalRaceTelemetry(activeRoomCode, authUser.uid, tel);
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [mpRaceActive, activeRoomCode, authUser, activeRoom?.status]);
+
+  // Keep cloud wallet synced after single-player earnings/purchases (debounced 1.5s)
+  useEffect(() => {
+    if (!authUser || !playerProfile || mpRaceActive || activeRoomCode) return;
+    const t = window.setTimeout(() => {
+      void syncUserWallet(authUser.uid, moneyEgp, selectedCarId, selectedColor).catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [authUser, playerProfile, moneyEgp, selectedCarId, selectedColor, mpRaceActive, activeRoomCode]);
 
   // Mount Three.js engine once
   useEffect(() => {
@@ -742,6 +994,167 @@ export default function App() {
     engineRef.current?.startMission(missionId);
   };
 
+  const handleEnterGameFromLobby = () => {
+    const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
+    engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+    setPreviewCarId(selectedCarId);
+    setPreviewColor(selectedColor);
+    setScreen('playing');
+  };
+
+  const handleReturnToLobby = () => {
+    if (mpRaceActive) {
+      engineRef.current?.stopMultiplayerRace();
+      setMpRaceActive(false);
+    }
+    setMpResult(null);
+    setActiveRoomCode(null);
+    setActiveRoom(null);
+    setRoomPlayers([]);
+    mpStartedCodeRef.current = null;
+    mpFinishedCodeRef.current = null;
+    setPreviewCarId(selectedCarId);
+    setPreviewColor(selectedColor);
+    setScreen('lobby');
+  };
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      await signInWithGooglePlayer();
+    } catch {
+      setAuthError('تعذر تسجيل الدخول بحساب Google. حاول مرة أخرى.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (activeRoomCode && authUser) {
+      await leaveBettingRoom(activeRoomCode, authUser.uid).catch(() => {});
+    }
+    setActiveRoomCode(null);
+    setActiveRoom(null);
+    setRoomPlayers([]);
+    await signOutPlayer().catch(() => {});
+  };
+
+  const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number) => {
+    if (!authUser) return;
+    setRoomBusy(true);
+    setRoomError('');
+    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    try {
+      const { room, newMoneyEgp } = await createBettingRoom({
+        uid: authUser.uid,
+        playerName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        trackId: track.id,
+        trackNameAr: track.nameAr,
+        betEgp,
+        maxPlayers,
+        carId: selectedCarId,
+        colorHex: selectedColor,
+      });
+      setMoneyEgp(newMoneyEgp);
+      setActiveRoom(room);
+      setActiveRoomCode(room.code);
+      mpStartedCodeRef.current = null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setRoomError(
+        msg === 'INSUFFICIENT_FUNDS'
+          ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
+          : 'تعذر إنشاء الغرفة، حاول مجدداً.'
+      );
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleJoinRoom = async (code: string) => {
+    if (!authUser) return;
+    setRoomBusy(true);
+    setRoomError('');
+    try {
+      const { room, newMoneyEgp } = await joinBettingRoom({
+        code,
+        uid: authUser.uid,
+        playerName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        carId: selectedCarId,
+        colorHex: selectedColor,
+      });
+      setMoneyEgp(newMoneyEgp);
+      setActiveRoom(room);
+      setActiveRoomCode(room.code);
+      mpStartedCodeRef.current = null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setRoomError(
+        msg === 'ROOM_NOT_FOUND'
+          ? 'الكود غير صحيح أو الغرفة أُغلقت.'
+          : msg === 'ROOM_FULL'
+            ? 'الغرفة ممتلئة حالياً.'
+            : msg === 'ROOM_STARTED'
+              ? 'السباق بدأ بالفعل داخل هذه الغرفة.'
+              : msg === 'INSUFFICIENT_FUNDS'
+                ? 'رصيدك غير كافٍ لدخول هذا الرهان.'
+                : 'تعذر الانضمام للغرفة.'
+      );
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!authUser || !activeRoomCode) return;
+    setRoomBusy(true);
+    setRoomError('');
+    try {
+      const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, authUser.uid);
+      if (newMoneyEgp > 0 || moneyEgp === 0) setMoneyEgp(newMoneyEgp);
+      setActiveRoomCode(null);
+      setActiveRoom(null);
+      setRoomPlayers([]);
+    } catch {
+      setRoomError('تعذر مغادرة الغرفة حالياً.');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleToggleReady = async () => {
+    if (!authUser || !activeRoomCode) return;
+    const cur = roomPlayers.find((p) => p.uid === authUser.uid);
+    if (!cur) return;
+    setRoomBusy(true);
+    try {
+      await updateRoomPlayerPreRace(activeRoomCode, authUser.uid, {
+        ready: !cur.ready,
+        carId: selectedCarId,
+        colorHex: selectedColor,
+        name: playerProfile?.displayName || authUser.displayName || 'متسابق',
+      });
+    } catch {
+      setRoomError('تعذر تحديث حالة الجاهزية.');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleHostStartRoom = async () => {
+    if (!activeRoomCode) return;
+    setRoomBusy(true);
+    setRoomError('');
+    try {
+      await startRoomCountdown(activeRoomCode);
+    } catch {
+      setRoomError('تعذر بدء السباق — تأكد من وجود لاعبين على الأقل.');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060e18]">
       {/* Isolated WebGL Mount Container */}
@@ -841,7 +1254,107 @@ export default function App() {
         </div>
       )}
 
-      {/* HUD */}
+      {/* Main Waiting-Room Lobby (Live 3D showroom behind, all cars & friends betting rooms) */}
+      <MainLobby
+        open={ready && screen === 'lobby' && !garageOpen && !settingsOpen}
+        tab={lobbyTab}
+        onTabChange={setLobbyTab}
+        moneyEgp={moneyEgp}
+        ownedCarIds={ownedCarIds}
+        selectedCarId={selectedCarId}
+        selectedColor={selectedColor}
+        previewCarId={previewCarId}
+        previewColor={previewColor}
+        onPreviewCar={(carId, colorHex) => {
+          setPreviewCarId(carId);
+          setPreviewColor(colorHex);
+          engineRef.current?.previewLobbyCar(carId, colorHex, selectedRim);
+        }}
+        onSelectOwnedCar={(carId, colorHex) => {
+          if (!ownedCarIds.includes(carId)) return;
+          setSelectedCarId(carId);
+          setSelectedColor(colorHex);
+          setPreviewCarId(carId);
+          setPreviewColor(colorHex);
+          const upg = equippedUpgradesByCar[carId] || DEFAULT_CAR_UPGRADES;
+          engineRef.current?.restoreOwnedPlayerCar(carId, colorHex, selectedRim, upg);
+          engineRef.current?.selectCar(carId, colorHex, selectedRim, upg);
+        }}
+        onBuyCar={handleBuyCar}
+        onEnterGame={handleEnterGameFromLobby}
+        onOpenGarage={() => {
+          const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
+          engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, upg);
+          setGarageOpen(true);
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
+        authUser={authUser}
+        authBusy={authBusy}
+        authError={authError}
+        playerProfile={playerProfile}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+        openRooms={openRooms}
+        activeRoom={activeRoom}
+        roomPlayers={roomPlayers}
+        roomBusy={roomBusy}
+        roomError={roomError}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
+        onToggleReady={handleToggleReady}
+        onHostStartRoom={handleHostStartRoom}
+      />
+
+      {/* Quick Return to Waiting Room Lobby button while driving */}
+      {ready && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-2" dir="rtl">
+          <button
+            type="button"
+            onClick={handleReturnToLobby}
+            className="hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-100 px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer"
+          >
+            ساحة الانتظار
+          </button>
+          {mpRaceActive && activeRoom && (
+            <div className="hud-surface px-3 py-1 rounded-lg text-[11px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
+              الجائزة: {formatEgp(activeRoom.potEgp)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Online Multiplayer Betting Race Result Modal */}
+      {mpResult && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e6] p-4" dir="rtl">
+          <div className="hud-surface max-w-sm w-full rounded-2xl p-6 text-center space-y-4 border border-amber-400/50">
+            <h2 className="text-2xl font-black text-white">
+              {mpResult.won ? '🏆 مبروك الفوز بالرهان!' : 'انتهى سباق الأصدقاء'}
+            </h2>
+            <p className="text-sm text-slate-200">{mpResult.trackNameAr}</p>
+            <div className="py-3 px-4 rounded-xl bg-white/5 border border-white/10 space-y-1">
+              <div className="text-xs text-slate-300">الفائز بالمركز الأول</div>
+              <div className="text-lg font-extrabold text-amber-300">{mpResult.winnerName}</div>
+              <div className="text-sm font-black text-emerald-300 font-telemetry pt-1">
+                {mpResult.won
+                  ? `+${formatEgp(mpResult.potEgp)} أضيفت لرصيدك`
+                  : `قيمة الجائزة: ${formatEgp(mpResult.potEgp)}`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleReturnToLobby}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer"
+            >
+              العودة لساحة الانتظار
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* HUD (hidden while in the Main Waiting-Room Lobby) */}
+      {screen === 'playing' && (
       <HudOverlay
         hud={hud}
         moneyEgp={moneyEgp}
@@ -926,6 +1439,7 @@ export default function App() {
         }}
         minimapRef={minimapRef}
       />
+      )}
 
       {/* Car Dealership & Tuning Shop Modal */}
       <GarageModal

@@ -3536,7 +3536,14 @@ export function buildDetailedCar(
   };
 
   const model = spec.modelUrl
-    ? attachCarModel(spec, bodyTiltGroup, root, wheels, opts.colorHex ?? spec.defaultColor)
+    ? attachCarModel(
+        spec,
+        bodyTiltGroup,
+        root,
+        wheels,
+        opts.colorHex ?? spec.defaultColor,
+        assets.tireTex.anisotropy || 8
+      )
     : null;
   if (model) disposables.push(model);
 

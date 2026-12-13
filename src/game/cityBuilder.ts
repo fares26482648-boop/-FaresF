@@ -1354,8 +1354,16 @@ export function buildCityWorld(
   }
 
   // Wide 54m Overhead Egyptian Highway Gantries + 27 Governorate Totems + Toll Plazas + 12 Fuel Stations + 9 Police Checkpoints + Billboards
-  const trimSteelMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.32, metalness: 0.85 }));
+  const trimSteelMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b4452,
+      roughness: 0.28,
+      metalness: 0.88,
+      envMapIntensity: 1.45,
+    })
+  );
   const shopMat = track(createShopMaterial(anisotropy));
+  shopMat.envMapIntensity = 1.15;
   const registerBuildingCollider = (bx: number, bz: number, hw: number, hd: number, h: number) => {
     const col: BuildingCollider = { x: bx, z: bz, hw, hd, h };
     const cx0 = Math.floor((bx - hw) / 80);
@@ -2355,16 +2363,18 @@ export function buildCityWorld(
       color: 0xf7f2e8,
       map: concreteMap,
       normalMap: concreteNorm,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.62,
       metalness: 0.08,
+      envMapIntensity: 0.65,
     })
   );
   const archGlassMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x0e6fb8,
-      roughness: 0.14,
-      metalness: 0.55,
+      roughness: 0.1,
+      metalness: 0.72,
+      envMapIntensity: 1.65,
     })
   );
   const archRailGlassMat = track(
@@ -2372,8 +2382,9 @@ export function buildCityWorld(
       color: 0x5cc4f5,
       transparent: true,
       opacity: 0.46,
-      roughness: 0.16,
-      metalness: 0.35,
+      roughness: 0.14,
+      metalness: 0.45,
+      envMapIntensity: 1.35,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
@@ -2381,8 +2392,9 @@ export function buildCityWorld(
   const copperDomeMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x169c78,
-      roughness: 0.36,
-      metalness: 0.48,
+      roughness: 0.3,
+      metalness: 0.62,
+      envMapIntensity: 1.25,
     })
   );
   const archGoldLedMat = track(
@@ -4426,7 +4438,7 @@ export function buildCityWorld(
       camZ: number,
       _roadWetness = 0
     ) => {
-      const secDist = drawDistMode === 'short' ? 900 : 1250;
+      const secDist = drawDistMode === 'short' ? 1250 : drawDistMode === 'medium' ? 2150 : 3200;
       const secMaxSq = secDist * secDist;
       for (let si = 0; si < TOTAL_SECTORS; si++) {
         const sc = sectorCenters[si];
@@ -4434,7 +4446,7 @@ export function buildCityWorld(
         const sdz = sc.z - camZ;
         sectorGroups[si].visible = sdx * sdx + sdz * sdz <= secMaxSq;
       }
-      const dgDist = drawDistMode === 'short' ? 320 : 480;
+      const dgDist = drawDistMode === 'short' ? 440 : drawDistMode === 'medium' ? 780 : 1150;
       const dgMaxSq = dgDist * dgDist;
       for (let di = 0; di < distanceGroups.length; di++) {
         const dg = distanceGroups[di];

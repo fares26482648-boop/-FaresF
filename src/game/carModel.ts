@@ -24,7 +24,8 @@ export function attachCarModel(
   bodyTiltGroup: THREE.Group,
   root: THREE.Group,
   wheels: WheelAssembly[],
-  colorHex: string
+  colorHex: string,
+  anisotropy = 8
 ) {
   const paint = { value: new THREE.Color(colorHex) };
   const tailGlow = { value: 0.14 };
@@ -39,26 +40,53 @@ export function attachCarModel(
     for (const o of hidden) o.visible = interior;
   };
 
-  load(spec.modelUrl!)
+  if (!spec.modelUrl) {
+    return {
+      setPaintColor: (hex: string) => {
+        paint.value.set(hex);
+      },
+      setTailGlow: (glow: number) => {
+        tailGlow.value = glow;
+      },
+      setInteriorView: (active: boolean) => {
+        interior = active;
+        apply();
+      },
+      dispose: () => {
+        disposed = true;
+      },
+    };
+  }
+
+  load(spec.modelUrl)
     .then((gltf) => {
       if (disposed) return;
-      const source = (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      const bodyPart = gltf.scene.getObjectByName('body') as THREE.Mesh | undefined;
+      if (!bodyPart || !bodyPart.geometry || !bodyPart.material) return;
+      const source = (Array.isArray(bodyPart.material)
+        ? bodyPart.material[0]
+        : bodyPart.material) as THREE.MeshStandardMaterial | undefined;
+      if (!source) return;
+
+      const targetAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
       // Sharp textures at grazing angles (GLTF textures default to no anisotropic filtering).
       for (const tex of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
-        if (tex && tex.anisotropy !== 4) {
-          tex.anisotropy = 4;
+        if (tex && tex.anisotropy !== targetAniso) {
+          tex.anisotropy = targetAniso;
           tex.needsUpdate = true;
         }
       }
-      const bodyMat = new THREE.MeshStandardMaterial({
+      const bodyMat = new THREE.MeshPhysicalMaterial({
         map: source.map,
         normalMap: source.normalMap,
-        normalScale: source.normalScale.clone(),
+        normalScale: source.normalScale ? source.normalScale.clone() : new THREE.Vector2(1, 1),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.24,
-        metalness: 0.45,
-        envMapIntensity: 0.0,
+        roughness: 0.19,
+        metalness: 0.58,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.45,
       });
       // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
       bodyMat.onBeforeCompile = (shader) => {
@@ -85,12 +113,12 @@ export function attachCarModel(
       const wheelMat = new THREE.MeshStandardMaterial({
         map: source.map,
         normalMap: source.normalMap,
-        normalScale: source.normalScale.clone(),
+        normalScale: source.normalScale ? source.normalScale.clone() : new THREE.Vector2(1, 1),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.96,
-        metalness: 1.0,
-        envMapIntensity: 1.25,
+        roughness: 0.42,
+        metalness: 0.92,
+        envMapIntensity: 1.45,
       });
       materials.push(bodyMat, wheelMat);
 
@@ -104,7 +132,8 @@ export function attachCarModel(
       });
 
       const place = (name: string, mat: THREE.Material) => {
-        const part = gltf.scene.getObjectByName(name) as THREE.Mesh;
+        const part = gltf.scene.getObjectByName(name) as THREE.Mesh | undefined;
+        if (!part || !part.geometry) return null;
         const mesh = new THREE.Mesh(part.geometry, mat);
         mesh.castShadow = false;
         mesh.receiveShadow = false;
@@ -112,9 +141,12 @@ export function attachCarModel(
         return { mesh, at: part.position };
       };
 
-      bodyTiltGroup.add(place('body', bodyMat).mesh);
+      const placedBody = place('body', bodyMat);
+      if (placedBody) bodyTiltGroup.add(placedBody.mesh);
       for (let i = 0; i < 4; i++) {
-        const { mesh, at } = place(`wheel_${i}`, wheelMat);
+        const placed = place(`wheel_${i}`, wheelMat);
+        if (!placed) continue;
+        const { mesh, at } = placed;
         const side = at.x < 0 ? -1 : 1;
         const front = at.z < 0;
         const wheel = wheels.find((w) => w.side === side && w.isFront === front);

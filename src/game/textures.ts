@@ -10,7 +10,7 @@ export function setTextureDetailScale(scale: number) {
 
 export function setMaxTextureSize(maxSize: number) {
   if (Number.isFinite(maxSize) && maxSize >= 256) {
-    _maxTextureSize = Math.min(1024, Math.max(256, Math.floor(maxSize)));
+    _maxTextureSize = Math.min(2048, Math.max(256, Math.floor(maxSize)));
   }
 }
 
@@ -2315,14 +2315,14 @@ export function createBuildingMaterial(
 
   const mk = (mode: 0 | 1) =>
     makeCanvasTex(
-      512,
-      640,
+      768,
+      960,
       (g, actualW, actualH) => {
         g.fillStyle = mode === 0 ? baseHex : '#000000';
         g.fillRect(0, 0, actualW, actualH);
         if (mode === 0) {
-          addMicroNoise(g, actualW, actualH, 22000, 0.044, 1);
-          addMicroNoise(g, actualW, actualH, 5500, 0.026, 2);
+          addMicroNoise(g, actualW, actualH, 24000, 0.042, 1);
+          addMicroNoise(g, actualW, actualH, 6000, 0.025, 2);
         }
         g.save();
         g.scale(actualW / 1024, actualH / 1280);
@@ -2507,13 +2507,101 @@ export function createBuildingMaterial(
       { srgb: true, anisotropy, willReadFrequently: mode === 0 }
     );
 
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    640,
+    (g, nw, nh) => {
+      g.fillStyle = '#9c9c9c';
+      g.fillRect(0, 0, nw, nh);
+      g.save();
+      g.scale(nw / 1024, nh / 1280);
+      const w = 1024;
+      const h = 1280;
+      const cellW = w / cols;
+      const cellH = h / rows;
+
+      if (isHeritage) {
+        // Carved ashlar stone mortar grooves
+        g.fillStyle = '#686868';
+        for (let y = 0; y < h; y += 26) {
+          const rowIdx = Math.floor(y / 26);
+          const shift = (rowIdx % 2) * 32;
+          g.fillRect(0, y + 24, w, 2);
+          for (let x = shift; x < w; x += 64) {
+            g.fillRect(x, y, 2, 26);
+          }
+        }
+      } else if (isGlassTower) {
+        // Protruding aluminum curtain-wall mullions & spandrel caps
+        g.fillStyle = '#dedede';
+        for (let r = 0; r < rows; r++) {
+          g.fillRect(0, Math.round(r * cellH), w, 20);
+        }
+        for (let q = 0; q < cols; q++) {
+          g.fillRect(q * cellW - 4, 0, 8, h);
+        }
+      } else {
+        // Precast concrete panel seams
+        g.fillStyle = '#707070';
+        for (let y = 0; y < h; y += 54) g.fillRect(0, y, w, 3);
+        for (let x = 0; x < w; x += 64) g.fillRect(x, 0, 3, h);
+      }
+
+      if (!isGlassTower) {
+        // Raised floor slab stringcourses
+        for (let r = 0; r < rows; r++) {
+          const fy = Math.round(r * cellH);
+          g.fillStyle = '#ebebeb';
+          g.fillRect(0, fy + 4, w, 12);
+          g.fillStyle = '#626262';
+          g.fillRect(0, fy, w, 4);
+        }
+      }
+
+      for (let r = 0; r < rows; r++) {
+        for (let q = 0; q < cols; q++) {
+          const idx = r * cols + q;
+          const x = isGlassTower ? 8 + q * cellW : 28 + q * cellW;
+          const y = isGlassTower ? 18 + r * cellH : 32 + r * cellH;
+          const ww = isGlassTower ? cellW - 16 : cellW - 56;
+          const hh = isGlassTower ? cellH - 32 : cellH - 60;
+
+          // Deeply recessed window panes + raised frame/sill/lintel
+          g.fillStyle = '#505050';
+          g.fillRect(x - 6, y - 6, ww + 12, hh + 12);
+          g.fillStyle = '#242424';
+          g.fillRect(x, y, ww, hh);
+          g.fillStyle = '#d0d0d0';
+          g.fillRect(x + ww / 2 - 3, y, 6, hh);
+          g.fillRect(x, y + hh * 0.42, ww, 5);
+          if (isHeritage) {
+            g.fillStyle = '#fafafa';
+            g.fillRect(x - 12, y - 16, ww + 24, 10);
+          }
+          g.fillStyle = '#f2f2f2';
+          g.fillRect(x - 8, y + hh + 3, ww + 16, 8);
+          if (!isGlassTower && acUnit[idx]) {
+            g.fillStyle = '#ffffff';
+            g.fillRect(x + ww - 58, y + hh + 12, 56, 30);
+          }
+        }
+      }
+      g.restore();
+    },
+    isGlassTower ? 1.25 : 2.35,
+    { anisotropy }
+  );
+
   return new THREE.MeshStandardMaterial({
     map: mk(0),
+    normalMap,
+    normalScale: new THREE.Vector2(isGlassTower ? 0.52 : 1.15, isGlassTower ? 0.52 : 1.15),
     emissiveMap: mk(1),
     emissive: 0xffffff,
-    emissiveIntensity: 1.4,
-    roughness: isGlassTower ? 0.28 : 0.56,
-    metalness: isGlassTower ? 0.42 : 0.12,
+    emissiveIntensity: 1.45,
+    roughness: isGlassTower ? 0.14 : isHeritage ? 0.78 : 0.62,
+    metalness: isGlassTower ? 0.68 : 0.1,
+    envMapIntensity: isGlassTower ? 1.5 : 0.68,
   });
 }
 
