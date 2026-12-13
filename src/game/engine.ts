@@ -1520,13 +1520,13 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     // High-density rendering headroom for capable desktop displays.
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.05 : q === 'high' ? 1.2 : q === 'ultra' ? 1.55 : 1.75;
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.25 : q === 'high' ? 1.5 : q === 'ultra' ? 1.85 : 2;
     const mobileViewport = this.isMobileViewport();
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     // Preserve mobile/tablet frame pacing and prevent huge Retina tablet FBO allocation
     if (mobileViewport) {
-      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.15 : 1.35);
+      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.3 : q === 'high' ? 1.6 : 1.85);
     }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
     if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.15 : 1.2);
@@ -1558,7 +1558,7 @@ export class FaresRacingEngine {
     if (this.bloomPass) {
       const bloomAllowed =
         this.settings.lightingQuality === 'high' &&
-        q === 'extreme' &&
+        (q === 'ultra' || q === 'extreme') &&
         this.adaptiveLevel === 0;
       this.bloomPass.enabled = bloomAllowed;
       this.bloomPass.strength = 0.22;
@@ -1578,7 +1578,7 @@ export class FaresRacingEngine {
     }
     if (this.sunLight) {
       const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 22 : shQ === 'medium' ? 18 : 14;
+      const frustumBase = shQ === 'high' ? 34 : shQ === 'medium' ? 24 : 16;
       const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 14) : frustumBase;
       if (this.sunLight.shadow.camera.right !== frustum) {
         this.sunLight.shadow.camera.left = -frustum;
@@ -1602,14 +1602,16 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
-      const shadowRes = this.isSoftwareGl || this.isMobileViewport()
+      const highShadow = glMaxTex >= 4096 ? 4096 : glMaxTex >= 2048 ? 2048 : 1024;
+      const shadowRes = this.isSoftwareGl
         ? 1024
-        : shQ === 'high'
-          ? highShadow
-          : shQ === 'medium'
-            ? 1024
-            : 512;
+        : this.isMobileViewport()
+          ? shQ === 'high' && glMaxTex >= 4096 ? 2048 : 1024
+          : shQ === 'high'
+            ? highShadow
+            : shQ === 'medium'
+              ? 2048
+              : 1024;
       if (this.sunLight.shadow.mapSize.x !== shadowRes) {
         this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
         if (this.sunLight.shadow.map) {
@@ -1658,7 +1660,7 @@ export class FaresRacingEngine {
       composer.addPass(new RenderPass(this.scene, this.cam));
 
       // Only allocate UnrealBloomPass (10 internal HalfFloat FBOs) when Extreme quality can enable it
-      if (q === 'extreme' && !mobileViewport) {
+      if ((q === 'ultra' || q === 'extreme') && !mobileViewport) {
         const bw = Math.max(1, Math.floor(w * 0.32));
         const bh = Math.max(1, Math.floor(h * 0.32));
         const bloom = new UnrealBloomPass(

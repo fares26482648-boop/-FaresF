@@ -448,13 +448,18 @@ export function buildCityWorld(
         'float macroN = terNoise(vTerrainWPos.xz * 0.012);',
         `float ripplePhase = dot(vTerrainWPos.xz, vec2(-0.94, 0.34)) * 3.1 + terNoise(vTerrainWPos.xz * 0.11) * 7.0;
              float rippleFade = 1.0 - smoothstep(18.0, 75.0, length(vViewPosition));
-             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.085 * rippleFade;
+             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.12 * rippleFade;
+             // حبيبات الرمل ولمعتها تحت الشمس عن قرب
+             float grain = terHash(mod(floor(vTerrainWPos.xz * 24.0), 289.0));
+             float grainFade = 1.0 - smoothstep(6.0, 34.0, length(vViewPosition));
+             diffuseColor.rgb *= 1.0 + (grain - 0.5) * 0.2 * grainFade;
+             diffuseColor.rgb += vec3(0.34, 0.27, 0.16) * step(0.985, grain) * grainFade;
              float macroN = terNoise(vTerrainWPos.xz * 0.012);`
       );
     };
     duneMat.customProgramCacheKey = () => 'egypt-dunes';
 
-    const duneCell = lightweightMode ? 7.5 : 5;
+    const duneCell = lightweightMode ? 6.5 : 4;
     const colDuneDeep = new THREE.Color('#c98f4e');
     const colDuneRidge = new THREE.Color('#f1d3a0');
     for (const f of DUNE_FIELDS) {
