@@ -75,6 +75,7 @@ import { MainLobby, type LobbyTab } from './components/MainLobby';
 const STORAGE_KEY = 'fares_racing_state_v4';
 const LEGACY_V3_KEY = 'fares_racing_state_v3';
 const LEGACY_V2_KEY = 'fares_racing_state_v2';
+const RACER_NAME_KEY = 'fares_racer_name_v1';
 
 interface SavedPrefs {
   moneyEgp: number;
@@ -388,7 +389,15 @@ export default function App() {
   const [authSuggestNewTab, setAuthSuggestNewTab] = useState(false);
   const [authDomainHint, setAuthDomainHint] = useState('');
   const [authSettingsUrl, setAuthSettingsUrl] = useState('');
-  const [authDomainCopied, setAuthDomainCopied] = useState(false);
+  const [racerName, setRacerName] = useState<string>(() => {
+    try {
+      return (localStorage.getItem(RACER_NAME_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  });
+  const [racerInput, setRacerInput] = useState<string>('');
+  const hasAccount = Boolean(authUser || racerName.trim());
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
@@ -1459,16 +1468,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Mandatory Google Sign-In Gate (clean app-like flow before entering lobby or playing) */}
-      {authReady && !authUser && !engineError && (
+      {/* Mandatory Clean Account Entry Gate (Instant Racer Name + Google Sign-In, no intrusive red error box) */}
+      {authReady && !hasAccount && !engineError && (
         <div
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
             ready ? 'bg-[#060e189e]' : 'bg-gradient-to-br from-[#07111d] to-[#142c43]'
           }`}
           dir="rtl"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
-            <div className="space-y-1.5">
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-4">
+            <div className="space-y-1">
               <div
                 className="text-3xl sm:text-4xl font-black tracking-tight text-[#42d9ff]"
                 dir="ltr"
@@ -1476,70 +1485,55 @@ export default function App() {
                 FARES RACING
               </div>
               <h2 className="text-lg font-extrabold text-white">
-                تسجيل الدخول بحساب Google
+                تسجيل الدخول
               </h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                سجّل دخولك مرة واحدة فقط لحفظ سياراتك ورصيدك وتعديلاتك تلقائياً، وللعب والرهان مع أصدقائك أونلاين.
+                اكتب اسمك للبدء فوراً وحفظ تقدمك تلقائياً، أو ادخل بحساب Google للعب مع أصدقائك أونلاين.
               </p>
             </div>
 
-            {authError && (
-              <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2 text-right leading-relaxed">
-                <div>{authError}</div>
-                {authDomainHint && (
-                  <div
-                    className="flex items-center justify-between gap-2 rounded-lg bg-black/45 border border-white/15 px-2.5 py-1.5"
-                    dir="ltr"
-                  >
-                    <span className="font-telemetry text-[11px] text-amber-300 truncate">
-                      {authDomainHint}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(authDomainHint).catch(() => {});
-                        setAuthDomainCopied(true);
-                        window.setTimeout(() => setAuthDomainCopied(false), 1800);
-                      }}
-                      className="shrink-0 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
-                      dir="rtl"
-                    >
-                      {authDomainCopied ? 'تم النسخ ✓' : 'نسخ'}
-                    </button>
-                  </div>
-                )}
-                {(authSettingsUrl || authSuggestNewTab) && (
-                  <div className="flex flex-wrap gap-2 pt-0.5">
-                    {authSettingsUrl && (
-                      <a
-                        href={authSettingsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black"
-                      >
-                        فتح إعدادات Firebase
-                      </a>
-                    )}
-                    {authSuggestNewTab && typeof window !== 'undefined' && (
-                      <a
-                        href={window.location.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
-                      >
-                        فتح في تبويب مستقل
-                      </a>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+            <form
+              className="space-y-2.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = racerInput.trim().slice(0, 24);
+                if (!clean) return;
+                setRacerName(clean);
+                try {
+                  localStorage.setItem(RACER_NAME_KEY, clean);
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+            >
+              <input
+                type="text"
+                maxLength={24}
+                value={racerInput}
+                onChange={(e) => setRacerInput(e.target.value)}
+                placeholder="اكتب اسمك في اللعبة..."
+                className="w-full rounded-xl border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
+              />
+              <button
+                type="submit"
+                disabled={!racerInput.trim()}
+                className="w-full py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
+              >
+                دخول وبدء اللعب
+              </button>
+            </form>
+
+            <div className="flex items-center gap-3 text-[11px] text-slate-400">
+              <span className="h-px flex-1 bg-white/10" />
+              <span>أو</span>
+              <span className="h-px flex-1 bg-white/10" />
+            </div>
 
             <button
               type="button"
               disabled={authBusy}
               onClick={handleSignIn}
-              className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-65 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-3 shadow-lg transition cursor-pointer"
+              className="w-full py-3 px-5 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-65 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-3 shadow-lg transition cursor-pointer"
             >
               {authBusy ? (
                 <span className="w-5 h-5 rounded-full border-2 border-slate-300 border-t-sky-600 animate-spin" />
@@ -1566,6 +1560,27 @@ export default function App() {
               <span>{authBusy ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}</span>
             </button>
 
+            {authError && (
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {authDomainHint
+                  ? 'دخول Google غير مفعّل على هذا الرابط حالياً — ادخل باسمك بالأعلى للعب فوراً.'
+                  : authError}
+                {authSettingsUrl && (
+                  <>
+                    {' '}
+                    <a
+                      href={authSettingsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sky-300 underline hover:text-sky-200 font-bold"
+                    >
+                      تفعيل الرابط
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+
             {!ready && (
               <div className="space-y-1.5 pt-1">
                 <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden" dir="ltr">
@@ -1583,9 +1598,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Waiting-Room Lobby (opens immediately once signed in with Google) */}
+      {/* Main Waiting-Room Lobby (opens once signed in with Racer Name or Google) */}
       <MainLobby
-        open={ready && authReady && Boolean(authUser) && screen === 'lobby' && !garageOpen && !settingsOpen}
+        open={ready && authReady && hasAccount && screen === 'lobby' && !garageOpen && !settingsOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -1678,7 +1693,7 @@ export default function App() {
       )}
 
       {/* Quick Return to Waiting Room Lobby button while driving */}
-      {ready && authUser && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
+      {ready && hasAccount && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
         <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-2" dir="rtl">
           <button
             type="button"
@@ -1723,8 +1738,8 @@ export default function App() {
         </div>
       )}
 
-      {/* HUD (hidden while in the Main Waiting-Room Lobby or before Google Sign-In) */}
-      {authUser && screen === 'playing' && (
+      {/* HUD (hidden while in the Main Waiting-Room Lobby or before sign-in) */}
+      {hasAccount && screen === 'playing' && (
       <HudOverlay
         hud={hud}
         moneyEgp={moneyEgp}
