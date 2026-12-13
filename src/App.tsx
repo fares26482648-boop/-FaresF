@@ -167,14 +167,14 @@ interface SavedPrefs {
   radarBestKmh?: number;
   mpWins?: number;
   racesCompleted?: number;
-  radioStation?: 0 | 1 | 2 | 3;
+  radioStation?: 0 | 1 | 2 | 3 | 4;
   dailyLastClaimDate?: string;
   dailyStreak?: number;
   ghostReplays?: Record<string, GhostSample[]>;
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
-  ...getGraphicsPresetOverrides('medium'),
+  ...getGraphicsPresetOverrides('high'),
   weatherMode: 'auto',
   steeringUi: 'buttons',
 };
@@ -196,6 +196,13 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
     steeringUi: 'buttons',
   };
 
+  // Seamless upgrade from legacy builds that forced shadows/reflections/lighting to off/low
+  const isLegacyForcedOff =
+    rawQuality !== 'low' &&
+    raw.lightingQuality === 'low' &&
+    raw.shadows === false &&
+    raw.reflections === false;
+
   const merged = { ...baseForPreset, ...raw } as GraphicsSettings & {
     bloom?: unknown;
     timeOfDay?: unknown;
@@ -204,34 +211,67 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   delete merged.timeOfDay;
 
   merged.quality = rawQuality;
-  merged.shadowQuality = 'off';
-  merged.reflectionQuality = 'off';
-  merged.lightingQuality = 'low';
-  merged.shadows = false;
-  merged.reflections = false;
-  merged.motionBlur = false;
-  merged.ambientOcclusion = false;
+  if (isLegacyForcedOff) {
+    merged.shadowQuality = baseForPreset.shadowQuality;
+    merged.reflectionQuality = baseForPreset.reflectionQuality;
+    merged.lightingQuality = baseForPreset.lightingQuality;
+    merged.shadows = baseForPreset.shadows;
+    merged.reflections = baseForPreset.reflections;
+    merged.ambientOcclusion = baseForPreset.ambientOcclusion;
+  } else {
+    merged.shadowQuality =
+      merged.shadowQuality === 'off' ||
+      merged.shadowQuality === 'low' ||
+      merged.shadowQuality === 'high'
+        ? merged.shadowQuality
+        : baseForPreset.shadowQuality;
+    merged.reflectionQuality =
+      merged.reflectionQuality === 'off' ||
+      merged.reflectionQuality === 'medium' ||
+      merged.reflectionQuality === 'high'
+        ? merged.reflectionQuality
+        : baseForPreset.reflectionQuality;
+    merged.lightingQuality =
+      merged.lightingQuality === 'low' ||
+      merged.lightingQuality === 'high' ||
+      merged.lightingQuality === 'ultra'
+        ? merged.lightingQuality
+        : baseForPreset.lightingQuality;
+    merged.shadows =
+      typeof merged.shadows === 'boolean'
+        ? merged.shadows
+        : merged.shadowQuality !== 'off';
+    merged.reflections =
+      typeof merged.reflections === 'boolean'
+        ? merged.reflections
+        : merged.reflectionQuality !== 'off';
+    merged.ambientOcclusion =
+      typeof merged.ambientOcclusion === 'boolean'
+        ? merged.ambientOcclusion
+        : baseForPreset.ambientOcclusion;
+  }
+  merged.motionBlur = typeof merged.motionBlur === 'boolean' ? merged.motionBlur : false;
 
   if (
     merged.textureQuality !== 'low' &&
     merged.textureQuality !== 'medium' &&
     merged.textureQuality !== 'high'
   ) {
-    merged.textureQuality = 'medium';
+    merged.textureQuality = baseForPreset.textureQuality;
   }
   if (
     merged.trafficDensity !== 'low' &&
     merged.trafficDensity !== 'medium' &&
     merged.trafficDensity !== 'high'
   ) {
-    merged.trafficDensity = 'medium';
+    merged.trafficDensity = baseForPreset.trafficDensity;
   }
   if (
     merged.drawDistance !== 'short' &&
     merged.drawDistance !== 'medium' &&
     merged.drawDistance !== 'far'
   ) {
-    merged.drawDistance = 'medium';
+    merged.drawDistance = baseForPreset.drawDistance;
   }
   if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
     merged.weatherMode = 'auto';
@@ -337,7 +377,13 @@ function loadPrefs(): SavedPrefs {
         radarBestKmh: typeof parsed.radarBestKmh === 'number' && Number.isFinite(parsed.radarBestKmh) ? Math.max(0, Math.round(parsed.radarBestKmh)) : 0,
         mpWins: typeof parsed.mpWins === 'number' && Number.isFinite(parsed.mpWins) ? Math.max(0, Math.round(parsed.mpWins)) : 0,
         racesCompleted: typeof parsed.racesCompleted === 'number' && Number.isFinite(parsed.racesCompleted) ? Math.max(0, Math.round(parsed.racesCompleted)) : 0,
-        radioStation: parsed.radioStation === 1 || parsed.radioStation === 2 || parsed.radioStation === 3 ? parsed.radioStation : 0,
+        radioStation:
+          parsed.radioStation === 1 ||
+          parsed.radioStation === 2 ||
+          parsed.radioStation === 3 ||
+          parsed.radioStation === 4
+            ? parsed.radioStation
+            : 0,
         dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
         dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
         ghostReplays: parsed.ghostReplays && typeof parsed.ghostReplays === 'object' ? parsed.ghostReplays : {},
@@ -594,7 +640,7 @@ export default function App() {
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
   const [mpWins, setMpWins] = useState<number>(initialPrefs.current.mpWins ?? 0);
   const [racesCompleted, setRacesCompleted] = useState<number>(initialPrefs.current.racesCompleted ?? 0);
-  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3>(initialPrefs.current.radioStation ?? 0);
+  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3 | 4>(initialPrefs.current.radioStation ?? 0);
   const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
   const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
   const [ghostReplays, setGhostReplays] = useState<Record<string, GhostSample[]>>(initialPrefs.current.ghostReplays ?? {});
@@ -929,6 +975,8 @@ export default function App() {
       setSettingsOpen(false);
       setMpResult(null);
       setMpRaceActive(true);
+      setRadioStation(4);
+      engineRef.current?.setRadioStation(4, true);
 
       const code = activeRoom.code;
       const myName = racerName.trim() || 'متسابق';
@@ -2450,9 +2498,14 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
+        activeRoomPotEgp={mpRaceActive && activeRoom ? activeRoom.potEgp : 0}
+        onCustomRadioFile={(file) => {
+          setRadioStation(4);
+          engineRef.current?.setCustomRadioFile(file);
+        }}
         onCycleRadio={() => {
           setRadioStation((prev) => {
-            const next = (((prev + 1) % 4) as 0 | 1 | 2 | 3);
+            const next = (((prev + 1) % 5) as 0 | 1 | 2 | 3 | 4);
             engineRef.current?.setRadioStation(next);
             return next;
           });

@@ -5,7 +5,10 @@ import {
   DEFAULT_CONTROL_SETTINGS,
   DrawDistance,
   GraphicsSettings,
+  LightingQuality,
   QualityPreset,
+  ReflectionQuality,
+  ShadowQuality,
   SteeringUiMode,
   TargetFps,
   TextureQuality,
@@ -79,7 +82,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
   };
 
-  const activePreset: QualityPreset = settings.quality === 'low' ? 'low' : 'medium';
+  const activePreset: QualityPreset = settings.quality;
 
   return (
     <div
@@ -178,6 +181,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 { id: 60, label: '60 FPS' },
               ]}
               onSelect={(targetFps) => onChange({ ...settings, targetFps })}
+            />
+
+            <SegmentedRow<ShadowQuality>
+              label="الظلال الواقعية للمباني والسيارات"
+              value={settings.shadowQuality}
+              options={[
+                { id: 'off', label: 'معطلة' },
+                { id: 'low', label: 'متوسطة' },
+                { id: 'high', label: 'فائقة' },
+              ]}
+              onSelect={(shadowQuality) =>
+                onChange({ ...settings, shadowQuality, shadows: shadowQuality !== 'off' })
+              }
+            />
+
+            <SegmentedRow<LightingQuality>
+              label="الإضاءة والتوهج السينمائي (HDR Bloom)"
+              value={settings.lightingQuality}
+              options={[
+                { id: 'low', label: 'قياسية' },
+                { id: 'high', label: 'عالية HDR' },
+                { id: 'ultra', label: 'فائقة' },
+              ]}
+              onSelect={(lightingQuality) => onChange({ ...settings, lightingQuality })}
+            />
+
+            <SegmentedRow<ReflectionQuality>
+              label="الانعكاسات على الطلاء والزجاج"
+              value={settings.reflectionQuality}
+              options={[
+                { id: 'off', label: 'معطلة' },
+                { id: 'medium', label: 'متوسطة' },
+                { id: 'high', label: 'فائقة' },
+              ]}
+              onSelect={(reflectionQuality) =>
+                onChange({ ...settings, reflectionQuality, reflections: reflectionQuality !== 'off' })
+              }
             />
 
             <SegmentedRow<WeatherMode>

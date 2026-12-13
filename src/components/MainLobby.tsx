@@ -3,6 +3,8 @@ import {
   Car,
   Check,
   Copy,
+  Flame,
+  Music,
   Play,
   RefreshCw,
   Send,
@@ -636,7 +638,17 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 {activeRoom ? (
                   /* ACTIVE WAITING ROOM */
                   <div className="space-y-4">
-                    <div className="p-4 rounded-xl bg-[#0b2036] border border-amber-400/40 space-y-3">
+                    <div className="p-4 rounded-xl bg-gradient-to-br from-[#0e2944] via-[#0b2036] to-[#1a162d] border border-amber-400/55 shadow-[0_0_24px_rgba(245,158,11,0.16)] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/45 text-[11px] font-black text-amber-200">
+                          <Flame className="w-3.5 h-3.5 text-orange-400" />
+                          <span>غرفة سباق شوارع مفتوحة عريضة</span>
+                        </span>
+                        <span className="text-[11px] font-extrabold text-sky-200 font-telemetry">
+                          {RACE_TRACKS.find((t) => t.id === activeRoom.trackId)?.distanceLabelAr || 'مسار واسع'}
+                        </span>
+                      </div>
+
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="text-xs text-slate-300">كود الغرفة (شاركه مع أي لاعب)</div>
@@ -658,14 +670,23 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs">
-                        <span className="text-slate-200 font-bold">{activeRoom.trackNameAr}</span>
-                        <span className="text-amber-300 font-extrabold font-telemetry">
-                          مجموع الجائزة: {formatEgp(activeRoom.potEgp)}
+                        <span className="text-white font-extrabold">{activeRoom.trackNameAr}</span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-300 font-black font-telemetry">
+                          <Trophy className="w-3.5 h-3.5" />
+                          <span>الجائزة: {formatEgp(activeRoom.potEgp)}</span>
                         </span>
                       </div>
+
                       <div className="flex items-center justify-between text-[11px] text-slate-300 font-telemetry">
                         <span>رهان الدخول: {formatEgp(activeRoom.betEgp)}</span>
-                        <span>اللاعبون: {roomPlayers.length} / {activeRoom.maxPlayers}</span>
+                        <span>المتسابقون: {roomPlayers.length} / {activeRoom.maxPlayers}</span>
+                      </div>
+
+                      <div className="px-3 py-2 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/40 flex items-center gap-2 text-[11px] font-extrabold text-fuchsia-100">
+                        <Music className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                        <span>
+                          🔥 تشتغل تلقائياً عند البدء: حمو المرشدي — الشباب نبارة (يشعرون بحرارة)
+                        </span>
                       </div>
                     </div>
 
@@ -970,10 +991,18 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
 
                     {/* 3. Create room section */}
                     <div className="pt-3 border-t border-white/10 space-y-3">
-                      <h3 className="text-sm font-extrabold text-white">إنشاء غرفة سباق جديدة</h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-extrabold text-white flex items-center gap-1.5">
+                          <Flame className="w-4 h-4 text-orange-400" />
+                          <span>إنشاء غرفة سباق شوارع حماسية</span>
+                        </h3>
+                        <span className="text-[10px] font-bold text-fuchsia-200">
+                          تلقائي: الشباب نبارة 🔥
+                        </span>
+                      </div>
 
                       <div className="space-y-1">
-                        <label className="text-xs text-slate-300 font-semibold">اختر المضمار</label>
+                        <label className="text-xs text-slate-300 font-semibold">اختر مسار الشوارع الواسعة</label>
                         <select
                           value={selectedTrackId}
                           onChange={(e) => setSelectedTrackId(e.target.value)}
@@ -981,7 +1010,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         >
                           {RACE_TRACKS.map((t) => (
                             <option key={t.id} value={t.id}>
-                              {t.nameAr} ({t.distanceLabelAr})
+                              شوارع واسعة · {t.nameAr} ({t.distanceLabelAr})
                             </option>
                           ))}
                         </select>

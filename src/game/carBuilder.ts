@@ -3148,8 +3148,9 @@ export function buildDetailedCar(
     if (!items.length) return;
     const mergedGeo = trackGeo(mergeCarGeos(items));
     const mesh = new THREE.Mesh(mergedGeo, mat);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    const isTransparentGlass = mat === clearLensMat || mat === glassMat || mat === sm.glassOpaqueMat;
+    mesh.castShadow = !isTransparentGlass;
+    mesh.receiveShadow = true;
     if (mat === clearLensMat) mesh.renderOrder = 3;
     bodyTiltGroup.add(mesh);
   });
@@ -3208,8 +3209,8 @@ export function buildDetailedCar(
       suspPivot.add(spinGroup);
 
       const tireMesh = new THREE.Mesh(trackGeo(createRoundedTireGeo(wr, tireW, tireRadSegs)), tireMat);
-      tireMesh.castShadow = false;
-      tireMesh.receiveShadow = false;
+      tireMesh.castShadow = true;
+      tireMesh.receiveShadow = true;
       spinGroup.add(tireMesh);
 
       if (isHeroCar) {
@@ -3261,7 +3262,10 @@ export function buildDetailedCar(
           wheelRimItems.push([spokeGeo, composeMat(sx * (tireW * 0.29), 0, 0, -ang, 0, dishTilt)]);
         }
       }
-      spinGroup.add(new THREE.Mesh(trackGeo(mergeCarGeos(wheelRimItems)), rimMat));
+      const rimMesh = new THREE.Mesh(trackGeo(mergeCarGeos(wheelRimItems)), rimMat);
+      rimMesh.castShadow = true;
+      rimMesh.receiveShadow = true;
+      spinGroup.add(rimMesh);
 
       const wheelChromeItems: [THREE.BufferGeometry, THREE.Matrix4][] = [
         [new THREE.TorusGeometry(wr * 0.722, 0.0065, 8, rimRadSegs), composeMat(sx * (tireW * 0.472), 0, 0, 0, Math.PI / 2, 0)],

@@ -68,9 +68,9 @@ export interface CarSpec {
 }
 
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
-export type ShadowQuality = 'off';
-export type ReflectionQuality = 'off';
-export type LightingQuality = 'low';
+export type ShadowQuality = 'off' | 'low' | 'high';
+export type ReflectionQuality = 'off' | 'medium' | 'high';
+export type LightingQuality = 'low' | 'high' | 'ultra';
 export type TextureQuality = 'low' | 'medium' | 'high';
 export type TrafficDensity = 'low' | 'medium' | 'high';
 export type DrawDistance = 'short' | 'medium' | 'far';
@@ -151,34 +151,34 @@ export function getGraphicsPresetOverrides(
   if (quality === 'high' || quality === 'ultra') {
     return {
       quality,
-      shadowQuality: 'off',
-      reflectionQuality: 'off',
-      lightingQuality: 'low',
+      shadowQuality: 'high',
+      reflectionQuality: 'high',
+      lightingQuality: quality === 'ultra' ? 'ultra' : 'high',
       textureQuality: 'high',
       trafficDensity: 'high',
       drawDistance: 'far',
       targetFps: 60,
       adaptiveQuality: quality !== 'ultra',
       motionBlur: false,
-      reflections: false,
-      ambientOcclusion: false,
-      shadows: false,
+      reflections: true,
+      ambientOcclusion: true,
+      shadows: true,
     };
   }
   return {
     quality: 'medium',
-    shadowQuality: 'off',
-    reflectionQuality: 'off',
-    lightingQuality: 'low',
+    shadowQuality: 'low',
+    reflectionQuality: 'medium',
+    lightingQuality: 'high',
     textureQuality: 'medium',
     trafficDensity: 'medium',
     drawDistance: 'medium',
     targetFps: 60,
     adaptiveQuality: true,
     motionBlur: false,
-    reflections: false,
+    reflections: true,
     ambientOcclusion: false,
-    shadows: false,
+    shadows: true,
   };
 }
 
@@ -295,7 +295,7 @@ export interface HudState {
   driverLevel?: number;
   driverTitleAr?: string;
   weatherLabelAr?: string;
-  radioStation?: 0 | 1 | 2 | 3;
+  radioStation?: 0 | 1 | 2 | 3 | 4;
   helicopterActive?: boolean;
   inTunnel?: boolean;
   photoMode?: boolean;

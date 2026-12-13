@@ -422,7 +422,7 @@ export function buildCityWorld(
       })
     );
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
-    terrainMesh.receiveShadow = false;
+    terrainMesh.receiveShadow = true;
     scene.add(freezeStatic(terrainMesh));
 
     // 1B. شبكة كثبان رملية خفيفة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
@@ -464,7 +464,7 @@ export function buildCityWorld(
           g.computeVertexNormals();
           g.computeBoundingSphere();
           const tile = new THREE.Mesh(track(g), duneMat);
-          tile.receiveShadow = false;
+          tile.receiveShadow = true;
           scene.add(freezeStatic(tile));
         }
       }
@@ -865,17 +865,17 @@ export function buildCityWorld(
     const sg = sectorGroups[s];
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
-      rm.receiveShadow = false;
+      rm.receiveShadow = true;
       sg.add(freezeStatic(rm));
     }
     if (sectorShoulders[s].length) {
       const shm = new THREE.Mesh(track(mergeGeos(sectorShoulders[s])), shoulderMat);
-      shm.receiveShadow = false;
+      shm.receiveShadow = true;
       sg.add(freezeStatic(shm));
     }
     if (sectorCurbs[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbPaintedMat);
-      cm.receiveShadow = false;
+      cm.receiveShadow = true;
       sg.add(freezeStatic(cm));
     }
   }
@@ -903,7 +903,7 @@ export function buildCityWorld(
     baseDisc.dispose();
     if (juncGeos.length) {
       const jm = new THREE.Mesh(track(mergeGeos(juncGeos)), juncMat);
-      jm.receiveShadow = false;
+      jm.receiveShadow = true;
       scene.add(freezeStatic(jm));
     }
   }
@@ -1437,10 +1437,10 @@ export function buildCityWorld(
   {
     const gantryGeo = track(
       mergeGeos([
-        [new THREE.CylinderGeometry(0.26, 0.32, 9.2, 8).translate(-18.2, 4.6, 0), mat4(0, 0, 0)],
-        [new THREE.CylinderGeometry(0.26, 0.32, 9.2, 8).translate(18.2, 4.6, 0), mat4(0, 0, 0)],
-        [new THREE.BoxGeometry(37.0, 0.52, 0.52), mat4(0, 8.9, 0)],
-        [new THREE.BoxGeometry(37.0, 0.34, 0.34), mat4(0, 7.8, 0)],
+        [new THREE.CylinderGeometry(0.28, 0.36, 9.6, 8).translate(-27.5, 4.8, 0), mat4(0, 0, 0)],
+        [new THREE.CylinderGeometry(0.28, 0.36, 9.6, 8).translate(27.5, 4.8, 0), mat4(0, 0, 0)],
+        [new THREE.BoxGeometry(55.8, 0.56, 0.56), mat4(0, 9.3, 0)],
+        [new THREE.BoxGeometry(55.8, 0.36, 0.36), mat4(0, 8.1, 0)],
       ])
     );
     const signBoardGeo = track(new THREE.BoxGeometry(15.5, 3.1, 0.22).translate(0, 8.4, 0.32));
@@ -1596,13 +1596,13 @@ export function buildCityWorld(
     canopyBullnoseShape.lineTo(-4.4, 0.72);
     canopyBullnoseShape.quadraticCurveTo(-5.1, 0.0, -4.4, -0.55);
     const tollCanopyGeo = track(
-      new THREE.ExtrudeGeometry(canopyBullnoseShape, { depth: 39, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.12, bevelSegments: 2 })
+      new THREE.ExtrudeGeometry(canopyBullnoseShape, { depth: 55, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.12, bevelSegments: 2 })
     );
     tollCanopyGeo.rotateY(Math.PI / 2);
-    tollCanopyGeo.translate(-19.5, 0, 0);
+    tollCanopyGeo.translate(-27.5, 0, 0);
 
     for (const [tx, tz, trot, tAr, tEn] of tollSpots) {
-      keepClear.push([tx, tz, 26]);
+      keepClear.push([tx, tz, 34]);
       const grp = new THREE.Group();
       grp.position.set(tx, 0, tz);
       grp.rotation.y = trot;
@@ -1610,15 +1610,16 @@ export function buildCityWorld(
       // Sculpted aerodynamic cantilevered toll canopy + structural fascia ribs
       const canopy = new THREE.Mesh(tollCanopyGeo, tollBlueMat);
       canopy.position.set(0, 6.25, 0);
-      canopy.castShadow = false;
+      canopy.castShadow = true;
+      canopy.receiveShadow = true;
       grp.add(canopy);
 
-      const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(39.4, 0.28, 9.6)), tollGoldMat);
+      const trimBand = new THREE.Mesh(track(new THREE.BoxGeometry(55.4, 0.28, 9.6)), tollGoldMat);
       trimBand.position.set(0, 7.08, 0);
       grp.add(trimBand);
 
       // Transverse truss ribs & overhead recessed LED canopy strips
-      for (const rx of [-12, -4, 4, 12]) {
+      for (const rx of [-18, -9, 0, 9, 18]) {
         const rib = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.26, 9.8)), trimSteelMat);
         rib.position.set(rx, 5.62, 0);
         grp.add(rib);
@@ -1657,15 +1658,16 @@ export function buildCityWorld(
       tBoardB.rotation.y = Math.PI;
       grp.add(tBoardB);
 
-      // Shoulder toll booths at ±17.4m with concrete impact islands, steel bollards & panoramic windows
-      for (const sx of [-17.4, 17.4]) {
+      // Shoulder toll booths at ±26.0m (clear of widened 44-48m highways)
+      for (const sx of [-26.0, 26.0]) {
         const island = new THREE.Mesh(track(new THREE.CylinderGeometry(1.55, 1.75, 0.42, 8)), tollBoothMat);
         island.scale.set(1, 1, 2.9);
         island.position.set(sx, 0.21, 0);
         grp.add(island);
         const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 5.9, 6.4)), tollBoothMat);
         pillar.position.set(sx, 3.25, 0);
-        pillar.castShadow = false;
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
         grp.add(pillar);
         const boothCap = new THREE.Mesh(track(new THREE.BoxGeometry(2.8, 0.55, 7.1)), tollBlueMat);
         boothCap.position.set(sx, 5.9, 0);
@@ -1869,7 +1871,7 @@ export function buildCityWorld(
         trussParts.push([new THREE.BoxGeometry(0.10, 2.25, 0.10), mat4(tx + trussStep * 0.5, 7.75, -0.46, 0, 0, Math.atan2(trussStep * 0.5, 1.6) * ((Math.round(tx / trussStep) % 2) === 0 ? -1 : 1))]);
       }
       const archMesh = new THREE.Mesh(track(mergeGeos(trussParts)), policeNavyMat);
-      archMesh.castShadow = false;
+      archMesh.castShadow = true;
       grp.add(archMesh);
 
       // Framed double-sided LED checkpoint gantry sign with hood visors & downlight floodlights
@@ -1916,7 +1918,7 @@ export function buildCityWorld(
       grp.add(bPlinth);
       const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 3.05, 4.8)), policeWhiteMat);
       booth.position.set(shoulderBoothX, 1.90, 0);
-      booth.castShadow = booth.receiveShadow = false;
+      booth.castShadow = booth.receiveShadow = true;
       grp.add(booth);
       const liveryStripe = new THREE.Mesh(track(new THREE.BoxGeometry(3.88, 0.44, 4.88)), policeNavyMat);
       liveryStripe.position.set(shoulderBoothX, 1.15, 0);
@@ -2319,19 +2321,19 @@ export function buildCityWorld(
 
     if (flyRoadGeos.length) {
       const fr = new THREE.Mesh(track(mergeGeos(flyRoadGeos)), roadMat);
-      fr.receiveShadow = false;
+      fr.receiveShadow = true;
       scene.add(freezeStatic(fr));
     }
     if (flyDeckGeos.length) {
       const fd = new THREE.Mesh(track(mergeGeos(flyDeckGeos)), flyDeckMat);
-      fd.castShadow = false;
-      fd.receiveShadow = false;
+      fd.castShadow = true;
+      fd.receiveShadow = true;
       scene.add(freezeStatic(fd));
     }
     if (flyWallGeos.length) {
       const fw = new THREE.Mesh(track(mergeGeos(flyWallGeos)), flyWallMat);
-      fw.castShadow = false;
-      fw.receiveShadow = false;
+      fw.castShadow = true;
+      fw.receiveShadow = true;
       scene.add(freezeStatic(fw));
     }
   }
@@ -2740,28 +2742,31 @@ export function buildCityWorld(
     sectorBuildings[s].forEach((arr, idx) => {
       if (!arr.length) return;
       const m = new THREE.Mesh(track(mergeGeos(arr)), buildingMaterials[idx]);
-      m.castShadow = false;
-      m.receiveShadow = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
       sg.add(freezeStatic(m));
     });
     if (sectorShops[s].length) {
       const sm = new THREE.Mesh(track(mergeGeos(sectorShops[s])), shopMat);
-      sm.receiveShadow = false;
+      sm.castShadow = true;
+      sm.receiveShadow = true;
       sg.add(freezeStatic(sm));
     }
     if (sectorTrim[s].length) {
       const tm = new THREE.Mesh(track(mergeGeos(sectorTrim[s])), trimSteelMat);
-      tm.receiveShadow = false;
+      tm.castShadow = true;
+      tm.receiveShadow = true;
       sg.add(freezeStatic(tm));
     }
     if (sectorBalcony[s].length) {
       const bm = new THREE.Mesh(track(mergeGeos(sectorBalcony[s])), balconySlabMat);
-      bm.receiveShadow = false;
+      bm.castShadow = true;
+      bm.receiveShadow = true;
       sg.add(freezeStatic(bm));
     }
     if (sectorGlassRail[s].length) {
       const gm = new THREE.Mesh(track(mergeGeos(sectorGlassRail[s])), archGlassMat);
-      gm.receiveShadow = false;
+      gm.receiveShadow = true;
       sg.add(freezeStatic(gm));
     }
     if (sectorHollowRail[s].length) {
@@ -2770,7 +2775,8 @@ export function buildCityWorld(
     }
     if (sectorCopper[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCopper[s])), copperDomeMat);
-      cm.receiveShadow = false;
+      cm.castShadow = true;
+      cm.receiveShadow = true;
       sg.add(freezeStatic(cm));
     }
     if (sectorGoldLed[s].length) {
@@ -2783,7 +2789,7 @@ export function buildCityWorld(
     }
     if (sectorPads[s].length) {
       const pm = new THREE.Mesh(track(mergeGeos(sectorPads[s])), swMat);
-      pm.receiveShadow = false;
+      pm.receiveShadow = true;
       sg.add(freezeStatic(pm));
     }
   }
@@ -3025,11 +3031,11 @@ export function buildCityWorld(
       }
     }
 
-    const pushRuralBatch = (list: GeoList, mat: THREE.Material, _cast = false) => {
+    const pushRuralBatch = (list: GeoList, mat: THREE.Material, cast = false) => {
       if (!list.length) return;
       const m = new THREE.Mesh(track(mergeGeos(list)), mat);
-      m.castShadow = false;
-      m.receiveShadow = false;
+      m.castShadow = cast;
+      m.receiveShadow = true;
       scene.add(freezeStatic(m));
     };
     pushRuralBatch(ruralBrickGeos, ruralBrickMat, true);
