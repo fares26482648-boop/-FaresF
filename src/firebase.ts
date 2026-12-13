@@ -43,7 +43,7 @@ export const auth = getAuth(app);
 auth.useDeviceLanguage();
 
 // Fallback cleanly when embedded iframe or strict browser blocks IndexedDB/localStorage
-void setPersistence(auth, browserLocalPersistence)
+export const authPersistenceReady: Promise<void> = setPersistence(auth, browserLocalPersistence)
   .catch(() => setPersistence(auth, browserSessionPersistence))
   .catch(() => setPersistence(auth, inMemoryPersistence))
   .catch(() => {});

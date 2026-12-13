@@ -37,6 +37,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, testFirestoreConnection } from './firebase';
 import {
+  consumeGoogleRedirectResult,
   createBettingRoom,
   dismissRaceInvite,
   ensureUserProfile,
@@ -593,17 +594,22 @@ export default function App() {
     radarBestKmh,
   });
 
-  // Boot Firestore connection check & subscribe to Firebase Auth state (auto-restore full cloud save)
+  // Boot Firestore connection check, process any mobile redirect sign-in, and subscribe to Firebase Auth state
   useEffect(() => {
     void testFirestoreConnection();
+    void consumeGoogleRedirectResult().catch((err) => {
+      console.error('[GoogleAuth Redirect Error]', err);
+      const parsed = formatGoogleAuthErrorAr(err);
+      setAuthError(parsed.message);
+      setAuthSuggestNewTab(parsed.suggestNewTab);
+      setAuthDomainHint(parsed.unauthorizedDomain || '');
+      setAuthSettingsUrl(parsed.authSettingsUrl || '');
+    });
     const unsub = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
       setAuthReady(true);
       if (!user) {
         cloudHydratedRef.current = false;
-        setScreen('lobby');
-        setGarageOpen(false);
-        setSettingsOpen(false);
         setPlayerProfile(null);
         setCloudSyncState('idle');
         setOnlinePlayers([]);
@@ -1187,9 +1193,13 @@ export default function App() {
     setAuthSuggestNewTab(false);
     setAuthDomainHint('');
     setAuthSettingsUrl('');
-    setAuthDomainCopied(false);
     try {
-      await signInWithGooglePlayer();
+      const result = await signInWithGooglePlayer();
+      if (result === 'redirect') {
+        // Browser is redirecting to Google account chooser; keep busy state visible
+        return;
+      }
+      setAuthBusy(false);
     } catch (err) {
       console.error('[GoogleAuth Error]', err);
       const parsed = formatGoogleAuthErrorAr(err);
@@ -1197,7 +1207,6 @@ export default function App() {
       setAuthSuggestNewTab(parsed.suggestNewTab);
       setAuthDomainHint(parsed.unauthorizedDomain || '');
       setAuthSettingsUrl(parsed.authSettingsUrl || '');
-    } finally {
       setAuthBusy(false);
     }
   };
@@ -1450,16 +1459,15 @@ export default function App() {
         </div>
       )}
 
-      {/* Mandatory Google Sign-In Gate (over live 3D car showroom) */}
-      {ready && (!authReady || !authUser) && (
+      {/* Mandatory Google Sign-In Gate (clean app-like flow before entering lobby or playing) */}
+      {authReady && !authUser && !engineError && (
         <div
-          className="fixed inset-0 z-40 flex items-end md:items-center justify-center md:justify-start p-4 sm:p-8 bg-gradient-to-t md:bg-gradient-to-l from-[#040a12]/90 via-[#040a12]/45 to-transparent"
+          className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
+            ready ? 'bg-[#060e189e]' : 'bg-gradient-to-br from-[#07111d] to-[#142c43]'
+          }`}
           dir="rtl"
         >
-          <div
-            data-showroom-panel
-            className="w-full max-w-md rounded-2xl bg-[#07121f]/95 border border-[#38bdf8]/40 p-6 sm:p-7 shadow-2xl space-y-5 text-center md:text-right"
-          >
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
             <div className="space-y-1.5">
               <div
                 className="text-3xl sm:text-4xl font-black tracking-tight text-[#42d9ff]"
@@ -1467,99 +1475,115 @@ export default function App() {
               >
                 FARES RACING
               </div>
-              <h2 className="text-xl font-black text-white">
+              <h2 className="text-lg font-extrabold text-white">
                 تسجيل الدخول بحساب Google
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                سجّل دخولك للبدء وحفظ سياراتك ورصيدك وتعديلاتك تلقائياً على حسابك، وللظهور مع أصدقائك الحقيقيين في سباقات الرهان.
+              <p className="text-xs text-slate-300 leading-relaxed">
+                سجّل دخولك مرة واحدة فقط لحفظ سياراتك ورصيدك وتعديلاتك تلقائياً، وللعب والرهان مع أصدقائك أونلاين.
               </p>
             </div>
 
-            {!authReady ? (
-              <div className="py-3 text-xs font-bold text-sky-300">
-                جاري التحقق من حسابك...
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {authError && (
-                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2.5 leading-relaxed">
-                    <div>{authError}</div>
-                    {authDomainHint && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-white/15 px-2.5 py-2" dir="ltr">
-                        <span className="font-telemetry text-[11px] text-amber-300 truncate">
-                          {authDomainHint}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(authDomainHint).catch(() => {});
-                            setAuthDomainCopied(true);
-                            window.setTimeout(() => setAuthDomainCopied(false), 1800);
-                          }}
-                          className="shrink-0 px-2.5 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
-                          dir="rtl"
-                        >
-                          {authDomainCopied ? 'تم النسخ ✓' : 'نسخ'}
-                        </button>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap gap-2 justify-center md:justify-start">
-                      {authSettingsUrl && (
-                        <a
-                          href={authSettingsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black"
-                        >
-                          فتح إعدادات Firebase لإضافة النطاق
-                        </a>
-                      )}
-                      {authSuggestNewTab && typeof window !== 'undefined' && (
-                        <a
-                          href={window.location.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
-                        >
-                          فتح اللعبة في تبويب مستقل
-                        </a>
-                      )}
-                    </div>
+            {authError && (
+              <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2 text-right leading-relaxed">
+                <div>{authError}</div>
+                {authDomainHint && (
+                  <div
+                    className="flex items-center justify-between gap-2 rounded-lg bg-black/45 border border-white/15 px-2.5 py-1.5"
+                    dir="ltr"
+                  >
+                    <span className="font-telemetry text-[11px] text-amber-300 truncate">
+                      {authDomainHint}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(authDomainHint).catch(() => {});
+                        setAuthDomainCopied(true);
+                        window.setTimeout(() => setAuthDomainCopied(false), 1800);
+                      }}
+                      className="shrink-0 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
+                      dir="rtl"
+                    >
+                      {authDomainCopied ? 'تم النسخ ✓' : 'نسخ'}
+                    </button>
                   </div>
                 )}
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={handleSignIn}
-                  className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-65 text-slate-900 font-black text-sm flex items-center justify-center gap-3 shadow-lg transition-colors cursor-pointer"
-                >
-                  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                    />
-                  </svg>
-                  <span>{authBusy ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}</span>
-                </button>
+                {(authSettingsUrl || authSuggestNewTab) && (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {authSettingsUrl && (
+                      <a
+                        href={authSettingsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black"
+                      >
+                        فتح إعدادات Firebase
+                      </a>
+                    )}
+                    {authSuggestNewTab && typeof window !== 'undefined' && (
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
+                      >
+                        فتح في تبويب مستقل
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleSignIn}
+              className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-slate-100 active:scale-[0.99] disabled:opacity-65 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-3 shadow-lg transition cursor-pointer"
+            >
+              {authBusy ? (
+                <span className="w-5 h-5 rounded-full border-2 border-slate-300 border-t-sky-600 animate-spin" />
+              ) : (
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.09 3.58-5.16 3.58-8.83z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.87-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.1A12 12 0 0 0 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.27 14.29a7.18 7.18 0 0 1 0-4.58v-3.1H1.27a12 12 0 0 0 0 10.78l4-3.1z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.1c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+              )}
+              <span>{authBusy ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}</span>
+            </button>
+
+            {!ready && (
+              <div className="space-y-1.5 pt-1">
+                <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden" dir="ltr">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#0ea5e9] via-[#38bdf8] to-[#7dd3fc] transition-[width] duration-200"
+                    style={{ width: `${loadProgress}%` }}
+                  />
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  جاري تجهيز المدينة والسيارات في الخلفية... ({loadProgress}%)
+                </div>
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* Main Waiting-Room Lobby (Live 3D showroom behind, all cars & friends betting rooms) */}
+      {/* Main Waiting-Room Lobby (opens immediately once signed in with Google) */}
       <MainLobby
         open={ready && authReady && Boolean(authUser) && screen === 'lobby' && !garageOpen && !settingsOpen}
         tab={lobbyTab}
@@ -1597,6 +1621,9 @@ export default function App() {
         authUser={authUser}
         authBusy={authBusy}
         authError={authError}
+        authDomainHint={authDomainHint}
+        authSettingsUrl={authSettingsUrl}
+        authSuggestNewTab={authSuggestNewTab}
         playerProfile={playerProfile}
         cloudSyncState={cloudSyncState}
         onSignIn={handleSignIn}
@@ -1617,7 +1644,7 @@ export default function App() {
       />
 
       {/* Real-time Incoming Friend Race Invite Banner */}
-      {incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
+      {authUser && incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
         <div
           className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,390px)] rounded-2xl border border-amber-400/70 bg-[#071422f5] p-3.5 shadow-2xl space-y-2.5"
           dir="rtl"
@@ -1651,7 +1678,7 @@ export default function App() {
       )}
 
       {/* Quick Return to Waiting Room Lobby button while driving */}
-      {ready && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
+      {ready && authUser && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
         <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-2" dir="rtl">
           <button
             type="button"
@@ -1696,8 +1723,8 @@ export default function App() {
         </div>
       )}
 
-      {/* HUD (hidden while in the Main Waiting-Room Lobby) */}
-      {screen === 'playing' && (
+      {/* HUD (hidden while in the Main Waiting-Room Lobby or before Google Sign-In) */}
+      {authUser && screen === 'playing' && (
       <HudOverlay
         hud={hud}
         moneyEgp={moneyEgp}

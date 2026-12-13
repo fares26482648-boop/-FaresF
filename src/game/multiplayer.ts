@@ -1,4 +1,11 @@
-import { browserPopupRedirectResolver, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -14,7 +21,15 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, firebaseProjectId, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  authPersistenceReady,
+  db,
+  firebaseProjectId,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 
 export type RimFinishType = 'silver' | 'black' | 'gold';
 
@@ -249,9 +264,52 @@ export function formatGoogleAuthErrorAr(err: unknown): {
   }
 }
 
-export async function signInWithGooglePlayer(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
-  return cred.user;
+function isEmbeddedFrame(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export async function consumeGoogleRedirectResult(): Promise<User | null> {
+  await authPersistenceReady;
+  try {
+    const res = await getRedirectResult(auth, browserPopupRedirectResolver);
+    return res?.user ?? null;
+  } catch (err) {
+    // Re-throw real auth errors (e.g. unauthorized-domain) while ignoring benign empty states
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code && code !== 'auth/no-current-user') {
+      throw err;
+    }
+    return null;
+  }
+}
+
+export async function signInWithGooglePlayer(): Promise<User | 'redirect'> {
+  await authPersistenceReady;
+  try {
+    const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+    return cred.user;
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    // On standalone mobile/desktop tabs where popups are blocked, seamlessly fall back to redirect
+    if (
+      !isEmbeddedFrame() &&
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    ) {
+      await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+      return 'redirect';
+    }
+    throw err;
+  }
 }
 
 export async function signOutPlayer(): Promise<void> {

@@ -51,6 +51,9 @@ interface MainLobbyProps {
   authUser: User | null;
   authBusy: boolean;
   authError: string;
+  authDomainHint?: string;
+  authSettingsUrl?: string;
+  authSuggestNewTab?: boolean;
   playerProfile: PlayerProfile | null;
   cloudSyncState: 'idle' | 'saving' | 'saved';
   onSignIn: () => void;
@@ -94,6 +97,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   authUser,
   authBusy,
   authError,
+  authDomainHint,
+  authSettingsUrl,
+  authSuggestNewTab,
   playerProfile,
   cloudSyncState,
   onSignIn,
@@ -119,6 +125,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [carFilter, setCarFilter] = useState<'all' | 'owned'>('all');
   const [buyFeedback, setBuyFeedback] = useState('');
+  const [domainCopied, setDomainCopied] = useState(false);
 
   const dragRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -598,7 +605,50 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </p>
                     </div>
                     {authError && (
-                      <p className="text-xs text-rose-300 font-bold">{authError}</p>
+                      <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2 text-right">
+                        <div>{authError}</div>
+                        {authDomainHint && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-white/15 px-2.5 py-1.5" dir="ltr">
+                            <span className="font-telemetry text-[11px] text-amber-300 truncate">
+                              {authDomainHint}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(authDomainHint).catch(() => {});
+                                setDomainCopied(true);
+                                window.setTimeout(() => setDomainCopied(false), 1800);
+                              }}
+                              className="shrink-0 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
+                              dir="rtl"
+                            >
+                              {domainCopied ? 'تم النسخ ✓' : 'نسخ'}
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {authSettingsUrl && (
+                            <a
+                              href={authSettingsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black"
+                            >
+                              إعدادات Firebase
+                            </a>
+                          )}
+                          {authSuggestNewTab && typeof window !== 'undefined' && (
+                            <a
+                              href={window.location.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
+                            >
+                              فتح في تبويب مستقل
+                            </a>
+                          )}
+                        </div>
+                      </div>
                     )}
                     <button
                       type="button"
