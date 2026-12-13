@@ -41,9 +41,26 @@ export function attachCarModel(
   load(spec.modelUrl!)
     .then((gltf) => {
       if (disposed) return;
-      const material = (
-        (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial
-      ).clone();
+      const source = (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      // Sharp textures at grazing angles (GLTF textures default to no anisotropic filtering).
+      for (const tex of [source.map, source.normalMap, source.roughnessMap]) {
+        if (tex && tex.anisotropy !== 8) {
+          tex.anisotropy = 8;
+          tex.needsUpdate = true;
+        }
+      }
+      // Glossy lacquer over the paint, like a real car finish.
+      const material = new THREE.MeshPhysicalMaterial({
+        map: source.map,
+        normalMap: source.normalMap,
+        normalScale: source.normalScale.clone(),
+        roughnessMap: source.roughnessMap,
+        metalnessMap: source.metalnessMap,
+        roughness: 0.85,
+        metalness: 1,
+        clearcoat: 1,
+        clearcoatRoughness: 0.05,
+      });
       // Repaint only the blue bodywork of the texture; glass, lights and trim keep their colours.
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uPaint = paint;
@@ -54,7 +71,7 @@ export function attachCarModel(
            diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.15, 0.0, 1.1), paintArea);`
         );
       };
-      material.envMapIntensity = 0.9;
+      material.envMapIntensity = 1.35;
       materials.push(material);
 
       // Procedural meshes to hide. Lights, flames and glows use additive or transparent materials and stay.
@@ -67,11 +84,11 @@ export function attachCarModel(
       });
 
       const place = (name: string) => {
-        const source = gltf.scene.getObjectByName(name) as THREE.Mesh;
-        const mesh = new THREE.Mesh(source.geometry, material);
+        const part = gltf.scene.getObjectByName(name) as THREE.Mesh;
+        const mesh = new THREE.Mesh(part.geometry, material);
         mesh.castShadow = mesh.receiveShadow = true;
         added.push(mesh);
-        return { mesh, at: source.position };
+        return { mesh, at: part.position };
       };
 
       bodyTiltGroup.add(place('body').mesh);
