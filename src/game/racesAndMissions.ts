@@ -1,6 +1,6 @@
 import { AeroKit, HeadlightTint, RaceDifficulty } from './types';
 
-export const STARTER_CAR_ID = 'toyota_supra';
+export const STARTER_CAR_ID = 'chevrolet_camaro_1le';
 export const INITIAL_MONEY_EGP = 150_000;
 
 export function formatEgp(amount: number): string {
@@ -8,14 +8,14 @@ export function formatEgp(amount: number): string {
 }
 
 export const CAR_PRICES_EGP: Record<string, number> = {
-  toyota_supra: 0, // Starter car (unlocked)
+  toyota_supra: 350_000,
   bedouin_shas_pickup: 450_000,
   bmw_m4: 650_000,
   bedouin_patrol_safari: 850_000,
   nissan_gtr: 1_100_000,
   dodge_hellcat: 1_450_000,
   porsche_gt3rs: 1_950_000,
-  chevrolet_camaro_1le: 2_000_000,
+  chevrolet_camaro_1le: 0, // Starter car (unlocked)
   mercedes_amg_gt: 2_500_000,
   audi_r8: 3_200_000,
   ferrari_458: 4_500_000,

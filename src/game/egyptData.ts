@@ -592,7 +592,7 @@ export const EGYPT_ROADS: RoadDef[] = [
   { id: 'redsea_sokhna', nameAr: 'طريق السويس - العين السخنة', kind: 'coastal', x1: 1820, z1: -1340, x2: 2340, z2: -170, width: 28 },
   { id: 'redsea_hurghada', nameAr: 'طريق البحر الأحمر الساحلي (الغردقة)', kind: 'coastal', x1: 2340, z1: -170, x2: 2660, z2: 1000, width: 28 },
   { id: 'redsea_marsa', nameAr: 'ساحلي الغردقة - سفاجا - مرسى علم', kind: 'coastal', x1: 2660, z1: 1000, x2: 3040, z2: 3380, width: 26 },
-  { id: 'redsea_border_open', nameAr: 'طريق شلاتين - حلايب - بورتسودان الساحلي المفتوح', kind: 'coastal', x1: 3040, z1: 3380, x2: 3086, z2: 4650, width: 26 },
+  { id: 'redsea_border_open', nameAr: 'طريق شلاتين - حلايب الساحلي', kind: 'coastal', x1: 3040, z1: 3380, x2: 3086, z2: 4650, width: 26 },
   { id: 'sinai_south', nameAr: 'نفق الشهيد أحمد حمدي - شرم الشيخ', kind: 'coastal', x1: 1820, z1: -1340, x2: 3500, z2: -750, width: 28 },
   { id: 'sinai_east', nameAr: 'طريق شرم الشيخ - دهب - نويبع - العريش', kind: 'desert', x1: 3500, z1: -750, x2: 3080, z2: -3380, width: 26 },
 

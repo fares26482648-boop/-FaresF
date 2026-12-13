@@ -200,12 +200,9 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
 
 const MAP_MONUMENTS = [
   { nameAr: 'أهرامات الجيزة', x: -1540, z: -20, kind: 'pyramid' },
-  { nameAr: 'أهرامات مروي', x: 585, z: 6890, kind: 'pyramid' },
-  { nameAr: 'لبدة الكبرى', x: -9390, z: -3320, kind: 'monument' },
   { nameAr: 'معبد الكرنك', x: 320, z: 3160, kind: 'monument' },
   { nameAr: 'السد العالي', x: 240, z: 4320, kind: 'monument' },
   { nameAr: 'برج القاهرة', x: 160, z: -1000, kind: 'monument' },
-  { nameAr: 'المقرن الخرطوم', x: 420, z: 8160, kind: 'monument' },
 ] as const;
 
 export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({

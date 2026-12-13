@@ -177,8 +177,10 @@ function loadPrefs(): SavedPrefs {
             ])
           )
         : [STARTER_CAR_ID];
+      // First run since the starter car changed: put the player in the new one once.
+      const newStarter = !(Array.isArray(parsed.ownedCarIds) && parsed.ownedCarIds.includes(STARTER_CAR_ID));
       const safeCarId =
-        typeof parsed.carId === 'string' && ownedList.includes(parsed.carId)
+        !newStarter && typeof parsed.carId === 'string' && ownedList.includes(parsed.carId)
           ? parsed.carId
           : STARTER_CAR_ID;
       const safeCarSpec = CARS_CATALOG.find((c) => c.id === safeCarId) || starter;
@@ -205,7 +207,7 @@ function loadPrefs(): SavedPrefs {
         difficulty: diff,
         controlSettings: sanitizeControlSettings(parsed.controlSettings),
         carId: safeCarId,
-        colorHex: typeof parsed.colorHex === 'string' ? parsed.colorHex : safeCarSpec.defaultColor,
+        colorHex: !newStarter && typeof parsed.colorHex === 'string' ? parsed.colorHex : safeCarSpec.defaultColor,
         rimFinish:
           parsed.rimFinish === 'black' || parsed.rimFinish === 'gold' ? parsed.rimFinish : 'silver',
         bestRaceTime: typeof parsed.bestRaceTime === 'number' ? parsed.bestRaceTime : null,
