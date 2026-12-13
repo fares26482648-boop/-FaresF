@@ -385,6 +385,9 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuggestNewTab, setAuthSuggestNewTab] = useState(false);
+  const [authDomainHint, setAuthDomainHint] = useState('');
+  const [authSettingsUrl, setAuthSettingsUrl] = useState('');
+  const [authDomainCopied, setAuthDomainCopied] = useState(false);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
@@ -1182,6 +1185,9 @@ export default function App() {
     setAuthBusy(true);
     setAuthError('');
     setAuthSuggestNewTab(false);
+    setAuthDomainHint('');
+    setAuthSettingsUrl('');
+    setAuthDomainCopied(false);
     try {
       await signInWithGooglePlayer();
     } catch (err) {
@@ -1189,6 +1195,8 @@ export default function App() {
       const parsed = formatGoogleAuthErrorAr(err);
       setAuthError(parsed.message);
       setAuthSuggestNewTab(parsed.suggestNewTab);
+      setAuthDomainHint(parsed.unauthorizedDomain || '');
+      setAuthSettingsUrl(parsed.authSettingsUrl || '');
     } finally {
       setAuthBusy(false);
     }
@@ -1474,18 +1482,49 @@ export default function App() {
             ) : (
               <div className="space-y-3">
                 {authError && (
-                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2 leading-relaxed">
+                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 space-y-2.5 leading-relaxed">
                     <div>{authError}</div>
-                    {authSuggestNewTab && typeof window !== 'undefined' && (
-                      <a
-                        href={window.location.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
-                      >
-                        فتح اللعبة في تبويب مستقل
-                      </a>
+                    {authDomainHint && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-white/15 px-2.5 py-2" dir="ltr">
+                        <span className="font-telemetry text-[11px] text-amber-300 truncate">
+                          {authDomainHint}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(authDomainHint).catch(() => {});
+                            setAuthDomainCopied(true);
+                            window.setTimeout(() => setAuthDomainCopied(false), 1800);
+                          }}
+                          className="shrink-0 px-2.5 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
+                          dir="rtl"
+                        >
+                          {authDomainCopied ? 'تم النسخ ✓' : 'نسخ'}
+                        </button>
+                      </div>
                     )}
+                    <div className="flex flex-wrap gap-2 justify-center md:justify-start">
+                      {authSettingsUrl && (
+                        <a
+                          href={authSettingsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black"
+                        >
+                          فتح إعدادات Firebase لإضافة النطاق
+                        </a>
+                      )}
+                      {authSuggestNewTab && typeof window !== 'undefined' && (
+                        <a
+                          href={window.location.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-extrabold"
+                        >
+                          فتح اللعبة في تبويب مستقل
+                        </a>
+                      )}
+                    </div>
                   </div>
                 )}
                 <button

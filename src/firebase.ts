@@ -37,6 +37,7 @@ export interface FirestoreErrorInfo {
 }
 
 const app = initializeApp(firebaseConfig);
+export const firebaseProjectId = firebaseConfig.projectId;
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 auth.useDeviceLanguage();

@@ -14,7 +14,7 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, firebaseProjectId, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 
 export type RimFinishType = 'silver' | 'black' | 'gold';
 
@@ -176,6 +176,8 @@ export function formatGoogleAuthErrorAr(err: unknown): {
   message: string;
   code: string;
   suggestNewTab: boolean;
+  unauthorizedDomain?: string;
+  authSettingsUrl?: string;
 } {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -206,12 +208,15 @@ export function formatGoogleAuthErrorAr(err: unknown): {
       return {
         code,
         suggestNewTab: false,
-        message: `هذا النطاق غير مصرح به في Firebase Auth. أضِف (${host}) ضمن Authorized domains في إعدادات Firebase.`,
+        unauthorizedDomain: host,
+        authSettingsUrl: `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/settings`,
+        message: 'هذا النطاق غير مصرح به في Firebase Auth. أضِف النطاق التالي في إعدادات Authorized domains ثم أعد الضغط:',
       };
     case 'auth/operation-not-allowed':
       return {
         code,
         suggestNewTab: false,
+        authSettingsUrl: `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`,
         message: 'دخول Google غير مفعّل بعد في مشروع Firebase (Authentication ← Sign-in method ← Google).',
       };
     case 'auth/network-request-failed':
