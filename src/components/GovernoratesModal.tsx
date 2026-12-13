@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Compass, MapPin, Navigation, Search, X } from 'lucide-react';
 import { EGYPT_GOVERNORATES, HARAS, GovernorateDef } from '../game/egyptData';
+import { DUNE_FIELDS } from '../game/dunes';
 import { MapPoiData, WorldMapCanvas } from './WorldMapCanvas';
 
 interface GovernoratesModalProps {
@@ -74,6 +75,7 @@ const REGIONS: RegionGroup[] = [
 ];
 
 const FEATURED_LANDMARKS = [
+  ...DUNE_FIELDS.map((f) => ({ id: f.id, nameAr: f.nameAr, cityAr: 'الصحراء الغربية — قيادة على الرمال', ...f.spawn })),
   ...HARAS.map((h) => ({ id: h.id, nameAr: h.nameAr, cityAr: 'حارة شعبية', x: h.x, z: h.z + 66, heading: 0 })),
   {
     id: 'ring_flyover_landmark',

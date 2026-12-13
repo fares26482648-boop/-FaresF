@@ -1,3 +1,5 @@
+import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
+
 export const WORLD_MIN_X = -5000;
 export const WORLD_MAX_X = 5200;
 export const WORLD_MIN_Z = -5000;
@@ -918,6 +920,9 @@ export function getLocationLabelAr(x: number, z: number, y = 0): string {
   }
 
   // Iconic nearby landmarks
+  for (const f of DUNE_FIELDS) {
+    if (Math.hypot(x - f.x, z - f.z) < f.radius * 0.85) return f.nameAr + jamTag;
+  }
   for (const h of HARAS) {
     if (Math.hypot(x - h.x, z - h.z) < 80) return h.nameAr + jamTag;
   }
@@ -1009,7 +1014,20 @@ export function getEgyptTerrainHeight(x: number, z: number): number {
     rawH = Math.max(rawH, rimT * 240 * rimNoise);
   }
 
-  return rawH * blend;
+  // تسطيح تدريجي عند أطراف المدن وهضبة الجيزة حتى لا تظهر حواف رأسية
+  let edge = Math.max(0, Math.min(1, (Math.hypot(x + 1540, z + 20) - 840) / 120));
+  for (let i = 0; i < EGYPT_GOVERNORATES.length && edge > 0; i++) {
+    const g = EGYPT_GOVERNORATES[i];
+    edge = Math.min(edge, Math.max(0, (Math.hypot(x - g.x, z - g.z) - g.radius * 0.94) / 120));
+  }
+
+  const baseH = rawH * blend * edge;
+  const field = getDuneFieldAt(x, z);
+  if (!field) return baseH;
+
+  const duneH = getDuneProfile(x, z) * field.height * edge * Math.min(1, (roadDist - 18) / 70);
+  const mask = getDuneMask(field, x, z);
+  return baseH + (duneH - baseH) * mask;
 }
 
 /** Popular Egyptian quarters (حارات شعبية) — each spot is clear of highways and water. */

@@ -75,6 +75,7 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from './egyptData';
+import { getDuneFieldAt } from './dunes';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 
@@ -539,6 +540,8 @@ export class FaresRacingEngine {
   private heave = 0;
   private heaveVel = 0;
   private visualRideY = 0;
+  private dunePitch = 0;
+  private duneRoll = 0;
   private prevRideBaseY = 0;
   private brakeHeat = 0;
   private suspOffsets = [0, 0, 0, 0];
@@ -1918,7 +1921,9 @@ export class FaresRacingEngine {
       upgrades: this.playerUpgrades,
     });
     this.playerCar.group.position.copy(pos);
-    this.playerCar.group.rotation.y = rotY;
+    this.dunePitch = 0;
+    this.duneRoll = 0;
+    this.playerCar.group.rotation.set(0, rotY, 0);
     this.playerCar.setEnvMap(this.settings.reflections ? this.envTex : null);
     this.updateDayNightCycle(this.dayPhase);
     this.playerCar.setInteriorView(this.camMode === 2);
@@ -2015,6 +2020,8 @@ export class FaresRacingEngine {
     this.heaveVel = 0;
     const startY = getRoadElevationAt(x, z, 0, undefined, Boolean(labelAr && labelAr.includes('كوبري الدائري')));
     this.visualRideY = startY;
+    this.dunePitch = 0;
+    this.duneRoll = 0;
     this.prevRideBaseY = startY;
     this.steer = 0;
     this.heading = targetHeading;
@@ -2024,7 +2031,9 @@ export class FaresRacingEngine {
     this.safePz = z;
     this.skidMarks.clearAll();
     this.playerCar.group.position.set(x, startY, z);
-    this.playerCar.group.rotation.y = targetHeading;
+    this.dunePitch = 0;
+    this.duneRoll = 0;
+    this.playerCar.group.rotation.set(0, targetHeading, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.wantedLevel = 0;
     this.pursuitTimer = 0;
@@ -2202,7 +2211,9 @@ export class FaresRacingEngine {
     this.safePz = startWp.z;
     this.skidMarks.clearAll();
     this.playerCar.group.position.set(startWp.x, 0, startWp.z);
-    this.playerCar.group.rotation.y = startHdg;
+    this.dunePitch = 0;
+    this.duneRoll = 0;
+    this.playerCar.group.rotation.set(0, startHdg, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
 
     const rxStart = Math.cos(startHdg);
@@ -2269,7 +2280,9 @@ export class FaresRacingEngine {
     this.safePz = cp0.z;
     this.skidMarks.clearAll();
     this.playerCar.group.position.set(cp0.x, 0, cp0.z);
-    this.playerCar.group.rotation.y = hdg;
+    this.dunePitch = 0;
+    this.duneRoll = 0;
+    this.playerCar.group.rotation.set(0, hdg, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.wantedLevel = 0;
     this.pursuitTimer = 0;
@@ -3169,6 +3182,8 @@ export class FaresRacingEngine {
     const rollDrag = offRoad && !effSpec.isBedouin4x4 ? 1.65 : 0.95;
     a -= Math.sign(this.vf) * (rollDrag + 0.0011 * this.vf * this.vf + cornerScrub + (hb ? 5.8 : 0));
 
+    // الجاذبية على منحدرات الكثبان: أبطأ في الطلوع وأسرع في النزول
+    a -= 5.2 * Math.sin(this.dunePitch);
     this.prevAccel = THREE.MathUtils.damp(this.prevAccel, a, 12, dt);
     this.vf += a * dt;
     if (this.vf < -12.5) this.vf = -12.5;
@@ -3340,12 +3355,35 @@ export class FaresRacingEngine {
     // Smooth Egypt Terrain + Elevated Ring Road Flyover Height & Second-Order Spring-Damper Suspension
     const flyoverY = getRoadElevationAt(px, pz, this.visualRideY);
     const rideBaseY = flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
-    if (Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
+    const inDunes = !onPavedRoad && flyoverY <= 0.05 && getDuneFieldAt(px, pz) !== null;
+    if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
       const stepDelta = rideBaseY - this.prevRideBaseY;
       this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -1.1 : 0.9, -1.6, 1.6);
     }
     this.prevRideBaseY = rideBaseY;
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, flyoverY > 0.05 ? 28 : 18, dt);
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, flyoverY > 0.05 ? 28 : inDunes ? 60 : 18, dt);
+
+    // ميل العربية مع انحدار الرمل تحتها
+    let targetDunePitch = 0;
+    let targetDuneRoll = 0;
+    if (inDunes) {
+      const fwdX = -Math.sin(this.heading);
+      const fwdZ = -Math.cos(this.heading);
+      const sideX = Math.cos(this.heading);
+      const sideZ = -Math.sin(this.heading);
+      const halfL = carHalfLen * 0.75;
+      const groundAt = (x: number, z: number) => Math.max(0, getEgyptTerrainHeight(x, z));
+      targetDunePitch = Math.atan2(
+        groundAt(px + fwdX * halfL, pz + fwdZ * halfL) - groundAt(px - fwdX * halfL, pz - fwdZ * halfL),
+        halfL * 2
+      );
+      targetDuneRoll = Math.atan2(
+        groundAt(px + sideX * carHalfW, pz + sideZ * carHalfW) - groundAt(px - sideX * carHalfW, pz - sideZ * carHalfW),
+        carHalfW * 2
+      );
+    }
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 12, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 12, dt);
 
     const roadTexture =
       sv > 4
@@ -3369,7 +3407,8 @@ export class FaresRacingEngine {
     this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.14, 0.14);
 
     this.playerCar.group.position.set(px, this.visualRideY, pz);
-    this.playerCar.group.rotation.y = this.heading;
+    this.playerCar.group.rotation.order = 'YXZ';
+    this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
@@ -3421,7 +3460,10 @@ export class FaresRacingEngine {
         const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
         wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
       }
-      const curbDelta = THREE.MathUtils.clamp((wheelGroundY - this.visualRideY) / CAR_SCALE, -0.35, 0.35);
+      const slopeY =
+        this.visualRideY +
+        (-w.zLocal * Math.tan(this.dunePitch) + w.xLocal * Math.tan(this.duneRoll)) * CAR_SCALE;
+      const curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
       const cornerBump =
         sv > 4
           ? Math.sin(now * 31 + wx * 0.7 + wz * 0.65) * 0.0065 * Math.min(1, sv / 24)
@@ -4791,6 +4833,12 @@ export class FaresRacingEngine {
       this.cam.position.lerp(this._v3b, 1 - Math.pow(0.0008, dt));
       this._v3b.set(lookX, lookY, lookZ);
       this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 15));
+    }
+
+    // الكاميرا الخارجية لا تدخل داخل الكثيب
+    if ((this.camMode === 0 || this.camMode === 3) && getDuneFieldAt(this.cam.position.x, this.cam.position.z)) {
+      const floorY = getEgyptTerrainHeight(this.cam.position.x, this.cam.position.z) + 1.1;
+      if (this.cam.position.y < floorY) this.cam.position.y = floorY;
     }
 
     this.shake = Math.max(0, this.shake - dt * 2.8);

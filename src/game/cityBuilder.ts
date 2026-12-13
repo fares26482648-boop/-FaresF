@@ -53,6 +53,7 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from './egyptData';
+import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 
 export interface BuildingCollider {
@@ -298,12 +299,7 @@ export function buildCityWorld(
     const tmp = new THREE.Color();
     const tmpFarm = new THREE.Color();
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const h = getEgyptTerrainHeight(x, z);
-      pos.setY(i, h);
-
+    const paintTerrain = (x: number, z: number, h: number) => {
       if (h < -0.6) {
         tmp.copy(colRiverBed);
       } else {
@@ -364,6 +360,17 @@ export function buildCityWorld(
           tmp.lerp(colPeakCap, THREE.MathUtils.clamp((h - 85) / 150, 0, 0.65));
         }
       }
+
+    };
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const h = getEgyptTerrainHeight(x, z);
+      // داخل حقول الكثبان تنخفض الأرض الخشنة تحت الشبكة التفصيلية
+      const underDunes = DUNE_FIELDS.some((f) => Math.abs(x - f.x) < f.radius && Math.abs(z - f.z) < f.radius);
+      pos.setY(i, underDunes ? h - 3 : h);
+      paintTerrain(x, z, h);
 
       cols[i * 3] = tmp.r;
       cols[i * 3 + 1] = tmp.g;
@@ -431,6 +438,63 @@ export function buildCityWorld(
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(freezeStatic(terrainMesh));
+
+    // 1B. شبكة كثبان رملية عالية الدقة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
+    const duneMat = track(terrainMat.clone());
+    duneMat.onBeforeCompile = (shader, renderer) => {
+      terrainMat.onBeforeCompile(shader, renderer);
+      // خطوط الرمل التي ترسمها الرياح، تختفي مع المسافة لمنع التشويش
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'float macroN = terNoise(vTerrainWPos.xz * 0.012);',
+        `float ripplePhase = dot(vTerrainWPos.xz, vec2(-0.94, 0.34)) * 3.1 + terNoise(vTerrainWPos.xz * 0.11) * 7.0;
+             float rippleFade = 1.0 - smoothstep(18.0, 75.0, length(vViewPosition));
+             diffuseColor.rgb *= 1.0 + sin(ripplePhase) * 0.085 * rippleFade;
+             float macroN = terNoise(vTerrainWPos.xz * 0.012);`
+      );
+    };
+    duneMat.customProgramCacheKey = () => 'egypt-dunes';
+
+    const duneCell = lightweightMode ? 7.5 : 5;
+    const colDuneDeep = new THREE.Color('#c98f4e');
+    const colDuneRidge = new THREE.Color('#f1d3a0');
+    for (const f of DUNE_FIELDS) {
+      const half = f.radius + 70;
+      const tiles = 6;
+      const tileSize = (half * 2) / tiles;
+      const segs = Math.ceil(tileSize / duneCell);
+      for (let tx = 0; tx < tiles; tx++) {
+        for (let tz = 0; tz < tiles; tz++) {
+          const g = new THREE.PlaneGeometry(tileSize, tileSize, segs, segs);
+          g.rotateX(-Math.PI / 2);
+          g.translate(f.x - half + (tx + 0.5) * tileSize, 0, f.z - half + (tz + 0.5) * tileSize);
+          const p = g.attributes.position;
+          const uv = g.attributes.uv;
+          const c = new Float32Array(p.count * 3);
+          for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i);
+            const z = p.getZ(i);
+            const h = getEgyptTerrainHeight(x, z);
+            // تحت الطرق تنزل قليلاً حتى لا تتداخل مع الأسفلت
+            p.setY(i, h < 0.3 ? h - 0.08 : h);
+            uv.setXY(i, (x - 100) / 11600 + 0.5, 0.5 - (z - 100) / 11600);
+            paintTerrain(x, z, h);
+            const mask = getDuneMask(f, x, z);
+            const crest = getDuneProfile(x, z);
+            tmp.lerp(colDuneDeep, mask * (1 - crest) * 0.55);
+            tmp.lerp(colDuneRidge, mask * crest * crest * 0.8);
+            c[i * 3] = tmp.r;
+            c[i * 3 + 1] = tmp.g;
+            c[i * 3 + 2] = tmp.b;
+          }
+          g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+          g.computeVertexNormals();
+          g.computeBoundingSphere();
+          const tile = new THREE.Mesh(track(g), duneMat);
+          tile.receiveShadow = true;
+          scene.add(freezeStatic(tile));
+        }
+      }
+    }
   }
 
   // 2. Animated Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
@@ -4042,6 +4106,7 @@ export function buildCityWorld(
       const rz = WORLD_MIN_Z + 260 + rand() * (WORLD_SPAN_Z - 520);
       if (isWaterAt(rx, rz)) continue;
       if (getMinRoadDistance(rx, rz).dist < 14) continue;
+      if (getDuneFieldAt(rx, rz)) continue;
       const ry = getEgyptTerrainHeight(rx, rz);
       if (ry < 0.2) continue;
       const sec = getSectorFromPos(rx, rz);
