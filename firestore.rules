@@ -14,6 +14,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'km512028@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -24,6 +31,10 @@ service cloud.firestore {
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPlayerId(id) {
+      return id is string && id.size() >= 9 && id.size() <= 14 && id.matches('^FR-[A-Z0-9]{6,10}$');
     }
 
     function isValidRoomCode(code) {
@@ -173,6 +184,32 @@ service cloud.firestore {
         && data.finished is bool
         && data.finishTimeMs is number && data.finishTimeMs >= 0 && data.finishTimeMs <= 3600000
         && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerAccount(data, playerId) {
+      return data.keys().hasAll([
+          'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
+          'adminMoneySeq', 'selectedCarId', 'ownedCarCount', 'xp',
+          'lastSeenMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
+          'adminMoneySeq', 'selectedCarId', 'ownedCarCount', 'xp',
+          'lastSeenMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidPlayerId(playerId)
+        && data.playerId is string && data.playerId == playerId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.moneyEgp is number && data.moneyEgp >= 0 && data.moneyEgp <= 1000000000
+        && data.banned is bool
+        && data.banReason is string && data.banReason.size() <= 120
+        && data.adminMoneySeq is number && data.adminMoneySeq >= 0 && data.adminMoneySeq <= 1000000
+        && data.selectedCarId is string && isValidId(data.selectedCarId) && data.selectedCarId.size() <= 64
+        && data.ownedCarCount is number && data.ownedCarCount >= 1 && data.ownedCarCount <= 40
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.lastSeenMs is number && data.lastSeenMs >= 0
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -351,6 +388,51 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
       }
+    }
+
+    // 6. Registered Player Accounts DB (unique FR-XXXXXXXX IDs, admin money edits & bans)
+    match /playerAccounts/{playerId} {
+      // Single-doc lookup by exact unguessable FR-XXXXXXXX ID for ban/balance sync; NO public listing
+      allow get: if isValidPlayerId(playerId);
+      allow list: if isAdmin();
+      // Anyone can register a fresh non-banned player account with starter money cap
+      allow create: if isValidPlayerId(playerId)
+        && isValidPlayerAccount(incoming(), playerId)
+        && incoming().banned == false
+        && incoming().banReason == ''
+        && incoming().adminMoneySeq == 0
+        && incoming().moneyEgp <= 150000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPlayerId(playerId)
+        && isValidPlayerAccount(incoming(), playerId)
+        && incoming().playerId == existing().playerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Verified Game Owner / Admin can edit money, ban/unban, rename & bump sequence
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'moneyEgp', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Active (non-banned) player self-syncs progress (cannot unban or override admin seq)
+          (existing().banned == false
+            && incoming().banned == false
+            && incoming().banReason == existing().banReason
+            && incoming().adminMoneySeq == existing().adminMoneySeq
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'moneyEgp', 'selectedCarId', 'ownedCarCount', 'xp', 'lastSeenMs', 'updatedAt'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidPlayerId(playerId);
+    }
+
+    // 7. Server-managed Admin Role Marker Collection (read-only own doc, zero client writes)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update, delete: if false;
     }
   }
 }

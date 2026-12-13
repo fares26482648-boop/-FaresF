@@ -71,11 +71,21 @@ import {
 import { formatEgp } from './game/racesAndMissions';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
+import { AdminPanelModal } from './components/AdminPanelModal';
+import {
+  ensurePlayerAccountRegistered,
+  generatePlayerId,
+  isValidPlayerIdFormat,
+  subscribeMyPlayerAccount,
+  syncMyPlayerProgress,
+} from './game/playerAccounts';
 
 const STORAGE_KEY = 'fares_racing_state_v4';
 const LEGACY_V3_KEY = 'fares_racing_state_v3';
 const LEGACY_V2_KEY = 'fares_racing_state_v2';
 const RACER_NAME_KEY = 'fares_racer_name_v1';
+const PLAYER_ID_KEY = 'fares_player_id_v1';
+const ADMIN_MONEY_SEQ_KEY = 'fares_admin_money_seq_v1';
 
 interface SavedPrefs {
   moneyEgp: number;
@@ -396,8 +406,35 @@ export default function App() {
       return '';
     }
   });
+  const [playerId, setPlayerId] = useState<string>(() => {
+    try {
+      const saved = (localStorage.getItem(PLAYER_ID_KEY) || '').trim();
+      if (isValidPlayerIdFormat(saved)) return saved;
+      const existingName = (localStorage.getItem(RACER_NAME_KEY) || '').trim();
+      if (existingName) {
+        const fresh = generatePlayerId();
+        localStorage.setItem(PLAYER_ID_KEY, fresh);
+        return fresh;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  });
   const [racerInput, setRacerInput] = useState<string>('');
-  const hasAccount = Boolean(authUser || racerName.trim());
+  const [accountBanned, setAccountBanned] = useState(false);
+  const [accountBanReason, setAccountBanReason] = useState('');
+  const [adminOpen, setAdminOpen] = useState(false);
+  const adminMoneySeqRef = useRef<number>((() => {
+    try {
+      const n = Number(localStorage.getItem(ADMIN_MONEY_SEQ_KEY) || '0');
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+    } catch {
+      return 0;
+    }
+  })());
+  const accountHydratedRef = useRef(false);
+  const hasAccount = Boolean(authUser || (racerName.trim() && playerId));
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
@@ -903,6 +940,90 @@ export default function App() {
     mpRaceActive,
     activeRoomCode,
   ]);
+
+  // Register player account in Firestore DB & subscribe to live ban status + admin balance updates
+  useEffect(() => {
+    if (!playerId || !racerName.trim()) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+
+    void ensurePlayerAccountRegistered({
+      playerId,
+      displayName: racerName,
+      moneyEgp: moneyRef.current,
+      selectedCarId,
+      ownedCarCount: ownedCarIds.length,
+      xp,
+    }).then((initialDoc) => {
+      if (!active) return;
+      if (initialDoc) {
+        if (initialDoc.banned) {
+          setAccountBanned(true);
+          setAccountBanReason(initialDoc.banReason || 'مخالفة قوانين اللعبة');
+        } else {
+          setAccountBanned(false);
+          setAccountBanReason('');
+        }
+        if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
+          adminMoneySeqRef.current = initialDoc.adminMoneySeq;
+          try {
+            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
+          } catch {
+            // ignore
+          }
+          setMoneyEgp(initialDoc.moneyEgp);
+        }
+        accountHydratedRef.current = true;
+      }
+
+      unsub = subscribeMyPlayerAccount(playerId, (liveDoc) => {
+        if (!active || !liveDoc) return;
+        accountHydratedRef.current = true;
+        if (liveDoc.banned) {
+          setAccountBanned(true);
+          setAccountBanReason(liveDoc.banReason || 'مخالفة قوانين اللعبة');
+          return;
+        }
+        setAccountBanned(false);
+        setAccountBanReason('');
+        if (liveDoc.adminMoneySeq > adminMoneySeqRef.current) {
+          adminMoneySeqRef.current = liveDoc.adminMoneySeq;
+          try {
+            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(liveDoc.adminMoneySeq));
+          } catch {
+            // ignore
+          }
+          setMoneyEgp(liveDoc.moneyEgp);
+          engineRef.current?.say(
+            `💰 تم تحديث رصيدك من الإدارة: ${formatEgp(liveDoc.moneyEgp)}`,
+            4200
+          );
+        }
+      });
+    });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playerId, racerName]);
+
+  // Debounced sync of active player's progress to /playerAccounts/{playerId}
+  useEffect(() => {
+    if (!playerId || !racerName.trim() || !accountHydratedRef.current || accountBanned) return;
+    const t = window.setTimeout(() => {
+      void syncMyPlayerProgress({
+        playerId,
+        displayName: racerName,
+        moneyEgp,
+        selectedCarId,
+        ownedCarCount: ownedCarIds.length,
+        xp,
+      });
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [playerId, racerName, accountBanned, moneyEgp, selectedCarId, ownedCarIds.length, xp]);
 
   // Mount Three.js engine once
   useEffect(() => {
@@ -1498,9 +1619,12 @@ export default function App() {
                 e.preventDefault();
                 const clean = racerInput.trim().slice(0, 24);
                 if (!clean) return;
+                const assignedId = isValidPlayerIdFormat(playerId) ? playerId : generatePlayerId();
                 setRacerName(clean);
+                setPlayerId(assignedId);
                 try {
                   localStorage.setItem(RACER_NAME_KEY, clean);
+                  localStorage.setItem(PLAYER_ID_KEY, assignedId);
                 } catch {
                   // ignore storage errors
                 }
@@ -1519,7 +1643,7 @@ export default function App() {
                 disabled={!racerInput.trim()}
                 className="w-full py-3.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
               >
-                دخول وبدء اللعب
+                تسجيل ودخول اللعبة
               </button>
             </form>
 
@@ -1540,9 +1664,40 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Waiting-Room Lobby (opens once signed in with Racer Name or Google) */}
+      {/* Full-Screen Account Ban Enforcement Screen */}
+      {accountBanned && (
+        <div
+          className="fixed inset-0 z-[58] grid place-items-center bg-[#09040af5] p-5 text-center"
+          dir="rtl"
+        >
+          <div className="max-w-sm w-full rounded-3xl border border-rose-500/50 bg-[#17090f] p-7 space-y-4 shadow-2xl">
+            <div className="text-4xl">🚫</div>
+            <h2 className="text-xl font-black text-rose-300">تم حظر هذا الحساب</h2>
+            <p className="text-xs text-slate-200 leading-relaxed">
+              {accountBanReason || 'تم إيقاف حسابك من قِبل إدارة اللعبة.'}
+            </p>
+            {playerId && (
+              <div
+                className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 font-telemetry text-xs text-amber-300"
+                dir="ltr"
+              >
+                ID: {playerId}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              دخول الإدارة لفك الحظر
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Waiting-Room Lobby (opens once signed in with Player Name + unique ID) */}
       <MainLobby
-        open={ready && authReady && hasAccount && screen === 'lobby' && !garageOpen && !settingsOpen}
+        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -1574,6 +1729,9 @@ export default function App() {
           setGarageOpen(true);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenAdmin={() => setAdminOpen(true)}
+        racerName={racerName}
+        playerId={playerId}
         onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
         authUser={authUser}
         authBusy={authBusy}
@@ -1635,7 +1793,7 @@ export default function App() {
       )}
 
       {/* Quick Return to Waiting Room Lobby button while driving */}
-      {ready && hasAccount && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
+      {ready && hasAccount && !accountBanned && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
         <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-2" dir="rtl">
           <button
             type="button"
@@ -1680,8 +1838,8 @@ export default function App() {
         </div>
       )}
 
-      {/* HUD (hidden while in the Main Waiting-Room Lobby or before sign-in) */}
-      {hasAccount && screen === 'playing' && (
+      {/* HUD (hidden while in the Main Waiting-Room Lobby, before sign-in, or if banned) */}
+      {hasAccount && !accountBanned && screen === 'playing' && (
       <HudOverlay
         hud={hud}
         moneyEgp={moneyEgp}
@@ -1836,6 +1994,17 @@ export default function App() {
         onControlSettingsChange={setControlSettings}
         onEnterLayoutEdit={() => setLayoutEditMode(true)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      {/* Player Database & Admin Panel Modal */}
+      <AdminPanelModal
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        authUser={authUser}
+        authBusy={authBusy}
+        authError={authError}
+        onAdminSignIn={handleSignIn}
+        onAdminSignOut={handleSignOut}
       />
     </div>
   );

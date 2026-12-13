@@ -282,6 +282,86 @@
         "x", "y", "z", "heading", "speedKmh", "wpIndex",
         "finished", "finishTimeMs", "joinedAt", "updatedAt"
       ]
+    },
+    "PlayerAccount": {
+      "title": "PlayerAccount",
+      "description": "Registered player account keyed by unique game ID (FR-XXXXXXXX) with balance, ban status, and admin money adjustment sequence.",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 14,
+          "pattern": "^FR-[A-Z0-9]{6,10}$",
+          "description": "Unique generated player ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Chosen player display name."
+        },
+        "moneyEgp": {
+          "type": "number",
+          "description": "Player wallet balance in EGP."
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Whether the player account is banned by the admin."
+        },
+        "banReason": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional reason shown to a banned player."
+        },
+        "adminMoneySeq": {
+          "type": "number",
+          "description": "Monotonic counter incremented whenever admin sets player money."
+        },
+        "selectedCarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Current selected car ID."
+        },
+        "ownedCarCount": {
+          "type": "number",
+          "description": "Number of owned cars."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Driver experience points."
+        },
+        "lastSeenMs": {
+          "type": "number",
+          "description": "Client heartbeat epoch ms."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account registration server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "playerId",
+        "displayName",
+        "moneyEgp",
+        "banned",
+        "banReason",
+        "adminMoneySeq",
+        "selectedCarId",
+        "ownedCarCount",
+        "xp",
+        "lastSeenMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -304,6 +384,14 @@
     "/rooms/{roomId}/players/{playerId}": {
       "schema": { "$ref": "#/entities/RoomPlayer" },
       "description": "Players joined inside a race room with live position telemetry."
+    },
+    "/playerAccounts/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerAccount" },
+      "description": "Registered player accounts with unique game IDs, money balances, and ban flags managed by the admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Server-managed list of admin UIDs (no client writes allowed)."
     }
   }
 }
