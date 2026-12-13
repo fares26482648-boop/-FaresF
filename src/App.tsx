@@ -85,6 +85,41 @@ const LEGACY_V2_KEY = 'fares_racing_state_v2';
 const RACER_NAME_KEY = 'fares_racer_name_v1';
 const PLAYER_ID_KEY = 'fares_player_id_v1';
 const ADMIN_MONEY_SEQ_KEY = 'fares_admin_money_seq_v1';
+const LAST_CLOUD_MONEY_KEY = 'fares_last_cloud_money_v1';
+
+function loadLastCloudMoney(forPlayerId: string): number | null {
+  if (!forPlayerId) return null;
+  try {
+    const raw = localStorage.getItem(LAST_CLOUD_MONEY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { playerId?: unknown; moneyEgp?: unknown };
+    if (
+      parsed.playerId === forPlayerId &&
+      typeof parsed.moneyEgp === 'number' &&
+      Number.isFinite(parsed.moneyEgp)
+    ) {
+      return Math.max(0, Math.round(parsed.moneyEgp));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveLastCloudMoney(forPlayerId: string, money: number): void {
+  if (!forPlayerId || !Number.isFinite(money)) return;
+  try {
+    localStorage.setItem(
+      LAST_CLOUD_MONEY_KEY,
+      JSON.stringify({
+        playerId: forPlayerId,
+        moneyEgp: Math.max(0, Math.round(money)),
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface SavedPrefs {
   moneyEgp: number;
@@ -443,6 +478,57 @@ export default function App() {
   })());
   const accountHydratedRef = useRef(false);
   const skipNextAutoHydrateRef = useRef(false);
+  const lastCloudMoneyRef = useRef<{ playerId: string; moneyEgp: number } | null>(null);
+  const inFlightSyncMoneyRef = useRef<number | null>(null);
+  const skipNextDebouncedSyncRef = useRef(false);
+
+  const getKnownCloudMoney = useCallback((pid: string): number | null => {
+    if (!pid) return null;
+    if (lastCloudMoneyRef.current?.playerId === pid) {
+      return lastCloudMoneyRef.current.moneyEgp;
+    }
+    const stored = loadLastCloudMoney(pid);
+    if (stored !== null) {
+      lastCloudMoneyRef.current = { playerId: pid, moneyEgp: stored };
+    }
+    return stored;
+  }, []);
+
+  const recordCloudMoney = useCallback((pid: string, money: number) => {
+    if (!pid || !Number.isFinite(money)) return;
+    const clean = Math.max(0, Math.round(money));
+    lastCloudMoneyRef.current = { playerId: pid, moneyEgp: clean };
+    saveLastCloudMoney(pid, clean);
+  }, []);
+
+  const shouldAcceptCloudMoney = useCallback(
+    (
+      pid: string,
+      cloudDoc: PlayerAccountDoc,
+      localMoney: number,
+      isLiveSnapshot: boolean
+    ): boolean => {
+      if (cloudDoc.adminMoneySeq > adminMoneySeqRef.current) return true;
+      const knownCloud = getKnownCloudMoney(pid);
+      if (knownCloud !== null) {
+        return (
+          cloudDoc.moneyEgp !== knownCloud &&
+          cloudDoc.moneyEgp !== inFlightSyncMoneyRef.current &&
+          cloudDoc.moneyEgp !== localMoney
+        );
+      }
+      if (isLiveSnapshot) {
+        return (
+          cloudDoc.moneyEgp !== inFlightSyncMoneyRef.current &&
+          cloudDoc.moneyEgp !== localMoney
+        );
+      }
+      // First load after introducing cloud-money tracking: never let a smaller local cache overwrite a larger console edit
+      return cloudDoc.moneyEgp > localMoney;
+    },
+    [getKnownCloudMoney]
+  );
+
   const hasAccount = Boolean(racerName.trim() && playerId);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
   const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
@@ -828,6 +914,9 @@ export default function App() {
             finishTimeMs
           );
           if (outcome.newMoneyEgp !== null) {
+            recordCloudMoney(playerId, outcome.newMoneyEgp);
+            skipNextDebouncedSyncRef.current = true;
+            moneyRef.current = outcome.newMoneyEgp;
             setMoneyEgp(outcome.newMoneyEgp);
           }
           if (outcome.won) {
@@ -914,6 +1003,9 @@ export default function App() {
       setHud((prev) => ({ ...prev, bestRaceTime: cloudDoc.bestRaceTime }));
     }
     adminMoneySeqRef.current = cloudDoc.adminMoneySeq;
+    recordCloudMoney(cloudDoc.playerId, cloudDoc.moneyEgp);
+    moneyRef.current = cloudDoc.moneyEgp;
+    skipNextDebouncedSyncRef.current = true;
     try {
       localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(cloudDoc.adminMoneySeq));
     } catch {
@@ -928,7 +1020,7 @@ export default function App() {
     );
     engineRef.current?.setEconomyStats(cloudDoc.xp, cloudDoc.driftBest, cloudDoc.radarBestKmh);
     engineRef.current?.setCompletedMissions(cloudDoc.completedMissionIds);
-  }, []);
+  }, [recordCloudMoney]);
 
   // Register player account in Firestore DB & subscribe to live ban status + admin balance updates
   useEffect(() => {
@@ -967,40 +1059,56 @@ export default function App() {
         }
         if (skipNextAutoHydrateRef.current) {
           skipNextAutoHydrateRef.current = false;
-        } else if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
-          adminMoneySeqRef.current = initialDoc.adminMoneySeq;
-          try {
-            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
-          } catch {
-            // ignore
+          recordCloudMoney(playerId, initialDoc.moneyEgp);
+        } else if (shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)) {
+          if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
+            adminMoneySeqRef.current = initialDoc.adminMoneySeq;
+            try {
+              localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
+            } catch {
+              // ignore
+            }
           }
+          recordCloudMoney(playerId, initialDoc.moneyEgp);
+          skipNextDebouncedSyncRef.current = true;
+          moneyRef.current = initialDoc.moneyEgp;
           setMoneyEgp(initialDoc.moneyEgp);
-        } else if (
-          initialDoc.moneyEgp !== moneyRef.current ||
-          initialDoc.ownedCarIds.length !== ownedCarIds.length ||
-          initialDoc.xp !== xp ||
-          initialDoc.racesCompleted !== racesCompleted
-        ) {
-          void syncMyPlayerProgress({
-            playerId,
-            displayName: racerName,
-            moneyEgp: moneyRef.current,
-            selectedCarId,
-            selectedColor,
-            selectedRim,
-            ownedCarIds,
-            completedMissionIds,
-            equippedUpgrades: equippedUpgradesByCar,
-            ownedUpgrades: ownedUpgradesByCar,
-            xp,
-            driftBest,
-            radarBestKmh,
-            bestRaceTime: hud.bestRaceTime,
-            mpWins,
-            racesCompleted,
-            dailyLastClaimDate,
-            dailyStreak,
-          });
+        } else {
+          recordCloudMoney(playerId, initialDoc.moneyEgp);
+          if (
+            initialDoc.moneyEgp !== moneyRef.current ||
+            initialDoc.ownedCarIds.length !== ownedCarIds.length ||
+            initialDoc.xp !== xp ||
+            initialDoc.racesCompleted !== racesCompleted
+          ) {
+            const targetMoney = Math.max(0, Math.round(moneyRef.current));
+            inFlightSyncMoneyRef.current = targetMoney;
+            void syncMyPlayerProgress({
+              playerId,
+              displayName: racerName,
+              moneyEgp: targetMoney,
+              selectedCarId,
+              selectedColor,
+              selectedRim,
+              ownedCarIds,
+              completedMissionIds,
+              equippedUpgrades: equippedUpgradesByCar,
+              ownedUpgrades: ownedUpgradesByCar,
+              xp,
+              driftBest,
+              radarBestKmh,
+              bestRaceTime: hud.bestRaceTime,
+              mpWins,
+              racesCompleted,
+              dailyLastClaimDate,
+              dailyStreak,
+            }).then((ok) => {
+              if (inFlightSyncMoneyRef.current === targetMoney) {
+                inFlightSyncMoneyRef.current = null;
+              }
+              if (ok) recordCloudMoney(playerId, targetMoney);
+            });
+          }
         }
         accountHydratedRef.current = true;
       }
@@ -1015,18 +1123,32 @@ export default function App() {
         }
         setAccountBanned(false);
         setAccountBanReason('');
-        if (liveDoc.adminMoneySeq > adminMoneySeqRef.current) {
-          adminMoneySeqRef.current = liveDoc.adminMoneySeq;
-          try {
-            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(liveDoc.adminMoneySeq));
-          } catch {
-            // ignore
+
+        if (liveDoc.moneyEgp === inFlightSyncMoneyRef.current) {
+          inFlightSyncMoneyRef.current = null;
+          recordCloudMoney(playerId, liveDoc.moneyEgp);
+          return;
+        }
+
+        if (shouldAcceptCloudMoney(playerId, liveDoc, moneyRef.current, true)) {
+          if (liveDoc.adminMoneySeq > adminMoneySeqRef.current) {
+            adminMoneySeqRef.current = liveDoc.adminMoneySeq;
+            try {
+              localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(liveDoc.adminMoneySeq));
+            } catch {
+              // ignore
+            }
           }
+          recordCloudMoney(playerId, liveDoc.moneyEgp);
+          skipNextDebouncedSyncRef.current = true;
+          moneyRef.current = liveDoc.moneyEgp;
           setMoneyEgp(liveDoc.moneyEgp);
           engineRef.current?.say(
-            `💰 تم تحديث رصيدك من الإدارة: ${formatEgp(liveDoc.moneyEgp)}`,
+            `💰 تم تحديث رصيدك من قاعدة البيانات: ${formatEgp(liveDoc.moneyEgp)}`,
             4200
           );
+        } else if (liveDoc.moneyEgp !== getKnownCloudMoney(playerId) && liveDoc.moneyEgp === moneyRef.current) {
+          recordCloudMoney(playerId, liveDoc.moneyEgp);
         }
       });
     });
@@ -1041,11 +1163,17 @@ export default function App() {
   // Debounced sync of ALL active player game progress to /playerAccounts/{playerId}
   useEffect(() => {
     if (!playerId || !racerName.trim() || !accountHydratedRef.current || accountBanned) return;
+    if (skipNextDebouncedSyncRef.current) {
+      skipNextDebouncedSyncRef.current = false;
+      return;
+    }
+    const targetMoney = Math.max(0, Math.round(moneyEgp));
     const t = window.setTimeout(() => {
+      inFlightSyncMoneyRef.current = targetMoney;
       void syncMyPlayerProgress({
         playerId,
         displayName: racerName,
-        moneyEgp,
+        moneyEgp: targetMoney,
         selectedCarId,
         selectedColor,
         selectedRim,
@@ -1061,6 +1189,11 @@ export default function App() {
         racesCompleted,
         dailyLastClaimDate,
         dailyStreak,
+      }).then((ok) => {
+        if (inFlightSyncMoneyRef.current === targetMoney) {
+          inFlightSyncMoneyRef.current = null;
+        }
+        if (ok) recordCloudMoney(playerId, targetMoney);
       });
     }, 1800);
     return () => window.clearTimeout(t);
@@ -1084,6 +1217,7 @@ export default function App() {
     racesCompleted,
     dailyLastClaimDate,
     dailyStreak,
+    recordCloudMoney,
   ]);
 
   // Mount Three.js engine once
@@ -1431,21 +1565,37 @@ export default function App() {
         setAccountBanReason(reg.banReason || 'مخالفة قوانين اللعبة');
         throw new Error('ACCOUNT_BANNED');
       }
-      if (reg.adminMoneySeq > adminMoneySeqRef.current) {
-        adminMoneySeqRef.current = reg.adminMoneySeq;
-        try {
-          localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(reg.adminMoneySeq));
-        } catch {
-          // ignore
+      if (shouldAcceptCloudMoney(playerId, reg, moneyRef.current, false)) {
+        if (reg.adminMoneySeq > adminMoneySeqRef.current) {
+          adminMoneySeqRef.current = reg.adminMoneySeq;
+          try {
+            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(reg.adminMoneySeq));
+          } catch {
+            // ignore
+          }
         }
+        recordCloudMoney(playerId, reg.moneyEgp);
+        skipNextDebouncedSyncRef.current = true;
         setMoneyEgp(reg.moneyEgp);
         moneyRef.current = reg.moneyEgp;
-      } else if (
-        reg.moneyEgp !== moneyRef.current ||
-        reg.selectedCarId !== selectedCarId ||
-        reg.ownedCarIds.length !== ownedCarIds.length
-      ) {
-        await syncMyPlayerProgress({ ...progressPayload, throwOnError: true });
+      } else {
+        recordCloudMoney(playerId, reg.moneyEgp);
+        if (
+          reg.moneyEgp !== moneyRef.current ||
+          reg.selectedCarId !== selectedCarId ||
+          reg.ownedCarIds.length !== ownedCarIds.length
+        ) {
+          const targetMoney = Math.max(0, Math.round(progressPayload.moneyEgp));
+          inFlightSyncMoneyRef.current = targetMoney;
+          try {
+            const ok = await syncMyPlayerProgress({ ...progressPayload, throwOnError: true });
+            if (ok) recordCloudMoney(playerId, targetMoney);
+          } finally {
+            if (inFlightSyncMoneyRef.current === targetMoney) {
+              inFlightSyncMoneyRef.current = null;
+            }
+          }
+        }
       }
     }
   };
@@ -1495,6 +1645,9 @@ export default function App() {
         carId: selectedCarId,
         colorHex: selectedColor,
       });
+      recordCloudMoney(playerId, newMoneyEgp);
+      skipNextDebouncedSyncRef.current = true;
+      moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
@@ -1528,6 +1681,9 @@ export default function App() {
         carId: selectedCarId,
         colorHex: selectedColor,
       });
+      recordCloudMoney(playerId, newMoneyEgp);
+      skipNextDebouncedSyncRef.current = true;
+      moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
@@ -1561,6 +1717,9 @@ export default function App() {
         carId: selectedCarId,
         colorHex: selectedColor,
       });
+      recordCloudMoney(playerId, newMoneyEgp);
+      skipNextDebouncedSyncRef.current = true;
+      moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
@@ -1579,7 +1738,12 @@ export default function App() {
     setRoomError('');
     try {
       const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, playerId);
-      if (newMoneyEgp > 0 || moneyEgp === 0) setMoneyEgp(newMoneyEgp);
+      if (newMoneyEgp > 0 || moneyEgp === 0) {
+        recordCloudMoney(playerId, newMoneyEgp);
+        skipNextDebouncedSyncRef.current = true;
+        moneyRef.current = newMoneyEgp;
+        setMoneyEgp(newMoneyEgp);
+      }
       setActiveRoomCode(null);
       setActiveRoom(null);
       setRoomPlayers([]);

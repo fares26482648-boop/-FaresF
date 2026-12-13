@@ -437,6 +437,7 @@ export function subscribeMyPlayerAccount(
   return onSnapshot(
     ref,
     (snap) => {
+      if (snap.metadata.hasPendingWrites) return;
       if (!snap.exists()) {
         onUpdate(null);
         return;
@@ -451,8 +452,8 @@ export function subscribeMyPlayerAccount(
 
 export async function syncMyPlayerProgress(
   opts: PlayerProgressInput & { throwOnError?: boolean }
-): Promise<void> {
-  if (!isValidPlayerIdFormat(opts.playerId)) return;
+): Promise<boolean> {
+  if (!isValidPlayerIdFormat(opts.playerId)) return false;
   const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
@@ -460,11 +461,13 @@ export async function syncMyPlayerProgress(
       ...buildMutableProgressPayload(opts),
       updatedAt: serverTimestamp(),
     });
+    return true;
   } catch (err) {
     if (opts.throwOnError) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
     // Non-fatal during background autosync: player may be banned or offline
+    return false;
   }
 }
 
