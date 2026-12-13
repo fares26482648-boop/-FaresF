@@ -8,7 +8,8 @@ export type CarBrand =
   | 'Nissan'
   | 'Toyota'
   | 'Dodge'
-  | 'McLaren';
+  | 'McLaren'
+  | 'Chevrolet';
 
 export type EngineType = 'v12' | 'v10' | 'v8_fp' | 'v8_sc' | 'flat6' | 'i6_tt' | 'v6_tt';
 
@@ -62,6 +63,8 @@ export interface CarSpec {
   isBedouin4x4?: boolean;
   bedouinStyle?: 'pickup' | 'suv';
   desertGripBonus?: number;
+  /** GLB under public/ that replaces the procedural body. Nodes: body, wheel_0..3. */
+  modelUrl?: string;
 }
 
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'extreme';

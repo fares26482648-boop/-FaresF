@@ -15,6 +15,7 @@ export const CAR_PRICES_EGP: Record<string, number> = {
   nissan_gtr: 1_100_000,
   dodge_hellcat: 1_450_000,
   porsche_gt3rs: 1_950_000,
+  chevrolet_camaro_1le: 2_000_000,
   mercedes_amg_gt: 2_500_000,
   audi_r8: 3_200_000,
   ferrari_458: 4_500_000,

@@ -1,3 +1,4 @@
+import { attachCarModel } from './carModel';
 import * as THREE from 'three';
 import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES } from './types';
 import {
@@ -3665,6 +3666,11 @@ export function buildDetailedCar(
     }
   };
 
+  const model = spec.modelUrl
+    ? attachCarModel(spec, bodyTiltGroup, root, wheels, opts.colorHex ?? spec.defaultColor)
+    : null;
+  if (model) disposables.push(model);
+
   return {
     group: root,
     bodyTiltGroup,
@@ -3687,6 +3693,7 @@ export function buildDetailedCar(
     policeLights,
     setPaintColor: (hex: string) => {
       basePaintColorObj.set(hex);
+      model?.setPaintColor(hex);
       applySurfaceSheen();
     },
     setEnvMap: (env: THREE.Texture | null) => {
@@ -3704,6 +3711,7 @@ export function buildDetailedCar(
       });
     },
     setInteriorView: (active: boolean) => {
+      model?.setInteriorView(active);
       glassMat.opacity = active ? 0.05 : opts.detailedInterior ? baseGlassOpacity : 0.68;
       cockpitHandsGroup.visible = active;
       wheelHandGroup.visible = active;

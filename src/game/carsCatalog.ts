@@ -869,6 +869,39 @@ CARS_CATALOG.push(
   })
 );
 
+CARS_CATALOG.push(
+  cloneCatalogCar('dodge_hellcat', {
+    id: 'chevrolet_camaro_1le',
+    brand: 'Chevrolet',
+    model: 'Camaro SS 1LE',
+    arLabel: 'شيفروليه كامارو SS 1LE',
+    year: 2025,
+    category: 'سيارة رياضية — مجسم 3D',
+    engineLabel: '6.2L V8 تنفس طبيعي',
+    horsepower: 455,
+    maxSpeedKmh: 290,
+    accelRate: 11.3,
+    handling: 1.2,
+    driftBias: 1.14,
+    braking: 28,
+    massKg: 1700,
+    redlineRpm: 6500,
+    defaultColor: '#0a84ff',
+    palette: [
+      { name: 'أزرق', hex: '#0a84ff' },
+      { name: 'أحمر', hex: '#d71920' },
+      { name: 'أصفر', hex: '#f5c518' },
+      { name: 'أبيض', hex: '#eef2f5' },
+      { name: 'أسود', hex: '#1c1e22' },
+    ],
+    width: 1.62,
+    wheelBaseFront: -1.34,
+    wheelBaseRear: 1.26,
+    wheelRadius: 0.325,
+    modelUrl: 'cars/camaro.glb',
+  })
+);
+
 export function applyCarUpgrades(spec: CarSpec, upgrades: CarUpgrades = DEFAULT_CAR_UPGRADES): CarSpec {
   const eng = upgrades.engineStage ?? 0;
   const hnd = upgrades.handlingStage ?? 0;
