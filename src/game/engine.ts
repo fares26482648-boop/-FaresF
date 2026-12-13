@@ -2261,7 +2261,7 @@ export class FaresRacingEngine {
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.camHeading = startHdg;
     this.snapCam = true;
-    this.say(`🏆 سباق الأصدقاء — ${track.nameAr}`, 2600);
+    this.say(`🏆 تحدي اللاعبين — ${track.nameAr}`, 2600);
   }
 
   public stopMultiplayerRace() {

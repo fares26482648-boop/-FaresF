@@ -512,7 +512,7 @@ export async function sendRaceInvite(opts: {
       fromName: clampName(opts.fromName),
       toUid: opts.toUid,
       roomCode: code,
-      trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'سباق الأصدقاء',
+      trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'تحدي أونلاين',
       betEgp: Math.round(clampNumber(opts.betEgp, 0, 5_000_000)),
       createdAt: serverTimestamp(),
     });
@@ -583,29 +583,33 @@ export async function createBettingRoom(opts: {
   const code = makeRoomCode();
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', opts.uid);
-  const userRef = doc(db, 'users', opts.uid);
+  const accountRef = doc(db, 'playerAccounts', opts.uid);
 
   try {
     let newMoneyEgp = 0;
     await runTransaction(db, async (tx) => {
-      const userSnap = await tx.get(userRef);
-      if (!userSnap.exists()) {
+      const accountSnap = await tx.get(accountRef);
+      if (!accountSnap.exists()) {
         throw new Error('WALLET_MISSING');
+      }
+      const accountData = accountSnap.data();
+      if (accountData.banned) {
+        throw new Error('ACCOUNT_BANNED');
       }
       const existingRoom = await tx.get(roomRef);
       if (existingRoom.exists()) {
         throw new Error('ROOM_COLLISION');
       }
-      const curMoney = Math.max(0, Math.round(Number(userSnap.data().moneyEgp ?? 0)));
+      const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
       if (curMoney < betEgp) {
         throw new Error('INSUFFICIENT_FUNDS');
       }
       newMoneyEgp = curMoney - betEgp;
 
-      tx.update(userRef, {
+      tx.update(accountRef, {
         moneyEgp: newMoneyEgp,
         selectedCarId: carId,
-        selectedColor: colorHex,
+        lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
       });
       tx.set(roomRef, {
@@ -666,7 +670,7 @@ export async function createBettingRoom(opts: {
       newMoneyEgp,
     };
   } catch (error) {
-    if (error instanceof Error && ['WALLET_MISSING', 'ROOM_COLLISION', 'INSUFFICIENT_FUNDS'].includes(error.message)) {
+    if (error instanceof Error && ['WALLET_MISSING', 'ACCOUNT_BANNED', 'ROOM_COLLISION', 'INSUFFICIENT_FUNDS'].includes(error.message)) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `rooms/${code}`);
@@ -686,7 +690,7 @@ export async function joinBettingRoom(opts: {
   }
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', opts.uid);
-  const userRef = doc(db, 'users', opts.uid);
+  const accountRef = doc(db, 'playerAccounts', opts.uid);
   const name = clampName(opts.playerName);
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
@@ -706,11 +710,15 @@ export async function joinBettingRoom(opts: {
         throw new Error('ROOM_STARTED');
       }
       const playerSnap = await tx.get(playerRef);
-      const userSnap = await tx.get(userRef);
-      if (!userSnap.exists()) {
+      const accountSnap = await tx.get(accountRef);
+      if (!accountSnap.exists()) {
         throw new Error('WALLET_MISSING');
       }
-      const curMoney = Math.max(0, Math.round(Number(userSnap.data().moneyEgp ?? 0)));
+      const accountData = accountSnap.data();
+      if (accountData.banned) {
+        throw new Error('ACCOUNT_BANNED');
+      }
+      const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
 
       if (playerSnap.exists()) {
         const pd = playerSnap.data() as RoomPlayerDoc;
@@ -731,10 +739,10 @@ export async function joinBettingRoom(opts: {
       slotIndex = Math.min(3, r.playerCount);
       newMoneyEgp = curMoney - bet;
 
-      tx.update(userRef, {
+      tx.update(accountRef, {
         moneyEgp: newMoneyEgp,
         selectedCarId: carId,
-        selectedColor: colorHex,
+        lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
       });
       tx.update(roomRef, {
@@ -770,7 +778,7 @@ export async function joinBettingRoom(opts: {
   } catch (error) {
     if (
       error instanceof Error &&
-      ['INVALID_CODE', 'ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_FULL', 'INSUFFICIENT_FUNDS', 'WALLET_MISSING'].includes(error.message)
+      ['INVALID_CODE', 'ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_FULL', 'INSUFFICIENT_FUNDS', 'WALLET_MISSING', 'ACCOUNT_BANNED'].includes(error.message)
     ) {
       throw error;
     }
@@ -784,7 +792,7 @@ export async function leaveBettingRoom(
 ): Promise<{ refundedEgp: number; newMoneyEgp: number }> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
-  const userRef = doc(db, 'users', uid);
+  const accountRef = doc(db, 'playerAccounts', uid);
 
   try {
     let refundedEgp = 0;
@@ -794,10 +802,10 @@ export async function leaveBettingRoom(
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
       const playerSnap = await tx.get(playerRef);
-      const userSnap = await tx.get(userRef);
+      const accountSnap = await tx.get(accountRef);
 
-      if (!userSnap.exists()) return;
-      const curMoney = Math.max(0, Math.round(Number(userSnap.data().moneyEgp ?? 0)));
+      if (!accountSnap.exists()) return;
+      const curMoney = Math.max(0, Math.round(Number(accountSnap.data().moneyEgp ?? 0)));
       newMoneyEgp = curMoney;
 
       if (!roomSnap.exists() || !playerSnap.exists()) return;
@@ -810,8 +818,9 @@ export async function leaveBettingRoom(
       refundedEgp = bet;
       newMoneyEgp = curMoney + bet;
 
-      tx.update(userRef, {
+      tx.update(accountRef, {
         moneyEgp: newMoneyEgp,
+        lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
       });
       tx.delete(playerRef);
@@ -910,7 +919,7 @@ export async function finishMultiplayerRaceAndClaim(
 ): Promise<{ won: boolean; potEgp: number; winnerName: string; newMoneyEgp: number | null }> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
-  const userRef = doc(db, 'users', uid);
+  const accountRef = doc(db, 'playerAccounts', uid);
 
   try {
     let won = false;
@@ -921,18 +930,16 @@ export async function finishMultiplayerRaceAndClaim(
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
       const playerSnap = await tx.get(playerRef);
-      const userSnap = await tx.get(userRef);
-      if (!roomSnap.exists() || !playerSnap.exists() || !userSnap.exists()) return;
+      const accountSnap = await tx.get(accountRef);
+      if (!roomSnap.exists() || !playerSnap.exists() || !accountSnap.exists()) return;
 
       const r = roomSnap.data() as RaceRoomDoc;
       const p = playerSnap.data() as RoomPlayerDoc;
-      const u = userSnap.data();
+      const acc = accountSnap.data();
 
       potEgp = Math.max(0, Math.round(Number(r.potEgp || 0)));
       const clampedTime = Math.round(clampNumber(finishTimeMs, 1000, 3_600_000));
-      const curMoney = Math.max(0, Math.round(Number(u.moneyEgp ?? 0)));
-      const curRaces = Math.max(0, Math.round(Number(u.races ?? 0)));
-      const curWins = Math.max(0, Math.round(Number(u.wins ?? 0)));
+      const curMoney = Math.max(0, Math.round(Number(acc.moneyEgp ?? 0)));
 
       if (r.status === 'racing' && !r.winnerUid) {
         won = true;
@@ -972,16 +979,15 @@ export async function finishMultiplayerRaceAndClaim(
 
       if (won && !p.payoutClaimed) {
         newMoneyEgp = curMoney + potEgp;
-        tx.update(userRef, {
+        tx.update(accountRef, {
           moneyEgp: newMoneyEgp,
-          wins: curWins + 1,
-          races: curRaces + 1,
+          lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
         });
       } else {
         newMoneyEgp = curMoney;
-        tx.update(userRef, {
-          races: curRaces + 1,
+        tx.update(accountRef, {
+          lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
         });
       }

@@ -40,7 +40,6 @@ import {
   consumeGoogleRedirectResult,
   createBettingRoom,
   dismissRaceInvite,
-  ensureUserProfile,
   finishMultiplayerRaceAndClaim,
   formatGoogleAuthErrorAr,
   joinBettingRoom,
@@ -58,11 +57,8 @@ import {
   subscribeOpenRooms,
   subscribeRoom,
   subscribeRoomPlayers,
-  syncCloudSave,
   updateRoomPlayerPreRace,
-  type CloudSavePayload,
   type OnlinePresenceDoc,
-  type PlayerProfile,
   type PresenceStatus,
   type RaceInviteDoc,
   type RaceRoomDoc,
@@ -103,6 +99,7 @@ interface SavedPrefs {
   xp?: number;
   driftBest?: number;
   radarBestKmh?: number;
+  mpWins?: number;
   radioStation?: 0 | 1 | 2 | 3;
   dailyLastClaimDate?: string;
   dailyStreak?: number;
@@ -271,6 +268,7 @@ function loadPrefs(): SavedPrefs {
         xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.round(parsed.xp)) : 0,
         driftBest: typeof parsed.driftBest === 'number' && Number.isFinite(parsed.driftBest) ? Math.max(0, Math.round(parsed.driftBest)) : 0,
         radarBestKmh: typeof parsed.radarBestKmh === 'number' && Number.isFinite(parsed.radarBestKmh) ? Math.max(0, Math.round(parsed.radarBestKmh)) : 0,
+        mpWins: typeof parsed.mpWins === 'number' && Number.isFinite(parsed.mpWins) ? Math.max(0, Math.round(parsed.mpWins)) : 0,
         radioStation: parsed.radioStation === 1 || parsed.radioStation === 2 || parsed.radioStation === 3 ? parsed.radioStation : 0,
         dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
         dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
@@ -396,9 +394,6 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [authSuggestNewTab, setAuthSuggestNewTab] = useState(false);
-  const [authDomainHint, setAuthDomainHint] = useState('');
-  const [authSettingsUrl, setAuthSettingsUrl] = useState('');
   const [racerName, setRacerName] = useState<string>(() => {
     try {
       return (localStorage.getItem(RACER_NAME_KEY) || '').trim();
@@ -438,13 +433,10 @@ export default function App() {
     }
   })());
   const accountHydratedRef = useRef(false);
-  const hasAccount = Boolean(authUser || (racerName.trim() && playerId));
-  const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
-  const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const hasAccount = Boolean(racerName.trim() && playerId);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
   const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
   const [invitedUids, setInvitedUids] = useState<string[]>([]);
-  const cloudHydratedRef = useRef(false);
 
   const [openRooms, setOpenRooms] = useState<RaceRoomDoc[]>([]);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
@@ -473,6 +465,7 @@ export default function App() {
   const [xp, setXp] = useState<number>(initialPrefs.current.xp ?? 0);
   const [driftBest, setDriftBest] = useState<number>(initialPrefs.current.driftBest ?? 0);
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
+  const [mpWins, setMpWins] = useState<number>(initialPrefs.current.mpWins ?? 0);
   const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3>(initialPrefs.current.radioStation ?? 0);
   const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
   const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
@@ -554,6 +547,7 @@ export default function App() {
         xp,
         driftBest,
         radarBestKmh,
+        mpWins,
         radioStation,
         dailyLastClaimDate,
         dailyStreak,
@@ -579,6 +573,7 @@ export default function App() {
     xp,
     driftBest,
     radarBestKmh,
+    mpWins,
     radioStation,
     dailyLastClaimDate,
     dailyStreak,
@@ -614,112 +609,23 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
-  // Build compact cloud save snapshot helper
-  const buildCloudSaveRef = useRef<() => CloudSavePayload>(() => ({
-    moneyEgp: initialPrefs.current.moneyEgp,
-    selectedCarId: initialPrefs.current.carId,
-    selectedColor: initialPrefs.current.colorHex,
-    selectedRim: initialPrefs.current.rimFinish,
-    ownedCarIds: initialPrefs.current.ownedCarIds,
-    completedMissionIds: initialPrefs.current.completedMissionIds,
-    equippedUpgradesJson: JSON.stringify(initialPrefs.current.equippedUpgradesByCar || {}),
-    ownedUpgradesJson: JSON.stringify(initialPrefs.current.ownedUpgradesByCar || {}),
-    bestRaceTimesJson: JSON.stringify({ best: initialPrefs.current.bestRaceTime }),
-    xp: initialPrefs.current.xp ?? 0,
-    driftBest: initialPrefs.current.driftBest ?? 0,
-    radarBestKmh: initialPrefs.current.radarBestKmh ?? 0,
-  }));
-  buildCloudSaveRef.current = () => ({
-    moneyEgp,
-    selectedCarId,
-    selectedColor,
-    selectedRim,
-    ownedCarIds,
-    completedMissionIds,
-    equippedUpgradesJson: JSON.stringify(equippedUpgradesByCar || {}),
-    ownedUpgradesJson: JSON.stringify(ownedUpgradesByCar || {}),
-    bestRaceTimesJson: JSON.stringify({ best: hud.bestRaceTime }),
-    xp,
-    driftBest,
-    radarBestKmh,
-  });
-
-  // Boot Firestore connection check, process any mobile redirect sign-in, and subscribe to Firebase Auth state
+  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (km512028@gmail.com)
   useEffect(() => {
     void testFirestoreConnection();
     void consumeGoogleRedirectResult().catch((err) => {
-      console.error('[GoogleAuth Redirect Error]', err);
       const parsed = formatGoogleAuthErrorAr(err);
       setAuthError(parsed.message);
-      setAuthSuggestNewTab(parsed.suggestNewTab);
-      setAuthDomainHint(parsed.unauthorizedDomain || '');
-      setAuthSettingsUrl(parsed.authSettingsUrl || '');
     });
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
-      if (!user) {
-        cloudHydratedRef.current = false;
-        setPlayerProfile(null);
-        setCloudSyncState('idle');
-        setOnlinePlayers([]);
-        setIncomingInvites([]);
-        setInvitedUids([]);
-        setActiveRoomCode(null);
-        setActiveRoom(null);
-        setRoomPlayers([]);
-        return;
-      }
-      try {
-        const { profile } = await ensureUserProfile(user, buildCloudSaveRef.current());
-        setPlayerProfile(profile);
-        setMoneyEgp(profile.moneyEgp);
-        if (profile.ownedCarIds.length > 0) {
-          setOwnedCarIds(profile.ownedCarIds);
-        }
-        setCompletedMissionIds(profile.completedMissionIds || []);
-        setSelectedCarId(profile.selectedCarId);
-        setSelectedColor(profile.selectedColor);
-        setSelectedRim(profile.selectedRim);
-        setPreviewCarId(profile.selectedCarId);
-        setPreviewColor(profile.selectedColor);
-        setXp(profile.xp);
-        setDriftBest(profile.driftBest);
-        setRadarBestKmh(profile.radarBestKmh);
-        let parsedEquipped: Record<string, CarUpgrades> = equippedUpgradesByCar;
-        try {
-          const eq = JSON.parse(profile.equippedUpgradesJson || '{}');
-          if (eq && typeof eq === 'object') {
-            parsedEquipped = eq as Record<string, CarUpgrades>;
-            setEquippedUpgradesByCar(parsedEquipped);
-          }
-        } catch {
-          // Keep local upgrades on malformed json
-        }
-        try {
-          const ow = JSON.parse(profile.ownedUpgradesJson || '{}');
-          if (ow && typeof ow === 'object') {
-            setOwnedUpgradesByCar(ow as Record<string, CarOwnedUpgrades>);
-          }
-        } catch {
-          // Keep local owned upgrades
-        }
-        const upg = parsedEquipped[profile.selectedCarId] || DEFAULT_CAR_UPGRADES;
-        engineRef.current?.selectCar(profile.selectedCarId, profile.selectedColor, profile.selectedRim, upg);
-        engineRef.current?.setEconomyStats(profile.xp, profile.driftBest, profile.radarBestKmh);
-        cloudHydratedRef.current = true;
-        setCloudSyncState('saved');
-      } catch {
-        // Structured error logged in firebase.ts
-      }
     });
     return unsub;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Online Presence Heartbeat (shows real active players in Friends tab!)
+  // Online Presence Heartbeat (shows ALL active players in the Online Arena without Google Sign-In)
   useEffect(() => {
-    if (!authUser) return;
+    if (!playerId || !racerName.trim() || accountBanned) return;
     const status: PresenceStatus = mpRaceActive
       ? 'racing'
       : activeRoomCode
@@ -729,9 +635,9 @@ export default function App() {
           : 'lobby';
     const sendBeat = () => {
       void publishOnlinePresence({
-        uid: authUser.uid,
-        displayName: playerProfile?.displayName || authUser.displayName || 'متسابق',
-        photoURL: authUser.photoURL,
+        uid: playerId,
+        displayName: racerName,
+        photoURL: '',
         carId: selectedCarId,
         colorHex: selectedColor,
         status,
@@ -741,39 +647,43 @@ export default function App() {
     sendBeat();
     const iv = window.setInterval(sendBeat, 28_000);
     const onBye = () => {
-      void setOfflinePresence(authUser.uid);
+      void setOfflinePresence(playerId);
     };
     window.addEventListener('pagehide', onBye);
     return () => {
       window.clearInterval(iv);
       window.removeEventListener('pagehide', onBye);
     };
-  }, [authUser, playerProfile?.displayName, selectedCarId, selectedColor, screen, activeRoomCode, mpRaceActive]);
+  }, [playerId, racerName, accountBanned, selectedCarId, selectedColor, screen, activeRoomCode, mpRaceActive]);
 
-  // Subscribe to real online players & incoming room invites
+  // Subscribe to all real online players & incoming race challenges
   useEffect(() => {
-    if (!authUser) return;
+    if (!playerId || !racerName.trim() || accountBanned) {
+      setOnlinePlayers([]);
+      setIncomingInvites([]);
+      return;
+    }
     const unsubPresence = subscribeOnlinePlayers((list) => setOnlinePlayers(list));
-    const unsubInvites = subscribeIncomingInvites(authUser.uid, (list) => setIncomingInvites(list));
+    const unsubInvites = subscribeIncomingInvites(playerId, (list) => setIncomingInvites(list));
     return () => {
       unsubPresence();
       unsubInvites();
     };
-  }, [authUser]);
+  }, [playerId, racerName, accountBanned]);
 
-  // Subscribe to open waiting rooms when browsing Friends tab
+  // Subscribe to open waiting rooms when browsing Online Arena tab
   useEffect(() => {
-    if (!authUser || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
+    if (!playerId || !racerName.trim() || accountBanned || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
     const unsub = subscribeOpenRooms(
       (rooms) => setOpenRooms(rooms),
       () => setRoomError('تعذر تحديث قائمة الغرف حالياً')
     );
     return unsub;
-  }, [authUser, screen, lobbyTab, activeRoomCode]);
+  }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
 
   // Subscribe to active room & its players
   useEffect(() => {
-    if (!authUser || !activeRoomCode) return;
+    if (!playerId || !activeRoomCode) return;
     const unsubRoom = subscribeRoom(activeRoomCode, (room) => {
       if (!room) {
         setActiveRoom(null);
@@ -790,13 +700,13 @@ export default function App() {
       unsubRoom();
       unsubPlayers();
     };
-  }, [authUser, activeRoomCode]);
+  }, [playerId, activeRoomCode]);
 
   // Feed remote opponent poses to 3D engine smoothly
   useEffect(() => {
-    if (!mpRaceActive || !authUser) return;
+    if (!mpRaceActive || !playerId) return;
     const remotes = roomPlayers
-      .filter((p) => p.uid !== authUser.uid)
+      .filter((p) => p.uid !== playerId)
       .map((p) => ({
         uid: p.uid,
         name: p.name,
@@ -809,11 +719,11 @@ export default function App() {
         speedKmh: p.speedKmh,
       }));
     engineRef.current?.setMultiplayerOpponents(remotes);
-  }, [roomPlayers, mpRaceActive, authUser]);
+  }, [roomPlayers, mpRaceActive, playerId]);
 
   // React to room lifecycle transitions (countdown -> race -> finished)
   useEffect(() => {
-    if (!activeRoom || !authUser || !ready) return;
+    if (!activeRoom || !playerId || !ready) return;
 
     if (
       (activeRoom.status === 'countdown' || activeRoom.status === 'racing') &&
@@ -821,7 +731,7 @@ export default function App() {
     ) {
       mpStartedCodeRef.current = activeRoom.code;
       mpFinishedCodeRef.current = null;
-      const myDoc = roomPlayers.find((p) => p.uid === authUser.uid);
+      const myDoc = roomPlayers.find((p) => p.uid === playerId);
       const slotIndex = myDoc?.slotIndex ?? 0;
 
       // Ensure player uses their real owned car (never a lobby preview)
@@ -837,19 +747,22 @@ export default function App() {
       setMpRaceActive(true);
 
       const code = activeRoom.code;
-      const myName = playerProfile?.displayName || authUser.displayName || 'متسابق';
+      const myName = racerName.trim() || 'متسابق';
       engineRef.current?.startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
         if (mpFinishedCodeRef.current === code) return;
         mpFinishedCodeRef.current = code;
         try {
           const outcome = await finishMultiplayerRaceAndClaim(
             code,
-            authUser.uid,
+            playerId,
             myName,
             finishTimeMs
           );
           if (outcome.newMoneyEgp !== null) {
             setMoneyEgp(outcome.newMoneyEgp);
+          }
+          if (outcome.won) {
+            setMpWins((prev) => prev + 1);
           }
           setMpResult({
             won: outcome.won,
@@ -867,7 +780,7 @@ export default function App() {
         }
       });
 
-      if (activeRoom.hostUid === authUser.uid && activeRoom.status === 'countdown') {
+      if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
         window.setTimeout(() => {
           void markRoomRacing(code);
         }, 3800);
@@ -877,7 +790,7 @@ export default function App() {
     if (activeRoom.status === 'finished' && mpRaceActive && mpFinishedCodeRef.current !== activeRoom.code) {
       mpFinishedCodeRef.current = activeRoom.code;
       setMpResult({
-        won: activeRoom.winnerUid === authUser.uid,
+        won: activeRoom.winnerUid === playerId,
         winnerName: activeRoom.winnerName || 'الفائز',
         potEgp: activeRoom.potEgp,
         trackNameAr: activeRoom.trackNameAr,
@@ -885,65 +798,29 @@ export default function App() {
     }
   }, [
     activeRoom,
-    authUser,
+    playerId,
+    racerName,
     ready,
     roomPlayers,
     equippedUpgradesByCar,
     selectedCarId,
     selectedColor,
     selectedRim,
-    playerProfile,
     mpRaceActive,
   ]);
 
-  // Throttled live position sync (250ms = 4 Hz) while racing friends online
+  // Throttled live position sync (250ms = 4 Hz) while racing online
   useEffect(() => {
-    if (!mpRaceActive || !activeRoomCode || !authUser) return;
+    if (!mpRaceActive || !activeRoomCode || !playerId) return;
     if (activeRoom?.status === 'finished') return;
     const timer = window.setInterval(() => {
       const tel = engineRef.current?.getLocalRaceTelemetry();
       if (tel) {
-        void pushLocalRaceTelemetry(activeRoomCode, authUser.uid, tel);
+        void pushLocalRaceTelemetry(activeRoomCode, playerId, tel);
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [mpRaceActive, activeRoomCode, authUser, activeRoom?.status]);
-
-  // Automatically save FULL account progress to Firebase Firestore (debounced 1.5s)
-  useEffect(() => {
-    if (!authUser || !playerProfile || !cloudHydratedRef.current || mpRaceActive || activeRoomCode) return;
-    setCloudSyncState('saving');
-    const t = window.setTimeout(async () => {
-      try {
-        await syncCloudSave(
-          authUser.uid,
-          playerProfile.displayName || authUser.displayName || 'متسابق',
-          buildCloudSaveRef.current()
-        );
-        setCloudSyncState('saved');
-      } catch {
-        setCloudSyncState('idle');
-      }
-    }, 1500);
-    return () => window.clearTimeout(t);
-  }, [
-    authUser,
-    playerProfile,
-    moneyEgp,
-    selectedCarId,
-    selectedColor,
-    selectedRim,
-    ownedCarIds,
-    completedMissionIds,
-    equippedUpgradesByCar,
-    ownedUpgradesByCar,
-    hud.bestRaceTime,
-    xp,
-    driftBest,
-    radarBestKmh,
-    mpRaceActive,
-    activeRoomCode,
-  ]);
+  }, [mpRaceActive, activeRoomCode, playerId, activeRoom?.status]);
 
   // Register player account in Firestore DB & subscribe to live ban status + admin balance updates
   useEffect(() => {
@@ -1320,50 +1197,75 @@ export default function App() {
     setScreen('lobby');
   };
 
-  const handleSignIn = async () => {
+  const handleAdminSignIn = async () => {
     if (authBusy) return;
     setAuthBusy(true);
     setAuthError('');
-    setAuthSuggestNewTab(false);
-    setAuthDomainHint('');
-    setAuthSettingsUrl('');
     try {
       const result = await signInWithGooglePlayer();
       if (result === 'redirect') {
-        // Browser is redirecting to Google account chooser; keep busy state visible
         return;
       }
       setAuthBusy(false);
     } catch (err) {
-      console.error('[GoogleAuth Error]', err);
       const parsed = formatGoogleAuthErrorAr(err);
       setAuthError(parsed.message);
-      setAuthSuggestNewTab(parsed.suggestNewTab);
-      setAuthDomainHint(parsed.unauthorizedDomain || '');
-      setAuthSettingsUrl(parsed.authSettingsUrl || '');
       setAuthBusy(false);
     }
   };
 
-  const handleSignOut = async () => {
-    if (activeRoomCode && authUser) {
-      await leaveBettingRoom(activeRoomCode, authUser.uid).catch(() => {});
-    }
-    setActiveRoomCode(null);
-    setActiveRoom(null);
-    setRoomPlayers([]);
+  const handleAdminSignOut = async () => {
     await signOutPlayer().catch(() => {});
   };
 
+  const ensureSyncedPlayerAccount = async (): Promise<void> => {
+    if (!playerId || !racerName.trim()) return;
+    const reg = await ensurePlayerAccountRegistered({
+      playerId,
+      displayName: racerName,
+      moneyEgp: moneyRef.current,
+      selectedCarId,
+      ownedCarCount: ownedCarIds.length,
+      xp,
+    });
+    if (reg) {
+      if (reg.banned) {
+        setAccountBanned(true);
+        setAccountBanReason(reg.banReason || 'مخالفة قوانين اللعبة');
+        throw new Error('ACCOUNT_BANNED');
+      }
+      if (reg.adminMoneySeq > adminMoneySeqRef.current) {
+        adminMoneySeqRef.current = reg.adminMoneySeq;
+        try {
+          localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(reg.adminMoneySeq));
+        } catch {
+          // ignore
+        }
+        setMoneyEgp(reg.moneyEgp);
+        moneyRef.current = reg.moneyEgp;
+      } else {
+        await syncMyPlayerProgress({
+          playerId,
+          displayName: racerName,
+          moneyEgp: moneyRef.current,
+          selectedCarId,
+          ownedCarCount: ownedCarIds.length,
+          xp,
+        });
+      }
+    }
+  };
+
   const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number) => {
-    if (!authUser) return;
+    if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     try {
+      await ensureSyncedPlayerAccount();
       const { room, newMoneyEgp } = await createBettingRoom({
-        uid: authUser.uid,
-        playerName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        uid: playerId,
+        playerName: racerName,
         trackId: track.id,
         trackNameAr: track.nameAr,
         betEgp,
@@ -1374,13 +1276,64 @@ export default function App() {
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
+      setInvitedUids([]);
       mpStartedCodeRef.current = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setRoomError(
-        msg === 'INSUFFICIENT_FUNDS'
-          ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
-          : 'تعذر إنشاء الغرفة، حاول مجدداً.'
+        msg === 'ACCOUNT_BANNED'
+          ? 'هذا الحساب محظور ولا يمكنه إنشاء غرف.'
+          : msg === 'INSUFFICIENT_FUNDS'
+            ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
+            : 'تعذر إنشاء الغرفة، حاول مجدداً.'
+      );
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleChallengePlayer = async (
+    target: OnlinePresenceDoc,
+    trackId: string,
+    betEgp: number
+  ) => {
+    if (!playerId || !racerName.trim()) return;
+    setRoomBusy(true);
+    setRoomError('');
+    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    try {
+      await ensureSyncedPlayerAccount();
+      const { room, newMoneyEgp } = await createBettingRoom({
+        uid: playerId,
+        playerName: racerName,
+        trackId: track.id,
+        trackNameAr: track.nameAr,
+        betEgp,
+        maxPlayers: 2,
+        carId: selectedCarId,
+        colorHex: selectedColor,
+      });
+      setMoneyEgp(newMoneyEgp);
+      setActiveRoom(room);
+      setActiveRoomCode(room.code);
+      setInvitedUids([target.uid]);
+      mpStartedCodeRef.current = null;
+      await sendRaceInvite({
+        fromUid: playerId,
+        fromName: racerName,
+        toUid: target.uid,
+        roomCode: room.code,
+        trackNameAr: room.trackNameAr,
+        betEgp: room.betEgp,
+      }).catch(() => {});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setRoomError(
+        msg === 'ACCOUNT_BANNED'
+          ? 'هذا الحساب محظور ولا يمكنه بدء تحديات.'
+          : msg === 'INSUFFICIENT_FUNDS'
+            ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
+            : 'تعذر إرسال التحدي، حاول مجدداً.'
       );
     } finally {
       setRoomBusy(false);
@@ -1388,33 +1341,37 @@ export default function App() {
   };
 
   const handleJoinRoom = async (code: string) => {
-    if (!authUser) return;
+    if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
     try {
+      await ensureSyncedPlayerAccount();
       const { room, newMoneyEgp } = await joinBettingRoom({
         code,
-        uid: authUser.uid,
-        playerName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        uid: playerId,
+        playerName: racerName,
         carId: selectedCarId,
         colorHex: selectedColor,
       });
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
+      setInvitedUids([]);
       mpStartedCodeRef.current = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setRoomError(
-        msg === 'ROOM_NOT_FOUND'
-          ? 'الكود غير صحيح أو الغرفة أُغلقت.'
-          : msg === 'ROOM_FULL'
-            ? 'الغرفة ممتلئة حالياً.'
-            : msg === 'ROOM_STARTED'
-              ? 'السباق بدأ بالفعل داخل هذه الغرفة.'
-              : msg === 'INSUFFICIENT_FUNDS'
-                ? 'رصيدك غير كافٍ لدخول هذا الرهان.'
-                : 'تعذر الانضمام للغرفة.'
+        msg === 'ACCOUNT_BANNED'
+          ? 'هذا الحساب محظور.'
+          : msg === 'ROOM_NOT_FOUND'
+            ? 'الكود غير صحيح أو الغرفة أُغلقت.'
+            : msg === 'ROOM_FULL'
+              ? 'الغرفة ممتلئة حالياً.'
+              : msg === 'ROOM_STARTED'
+                ? 'السباق بدأ بالفعل داخل هذه الغرفة.'
+                : msg === 'INSUFFICIENT_FUNDS'
+                  ? 'رصيدك غير كافٍ لدخول هذا الرهان.'
+                  : 'تعذر الانضمام للغرفة.'
       );
     } finally {
       setRoomBusy(false);
@@ -1422,15 +1379,16 @@ export default function App() {
   };
 
   const handleLeaveRoom = async () => {
-    if (!authUser || !activeRoomCode) return;
+    if (!playerId || !activeRoomCode) return;
     setRoomBusy(true);
     setRoomError('');
     try {
-      const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, authUser.uid);
+      const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, playerId);
       if (newMoneyEgp > 0 || moneyEgp === 0) setMoneyEgp(newMoneyEgp);
       setActiveRoomCode(null);
       setActiveRoom(null);
       setRoomPlayers([]);
+      setInvitedUids([]);
     } catch {
       setRoomError('تعذر مغادرة الغرفة حالياً.');
     } finally {
@@ -1439,16 +1397,16 @@ export default function App() {
   };
 
   const handleToggleReady = async () => {
-    if (!authUser || !activeRoomCode) return;
-    const cur = roomPlayers.find((p) => p.uid === authUser.uid);
+    if (!playerId || !activeRoomCode) return;
+    const cur = roomPlayers.find((p) => p.uid === playerId);
     if (!cur) return;
     setRoomBusy(true);
     try {
-      await updateRoomPlayerPreRace(activeRoomCode, authUser.uid, {
+      await updateRoomPlayerPreRace(activeRoomCode, playerId, {
         ready: !cur.ready,
         carId: selectedCarId,
         colorHex: selectedColor,
-        name: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        name: racerName.trim() || 'متسابق',
       });
     } catch {
       setRoomError('تعذر تحديث حالة الجاهزية.');
@@ -1471,12 +1429,12 @@ export default function App() {
   };
 
   const handleInvitePlayer = async (target: OnlinePresenceDoc) => {
-    if (!authUser || !activeRoom) return;
+    if (!playerId || !racerName.trim() || !activeRoom) return;
     setInvitedUids((prev) => (prev.includes(target.uid) ? prev : [...prev, target.uid]));
     try {
       await sendRaceInvite({
-        fromUid: authUser.uid,
-        fromName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        fromUid: playerId,
+        fromName: racerName,
         toUid: target.uid,
         roomCode: activeRoom.code,
         trackNameAr: activeRoom.trackNameAr,
@@ -1613,7 +1571,7 @@ export default function App() {
                 تسجيل الدخول
               </h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                اكتب اسمك مرة واحدة فقط للبدء وحفظ سياراتك ورصيدك وتعديلاتك تلقائياً على جهازك.
+                اكتب اسمك مرة واحدة فقط للبدء وتسجيل حسابك ورصيدك وتحدياتك في قاعدة بيانات اللعبة.
               </p>
             </div>
 
@@ -1736,20 +1694,12 @@ export default function App() {
         onOpenAdmin={() => setAdminOpen(true)}
         racerName={racerName}
         playerId={playerId}
+        mpWins={mpWins}
         onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
-        authUser={authUser}
-        authBusy={authBusy}
-        authError={authError}
-        authDomainHint={authDomainHint}
-        authSettingsUrl={authSettingsUrl}
-        authSuggestNewTab={authSuggestNewTab}
-        playerProfile={playerProfile}
-        cloudSyncState={cloudSyncState}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
         onlinePlayers={onlinePlayers}
         invitedUids={invitedUids}
         onInvitePlayer={handleInvitePlayer}
+        onChallengePlayer={handleChallengePlayer}
         openRooms={openRooms}
         activeRoom={activeRoom}
         roomPlayers={roomPlayers}
@@ -1762,14 +1712,14 @@ export default function App() {
         onHostStartRoom={handleHostStartRoom}
       />
 
-      {/* Real-time Incoming Friend Race Invite Banner */}
-      {authUser && incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
+      {/* Real-time Incoming Online Race Challenge Banner */}
+      {playerId && !accountBanned && incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
         <div
           className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,390px)] rounded-2xl border border-amber-400/70 bg-[#071422f5] p-3.5 shadow-2xl space-y-2.5"
           dir="rtl"
         >
           <div className="text-xs font-extrabold text-amber-300">
-            دعوة سباق جديدة من {incomingInvites[0].fromName}
+            تحدي سباق جديد من {incomingInvites[0].fromName}
           </div>
           <div className="text-xs text-slate-200 flex items-center justify-between gap-2">
             <span className="truncate">{incomingInvites[0].trackNameAr}</span>
@@ -1783,7 +1733,7 @@ export default function App() {
               onClick={() => void handleAcceptInvite(incomingInvites[0])}
               className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
             >
-              قبول والانضمام
+              قبول التحدي
             </button>
             <button
               type="button"
@@ -1819,7 +1769,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e6] p-4" dir="rtl">
           <div className="hud-surface max-w-sm w-full rounded-2xl p-6 text-center space-y-4 border border-amber-400/50">
             <h2 className="text-2xl font-black text-white">
-              {mpResult.won ? '🏆 مبروك الفوز بالرهان!' : 'انتهى سباق الأصدقاء'}
+              {mpResult.won ? '🏆 مبروك الفوز بالرهان!' : 'انتهى السباق الجماعي'}
             </h2>
             <p className="text-sm text-slate-200">{mpResult.trackNameAr}</p>
             <div className="py-3 px-4 rounded-xl bg-white/5 border border-white/10 space-y-1">
@@ -2007,8 +1957,8 @@ export default function App() {
         authUser={authUser}
         authBusy={authBusy}
         authError={authError}
-        onAdminSignIn={handleSignIn}
-        onAdminSignOut={handleSignOut}
+        onAdminSignIn={handleAdminSignIn}
+        onAdminSignOut={handleAdminSignOut}
       />
     </div>
   );

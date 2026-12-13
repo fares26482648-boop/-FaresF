@@ -117,9 +117,9 @@
       "properties": {
         "uid": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "minLength": 9,
+          "maxLength": 14,
+          "pattern": "^FR-[A-Z0-9]{6,10}$"
         },
         "displayName": {
           "type": "string",
@@ -176,14 +176,14 @@
     },
     "RaceInvite": {
       "title": "RaceInvite",
-      "description": "Direct real-time race room invite sent from one online player to another.",
+      "description": "Direct real-time race challenge invite sent from one online player to another.",
       "type": "object",
       "properties": {
         "fromUid": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "minLength": 9,
+          "maxLength": 14,
+          "pattern": "^FR-[A-Z0-9]{6,10}$"
         },
         "fromName": {
           "type": "string",
@@ -192,9 +192,9 @@
         },
         "toUid": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "minLength": 9,
+          "maxLength": 14,
+          "pattern": "^FR-[A-Z0-9]{6,10}$"
         },
         "roomCode": {
           "type": "string",
@@ -231,7 +231,7 @@
       "type": "object",
       "properties": {
         "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
-        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
         "hostName": { "type": "string", "minLength": 1, "maxLength": 48 },
         "trackId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "trackNameAr": { "type": "string", "minLength": 1, "maxLength": 96 },
@@ -241,7 +241,7 @@
         "playerCount": { "type": "number" },
         "status": { "type": "string", "enum": ["waiting", "countdown", "racing", "finished"] },
         "startAtMs": { "type": "number" },
-        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerUid": { "type": "string", "maxLength": 14 },
         "winnerName": { "type": "string", "maxLength": 48 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -257,7 +257,7 @@
       "description": "Participant state, car choice, bet flag, and throttled telemetry inside a race room.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 48 },
         "carId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "colorHex": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },

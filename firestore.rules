@@ -95,7 +95,8 @@ service cloud.firestore {
           'uid', 'displayName', 'photoURL', 'carId', 'colorHex',
           'status', 'roomCode', 'online', 'lastSeenMs', 'updatedAt'
         ])
-        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && isValidPlayerId(userId)
+        && data.uid is string && data.uid == userId && isValidPlayerId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
         && isValidPhotoUrl(data.photoURL)
         && data.carId is string && isValidId(data.carId) && data.carId.size() <= 64
@@ -115,11 +116,13 @@ service cloud.firestore {
           'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'createdAt'
         ])
         && isValidId(inviteId)
-        && data.fromUid is string && isValidId(data.fromUid)
+        && inviteId.matches('^FR-[A-Z0-9]{6,10}_[A-Z0-9]{6}$')
+        && data.fromUid is string && isValidPlayerId(data.fromUid)
         && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 48
-        && data.toUid is string && isValidId(data.toUid)
+        && data.toUid is string && isValidPlayerId(data.toUid)
         && data.fromUid != data.toUid
         && isValidRoomCode(data.roomCode)
+        && inviteId == data.toUid + '_' + data.roomCode
         && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
         && data.betEgp is number && data.betEgp >= 0 && data.betEgp <= 5000000
         && data.createdAt is timestamp;
@@ -138,7 +141,7 @@ service cloud.firestore {
         ])
         && isValidRoomCode(roomId)
         && data.code == roomId
-        && data.hostUid is string && isValidId(data.hostUid)
+        && data.hostUid is string && isValidPlayerId(data.hostUid)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
         && data.trackId is string && isValidId(data.trackId) && data.trackId.size() <= 64
         && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
@@ -148,7 +151,7 @@ service cloud.firestore {
         && data.playerCount is number && data.playerCount >= 0 && data.playerCount <= 4
         && data.status in ['waiting', 'countdown', 'racing', 'finished']
         && data.startAtMs is number && data.startAtMs >= 0
-        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && data.winnerUid is string && (data.winnerUid == '' || isValidPlayerId(data.winnerUid))
         && data.winnerName is string && data.winnerName.size() <= 48
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -167,7 +170,8 @@ service cloud.firestore {
           'x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex',
           'finished', 'finishTimeMs', 'joinedAt', 'updatedAt'
         ])
-        && data.uid is string && data.uid == playerId && isValidId(data.uid)
+        && isValidPlayerId(playerId)
+        && data.uid is string && data.uid == playerId && isValidPlayerId(data.uid)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
         && data.carId is string && isValidId(data.carId) && data.carId.size() <= 64
         && isValidHexColor(data.colorHex)
@@ -213,7 +217,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // 1. Private User Profile, Wallet & Full Cloud Save (Owner-only PII isolation)
+    // 1. Legacy Private User Profile (Owner-only PII isolation)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
@@ -238,57 +242,45 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Public Online Player Presence (Zero PII: never stores email)
+    // 2. Public Online Player Presence (Zero PII, keyed by unique FR-XXXXXXXX playerId)
     match /presence/{userId} {
-      allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && resource.data.online == true;
-      allow create: if isVerifiedUser()
-        && isValidId(userId)
-        && userId == request.auth.uid
+      allow get: if isValidPlayerId(userId);
+      allow list: if resource.data.online == true && isValidPlayerId(resource.data.uid);
+      allow create: if isValidPlayerId(userId)
         && isValidOnlinePresence(incoming(), userId)
+        && incoming().online == true
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
-        && isValidId(userId)
-        && userId == request.auth.uid
+      allow update: if isValidPlayerId(userId)
         && isValidOnlinePresence(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time;
-      allow delete: if isVerifiedUser()
-        && isValidId(userId)
-        && userId == request.auth.uid;
+      allow delete: if isValidPlayerId(userId);
     }
 
-    // 3. Direct Real-Time Race Invites between online players
+    // 3. Direct Real-Time Race Challenges between online players
     match /invites/{inviteId} {
-      allow get: if isSignedIn()
-        && isValidId(inviteId)
-        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
-      allow list: if isSignedIn() && resource.data.toUid == request.auth.uid;
-      allow create: if isVerifiedUser()
-        && isValidRaceInvite(incoming(), inviteId)
-        && incoming().fromUid == request.auth.uid
+      allow get: if isValidId(inviteId) && isValidPlayerId(existing().toUid);
+      allow list: if resource.data.toUid is string && isValidPlayerId(resource.data.toUid);
+      allow create: if isValidRaceInvite(incoming(), inviteId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/playerAccounts/$(incoming().fromUid))
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode))
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.status == 'waiting';
+      allow update: if isValidRaceInvite(incoming(), inviteId)
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode))
         && get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.status == 'waiting';
-      allow update: if isVerifiedUser()
-        && isValidRaceInvite(incoming(), inviteId)
-        && incoming().fromUid == request.auth.uid
-        && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode))
-        && get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.status == 'waiting';
-      allow delete: if isVerifiedUser()
-        && isValidId(inviteId)
-        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      allow delete: if isValidId(inviteId) && isValidPlayerId(existing().toUid);
     }
 
-    // 4. Public Multiplayer Betting Race Rooms (Zero PII)
+    // 4. Public Online Multiplayer Challenge Rooms (Zero PII)
     match /rooms/{roomId} {
-      allow get: if isSignedIn() && isValidRoomCode(roomId);
-      allow list: if isSignedIn() && resource.data.status == 'waiting';
-      allow create: if isVerifiedUser()
-        && isValidRoomCode(roomId)
+      allow get: if isValidRoomCode(roomId);
+      allow list: if resource.data.status == 'waiting';
+      allow create: if isValidRoomCode(roomId)
         && isValidRaceRoom(incoming(), roomId)
-        && incoming().hostUid == request.auth.uid
         && incoming().status == 'waiting'
         && incoming().playerCount == 1
         && incoming().potEgp == incoming().betEgp
@@ -296,106 +288,107 @@ service cloud.firestore {
         && incoming().winnerUid == ''
         && incoming().winnerName == ''
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
-        && isValidRoomCode(roomId)
-        && isValidRaceRoom(incoming(), roomId)
-        && existing().status != 'finished'
-        && incoming().code == existing().code
-        && incoming().hostUid == existing().hostUid
-        && incoming().hostName == existing().hostName
-        && incoming().trackId == existing().trackId
-        && incoming().trackNameAr == existing().trackNameAr
-        && incoming().betEgp == existing().betEgp
-        && incoming().maxPlayers == existing().maxPlayers
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/playerAccounts/$(incoming().hostUid))
+        && get(/databases/$(database)/documents/playerAccounts/$(incoming().hostUid)).data.banned == false;
+      allow update: if isValidRoomCode(roomId)
+        && isValidRaceRoom(incoming(), roomId)
         && (
-          // Action A: Join or Leave waiting room updates count & pot
-          (existing().status == 'waiting'
-            && incoming().status == 'waiting'
-            && incoming().potEgp == incoming().betEgp * incoming().playerCount
-            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'potEgp', 'updatedAt']))
-          ||
-          // Action B: Host starts countdown when at least 2 players joined
-          (existing().status == 'waiting'
-            && existing().hostUid == request.auth.uid
-            && existing().playerCount >= 2
-            && incoming().status == 'countdown'
-            && incoming().startAtMs > 0
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startAtMs', 'updatedAt']))
-          ||
-          // Action C: Participant transitions countdown -> racing
-          (existing().status == 'countdown'
-            && incoming().status == 'racing'
-            && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
-          ||
-          // Action D: Joined racer crosses finish first -> locks terminal state & winner
-          (existing().status == 'racing'
-            && incoming().status == 'finished'
-            && incoming().winnerUid == request.auth.uid
-            && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'winnerName', 'updatedAt']))
+          isAdmin()
+          || (
+            existing().status != 'finished'
+            && incoming().code == existing().code
+            && incoming().hostUid == existing().hostUid
+            && incoming().hostName == existing().hostName
+            && incoming().trackId == existing().trackId
+            && incoming().trackNameAr == existing().trackNameAr
+            && incoming().betEgp == existing().betEgp
+            && incoming().maxPlayers == existing().maxPlayers
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              // Action A: Join or Leave waiting room updates count & pot
+              (existing().status == 'waiting'
+                && incoming().status == 'waiting'
+                && incoming().potEgp == incoming().betEgp * incoming().playerCount
+                && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'potEgp', 'updatedAt']))
+              ||
+              // Action B: Start countdown when at least 2 players joined
+              (existing().status == 'waiting'
+                && existing().playerCount >= 2
+                && incoming().status == 'countdown'
+                && incoming().startAtMs > 0
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startAtMs', 'updatedAt']))
+              ||
+              // Action C: Participant transitions countdown -> racing
+              (existing().status == 'countdown'
+                && incoming().status == 'racing'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              ||
+              // Action D: Joined racer crosses finish first -> locks terminal state & winner
+              (existing().status == 'racing'
+                && incoming().status == 'finished'
+                && isValidPlayerId(incoming().winnerUid)
+                && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().winnerUid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'winnerName', 'updatedAt']))
+            )
+          )
         );
-      allow delete: if isVerifiedUser()
-        && isValidRoomCode(roomId)
-        && existing().hostUid == request.auth.uid
+      allow delete: if isValidRoomCode(roomId)
         && existing().status == 'waiting'
         && existing().playerCount <= 1;
 
-      // 5. Room Players Subcollection (Master Gate checks parent room exists)
+      // 5. Room Players Subcollection (Master Gate checks parent room existsAfter)
       match /players/{playerId} {
-        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId);
-        allow list: if isSignedIn() && resource.data.uid is string;
-        allow create: if isVerifiedUser()
-          && isValidRoomCode(roomId)
-          && isValidId(playerId)
-          && playerId == request.auth.uid
+        allow get: if isValidRoomCode(roomId) && isValidPlayerId(playerId);
+        allow list: if resource.data.uid is string && isValidPlayerId(resource.data.uid);
+        allow create: if isValidRoomCode(roomId)
+          && isValidPlayerId(playerId)
           && isValidRoomPlayer(incoming(), playerId)
           && incoming().betPaid == true
           && incoming().payoutClaimed == false
           && incoming().finished == false
           && incoming().joinedAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/rooms/$(roomId))
-          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
-        allow update: if isVerifiedUser()
-          && isValidRoomCode(roomId)
-          && isValidId(playerId)
-          && playerId == request.auth.uid
+          && exists(/databases/$(database)/documents/playerAccounts/$(playerId))
+          && get(/databases/$(database)/documents/playerAccounts/$(playerId)).data.banned == false
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomId))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
+        allow update: if isValidRoomCode(roomId)
+          && isValidPlayerId(playerId)
           && isValidRoomPlayer(incoming(), playerId)
-          && incoming().uid == existing().uid
-          && incoming().joinedAt == existing().joinedAt
-          && incoming().betPaid == existing().betPaid
-          && incoming().updatedAt == request.time
           && (
-            // Action A: Pre-race car / ready toggle
-            incoming().diff(existing()).affectedKeys().hasOnly(['carId', 'colorHex', 'ready', 'name', 'updatedAt'])
-            ||
-            // Action B: Live race telemetry & finish state
-            incoming().diff(existing()).affectedKeys().hasOnly(['x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex', 'finished', 'finishTimeMs', 'updatedAt'])
-            ||
-            // Action C: Winner marks payout claimed once
-            (existing().payoutClaimed == false
-              && incoming().payoutClaimed == true
-              && incoming().diff(existing()).affectedKeys().hasOnly(['payoutClaimed', 'updatedAt']))
+            isAdmin()
+            || (
+              incoming().uid == existing().uid
+              && incoming().joinedAt == existing().joinedAt
+              && incoming().betPaid == existing().betPaid
+              && incoming().updatedAt == request.time
+              && (
+                // Action A: Pre-race car / ready toggle
+                incoming().diff(existing()).affectedKeys().hasOnly(['carId', 'colorHex', 'ready', 'name', 'updatedAt'])
+                ||
+                // Action B: Live race telemetry & finish state
+                incoming().diff(existing()).affectedKeys().hasOnly(['x', 'y', 'z', 'heading', 'speedKmh', 'wpIndex', 'finished', 'finishTimeMs', 'updatedAt'])
+                ||
+                // Action C: Winner marks payout claimed once
+                (existing().payoutClaimed == false
+                  && incoming().payoutClaimed == true
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['payoutClaimed', 'updatedAt']))
+              )
+            )
           );
-        allow delete: if isVerifiedUser()
-          && isValidRoomCode(roomId)
-          && isValidId(playerId)
-          && playerId == request.auth.uid
+        allow delete: if isValidRoomCode(roomId)
+          && isValidPlayerId(playerId)
           && exists(/databases/$(database)/documents/rooms/$(roomId))
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
       }
     }
 
-    // 6. Registered Player Accounts DB (unique FR-XXXXXXXX IDs, admin money edits & bans)
+    // 6. Registered Player Accounts DB (unique FR-XXXXXXXX IDs, admin km512028@gmail.com edits & bans)
     match /playerAccounts/{playerId} {
-      // Single-doc lookup by exact unguessable FR-XXXXXXXX ID for ban/balance sync; NO public listing
       allow get: if isValidPlayerId(playerId);
       allow list: if isAdmin();
-      // Anyone can register a fresh non-banned player account with starter money cap
       allow create: if isValidPlayerId(playerId)
         && isValidPlayerAccount(incoming(), playerId)
         && incoming().banned == false
@@ -410,7 +403,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Verified Game Owner / Admin can edit money, ban/unban, rename & bump sequence
+          // Tier 1: Verified Game Owner / Admin (km512028@gmail.com) can edit money, ban/unban, rename & bump sequence
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'moneyEgp', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'
