@@ -50,6 +50,9 @@ interface MainLobbyProps {
 
   // Open Online Multiplayer Props (No Google Sign-In)
   onlinePlayers: OnlinePresenceDoc[];
+  presenceSynced: boolean;
+  presenceError: string;
+  onRefreshPresence: () => void;
   invitedUids: string[];
   onInvitePlayer: (player: OnlinePresenceDoc) => void;
   onChallengePlayer: (player: OnlinePresenceDoc, trackId: string, betEgp: number) => void;
@@ -90,6 +93,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   playerId,
   mpWins,
   onlinePlayers,
+  presenceSynced,
+  presenceError,
+  onRefreshPresence,
   invitedUids,
   onInvitePlayer,
   onChallengePlayer,
@@ -569,10 +575,31 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     تحدَّ جميع اللاعبين المتصلين في اللعبة الآن والفائز يأخذ مجموع الرهان
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-bold text-emerald-300 shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span>متصل</span>
-                </div>
+                <button
+                  type="button"
+                  onClick={onRefreshPresence}
+                  title="تحديث الاتصال بقاعدة البيانات"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 cursor-pointer border ${
+                    presenceError
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                      : presenceSynced
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-400/30 text-amber-300'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      presenceError
+                        ? 'bg-rose-400'
+                        : presenceSynced
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                    }`}
+                  />
+                  <span>
+                    {presenceError ? 'غير متصل · تحديث' : presenceSynced ? 'متصل' : 'جاري الاتصال...'}
+                  </span>
+                </button>
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
@@ -782,9 +809,25 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           {otherOnlinePlayers.length}
                         </span>
                       </div>
+                      {presenceError && (
+                        <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 font-bold flex items-center justify-between gap-2">
+                          <span>{presenceError}</span>
+                          <button
+                            type="button"
+                            onClick={onRefreshPresence}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/40 text-white text-[11px] shrink-0 cursor-pointer"
+                          >
+                            إعادة المحاولة
+                          </button>
+                        </div>
+                      )}
                       {otherOnlinePlayers.length === 0 ? (
                         <p className="text-xs text-slate-400 py-1.5">
-                          أنت متصل الآن ✓ — أي لاعب آخر يفتح اللعبة سيظهر هنا فوراً لتتحداه في السباق.
+                          {presenceError
+                            ? 'لم يتم تحميل قائمة المتصلين بعد بسبب خطأ الاتصال الموضح أعلاه.'
+                            : presenceSynced
+                              ? 'أنت متصل الآن ✓ — أي لاعب آخر يفتح اللعبة سيظهر هنا فوراً لتتحداه في السباق.'
+                              : 'جاري تسجيل اتصالك بقاعدة البيانات...'}
                         </p>
                       ) : (
                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -1003,7 +1046,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     </div>
 
                     {roomError && (
-                      <div className="text-xs text-rose-300 font-bold">{roomError}</div>
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 font-bold">
+                        {roomError}
+                      </div>
                     )}
                   </div>
                 )}

@@ -127,7 +127,7 @@ export interface RemoteRacerPose {
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ONLINE_STALE_MS = 85_000;
+const ONLINE_STALE_MS = 95_000;
 
 function clampName(raw: string | null | undefined, fallback = 'متسابق'): string {
   const cleaned = (raw || '').trim().slice(0, 48);
@@ -439,8 +439,7 @@ export async function publishOnlinePresence(opts: {
   colorHex: string;
   status: PresenceStatus;
   roomCode?: string;
-}): Promise<void> {
-  const path = `presence/${opts.uid}`;
+}): Promise<{ ok: boolean; error?: unknown }> {
   try {
     await setDoc(doc(db, 'presence', opts.uid), {
       uid: opts.uid,
@@ -454,8 +453,9 @@ export async function publishOnlinePresence(opts: {
       lastSeenMs: Date.now(),
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Non-fatal transient presence failure
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err };
   }
 }
 
@@ -580,101 +580,107 @@ export async function createBettingRoom(opts: {
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
 
-  const code = makeRoomCode();
-  const roomRef = doc(db, 'rooms', code);
-  const playerRef = doc(db, 'rooms', code, 'players', opts.uid);
-  const accountRef = doc(db, 'playerAccounts', opts.uid);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = makeRoomCode();
+    const roomRef = doc(db, 'rooms', code);
+    const playerRef = doc(db, 'rooms', code, 'players', opts.uid);
+    const accountRef = doc(db, 'playerAccounts', opts.uid);
 
-  try {
-    let newMoneyEgp = 0;
-    await runTransaction(db, async (tx) => {
-      const accountSnap = await tx.get(accountRef);
-      if (!accountSnap.exists()) {
-        throw new Error('WALLET_MISSING');
-      }
-      const accountData = accountSnap.data();
-      if (accountData.banned) {
-        throw new Error('ACCOUNT_BANNED');
-      }
-      const existingRoom = await tx.get(roomRef);
-      if (existingRoom.exists()) {
-        throw new Error('ROOM_COLLISION');
-      }
-      const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
-      if (curMoney < betEgp) {
-        throw new Error('INSUFFICIENT_FUNDS');
-      }
-      newMoneyEgp = curMoney - betEgp;
+    try {
+      let newMoneyEgp = 0;
+      await runTransaction(db, async (tx) => {
+        const accountSnap = await tx.get(accountRef);
+        if (!accountSnap.exists()) {
+          throw new Error('WALLET_MISSING');
+        }
+        const accountData = accountSnap.data();
+        if (accountData.banned) {
+          throw new Error('ACCOUNT_BANNED');
+        }
+        const existingRoom = await tx.get(roomRef);
+        if (existingRoom.exists()) {
+          throw new Error('ROOM_COLLISION');
+        }
+        const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
+        if (curMoney < betEgp) {
+          throw new Error('INSUFFICIENT_FUNDS');
+        }
+        newMoneyEgp = curMoney - betEgp;
 
-      tx.update(accountRef, {
-        moneyEgp: newMoneyEgp,
-        selectedCarId: carId,
-        lastSeenMs: Date.now(),
-        updatedAt: serverTimestamp(),
+        tx.update(accountRef, {
+          moneyEgp: newMoneyEgp,
+          selectedCarId: carId,
+          lastSeenMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(roomRef, {
+          code,
+          hostUid: opts.uid,
+          hostName,
+          trackId,
+          trackNameAr,
+          betEgp,
+          potEgp: betEgp,
+          maxPlayers,
+          playerCount: 1,
+          status: 'waiting',
+          startAtMs: 0,
+          winnerUid: '',
+          winnerName: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(playerRef, {
+          uid: opts.uid,
+          name: hostName,
+          carId,
+          colorHex,
+          slotIndex: 0,
+          ready: true,
+          betPaid: true,
+          payoutClaimed: false,
+          x: 0,
+          y: 0,
+          z: 0,
+          heading: 0,
+          speedKmh: 0,
+          wpIndex: 0,
+          finished: false,
+          finishTimeMs: 0,
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
-      tx.set(roomRef, {
-        code,
-        hostUid: opts.uid,
-        hostName,
-        trackId,
-        trackNameAr,
-        betEgp,
-        potEgp: betEgp,
-        maxPlayers,
-        playerCount: 1,
-        status: 'waiting',
-        startAtMs: 0,
-        winnerUid: '',
-        winnerName: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      tx.set(playerRef, {
-        uid: opts.uid,
-        name: hostName,
-        carId,
-        colorHex,
-        slotIndex: 0,
-        ready: true,
-        betPaid: true,
-        payoutClaimed: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        heading: 0,
-        speedKmh: 0,
-        wpIndex: 0,
-        finished: false,
-        finishTimeMs: 0,
-        joinedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
 
-    return {
-      room: {
-        code,
-        hostUid: opts.uid,
-        hostName,
-        trackId,
-        trackNameAr,
-        betEgp,
-        potEgp: betEgp,
-        maxPlayers,
-        playerCount: 1,
-        status: 'waiting',
-        startAtMs: 0,
-        winnerUid: '',
-        winnerName: '',
-      },
-      newMoneyEgp,
-    };
-  } catch (error) {
-    if (error instanceof Error && ['WALLET_MISSING', 'ACCOUNT_BANNED', 'ROOM_COLLISION', 'INSUFFICIENT_FUNDS'].includes(error.message)) {
-      throw error;
+      return {
+        room: {
+          code,
+          hostUid: opts.uid,
+          hostName,
+          trackId,
+          trackNameAr,
+          betEgp,
+          potEgp: betEgp,
+          maxPlayers,
+          playerCount: 1,
+          status: 'waiting',
+          startAtMs: 0,
+          winnerUid: '',
+          winnerName: '',
+        },
+        newMoneyEgp,
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message === 'ROOM_COLLISION' && attempt < 2) {
+        continue;
+      }
+      if (error instanceof Error && ['WALLET_MISSING', 'ACCOUNT_BANNED', 'ROOM_COLLISION', 'INSUFFICIENT_FUNDS'].includes(error.message)) {
+        throw error;
+      }
+      handleFirestoreError(error, OperationType.WRITE, `rooms/${code}`);
     }
-    handleFirestoreError(error, OperationType.WRITE, `rooms/${code}`);
   }
+  throw new Error('ROOM_COLLISION');
 }
 
 export async function joinBettingRoom(opts: {
@@ -1059,7 +1065,7 @@ export function subscribeRoomPlayers(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = `rooms/${code}/players`;
-  const q = query(collection(db, 'rooms', code, 'players'), limit(8));
+  const q = query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8));
   return onSnapshot(
     q,
     (snap) => {

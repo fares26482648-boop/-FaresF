@@ -245,7 +245,7 @@ service cloud.firestore {
     // 2. Public Online Player Presence (Zero PII, keyed by unique FR-XXXXXXXX playerId)
     match /presence/{userId} {
       allow get: if isValidPlayerId(userId);
-      allow list: if resource.data.online == true && isValidPlayerId(resource.data.uid);
+      allow list: if resource.data.online == true;
       allow create: if isValidPlayerId(userId)
         && isValidOnlinePresence(incoming(), userId)
         && incoming().online == true
@@ -260,7 +260,7 @@ service cloud.firestore {
     // 3. Direct Real-Time Race Challenges between online players
     match /invites/{inviteId} {
       allow get: if isValidId(inviteId) && isValidPlayerId(existing().toUid);
-      allow list: if resource.data.toUid is string && isValidPlayerId(resource.data.toUid);
+      allow list: if resource.data.toUid is string;
       allow create: if isValidRaceInvite(incoming(), inviteId)
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/playerAccounts/$(incoming().fromUid))
@@ -341,7 +341,7 @@ service cloud.firestore {
       // 5. Room Players Subcollection (Master Gate checks parent room existsAfter)
       match /players/{playerId} {
         allow get: if isValidRoomCode(roomId) && isValidPlayerId(playerId);
-        allow list: if resource.data.uid is string && isValidPlayerId(resource.data.uid);
+        allow list: if isValidRoomCode(roomId) && resource.data.betPaid == true;
         allow create: if isValidRoomCode(roomId)
           && isValidPlayerId(playerId)
           && isValidRoomPlayer(incoming(), playerId)

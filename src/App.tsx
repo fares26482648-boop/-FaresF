@@ -437,6 +437,8 @@ export default function App() {
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
   const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
   const [invitedUids, setInvitedUids] = useState<string[]>([]);
+  const [presenceSynced, setPresenceSynced] = useState(false);
+  const [presenceError, setPresenceError] = useState('');
 
   const [openRooms, setOpenRooms] = useState<RaceRoomDoc[]>([]);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
@@ -624,7 +626,7 @@ export default function App() {
   }, []);
 
   // Online Presence Heartbeat (shows ALL active players in the Online Arena without Google Sign-In)
-  useEffect(() => {
+  const triggerPresenceBeat = useCallback(() => {
     if (!playerId || !racerName.trim() || accountBanned) return;
     const status: PresenceStatus = mpRaceActive
       ? 'racing'
@@ -633,28 +635,57 @@ export default function App() {
         : screen === 'playing'
           ? 'driving'
           : 'lobby';
-    const sendBeat = () => {
-      void publishOnlinePresence({
-        uid: playerId,
-        displayName: racerName,
-        photoURL: '',
-        carId: selectedCarId,
-        colorHex: selectedColor,
-        status,
-        roomCode: activeRoomCode || '',
-      });
+    void publishOnlinePresence({
+      uid: playerId,
+      displayName: racerName,
+      photoURL: '',
+      carId: selectedCarId,
+      colorHex: selectedColor,
+      status,
+      roomCode: activeRoomCode || '',
+    }).then((res) => {
+      if (res.ok) {
+        setPresenceSynced(true);
+        setPresenceError('');
+      } else {
+        setPresenceSynced(false);
+        const msg = res.error instanceof Error ? res.error.message : String(res.error || '');
+        if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+          setPresenceError('صلاحيات قاعدة البيانات تمنع تسجيل الاتصال حالياً — يرجى تحديث قواعد Firestore.');
+        } else {
+          setPresenceError('تعذر الاتصال بقاعدة البيانات حالياً — جاري إعادة المحاولة...');
+        }
+      }
+    });
+  }, [playerId, racerName, accountBanned, selectedCarId, selectedColor, screen, activeRoomCode, mpRaceActive]);
+
+  useEffect(() => {
+    if (!playerId || !racerName.trim() || accountBanned) {
+      setPresenceSynced(false);
+      return;
+    }
+    triggerPresenceBeat();
+    const iv = window.setInterval(triggerPresenceBeat, 15_000);
+    const onResume = () => {
+      if (document.visibilityState !== 'hidden') {
+        triggerPresenceBeat();
+      }
     };
-    sendBeat();
-    const iv = window.setInterval(sendBeat, 28_000);
     const onBye = () => {
       void setOfflinePresence(playerId);
     };
+    window.addEventListener('focus', onResume);
+    window.addEventListener('online', onResume);
+    document.addEventListener('visibilitychange', onResume);
     window.addEventListener('pagehide', onBye);
     return () => {
       window.clearInterval(iv);
+      window.removeEventListener('focus', onResume);
+      window.removeEventListener('online', onResume);
+      document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('pagehide', onBye);
     };
-  }, [playerId, racerName, accountBanned, selectedCarId, selectedColor, screen, activeRoomCode, mpRaceActive]);
+  }, [playerId, racerName, accountBanned, lobbyTab, triggerPresenceBeat]);
 
   // Subscribe to all real online players & incoming race challenges
   useEffect(() => {
@@ -663,7 +694,20 @@ export default function App() {
       setIncomingInvites([]);
       return;
     }
-    const unsubPresence = subscribeOnlinePlayers((list) => setOnlinePlayers(list));
+    const unsubPresence = subscribeOnlinePlayers(
+      (list) => {
+        setOnlinePlayers(list);
+        setPresenceError('');
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err || '');
+        if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+          setPresenceError('صلاحيات قاعدة البيانات تمنع قراءة قائمة المتصلين حالياً.');
+        } else {
+          setPresenceError('تعذر جلب قائمة اللاعبين المتصلين حالياً.');
+        }
+      }
+    );
     const unsubInvites = subscribeIncomingInvites(playerId, (list) => setIncomingInvites(list));
     return () => {
       unsubPresence();
@@ -676,7 +720,14 @@ export default function App() {
     if (!playerId || !racerName.trim() || accountBanned || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
     const unsub = subscribeOpenRooms(
       (rooms) => setOpenRooms(rooms),
-      () => setRoomError('تعذر تحديث قائمة الغرف حالياً')
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err || '');
+        if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+          setRoomError('صلاحيات قاعدة البيانات تمنع عرض الغرف المفتوحة حالياً.');
+        } else {
+          setRoomError('تعذر تحديث قائمة الغرف حالياً');
+        }
+      }
     );
     return unsub;
   }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
@@ -853,6 +904,15 @@ export default function App() {
             // ignore
           }
           setMoneyEgp(initialDoc.moneyEgp);
+        } else if (initialDoc.moneyEgp !== moneyRef.current) {
+          void syncMyPlayerProgress({
+            playerId,
+            displayName: racerName,
+            moneyEgp: moneyRef.current,
+            selectedCarId,
+            ownedCarCount: ownedCarIds.length,
+            xp,
+          });
         }
         accountHydratedRef.current = true;
       }
@@ -1227,8 +1287,10 @@ export default function App() {
       selectedCarId,
       ownedCarCount: ownedCarIds.length,
       xp,
+      throwOnError: true,
     });
     if (reg) {
+      accountHydratedRef.current = true;
       if (reg.banned) {
         setAccountBanned(true);
         setAccountBanReason(reg.banReason || 'مخالفة قوانين اللعبة');
@@ -1256,6 +1318,34 @@ export default function App() {
     }
   };
 
+  const formatRoomActionError = (err: unknown, fallback: string): string => {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    if (msg === 'ACCOUNT_BANNED') return 'هذا الحساب محظور ولا يمكنه إجراء هذا الطلب.';
+    if (msg === 'INSUFFICIENT_FUNDS') return 'رصيدك لا يكفي لقيمة هذا الرهان.';
+    if (msg === 'ROOM_NOT_FOUND') return 'الكود غير صحيح أو الغرفة أُغلقت.';
+    if (msg === 'ROOM_FULL') return 'الغرفة ممتلئة حالياً.';
+    if (msg === 'ROOM_STARTED') return 'السباق بدأ بالفعل داخل هذه الغرفة.';
+    if (msg === 'WALLET_MISSING') return 'تعذر العثور على محفظة اللاعب في قاعدة البيانات.';
+    if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+      return 'صلاحيات قاعدة البيانات رفضت العملية — تأكد من نشر قواعد Firestore المحدّثة.';
+    }
+    if (msg.includes('unavailable') || msg.includes('offline')) {
+      return 'تعذر الوصول لخادم قاعدة البيانات. تحقق من الإنترنت وحاول مجدداً.';
+    }
+    return fallback;
+  };
+
+  const handleRetryOnlineSync = async () => {
+    setRoomError('');
+    setPresenceError('');
+    triggerPresenceBeat();
+    try {
+      await ensureSyncedPlayerAccount();
+    } catch (err) {
+      setPresenceError(formatRoomActionError(err, 'تعذر مزامنة الحساب مع قاعدة البيانات.'));
+    }
+  };
+
   const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number) => {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
@@ -1279,14 +1369,7 @@ export default function App() {
       setInvitedUids([]);
       mpStartedCodeRef.current = null;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      setRoomError(
-        msg === 'ACCOUNT_BANNED'
-          ? 'هذا الحساب محظور ولا يمكنه إنشاء غرف.'
-          : msg === 'INSUFFICIENT_FUNDS'
-            ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
-            : 'تعذر إنشاء الغرفة، حاول مجدداً.'
-      );
+      setRoomError(formatRoomActionError(err, 'تعذر إنشاء الغرفة، حاول مجدداً.'));
     } finally {
       setRoomBusy(false);
     }
@@ -1327,14 +1410,7 @@ export default function App() {
         betEgp: room.betEgp,
       }).catch(() => {});
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      setRoomError(
-        msg === 'ACCOUNT_BANNED'
-          ? 'هذا الحساب محظور ولا يمكنه بدء تحديات.'
-          : msg === 'INSUFFICIENT_FUNDS'
-            ? 'رصيدك لا يكفي لقيمة هذا الرهان.'
-            : 'تعذر إرسال التحدي، حاول مجدداً.'
-      );
+      setRoomError(formatRoomActionError(err, 'تعذر إرسال التحدي، حاول مجدداً.'));
     } finally {
       setRoomBusy(false);
     }
@@ -1359,20 +1435,7 @@ export default function App() {
       setInvitedUids([]);
       mpStartedCodeRef.current = null;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      setRoomError(
-        msg === 'ACCOUNT_BANNED'
-          ? 'هذا الحساب محظور.'
-          : msg === 'ROOM_NOT_FOUND'
-            ? 'الكود غير صحيح أو الغرفة أُغلقت.'
-            : msg === 'ROOM_FULL'
-              ? 'الغرفة ممتلئة حالياً.'
-              : msg === 'ROOM_STARTED'
-                ? 'السباق بدأ بالفعل داخل هذه الغرفة.'
-                : msg === 'INSUFFICIENT_FUNDS'
-                  ? 'رصيدك غير كافٍ لدخول هذا الرهان.'
-                  : 'تعذر الانضمام للغرفة.'
-      );
+      setRoomError(formatRoomActionError(err, 'تعذر الانضمام للغرفة.'));
     } finally {
       setRoomBusy(false);
     }
@@ -1697,6 +1760,9 @@ export default function App() {
         mpWins={mpWins}
         onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
         onlinePlayers={onlinePlayers}
+        presenceSynced={presenceSynced}
+        presenceError={presenceError}
+        onRefreshPresence={handleRetryOnlineSync}
         invitedUids={invitedUids}
         onInvitePlayer={handleInvitePlayer}
         onChallengePlayer={handleChallengePlayer}

@@ -98,8 +98,10 @@ export async function ensurePlayerAccountRegistered(opts: {
   selectedCarId: string;
   ownedCarCount: number;
   xp: number;
+  throwOnError?: boolean;
 }): Promise<PlayerAccountDoc | null> {
   if (!isValidPlayerIdFormat(opts.playerId)) return null;
+  const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
     const snap = await getDoc(ref);
@@ -129,6 +131,9 @@ export async function ensurePlayerAccountRegistered(opts: {
     };
   } catch (err) {
     console.warn('[PlayerAccount] Registration deferred:', err);
+    if (opts.throwOnError) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
     return null;
   }
 }
