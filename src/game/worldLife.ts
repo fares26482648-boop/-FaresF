@@ -492,17 +492,17 @@ export function createWorldLifeSystem(
       const robeMat = isHijab ? hijabMats[(idx + 2) % hijabMats.length] : shirtMat;
       const robeTop = new THREE.Mesh(galabeyaUpperGeo, robeMat);
       robeTop.position.set(0, 1.18, 0);
-      robeTop.castShadow = true;
+      robeTop.castShadow = false;
       bodyPivot.add(robeTop);
 
       const robeSkirt = new THREE.Mesh(galabeyaSkirtGeo, robeMat);
       robeSkirt.position.set(0, 0.64, 0);
-      robeSkirt.castShadow = true;
+      robeSkirt.castShadow = false;
       bodyPivot.add(robeSkirt);
     } else {
       const torso = new THREE.Mesh(upperTorsoGeo, shirtMat);
       torso.position.set(0, 1.21, 0);
-      torso.castShadow = true;
+      torso.castShadow = false;
       bodyPivot.add(torso);
 
       const pelvis = new THREE.Mesh(pelvisGeo, pantMat);
@@ -698,7 +698,8 @@ export function createWorldLifeSystem(
     // Organic Sculpted Torso + Central Dromedary Hump + Curved Woven Saddle Blanket
     const body = new THREE.Mesh(camelBodyGeo, furMat);
     body.position.set(0, 1.44, 0);
-    body.castShadow = body.receiveShadow = true;
+    body.castShadow = false;
+    body.receiveShadow = true;
     grp.add(body);
 
     const hump = new THREE.Mesh(camelHumpGeo, furMat);
@@ -886,7 +887,7 @@ export function createWorldLifeSystem(
 
     const body = new THREE.Mesh(foxBodyGeo, furMat);
     body.position.set(0, 0.32, 0);
-    body.castShadow = true;
+    body.castShadow = false;
     bodyPivot.add(body);
 
     const chest = new THREE.Mesh(foxChestGeo, foxCreamMat);

@@ -119,7 +119,14 @@ export interface CityWorld {
   checkpoints: CheckpointZone[];
   speedBumps: SpeedBumpZone[];
   challengeGates: ChallengeGateZone[];
-  update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => void;
+  update: (
+    dt: number,
+    now: number,
+    reflectionStrength: number,
+    camX: number,
+    camZ: number,
+    roadWetness?: number
+  ) => void;
   checkLampHit: (
     px: number,
     pz: number,
@@ -230,6 +237,7 @@ export function buildCityWorld(
   const rand = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   const uTime = { value: 0 };
   const uReflectionBoost = { value: 1.0 };
+  const uRoadWetness = { value: 0.0 };
   let drawDistMode: 'short' | 'medium' | 'far' = 'far';
   const anisoTextures: THREE.Texture[] = [];
   const trackAniso = <T extends THREE.Texture>(tex: T): T => {
@@ -684,6 +692,7 @@ export function buildCityWorld(
   const injectWetAsphaltShader = (mat: THREE.MeshPhysicalMaterial, baseRough: number, isStrip = true) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRefl = uReflectionBoost;
+      shader.uniforms.uWetness = uRoadWetness;
       shader.uniforms.uRoadTime = uTime;
       shader.vertexShader =
         'varying vec3 vWorldRoadPos;\nvarying vec2 vRoadStripUv;\n' +
@@ -696,6 +705,7 @@ export function buildCityWorld(
         );
       shader.fragmentShader =
         `uniform float uRefl;
+         uniform float uWetness;
          uniform float uRoadTime;
          varying vec3 vWorldRoadPos;
          varying vec2 vRoadStripUv;
@@ -716,25 +726,25 @@ export function buildCityWorld(
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
-             float reflAmt = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadC = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
+             float wetAmt = clamp(uWetness, 0.0, 1.0);
+             float wetSpreadC = clamp((wetAmt - 0.12) * 0.38, 0.0, 0.34);
              float macroWear = roadNoise(vWorldRoadPos.xz * 0.018) * 0.55 + roadNoise(vWorldRoadPos.xz * 0.085) * 0.30 + roadNoise(vWorldRoadPos.xz * 0.27) * 0.15;
              float fineAggregate = roadNoise(vWorldRoadPos.xz * 3.8);
              float microGrain = roadNoise(vWorldRoadPos.xz * 14.5);
-             diffuseColor.rgb *= 0.85 + macroWear * 0.24 + (fineAggregate - 0.5) * 0.11 + (microGrain - 0.5) * 0.06;
+             diffuseColor.rgb *= 0.90 + macroWear * 0.18 + (fineAggregate - 0.5) * 0.09 + (microGrain - 0.5) * 0.05;
              float quartz = smoothstep(0.915, 0.992, roadHash(floor(vWorldRoadPos.xz * 18.0)));
              diffuseColor.rgb += vec3(0.11, 0.108, 0.102) * quartz * (1.0 - wetSpreadC);
              ${
                isStrip
                  ? `float edgeDist = abs(vRoadStripUv.x - 0.5);
                     float edgeSand = smoothstep(0.435, 0.498, edgeDist) * (0.45 + 0.55 * roadNoise(vWorldRoadPos.xz * 0.28));
-                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.45, 0.33), edgeSand * 0.38);
+                    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.45, 0.33), edgeSand * 0.34);
                     float lanePos = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
                     float tireTrack = smoothstep(0.11, 0.02, abs(lanePos - 0.22));
-                    diffuseColor.rgb *= mix(1.0, 0.82, tireTrack * 0.78);`
+                    diffuseColor.rgb *= mix(1.0, 0.88, tireTrack * 0.68);`
                  : ''
              }
-             float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * reflAmt;
+             float pMaskCol = puddleMask(vWorldRoadPos.xz, wetSpreadC) * smoothstep(0.08, 0.45, wetAmt);
              diffuseColor.rgb *= mix(1.0, 0.44, pMaskCol);`
           )
           .replace(
@@ -744,20 +754,21 @@ export function buildCityWorld(
              float hC = roadNoise(wpN) * 0.6 + roadNoise(wpN * 3.1) * 0.4;
              float hX = roadNoise(wpN + vec2(0.075, 0.0)) * 0.6 + roadNoise((wpN + vec2(0.075, 0.0)) * 3.1) * 0.4;
              float hZ = roadNoise(wpN + vec2(0.0, 0.075)) * 0.6 + roadNoise((wpN + vec2(0.0, 0.075)) * 3.1) * 0.4;
-             vec3 microPerturbW = vec3((hC - hX) * 0.34, 0.0, (hC - hZ) * 0.34);
+             vec3 microPerturbW = vec3((hC - hX) * 0.32, 0.0, (hC - hZ) * 0.32);
              vec3 microPerturbV = normalize((viewMatrix * vec4(microPerturbW, 0.0)).xyz + vec3(0.0, 0.0, 0.0001));
-             normal = normalize(normal + microPerturbV * 0.21);
+             normal = normalize(normal + microPerturbV * 0.19);
 
-             float wetSpreadN = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
-             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * clamp(uRefl, 0.0, 1.0);
+             float wetAmtN = clamp(uWetness, 0.0, 1.0);
+             float wetSpreadN = clamp((wetAmtN - 0.12) * 0.38, 0.0, 0.34);
+             float pMaskN = puddleMask(vWorldRoadPos.xz, wetSpreadN) * smoothstep(0.08, 0.45, wetAmtN);
              if (pMaskN > 0.02) {
                vec3 flatUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
                normal = normalize(mix(normal, flatUpV, pMaskN * 0.96));
-               if (uRefl > 1.05) {
+               if (wetAmtN > 0.55) {
                  vec2 rp = vWorldRoadPos.xz * 1.45;
                  float rip1 = sin(length(fract(rp * 0.35) - 0.5) * 32.0 - uRoadTime * 9.0);
                  float rip2 = sin(length(fract(rp * 0.52 + 0.37) - 0.5) * 28.0 - uRoadTime * 7.5);
-                 float rAmp = (rip1 + rip2) * 0.006 * pMaskN * clamp((uRefl - 1.05) * 0.85, 0.0, 1.0);
+                 float rAmp = (rip1 + rip2) * 0.006 * pMaskN * clamp((wetAmtN - 0.55) * 1.8, 0.0, 1.0);
                  vec3 rippleV = normalize((viewMatrix * vec4(rAmp, 1.0, rAmp * 0.8, 0.0)).xyz);
                  normal = normalize(mix(normal, rippleV, 0.35));
                }
@@ -767,19 +778,21 @@ export function buildCityWorld(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float reflAmtR = clamp(uRefl, 0.0, 1.0);
-             float wetSpreadR = clamp((uRefl - 0.52) * 0.34, 0.0, 0.34);
+             float wetAmtR = clamp(uWetness, 0.0, 1.0);
+             float wetSpreadR = clamp((wetAmtR - 0.12) * 0.38, 0.0, 0.34);
              float macroWearR = roadNoise(vWorldRoadPos.xz * 0.045);
-             float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * reflAmtR;
-             float wetMin = uRefl > 1.05 ? 0.016 : 0.028;
-             float dryRough = clamp(roughnessFactor * (0.88 + macroWearR * 0.22), 0.24, 0.92);
+             float pMaskR = puddleMask(vWorldRoadPos.xz, wetSpreadR) * smoothstep(0.08, 0.45, wetAmtR);
+             float wetMin = wetAmtR > 0.55 ? 0.018 : 0.032;
+             float dryRough = clamp(roughnessFactor * (0.90 + macroWearR * 0.18), 0.36, 0.94);
              ${
                isStrip
                  ? `float lanePosR = abs(fract(vRoadStripUv.x * 4.0) - 0.5);
                     float tirePol = smoothstep(0.11, 0.02, abs(lanePosR - 0.22));
-                    dryRough *= mix(1.0, 0.64, tirePol * 0.78);`
+                    dryRough *= mix(1.0, 0.78, tirePol * 0.72);`
                  : ''
              }
-             roughnessFactor = mix(${baseRough.toFixed(2)}, mix(dryRough * 0.66, wetMin, pMaskR), reflAmtR);`
+             float drySheenRough = mix(${baseRough.toFixed(2)}, dryRough * 0.88, reflAmtR);
+             roughnessFactor = mix(drySheenRough, wetMin, pMaskR);`
           );
     };
   };
@@ -799,19 +812,19 @@ export function buildCityWorld(
       map: roadMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(2.35, 2.35),
-      roughness: 0.48,
-      metalness: 0.28,
-      clearcoat: 0.56,
-      clearcoatRoughness: 0.18,
-      reflectivity: 0.94,
-      envMapIntensity: 3.15,
+      normalScale: new THREE.Vector2(1.85, 1.85),
+      roughness: 0.62,
+      metalness: 0.12,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.42,
+      reflectivity: 0.65,
+      envMapIntensity: 1.05,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  if (!lightweightMode) injectWetAsphaltShader(roadMat, 0.52, true);
+  if (!lightweightMode) injectWetAsphaltShader(roadMat, 0.62, true);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
@@ -1041,19 +1054,19 @@ export function buildCityWorld(
       roughnessMap: roadRough,
       normalMap: roadNormal,
       normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.56,
-      metalness: 0.24,
-      clearcoat: 0.26,
-      clearcoatRoughness: 0.32,
-      reflectivity: 0.82,
-      envMapIntensity: 2.25,
+      roughness: 0.64,
+      metalness: 0.12,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.45,
+      reflectivity: 0.6,
+      envMapIntensity: 1.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
   );
   {
-    if (!lightweightMode) injectWetAsphaltShader(juncMat, 0.56, false);
+    if (!lightweightMode) injectWetAsphaltShader(juncMat, 0.64, false);
     const juncGeos: GeoList = [];
     const baseDisc = new THREE.CircleGeometry(1, 28);
     baseDisc.rotateX(-Math.PI / 2);
@@ -2560,12 +2573,14 @@ export function buildCityWorld(
     }
     if (flyDeckGeos.length) {
       const fd = new THREE.Mesh(track(mergeGeos(flyDeckGeos)), flyDeckMat);
-      fd.castShadow = fd.receiveShadow = true;
+      fd.castShadow = false;
+      fd.receiveShadow = true;
       scene.add(freezeStatic(fd));
     }
     if (flyWallGeos.length) {
       const fw = new THREE.Mesh(track(mergeGeos(flyWallGeos)), flyWallMat);
-      fw.castShadow = fw.receiveShadow = true;
+      fw.castShadow = false;
+      fw.receiveShadow = true;
       scene.add(freezeStatic(fw));
     }
   }
@@ -2944,477 +2959,6 @@ export function buildCityWorld(
   const quarterNightMats = buildPopularQuarters(quarterCtx);
   buildParkedCars(quarterCtx, getSectorFromPos);
 
-  // ── 5B. Cairo Downtown Showcase Boulevard (x = 160, z = -830 .. -1760) ──
-  let monorailTrain: THREE.Group | null = null;
-  {
-    const blvdMat = track(
-      new THREE.MeshStandardMaterial({
-        map: sidewalkTex,
-        normalMap: roadNormalBase,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughness: 0.72,
-        metalness: 0.05,
-      })
-    );
-    const soilMat = track(new THREE.MeshStandardMaterial({ color: 0x261c14, roughness: 0.96 }));
-    const darkBronzeMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.32, metalness: 0.82 })
-    );
-
-    // Warm Golden Illuminated Luxury Mall Arcade Texture (glows richly even in daylight!)
-    const mallWindowTex = track(
-      makeCanvasTex(
-        1024,
-        512,
-        (g, w, h) => {
-          const bg = g.createLinearGradient(0, 0, 0, h);
-          bg.addColorStop(0, '#1e1b18');
-          bg.addColorStop(0.25, '#6b4720');
-          bg.addColorStop(0.58, '#ffd480');
-          bg.addColorStop(0.88, '#ffb649');
-          bg.addColorStop(1, '#3a2410');
-          g.fillStyle = bg;
-          g.fillRect(0, 0, w, h);
-
-          // 8 Illuminated luxury shop bays with recessed glass columns & warm interior ceiling glow
-          const bays = 8;
-          const bw = w / bays;
-          for (let b = 0; b < bays; b++) {
-            const x0 = b * bw;
-            const grd = g.createRadialGradient(x0 + bw * 0.5, h * 0.58, 8, x0 + bw * 0.5, h * 0.56, bw * 0.65);
-            grd.addColorStop(0, 'rgba(255, 248, 224, 0.98)');
-            grd.addColorStop(0.5, 'rgba(255, 198, 108, 0.85)');
-            grd.addColorStop(1, 'rgba(64, 42, 22, 0.95)');
-            g.fillStyle = grd;
-            g.fillRect(x0 + 8, 22, bw - 16, h - 44);
-
-            // Interior ceiling warm spots & display silhouettes
-            g.fillStyle = 'rgba(255, 252, 236, 0.95)';
-            for (let s = 0; s < 3; s++) {
-              g.beginPath();
-              g.arc(x0 + bw * (0.28 + s * 0.22), 56, 7, 0, Math.PI * 2);
-              g.fill();
-            }
-            // Dark bronze mullion framing
-            g.fillStyle = '#17191d';
-            g.fillRect(x0, 0, 12, h);
-            g.fillRect(x0 + bw - 12, 0, 12, h);
-            g.fillRect(x0, h * 0.48 - 7, bw, 14);
-          }
-          g.fillStyle = '#14161a';
-          g.fillRect(0, 0, w, 24);
-          g.fillRect(0, h - 18, w, 18);
-        },
-        { srgb: true, repeatX: 1, repeatY: 1, anisotropy }
-      )
-    );
-    const mallWarmInteriorMat = track(
-      new THREE.MeshStandardMaterial({
-        map: mallWindowTex,
-        emissiveMap: mallWindowTex,
-        emissive: 0xffd28a,
-        emissiveIntensity: 1.55,
-        roughness: 0.14,
-        metalness: 0.42,
-        envMapIntensity: 2.2,
-      })
-    );
-
-    const mallSignTex = track(
-      makeCanvasTex(
-        1024,
-        192,
-        (g, w, h) => {
-          g.fillStyle = '#14171c';
-          g.fillRect(0, 0, w, h);
-          g.strokeStyle = '#d4af37';
-          g.lineWidth = 4;
-          g.strokeRect(10, 10, w - 20, h - 20);
-          g.fillStyle = '#fff5db';
-          g.font = 'bold 78px "Chakra Petch", "Cairo", sans-serif';
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillText('FARES GRAND MALL', w * 0.5, h * 0.52);
-        },
-        { srgb: true, clamp: true, anisotropy }
-      )
-    );
-    const mallSignMat = track(
-      new THREE.MeshStandardMaterial({
-        map: mallSignTex,
-        emissiveMap: mallSignTex,
-        emissive: 0xffe4a8,
-        emissiveIntensity: 1.25,
-        roughness: 0.22,
-        metalness: 0.5,
-      })
-    );
-
-    const tileUvBox = (w: number, h: number, d: number, stepU: number, stepV = 1) => {
-      const g = new THREE.BoxGeometry(w, h, d);
-      const n = g.attributes.normal;
-      const u = g.attributes.uv;
-      for (let i = 0; i < u.count; i++) {
-        const ax = Math.abs(n.getX(i));
-        const ay = Math.abs(n.getY(i));
-        if (ax > 0.5) {
-          u.setXY(i, u.getX(i) * (d / stepU), u.getY(i) * stepV);
-        } else if (ay > 0.5) {
-          u.setXY(i, u.getX(i) * (w / stepU), u.getY(i) * (d / stepU));
-        } else {
-          u.setXY(i, u.getX(i) * (w / stepU), u.getY(i) * stepV);
-        }
-      }
-      return g;
-    };
-
-    const blvdCurbGeos: GeoList = [];
-    const blvdSwGeos: GeoList = [];
-    const blvdPlanterStoneGeos: GeoList = [];
-    const blvdSoilGeos: GeoList = [];
-    const shrubSpots: [number, number, number][] = [];
-    const flowerSpots: [number, number, number][] = [];
-
-    const blvdSegs: [number, number][] = [
-      [-954, -826],
-      [-1226, -1004],
-      [-1352, -1274],
-    ];
-
-    for (const [z0, z1] of blvdSegs) {
-      const segLen = z1 - z0;
-      const zMid = (z0 + z1) * 0.5;
-      // 3D Yellow & Black Painted Curbs directly flanking x = 142.78 and x = 177.22
-      const curbBox = tileUvBox(0.44, 0.28, segLen, 2.2, 1);
-      blvdCurbGeos.push([curbBox, mat4(142.78, 0.14, zMid)]);
-      blvdCurbGeos.push([curbBox.clone(), mat4(177.22, 0.14, zMid)]);
-
-      // Wide Tiled Pedestrian Sidewalk Esplanades
-      const swG = tileUvBox(18.6, 0.22, segLen, 4.5, 1);
-      blvdSwGeos.push([swG, mat4(133.4, 0.08, zMid)]);
-      blvdSwGeos.push([swG.clone(), mat4(186.6, 0.08, zMid)]);
-
-      // Roadside Stone Planters & Rich Dark Soil
-      const bedLen = Math.max(12, segLen - 8);
-      const pStoneG = tileUvBox(2.05, 0.36, bedLen, 4.0, 1);
-      const soilG = new THREE.BoxGeometry(1.7, 0.1, bedLen - 0.6);
-      blvdPlanterStoneGeos.push([pStoneG, mat4(141.35, 0.22, zMid)]);
-      blvdPlanterStoneGeos.push([pStoneG.clone(), mat4(178.65, 0.22, zMid)]);
-      blvdSoilGeos.push([soilG, mat4(141.35, 0.38, zMid)]);
-      blvdSoilGeos.push([soilG.clone(), mat4(178.65, 0.38, zMid)]);
-
-      // Dense Hedge Bushes & Magenta/Pink/Red Roadside Flowers
-      for (let fz = z0 + 4.8; fz <= z1 - 4.8; fz += 1.05) {
-        for (const fx of [141.35, 178.65]) {
-          shrubSpots.push([fx + (rand() - 0.5) * 0.55, 0.52, fz + (rand() - 0.5) * 0.35]);
-          flowerSpots.push([fx + (rand() - 0.5) * 0.72, 0.68 + rand() * 0.18, fz + (rand() - 0.5) * 0.4]);
-          flowerSpots.push([fx + (rand() - 0.5) * 0.72, 0.72 + rand() * 0.18, fz + (rand() - 0.5) * 0.4]);
-          if (rand() < 0.75) {
-            flowerSpots.push([fx + (rand() - 0.5) * 0.75, 0.64 + rand() * 0.18, fz + (rand() - 0.5) * 0.45]);
-          }
-        }
-      }
-
-      // Tall Date Palms flanking both curbs
-      for (let pz = z0 + 9; pz <= z1 - 8; pz += 18) {
-        palms.push([141.35, pz]);
-        palms.push([178.65, pz]);
-      }
-    }
-
-    // Extra Plaza Palms framing FARES GRAND MALL Esplanade & North Boulevard Extension
-    for (const pz of [-1032, -1074, -1115, -1158, -1200]) {
-      palms.push([131.5, pz]);
-    }
-    for (let pz = -1432; pz >= -1730; pz -= 24) {
-      palms.push([141.4, pz]);
-      palms.push([178.6, pz]);
-    }
-
-    const pushStaticBlvd = (list: GeoList, mat: THREE.Material, cast = false) => {
-      if (!list.length) return;
-      const m = new THREE.Mesh(track(mergeGeos(list)), mat);
-      m.castShadow = cast;
-      m.receiveShadow = true;
-      scene.add(freezeStatic(m));
-    };
-    pushStaticBlvd(blvdCurbGeos, curbPaintedMat, true);
-    pushStaticBlvd(blvdSwGeos, blvdMat, false);
-    pushStaticBlvd(blvdPlanterStoneGeos, curbConcreteMat, true);
-    pushStaticBlvd(blvdSoilGeos, soilMat, false);
-
-    // Instanced Hedges (1 draw call)
-    if (shrubSpots.length) {
-      const bushGeo = track(
-        mergeGeos([
-          [new THREE.IcosahedronGeometry(0.56, 1), mat4(0, 0, 0, 0, 0, 0, 1.15, 0.72, 1.1)],
-          [new THREE.IcosahedronGeometry(0.42, 1), mat4(0.32, 0.08, 0.22, 0, 0.6, 0, 1.0, 0.78, 1.0)],
-          [new THREE.IcosahedronGeometry(0.42, 1), mat4(-0.3, 0.06, -0.24, 0, 1.2, 0, 1.0, 0.75, 1.0)],
-        ])
-      );
-      const bushMat = track(new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.02 }));
-      const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, shrubSpots.length);
-      const tmp = new THREE.Object3D();
-      const tint = new THREE.Color();
-      shrubSpots.forEach(([sx, sy, sz], i) => {
-        const sc = 0.82 + rand() * 0.42;
-        tmp.position.set(sx, sy, sz);
-        tmp.rotation.set(0, rand() * Math.PI * 2, 0);
-        tmp.scale.set(sc, sc * (0.85 + rand() * 0.3), sc);
-        tmp.updateMatrix();
-        bushInst.setMatrixAt(i, tmp.matrix);
-        tint.setHSL(0.28 + rand() * 0.07, 0.56 + rand() * 0.2, 0.24 + rand() * 0.14);
-        bushInst.setColorAt(i, tint);
-      });
-      bushInst.instanceMatrix.needsUpdate = true;
-      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-      bushInst.castShadow = false;
-      bushInst.receiveShadow = true;
-      scene.add(freezeStatic(bushInst));
-    }
-
-    // Instanced Vivid Pink/Magenta/Crimson Flowers (1 draw call)
-    if (flowerSpots.length) {
-      const flGeo = track(new THREE.DodecahedronGeometry(0.19, 0));
-      const flMat = track(new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 }));
-      const flInst = new THREE.InstancedMesh(flGeo, flMat, flowerSpots.length);
-      const tmp = new THREE.Object3D();
-      const flTint = new THREE.Color();
-      const flowerColors = [0xec4899, 0xf43f5e, 0xdb2777, 0xe11d48, 0xfb7185, 0xc026d3];
-      flowerSpots.forEach(([fx, fy, fz], i) => {
-        const sc = 0.72 + rand() * 0.68;
-        tmp.position.set(fx, fy, fz);
-        tmp.rotation.set(rand() * 2, rand() * 3, rand() * 2);
-        tmp.scale.set(sc * 1.15, sc * 0.78, sc * 1.15);
-        tmp.updateMatrix();
-        flInst.setMatrixAt(i, tmp.matrix);
-        flTint.setHex(flowerColors[i % flowerColors.length]);
-        flInst.setColorAt(i, flTint);
-      });
-      flInst.instanceMatrix.needsUpdate = true;
-      if (flInst.instanceColor) flInst.instanceColor.needsUpdate = true;
-      scene.add(freezeStatic(flInst));
-    }
-
-    // Left Side Fore-Gallery ("South Boutique Plaza" clear of Tahrir Obelisk at 90,-930)
-    {
-      const sbX = 115;
-      const sbZ = -898;
-      const sbW = 18;
-      const sbD = 84;
-      const sbGrp = new THREE.Group();
-      const shell = new THREE.Mesh(track(new THREE.BoxGeometry(sbW, 15.5, sbD)), buildingMaterials[0]);
-      shell.position.set(sbX, 7.75, sbZ);
-      shell.castShadow = shell.receiveShadow = true;
-      sbGrp.add(shell);
-
-      const retailStrip = new THREE.Mesh(track(tileUvBox(0.6, 11.2, sbD - 4, 24, 1)), mallWarmInteriorMat);
-      retailStrip.position.set(sbX + sbW * 0.5 + 0.15, 5.8, sbZ);
-      sbGrp.add(retailStrip);
-
-      const upperGlass = new THREE.Mesh(track(new THREE.BoxGeometry(0.65, 3.8, sbD - 2)), archGlassMat);
-      upperGlass.position.set(sbX + sbW * 0.5 + 0.25, 13.4, sbZ);
-      sbGrp.add(upperGlass);
-
-      const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.55, sbD - 2)), darkBronzeMat);
-      canopy.position.set(sbX + sbW * 0.5 + 1.5, 11.3, sbZ);
-      sbGrp.add(canopy);
-
-      scene.add(freezeStatic(sbGrp));
-      registerBuildingCollider(sbX, sbZ, sbW * 0.5, sbD * 0.5, 16);
-      placedBuildings.push({ x: sbX, z: sbZ, r: 46 });
-    }
-
-    // Left Side Flagship Luxury Mall ("FARES GRAND MALL", z = -1214 .. -1016)
-    {
-      const mx = 109;
-      const mz = -1115;
-      const mw = 30;
-      const md = 198;
-      const mallGrp = new THREE.Group();
-
-      // Main Luxury Sandstone & Curtain-Glass Podium
-      const podium = new THREE.Mesh(track(new THREE.BoxGeometry(mw, 19.5, md)), buildingMaterials[0]);
-      podium.position.set(mx, 9.75, mz);
-      podium.castShadow = podium.receiveShadow = true;
-      mallGrp.add(podium);
-
-      // Warm Golden Double-Height Illuminated Shopfronts Facing Boulevard (+X)
-      const retailFacadeGeo = track(new THREE.PlaneGeometry(md - 6, 13.4));
-      const rfUv = retailFacadeGeo.attributes.uv;
-      for (let ui = 0; ui < rfUv.count; ui++) rfUv.setX(ui, rfUv.getX(ui) * 7);
-      const retailFacade = new THREE.Mesh(retailFacadeGeo, mallWarmInteriorMat);
-      retailFacade.rotation.y = Math.PI / 2;
-      retailFacade.position.set(mx + mw * 0.5 + 0.18, 6.8, mz);
-      mallGrp.add(retailFacade);
-
-      // 3rd Floor Reflective Curtain-Wall Clerestory + Parapet Fascia
-      const upperCurtain = new THREE.Mesh(track(new THREE.BoxGeometry(0.7, 5.2, md - 2)), archGlassMat);
-      upperCurtain.position.set(mx + mw * 0.5 + 0.25, 16.4, mz);
-      mallGrp.add(upperCurtain);
-
-      // Architectural Dark Bronze Mullion Columns + Grand Cantilever Entrance Canopy
-      const mullionParts: GeoList = [
-        [new THREE.BoxGeometry(3.8, 0.75, md), mat4(mx + mw * 0.5 + 1.8, 13.7, mz)],
-        [new THREE.BoxGeometry(4.2, 0.85, md + 1), mat4(mx + mw * 0.5 + 1.9, 19.3, mz)],
-        [new THREE.BoxGeometry(5.6, 0.9, 44), mat4(mx + mw * 0.5 + 2.7, 13.8, mz + 16)],
-      ];
-      for (let dz = -md * 0.5 + 6; dz <= md * 0.5 - 6; dz += 12) {
-        mullionParts.push([new THREE.BoxGeometry(0.95, 19.5, 0.95), mat4(mx + mw * 0.5 + 0.45, 9.75, mz + dz)]);
-      }
-      const mMesh = new THREE.Mesh(track(mergeGeos(mullionParts)), darkBronzeMat);
-      mMesh.castShadow = mMesh.receiveShadow = true;
-      mallGrp.add(mMesh);
-
-      // Warm Canopy Soffit Glow
-      const canopyGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(42, 4.8)), archGoldLedMat);
-      canopyGlow.rotation.x = Math.PI / 2;
-      canopyGlow.rotation.z = Math.PI / 2;
-      canopyGlow.position.set(mx + mw * 0.5 + 2.6, 13.32, mz + 16);
-      mallGrp.add(canopyGlow);
-
-      // Crisp Glowing Architectural Sign ("FARES GRAND MALL") facing both East & South-East
-      const signBoard = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 4.4, 28)), mallSignMat);
-      signBoard.position.set(mx + mw * 0.5 + 3.9, 16.6, mz + 16);
-      mallGrp.add(signBoard);
-
-      // Upper Luxury Hotel & Glass Atrium Towers rising above the Mall roof
-      const t1 = new THREE.Mesh(track(makeRoundedSlabGeo(22, 48, 36, 2.5, 'bldg')), buildingMaterials[2]);
-      t1.position.set(mx - 4, 19.5 + 24, mz - 42);
-      t1.castShadow = t1.receiveShadow = true;
-      const t2 = new THREE.Mesh(track(makeRoundedSlabGeo(22, 62, 34, 2.5, 'bldg')), buildingMaterials[4]);
-      t2.position.set(mx - 4, 19.5 + 31, mz + 38);
-      t2.castShadow = t2.receiveShadow = true;
-      mallGrp.add(t1, t2);
-
-      scene.add(freezeStatic(mallGrp));
-      registerBuildingCollider(mx, mz, mw * 0.5, md * 0.5, 48);
-      placedBuildings.push({ x: mx, z: mz, r: 106 });
-    }
-
-    // Showcase Sleek Curtain-Glass Skyscrapers Framing the Boulevard & Skyline Canyon
-    const showcaseTowers: { x: number; z: number; w: number; d: number; h: number; matIdx: number; crown?: boolean }[] = [
-      // Right side Seg B & C (clear of Cairo Tower at 260,-885)
-      { x: 208, z: -1052, w: 22, d: 38, h: 72, matIdx: 2, crown: true },
-      { x: 210, z: -1152, w: 24, d: 44, h: 98, matIdx: 5, crown: true },
-      { x: 207, z: -1312, w: 22, d: 34, h: 64, matIdx: 4, crown: true },
-      // North of Ring Flyover (z = -1450..-1750) flanking boulevard ahead
-      { x: 118, z: -1472, w: 24, d: 34, h: 108, matIdx: 2, crown: true },
-      { x: 204, z: -1468, w: 24, d: 36, h: 116, matIdx: 5, crown: true },
-      { x: 116, z: -1588, w: 26, d: 38, h: 134, matIdx: 4, crown: true },
-      { x: 206, z: -1584, w: 22, d: 32, h: 92, matIdx: 2, crown: true },
-      { x: 120, z: -1705, w: 24, d: 34, h: 104, matIdx: 5, crown: true },
-    ];
-    for (const st of showcaseTowers) {
-      const shGrp = new THREE.Group();
-      const baseH = st.h * 0.72;
-      const topH = st.h * 0.28;
-      const mainBody = new THREE.Mesh(track(makeRoundedSlabGeo(st.w, baseH, st.d, 2.4, 'bldg')), buildingMaterials[st.matIdx]);
-      mainBody.position.set(st.x, baseH * 0.5, st.z);
-      mainBody.castShadow = mainBody.receiveShadow = true;
-      shGrp.add(mainBody);
-
-      const upperBody = new THREE.Mesh(
-        track(makeRoundedSlabGeo(st.w * 0.78, topH, st.d * 0.78, 2.0, 'bldg')),
-        archGlassMat
-      );
-      upperBody.position.set(st.x, baseH + topH * 0.5, st.z);
-      upperBody.castShadow = upperBody.receiveShadow = true;
-      shGrp.add(upperBody);
-
-      // Ground double-height illuminated lobby glass + bronze mullions
-      const lobby = new THREE.Mesh(track(tileUvBox(st.w + 0.5, 9.5, st.d + 0.5, 22, 1)), mallWarmInteriorMat);
-      lobby.position.set(st.x, 4.75, st.z);
-      shGrp.add(lobby);
-
-      if (st.crown) {
-        const crownLed = new THREE.Mesh(
-          track(makeHollowRectGeo(st.w * 0.8 + 0.6, st.d * 0.8 + 0.6, 0.55, 0.65, 2.0)),
-          archCyanLedMat
-        );
-        crownLed.position.set(st.x, st.h + 0.35, st.z);
-        shGrp.add(crownLed);
-      }
-      scene.add(freezeStatic(shGrp));
-      registerBuildingCollider(st.x, st.z, st.w * 0.5, st.d * 0.5, st.h);
-      placedBuildings.push({ x: st.x, z: st.z, r: Math.hypot(st.w, st.d) * 0.6 });
-    }
-
-    // Iconic Skyline Mega-Spire Tower straight ahead on horizon (234, -1730)
-    {
-      const sx = 234;
-      const sz = -1730;
-      const spireGrp = new THREE.Group();
-      const tierSpecs: [number, number, number][] = [
-        [21, 56, 28],
-        [16.5, 52, 82],
-        [12.5, 48, 132],
-        [8.8, 44, 178],
-        [5.4, 38, 219],
-        [2.6, 28, 252],
-      ];
-      tierSpecs.forEach(([rad, th, cy], idx) => {
-        const tier = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(rad * 0.86, rad, th, 6, 1)),
-          idx % 2 === 0 ? buildingMaterials[5] : archGlassMat
-        );
-        tier.position.set(sx, cy, sz);
-        tier.rotation.y = idx * 0.22;
-        tier.castShadow = tier.receiveShadow = true;
-        spireGrp.add(tier);
-      });
-      const needle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 1.5, 46, 8)), archGlassMat);
-      needle.position.set(sx, 288, sz);
-      spireGrp.add(needle);
-      beacons.push(sx, 312, sz);
-      scene.add(freezeStatic(spireGrp));
-      registerBuildingCollider(sx, sz, 22, 22, 310);
-      placedBuildings.push({ x: sx, z: sz, r: 34 });
-    }
-
-    // Elevated Concrete Monorail Viaduct & Sleek Animated Train crossing ahead at z = -1408
-    {
-      const mz = -1408;
-      const deckY = 10.6;
-      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(820, 1.45, 4.2)), curbConcreteMat);
-      beam.position.set(160, deckY, mz);
-      beam.castShadow = beam.receiveShadow = true;
-      scene.add(freezeStatic(beam));
-
-      const pierGeos: GeoList = [];
-      for (let px = -140; px <= 460; px += 48) {
-        if (Math.abs(px - 160) < 28) continue;
-        pierGeos.push([new THREE.CylinderGeometry(0.95, 1.15, deckY - 0.6, 10), mat4(px, (deckY - 0.6) * 0.5, mz)]);
-        pierGeos.push([new THREE.BoxGeometry(3.2, 1.0, 5.2), mat4(px, deckY - 1.1, mz)]);
-      }
-      if (pierGeos.length) {
-        const pm = new THREE.Mesh(track(mergeGeos(pierGeos)), curbConcreteMat);
-        pm.castShadow = pm.receiveShadow = true;
-        scene.add(freezeStatic(pm));
-      }
-
-      // 3-Car Aerodynamic Cairo Monorail Train
-      const tGrp = new THREE.Group();
-      const bodyMat = track(
-        new THREE.MeshPhysicalMaterial({ color: 0xeef4fa, roughness: 0.22, metalness: 0.45, clearcoat: 0.85 })
-      );
-      const stripeMat = track(
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0ea5e9, emissiveIntensity: 0.65, roughness: 0.3 })
-      );
-      for (const ox of [-18, 0, 18]) {
-        const carShell = new THREE.Mesh(track(new THREE.BoxGeometry(16.8, 3.1, 3.2)), bodyMat);
-        carShell.position.set(ox, deckY + 2.25, mz);
-        const winBand = new THREE.Mesh(track(new THREE.BoxGeometry(15.4, 1.15, 3.28)), archGlassMat);
-        winBand.position.set(ox, deckY + 2.55, mz);
-        const accentLine = new THREE.Mesh(track(new THREE.BoxGeometry(16.9, 0.36, 3.3)), stripeMat);
-        accentLine.position.set(ox, deckY + 1.55, mz);
-        tGrp.add(carShell, winBand, accentLine);
-      }
-      scene.add(tGrp);
-      monorailTrain = tGrp;
-    }
-  }
-
   for (const gov of EGYPT_GOVERNORATES) {
     let placed = 0;
     let attempts = 0;
@@ -3709,7 +3253,8 @@ export function buildCityWorld(
     sectorBuildings[s].forEach((arr, idx) => {
       if (!arr.length) return;
       const m = new THREE.Mesh(track(mergeGeos(arr)), buildingMaterials[idx]);
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = false;
+      m.receiveShadow = true;
       sg.add(freezeStatic(m));
     });
     if (sectorShops[s].length) {
@@ -3993,10 +3538,10 @@ export function buildCityWorld(
       }
     }
 
-    const pushRuralBatch = (list: GeoList, mat: THREE.Material, cast = true) => {
+    const pushRuralBatch = (list: GeoList, mat: THREE.Material, _cast = false) => {
       if (!list.length) return;
       const m = new THREE.Mesh(track(mergeGeos(list)), mat);
-      m.castShadow = cast;
+      m.castShadow = false;
       m.receiveShadow = true;
       scene.add(freezeStatic(m));
     };
@@ -4442,7 +3987,7 @@ export function buildCityWorld(
           dObj.updateMatrix();
           return dObj.matrix.clone();
         });
-        trackedParts.forEach(([g, m, sh, tint]) => {
+        trackedParts.forEach(([g, m, _sh, tint]) => {
           const inst = new THREE.InstancedMesh(g, m, sub.length);
           mats.forEach((mx, i) => {
             inst.setMatrixAt(i, mx);
@@ -4450,7 +3995,7 @@ export function buildCityWorld(
           });
           inst.instanceMatrix.needsUpdate = true;
           if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-          inst.castShadow = sh;
+          inst.castShadow = false;
           inst.receiveShadow = true;
           inst.computeBoundingSphere();
           if (inst.boundingSphere) inst.boundingSphere.radius += 6;
@@ -4706,7 +4251,8 @@ export function buildCityWorld(
       }
       const mesh = new THREE.Mesh(g, pyrMat);
       mesh.position.set(px, height * 0.5, pz);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
       scene.add(mesh);
 
       // Physical 3D Stepped Megalithic Masonry Tiers along pyramid slopes so edges & silhouette show real limestone courses!
@@ -4726,7 +4272,8 @@ export function buildCityWorld(
       tierGeos.push([new THREE.BoxGeometry(baseSize + 8, 3.6, baseSize + 8), mat4(px, 1.8, pz)]);
 
       const tierMesh = new THREE.Mesh(track(mergeGeos(tierGeos)), pyrMat);
-      tierMesh.castShadow = tierMesh.receiveShadow = true;
+      tierMesh.castShadow = false;
+      tierMesh.receiveShadow = true;
       scene.add(tierMesh);
 
       if (majorMonument) {
@@ -4745,7 +4292,8 @@ export function buildCityWorld(
           }
         }
         const entMesh = new THREE.Mesh(track(mergeGeos(entParts)), sandstoneMat);
-        entMesh.castShadow = entMesh.receiveShadow = true;
+        entMesh.castShadow = false;
+        entMesh.receiveShadow = true;
         scene.add(entMesh);
 
         const tunnel = new THREE.Mesh(track(new THREE.BoxGeometry(8, 7.5, 7.5)), darkPortalMat);
@@ -4759,7 +4307,8 @@ export function buildCityWorld(
         capG.rotateY(Math.PI / 4);
         const cap = new THREE.Mesh(capG, pyrCapMat);
         cap.position.set(px, height - capH * 0.5 + 0.35, pz);
-        cap.castShadow = cap.receiveShadow = true;
+        cap.castShadow = false;
+        cap.receiveShadow = true;
         scene.add(cap);
       }
       registerBuildingCollider(px, pz, baseSize * 0.48, baseSize * 0.48, height);
@@ -4809,7 +4358,8 @@ export function buildCityWorld(
         }
       }
       const sMesh = new THREE.Mesh(track(mergeGeos(parts)), sandstoneMat);
-      sMesh.castShadow = sMesh.receiveShadow = true;
+      sMesh.castShadow = false;
+      sMesh.receiveShadow = true;
       sphinx.add(sMesh);
       const crest = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 2.6, 1.2)), goldAccentMat);
       crest.position.set(12.8, 20.6, 0);
@@ -4826,7 +4376,8 @@ export function buildCityWorld(
         [new THREE.BoxGeometry(6.4, 3.4, 51), mat4(-920, 16.4, -510)],
       ];
       const gMesh = new THREE.Mesh(track(mergeGeos(gParts)), sandstoneMat);
-      gMesh.castShadow = gMesh.receiveShadow = true;
+      gMesh.castShadow = false;
+      gMesh.receiveShadow = true;
       scene.add(gMesh);
       const gGold = new THREE.Mesh(track(new THREE.BoxGeometry(6.6, 1.1, 18)), goldAccentMat);
       gGold.position.set(-920, 16.8, -510);
@@ -4880,7 +4431,8 @@ export function buildCityWorld(
         ]);
       }
       const ctMesh = new THREE.Mesh(track(mergeGeos(ctParts)), towerStoneMat);
-      ctMesh.castShadow = ctMesh.receiveShadow = true;
+      ctMesh.castShadow = false;
+      ctMesh.receiveShadow = true;
       scene.add(ctMesh);
       const ctWindow = new THREE.Mesh(track(new THREE.CylinderGeometry(13.65, 12.8, 4.4, 24)), towerGlowMat);
       ctWindow.position.set(ctX, 171.6, ctZ);
@@ -4913,7 +4465,8 @@ export function buildCityWorld(
         ),
         graniteMat
       );
-      obMesh.castShadow = obMesh.receiveShadow = true;
+      obMesh.castShadow = false;
+      obMesh.receiveShadow = true;
       scene.add(obMesh);
       const tip = new THREE.Mesh(track(new THREE.ConeGeometry(1.78, 5.2, 4).rotateY(Math.PI / 4)), goldAccentMat);
       tip.position.set(obX, 42.4, obZ);
@@ -5085,13 +4638,17 @@ export function buildCityWorld(
       }
 
       const mMesh = new THREE.Mesh(track(mergeGeos(mParts)), mosqueStoneMat);
-      mMesh.castShadow = mMesh.receiveShadow = true;
+      mMesh.castShadow = false;
+      mMesh.receiveShadow = true;
       const tMesh = new THREE.Mesh(track(mergeGeos(trimParts)), mosqueTrimMat);
-      tMesh.castShadow = tMesh.receiveShadow = true;
+      tMesh.castShadow = false;
+      tMesh.receiveShadow = true;
       const emMesh = new THREE.Mesh(track(mergeGeos(emParts)), mosqueEmeraldMat);
-      emMesh.castShadow = emMesh.receiveShadow = true;
+      emMesh.castShadow = false;
+      emMesh.receiveShadow = true;
       const dMesh = new THREE.Mesh(track(mergeGeos(dParts)), domeMat);
-      dMesh.castShadow = dMesh.receiveShadow = true;
+      dMesh.castShadow = false;
+      dMesh.receiveShadow = true;
       const wMesh = new THREE.Mesh(track(mergeGeos(wParts)), mosqueWinGlowMat);
       const cMesh = new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat);
       scene.add(mMesh, tMesh, emMesh, dMesh, wMesh, cMesh);
@@ -5112,7 +4669,8 @@ export function buildCityWorld(
       const bib = new THREE.Mesh(bibGeo, bibMat);
       bib.position.set(-1280, 6.0, -3720);
       bib.rotation.x = 0.24;
-      bib.castShadow = bib.receiveShadow = true;
+      bib.castShadow = false;
+      bib.receiveShadow = true;
       scene.add(bib);
       registerBuildingCollider(-1280, -3720, 38, 38, 22);
 
@@ -5126,7 +4684,8 @@ export function buildCityWorld(
         [new THREE.CylinderGeometry(5.6, 6.0, 24, 12), mat4(-1600, 12, -3785)],
       ];
       const qMesh = new THREE.Mesh(track(mergeGeos(qParts)), pyrCapMat);
-      qMesh.castShadow = qMesh.receiveShadow = true;
+      qMesh.castShadow = false;
+      qMesh.receiveShadow = true;
       scene.add(qMesh);
       registerBuildingCollider(-1620, -3765, 25, 25, 30);
 
@@ -5226,7 +4785,8 @@ export function buildCityWorld(
         [new THREE.CylinderGeometry(1.25, 2.1, 34, 4), mat4(lx - 34, 17, lz - 16, 0, Math.PI / 4, 0)],
       ];
       const luxMesh = new THREE.Mesh(track(mergeGeos(luxParts)), sandstoneMat);
-      luxMesh.castShadow = luxMesh.receiveShadow = true;
+      luxMesh.castShadow = false;
+      luxMesh.receiveShadow = true;
       scene.add(luxMesh);
       registerBuildingCollider(lx, lz, 36, 34, 32);
 
@@ -5236,7 +4796,8 @@ export function buildCityWorld(
         track(new THREE.MeshStandardMaterial({ color: 0xa5947c, roughness: 0.85 }))
       );
       damWall.position.set(398, 6.0, 4320);
-      damWall.castShadow = damWall.receiveShadow = true;
+      damWall.castShadow = false;
+      damWall.receiveShadow = true;
       scene.add(damWall);
       registerBuildingCollider(398, 4320, 85, 17, 22);
 
@@ -5248,7 +4809,8 @@ export function buildCityWorld(
         const nMat = track(createMudPlasterMaterial(`#${hex.toString(16).padStart(6, '0')}`, anisotropy));
         const house = new THREE.Mesh(track(new THREE.BoxGeometry(16, 7.5, 16)), nMat);
         house.position.set(nx, 3.75, nz);
-        house.castShadow = house.receiveShadow = true;
+        house.castShadow = false;
+        house.receiveShadow = true;
         scene.add(house);
         const dome = new THREE.Mesh(track(new THREE.SphereGeometry(5.6, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), pyrCapMat);
         dome.position.set(nx, 7.5, nz);
@@ -5415,34 +4977,38 @@ export function buildCityWorld(
     checkpoints,
     speedBumps,
     challengeGates,
-    update: (dt: number, now: number, reflectionStrength: number, camX: number, camZ: number) => {
+    update: (
+      dt: number,
+      now: number,
+      reflectionStrength: number,
+      camX: number,
+      camZ: number,
+      roadWetness = 0
+    ) => {
       uTime.value = now;
       uReflectionBoost.value = reflectionStrength;
+      uRoadWetness.value = roadWetness;
+      const wetBlend = THREE.MathUtils.clamp(roadWetness, 0, 1);
       const targetEnvBoost =
         reflectionStrength <= 0.05
           ? 0.0
-          : reflectionStrength > 1.05
-            ? 2.75
-            : 1.55 + reflectionStrength * 0.72;
-      if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.05) {
+          : THREE.MathUtils.lerp(0.95 + Math.min(0.45, reflectionStrength * 0.25), 2.55, wetBlend);
+      if (Math.abs(roadMat.envMapIntensity - targetEnvBoost) > 0.04) {
         roadMat.envMapIntensity = targetEnvBoost;
         roadMat.clearcoat =
-          reflectionStrength <= 0.05 ? 0.0 : reflectionStrength > 1.05 ? 0.58 : 0.22 + reflectionStrength * 0.18;
-        roadMat.clearcoatRoughness =
-          reflectionStrength > 1.05 ? 0.06 : 0.28 - Math.min(0.14, reflectionStrength * 0.10);
+          reflectionStrength <= 0.05 ? 0.0 : THREE.MathUtils.lerp(0.08, 0.56, wetBlend);
+        roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.42, 0.07, wetBlend);
         juncMat.envMapIntensity = targetEnvBoost * 0.92;
-        juncMat.clearcoat = roadMat.clearcoat;
-        juncMat.clearcoatRoughness = roadMat.clearcoatRoughness;
+        juncMat.clearcoat = roadMat.clearcoat * 0.85;
+        juncMat.clearcoatRoughness = THREE.MathUtils.lerp(0.45, 0.09, wetBlend);
         const waterBoost =
           reflectionStrength <= 0.05
             ? 0.45
-            : reflectionStrength > 1.05
-              ? 2.95
-              : 1.65 + reflectionStrength * 0.7;
+            : 1.45 + reflectionStrength * 0.55;
         seaMat.envMapIntensity = waterBoost;
         nileMat.envMapIntensity = waterBoost;
       }
-      const secDist = drawDistMode === 'short' ? 1400 : drawDistMode === 'medium' ? 2100 : 3000;
+      const secDist = drawDistMode === 'short' ? 1150 : drawDistMode === 'medium' ? 1650 : 2300;
       const secMaxSq = secDist * secDist;
       for (let si = 0; si < TOTAL_SECTORS; si++) {
         const sc = sectorCenters[si];
@@ -5450,7 +5016,7 @@ export function buildCityWorld(
         const sdz = sc.z - camZ;
         sectorGroups[si].visible = sdx * sdx + sdz * sdz <= secMaxSq;
       }
-      const dgDist = drawDistMode === 'short' ? 540 : drawDistMode === 'medium' ? 780 : 1100;
+      const dgDist = drawDistMode === 'short' ? 440 : drawDistMode === 'medium' ? 660 : 920;
       const dgMaxSq = dgDist * dgDist;
       for (let di = 0; di < distanceGroups.length; di++) {
         const dg = distanceGroups[di];
@@ -5486,11 +5052,6 @@ export function buildCityWorld(
         vs.group.position.y = -0.44 + Math.sin(now * 1.8 + vs.phase) * 0.08;
         vs.group.rotation.z = Math.sin(now * 1.4 + vs.phase) * 0.03;
         vs.group.rotation.y = Math.cos(s) >= 0 ? 0 : Math.PI;
-      }
-
-      if (monorailTrain) {
-        const monoPhase = ((now * 0.038 + 0.42) % 1.0) * 2.0 - 1.0;
-        monorailTrain.position.x = monoPhase * 340;
       }
 
       for (let k = LF.length - 1; k >= 0; k--) {

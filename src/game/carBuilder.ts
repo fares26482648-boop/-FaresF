@@ -1605,7 +1605,7 @@ export function buildDetailedCar(
     rz = 0,
     cast = true
   ) => {
-    const finalCast = cast && (isHeroCar || Array.isArray(mat) || mat === paintMat);
+    const finalCast = cast && isHeroCar;
     if (!Array.isArray(mat)) {
       queueStatic(geo, mat, x, y, z, rx, ry, rz, finalCast);
       return null;
@@ -3253,7 +3253,7 @@ export function buildDetailedCar(
     if (!items.length) return;
     const mergedGeo = trackGeo(mergeCarGeos(items));
     const mesh = new THREE.Mesh(mergedGeo, mat);
-    mesh.castShadow = cast && (isHeroCar || mat === paintMat);
+    mesh.castShadow = cast && isHeroCar;
     mesh.receiveShadow = true;
     if (mat === clearLensMat) mesh.renderOrder = 3;
     bodyTiltGroup.add(mesh);

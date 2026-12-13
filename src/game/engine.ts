@@ -378,7 +378,7 @@ export class FaresRacingEngine {
   private rainSeeds: Float32Array | null = null;
   private readonly rainCount = 340;
   private rainIntensity = 0;
-  private roadWetness = 0.88;
+  private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
   private sandGeo: THREE.BufferGeometry | null = null;
   private sandMat: THREE.PointsMaterial | null = null;
@@ -529,7 +529,7 @@ export class FaresRacingEngine {
   private radarSpeedKmh = 0;
   private radarFlash = 0;
   private lastCrashPursuitAt = -20;
-  private dayPhase = 0.48; // Sunlit bright blue sky with crisp cumulus clouds
+  private dayPhase = 0.66; // Late afternoon sunlit sky matching 15:58 صحو
   private dayCycleNightBlend = 0;
   private dayCycleGoldenBlend = 0;
   private cruiseActive = false;
@@ -724,7 +724,7 @@ export class FaresRacingEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
@@ -1333,8 +1333,8 @@ export class FaresRacingEngine {
     if (this.destroyed || isAborted?.()) return;
 
     this.setupPostProcessing();
-    this.cam.position.set(152, 1.56, -875.3);
-    this.cam.lookAt(152, 0.88, -886);
+    this.cam.position.set(152, 2.28, -874.15);
+    this.cam.lookAt(152, 0.96, -886.5);
     this.skySystem.update(0, this.cam.position);
     this.updateDayNightCycle(this.dayPhase);
     this.sunLight.position.set(152 + this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), -880 + this._sunDir.z * 420);
@@ -1520,17 +1520,17 @@ export class FaresRacingEngine {
 
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
-    // Balanced high-DPI caps keep native MSAA crisp while guaranteeing smooth 60 FPS fillrate.
-    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.2 : q === 'high' ? 1.35 : q === 'ultra' ? 1.5 : 1.75;
+    // Balanced DPI caps keep native MSAA crisp while guaranteeing smooth 60 FPS fillrate.
+    let maxPr = q === 'low' ? 1 : q === 'medium' ? 1.15 : q === 'high' ? 1.25 : q === 'ultra' ? 1.35 : 1.5;
     const mobileViewport = this.isMobileViewport();
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     if (mobileViewport) {
-      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.15 : q === 'high' ? 1.25 : 1.35);
+      maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.1 : q === 'high' ? 1.2 : 1.25);
     }
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.25);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.05);
+    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.15);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
 
     // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
@@ -1578,8 +1578,8 @@ export class FaresRacingEngine {
     }
     if (this.sunLight) {
       const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 24 : shQ === 'medium' ? 18 : 14;
-      const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 14) : frustumBase;
+      const frustumBase = shQ === 'high' ? 20 : shQ === 'medium' ? 15 : 12;
+      const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 12) : frustumBase;
       if (this.sunLight.shadow.camera.right !== frustum) {
         this.sunLight.shadow.camera.left = -frustum;
         this.sunLight.shadow.camera.right = frustum;
@@ -1587,7 +1587,7 @@ export class FaresRacingEngine {
         this.sunLight.shadow.camera.bottom = -frustum;
         this.sunLight.shadow.camera.updateProjectionMatrix();
       }
-      this.sunLight.shadow.radius = this.adaptiveLevel >= 1 ? 1.0 : 1.2;
+      this.sunLight.shadow.radius = 1.0;
     }
     if (this.playerCar) {
       const allowSpots = this.settings.lightingQuality !== 'low';
@@ -1600,12 +1600,18 @@ export class FaresRacingEngine {
   private applyRendererQuality() {
     const shQ = this.settings.shadowQuality;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
+    const nextShadowType =
+      this.settings.quality === 'extreme' && !this.isMobileViewport() ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (this.renderer.shadowMap.type !== nextShadowType) {
+      this.renderer.shadowMap.type = nextShadowType;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
       const highShadow =
-        this.settings.quality === 'extreme' ? (glMaxTex >= 2048 ? 2048 : 1024) : glMaxTex >= 2048 ? 1536 : 1024;
+        this.settings.quality === 'extreme' ? (glMaxTex >= 2048 ? 1536 : 1024) : 1024;
       const shadowRes = this.isSoftwareGl
-        ? 1024
+        ? 512
         : this.isMobileViewport()
           ? 1024
           : shQ === 'high'
@@ -3005,15 +3011,8 @@ export class FaresRacingEngine {
       this.roadWetness = Math.min(1.0, this.roadWetness + dt * 0.16 * this.rainIntensity);
       this.carDust = Math.max(0, this.carDust - dt * 18 * this.rainIntensity);
     } else {
-      const wetFloor =
-        this.settings.reflections &&
-        this.settings.reflectionQuality !== 'off' &&
-        this.settings.weatherMode !== 'sandstorm'
-          ? this.settings.weatherMode === 'clear'
-            ? 0.56
-            : 0.78
-          : 0.0;
-      this.roadWetness = Math.max(wetFloor, this.roadWetness - dt * 0.018);
+      const wetFloor = this.settings.weatherMode === 'rain' ? 0.85 : 0.0;
+      this.roadWetness = Math.max(wetFloor, this.roadWetness - dt * 0.035);
     }
     this.weatherLabelAr =
       this.sandIntensity > 0.35
@@ -3494,10 +3493,10 @@ export class FaresRacingEngine {
 
     // Taillights, Dynamic Red Ground Spill, Glowing Brake Rotors, Active Wing, Nitro & Exhaust Backfire
     const brakingNow = brk || hb;
-    this.playerCar.tailMaterial.emissiveIntensity = brakingNow ? 6.8 : 2.2;
-    this.playerCar.setTailGlow?.(brakingNow ? 5.8 : 2.3);
+    this.playerCar.tailMaterial.emissiveIntensity = brakingNow ? 6.2 : 0.3 + this.dayCycleNightBlend * 1.9;
+    this.playerCar.setTailGlow?.(brakingNow ? 5.2 : 0.14 + this.dayCycleNightBlend * 1.85);
     if (this.playerCar.tailPointLight) {
-      const targetTailLight = brakingNow ? 11.0 : 1.35 + this.dayCycleNightBlend * 2.5;
+      const targetTailLight = brakingNow ? 9.5 : this.dayCycleNightBlend * 2.5;
       this.playerCar.tailPointLight.intensity = THREE.MathUtils.damp(
         this.playerCar.tailPointLight.intensity,
         targetTailLight,
@@ -3508,8 +3507,8 @@ export class FaresRacingEngine {
     if (this.playerCar.tailGroundGlow) {
       const tggMat = this.playerCar.tailGroundGlow.material as THREE.MeshBasicMaterial;
       const targetTailGround = brakingNow
-        ? 0.42 + this.roadWetness * 0.16 + this.dayCycleNightBlend * 0.18
-        : 0.16 + this.roadWetness * 0.15 + this.dayCycleNightBlend * 0.12 + this.dayCycleGoldenBlend * 0.04;
+        ? 0.34 + this.roadWetness * 0.18 + this.dayCycleNightBlend * 0.2
+        : this.dayCycleNightBlend * 0.14;
       tggMat.opacity = THREE.MathUtils.damp(tggMat.opacity, targetTailGround, 14, dt);
     }
 
@@ -4193,20 +4192,20 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 42
+        ? 28
         : this.settings.trafficDensity === 'medium'
-          ? 76
-          : 115;
+          ? 50
+          : 75;
     const civilianLimit =
-      this.adaptiveLevel >= 2 ? Math.max(32, Math.floor(baseCivLimit * 0.6)) : baseCivLimit;
-    const activeSimSq = this.adaptiveLevel >= 2 ? 260 * 260 : 360 * 360;
+      this.adaptiveLevel >= 2 ? Math.max(24, Math.floor(baseCivLimit * 0.6)) : baseCivLimit;
+    const activeSimSq = this.adaptiveLevel >= 2 ? 230 * 230 : 310 * 310;
     const visibleSq =
       this.settings.drawDistance === 'short' || this.adaptiveLevel >= 2
-        ? 290 * 290
+        ? 250 * 250
         : this.settings.drawDistance === 'medium'
-          ? 380 * 380
-          : 440 * 440;
-    const lodDetailSq = this.adaptiveLevel >= 2 ? 72 * 72 : 105 * 105;
+          ? 320 * 320
+          : 380 * 380;
+    const lodDetailSq = this.adaptiveLevel >= 2 ? 56 * 56 : 78 * 78;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -4765,7 +4764,7 @@ export class FaresRacingEngine {
               ? 1.3
               : 1.1;
     const reflectionStrength = baseReflStrength > 0 ? baseReflStrength + this.roadWetness * 0.65 : 0.0;
-    this.city.update(dt, now, reflectionStrength, px, pz);
+    this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
     const snapX = Math.round(px * 2) * 0.5;
     const snapZ = Math.round(pz * 2) * 0.5;
     const sunDist = 420;
@@ -4797,15 +4796,15 @@ export class FaresRacingEngine {
 
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 4.65 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
+      const d = 5.85 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.022, -0.48, 0.48);
       const cornerLookAhead = -this.steer * Math.min(2.1, sv * 0.034);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 1.56 + sv * 0.003 - this.pitch * 0.85;
+      targetCamY = this.visualRideY + 2.28 + sv * 0.003 - this.pitch * 0.85;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 6.2 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.88;
-      lookZ = pz - ch * 6.2 + rz * cornerLookAhead;
+      lookX = px - sh * 6.5 + rx * cornerLookAhead;
+      lookY = this.visualRideY + 0.96;
+      lookZ = pz - ch * 6.5 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;

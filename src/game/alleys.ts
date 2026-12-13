@@ -247,7 +247,7 @@ export function buildPopularQuarters(ctx: Ctx): THREE.MeshStandardMaterial[] {
     bins.forEach((items, mat) => {
       const mesh = new THREE.Mesh(track(merge(items)), mat);
       mesh.receiveShadow = true;
-      mesh.castShadow = !ctx.lightweight;
+      mesh.castShadow = false;
       ctx.addToSector(ox, oz, mesh);
     });
   }

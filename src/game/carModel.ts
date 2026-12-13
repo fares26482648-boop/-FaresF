@@ -27,7 +27,7 @@ export function attachCarModel(
   colorHex: string
 ) {
   const paint = { value: new THREE.Color(colorHex) };
-  const tailGlow = { value: 2.3 };
+  const tailGlow = { value: 0.14 };
   const materials: THREE.Material[] = [];
   const added: THREE.Object3D[] = [];
   const hidden: THREE.Object3D[] = [];
@@ -57,12 +57,12 @@ export function attachCarModel(
         normalScale: source.normalScale.clone(),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.88,
+        roughness: 0.86,
         metalness: 1.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.025,
-        reflectivity: 1.0,
-        envMapIntensity: 1.85,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.09,
+        reflectivity: 0.92,
+        envMapIntensity: 1.42,
       });
       // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
       bodyMat.onBeforeCompile = (shader) => {
