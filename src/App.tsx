@@ -38,21 +38,31 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, testFirestoreConnection } from './firebase';
 import {
   createBettingRoom,
+  dismissRaceInvite,
   ensureUserProfile,
   finishMultiplayerRaceAndClaim,
   joinBettingRoom,
   leaveBettingRoom,
   markRoomRacing,
+  publishOnlinePresence,
   pushLocalRaceTelemetry,
+  sendRaceInvite,
+  setOfflinePresence,
   signInWithGooglePlayer,
   signOutPlayer,
   startRoomCountdown,
+  subscribeIncomingInvites,
+  subscribeOnlinePlayers,
   subscribeOpenRooms,
   subscribeRoom,
   subscribeRoomPlayers,
-  syncUserWallet,
+  syncCloudSave,
   updateRoomPlayerPreRace,
+  type CloudSavePayload,
+  type OnlinePresenceDoc,
   type PlayerProfile,
+  type PresenceStatus,
+  type RaceInviteDoc,
   type RaceRoomDoc,
   type RoomPlayerDoc,
 } from './game/multiplayer';
@@ -370,9 +380,15 @@ export default function App() {
   const [previewColor, setPreviewColor] = useState<string>(initialPrefs.current.colorHex);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
+  const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
+  const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
+  const [invitedUids, setInvitedUids] = useState<string[]>([]);
+  const cloudHydratedRef = useRef(false);
 
   const [openRooms, setOpenRooms] = useState<RaceRoomDoc[]>([]);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
@@ -542,33 +558,147 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
-  // Boot Firestore connection check & subscribe to Firebase Auth state
+  // Build compact cloud save snapshot helper
+  const buildCloudSaveRef = useRef<() => CloudSavePayload>(() => ({
+    moneyEgp: initialPrefs.current.moneyEgp,
+    selectedCarId: initialPrefs.current.carId,
+    selectedColor: initialPrefs.current.colorHex,
+    selectedRim: initialPrefs.current.rimFinish,
+    ownedCarIds: initialPrefs.current.ownedCarIds,
+    completedMissionIds: initialPrefs.current.completedMissionIds,
+    equippedUpgradesJson: JSON.stringify(initialPrefs.current.equippedUpgradesByCar || {}),
+    ownedUpgradesJson: JSON.stringify(initialPrefs.current.ownedUpgradesByCar || {}),
+    bestRaceTimesJson: JSON.stringify({ best: initialPrefs.current.bestRaceTime }),
+    xp: initialPrefs.current.xp ?? 0,
+    driftBest: initialPrefs.current.driftBest ?? 0,
+    radarBestKmh: initialPrefs.current.radarBestKmh ?? 0,
+  }));
+  buildCloudSaveRef.current = () => ({
+    moneyEgp,
+    selectedCarId,
+    selectedColor,
+    selectedRim,
+    ownedCarIds,
+    completedMissionIds,
+    equippedUpgradesJson: JSON.stringify(equippedUpgradesByCar || {}),
+    ownedUpgradesJson: JSON.stringify(ownedUpgradesByCar || {}),
+    bestRaceTimesJson: JSON.stringify({ best: hud.bestRaceTime }),
+    xp,
+    driftBest,
+    radarBestKmh,
+  });
+
+  // Boot Firestore connection check & subscribe to Firebase Auth state (auto-restore full cloud save)
   useEffect(() => {
     void testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
+      setAuthReady(true);
       if (!user) {
+        cloudHydratedRef.current = false;
+        setScreen('lobby');
+        setGarageOpen(false);
+        setSettingsOpen(false);
         setPlayerProfile(null);
+        setCloudSyncState('idle');
+        setOnlinePlayers([]);
+        setIncomingInvites([]);
+        setInvitedUids([]);
         setActiveRoomCode(null);
         setActiveRoom(null);
         setRoomPlayers([]);
         return;
       }
       try {
-        const profile = await ensureUserProfile(
-          user,
-          moneyRef.current,
-          initialPrefs.current.carId,
-          initialPrefs.current.colorHex
-        );
+        const { profile } = await ensureUserProfile(user, buildCloudSaveRef.current());
         setPlayerProfile(profile);
         setMoneyEgp(profile.moneyEgp);
+        if (profile.ownedCarIds.length > 0) {
+          setOwnedCarIds(profile.ownedCarIds);
+        }
+        setCompletedMissionIds(profile.completedMissionIds || []);
+        setSelectedCarId(profile.selectedCarId);
+        setSelectedColor(profile.selectedColor);
+        setSelectedRim(profile.selectedRim);
+        setPreviewCarId(profile.selectedCarId);
+        setPreviewColor(profile.selectedColor);
+        setXp(profile.xp);
+        setDriftBest(profile.driftBest);
+        setRadarBestKmh(profile.radarBestKmh);
+        let parsedEquipped: Record<string, CarUpgrades> = equippedUpgradesByCar;
+        try {
+          const eq = JSON.parse(profile.equippedUpgradesJson || '{}');
+          if (eq && typeof eq === 'object') {
+            parsedEquipped = eq as Record<string, CarUpgrades>;
+            setEquippedUpgradesByCar(parsedEquipped);
+          }
+        } catch {
+          // Keep local upgrades on malformed json
+        }
+        try {
+          const ow = JSON.parse(profile.ownedUpgradesJson || '{}');
+          if (ow && typeof ow === 'object') {
+            setOwnedUpgradesByCar(ow as Record<string, CarOwnedUpgrades>);
+          }
+        } catch {
+          // Keep local owned upgrades
+        }
+        const upg = parsedEquipped[profile.selectedCarId] || DEFAULT_CAR_UPGRADES;
+        engineRef.current?.selectCar(profile.selectedCarId, profile.selectedColor, profile.selectedRim, upg);
+        engineRef.current?.setEconomyStats(profile.xp, profile.driftBest, profile.radarBestKmh);
+        cloudHydratedRef.current = true;
+        setCloudSyncState('saved');
       } catch {
         // Structured error logged in firebase.ts
       }
     });
     return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Online Presence Heartbeat (shows real active players in Friends tab!)
+  useEffect(() => {
+    if (!authUser) return;
+    const status: PresenceStatus = mpRaceActive
+      ? 'racing'
+      : activeRoomCode
+        ? 'in_room'
+        : screen === 'playing'
+          ? 'driving'
+          : 'lobby';
+    const sendBeat = () => {
+      void publishOnlinePresence({
+        uid: authUser.uid,
+        displayName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        photoURL: authUser.photoURL,
+        carId: selectedCarId,
+        colorHex: selectedColor,
+        status,
+        roomCode: activeRoomCode || '',
+      });
+    };
+    sendBeat();
+    const iv = window.setInterval(sendBeat, 28_000);
+    const onBye = () => {
+      void setOfflinePresence(authUser.uid);
+    };
+    window.addEventListener('pagehide', onBye);
+    return () => {
+      window.clearInterval(iv);
+      window.removeEventListener('pagehide', onBye);
+    };
+  }, [authUser, playerProfile?.displayName, selectedCarId, selectedColor, screen, activeRoomCode, mpRaceActive]);
+
+  // Subscribe to real online players & incoming room invites
+  useEffect(() => {
+    if (!authUser) return;
+    const unsubPresence = subscribeOnlinePlayers((list) => setOnlinePlayers(list));
+    const unsubInvites = subscribeIncomingInvites(authUser.uid, (list) => setIncomingInvites(list));
+    return () => {
+      unsubPresence();
+      unsubInvites();
+    };
+  }, [authUser]);
 
   // Subscribe to open waiting rooms when browsing Friends tab
   useEffect(() => {
@@ -718,14 +848,41 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, authUser, activeRoom?.status]);
 
-  // Keep cloud wallet synced after single-player earnings/purchases (debounced 1.5s)
+  // Automatically save FULL account progress to Firebase Firestore (debounced 1.5s)
   useEffect(() => {
-    if (!authUser || !playerProfile || mpRaceActive || activeRoomCode) return;
-    const t = window.setTimeout(() => {
-      void syncUserWallet(authUser.uid, moneyEgp, selectedCarId, selectedColor).catch(() => {});
+    if (!authUser || !playerProfile || !cloudHydratedRef.current || mpRaceActive || activeRoomCode) return;
+    setCloudSyncState('saving');
+    const t = window.setTimeout(async () => {
+      try {
+        await syncCloudSave(
+          authUser.uid,
+          playerProfile.displayName || authUser.displayName || 'متسابق',
+          buildCloudSaveRef.current()
+        );
+        setCloudSyncState('saved');
+      } catch {
+        setCloudSyncState('idle');
+      }
     }, 1500);
     return () => window.clearTimeout(t);
-  }, [authUser, playerProfile, moneyEgp, selectedCarId, selectedColor, mpRaceActive, activeRoomCode]);
+  }, [
+    authUser,
+    playerProfile,
+    moneyEgp,
+    selectedCarId,
+    selectedColor,
+    selectedRim,
+    ownedCarIds,
+    completedMissionIds,
+    equippedUpgradesByCar,
+    ownedUpgradesByCar,
+    hud.bestRaceTime,
+    xp,
+    driftBest,
+    radarBestKmh,
+    mpRaceActive,
+    activeRoomCode,
+  ]);
 
   // Mount Three.js engine once
   useEffect(() => {
@@ -1155,6 +1312,30 @@ export default function App() {
     }
   };
 
+  const handleInvitePlayer = async (target: OnlinePresenceDoc) => {
+    if (!authUser || !activeRoom) return;
+    setInvitedUids((prev) => (prev.includes(target.uid) ? prev : [...prev, target.uid]));
+    try {
+      await sendRaceInvite({
+        fromUid: authUser.uid,
+        fromName: playerProfile?.displayName || authUser.displayName || 'متسابق',
+        toUid: target.uid,
+        roomCode: activeRoom.code,
+        trackNameAr: activeRoom.trackNameAr,
+        betEgp: activeRoom.betEgp,
+      });
+    } catch {
+      setInvitedUids((prev) => prev.filter((id) => id !== target.uid));
+    }
+  };
+
+  const handleAcceptInvite = async (invite: RaceInviteDoc) => {
+    await dismissRaceInvite(invite.id);
+    setScreen('lobby');
+    setLobbyTab('friends');
+    await handleJoinRoom(invite.roomCode);
+  };
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060e18]">
       {/* Isolated WebGL Mount Container */}
@@ -1254,9 +1435,77 @@ export default function App() {
         </div>
       )}
 
+      {/* Mandatory Google Sign-In Gate (over live 3D car showroom) */}
+      {ready && (!authReady || !authUser) && (
+        <div
+          className="fixed inset-0 z-40 flex items-end md:items-center justify-center md:justify-start p-4 sm:p-8 bg-gradient-to-t md:bg-gradient-to-l from-[#040a12]/90 via-[#040a12]/45 to-transparent"
+          dir="rtl"
+        >
+          <div
+            data-showroom-panel
+            className="w-full max-w-md rounded-2xl bg-[#07121f]/95 border border-[#38bdf8]/40 p-6 sm:p-7 shadow-2xl space-y-5 text-center md:text-right"
+          >
+            <div className="space-y-1.5">
+              <div
+                className="text-3xl sm:text-4xl font-black tracking-tight text-[#42d9ff]"
+                dir="ltr"
+              >
+                FARES RACING
+              </div>
+              <h2 className="text-xl font-black text-white">
+                تسجيل الدخول بحساب Google
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                سجّل دخولك للبدء وحفظ سياراتك ورصيدك وتعديلاتك تلقائياً على حسابك، وللظهور مع أصدقائك الحقيقيين في سباقات الرهان.
+              </p>
+            </div>
+
+            {!authReady ? (
+              <div className="py-3 text-xs font-bold text-sky-300">
+                جاري التحقق من حسابك...
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {authError && (
+                  <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                    {authError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSignIn}
+                  className="w-full py-3.5 px-5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-65 text-slate-900 font-black text-sm flex items-center justify-center gap-3 shadow-lg transition-colors cursor-pointer"
+                >
+                  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                  <span>{authBusy ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Main Waiting-Room Lobby (Live 3D showroom behind, all cars & friends betting rooms) */}
       <MainLobby
-        open={ready && screen === 'lobby' && !garageOpen && !settingsOpen}
+        open={ready && authReady && Boolean(authUser) && screen === 'lobby' && !garageOpen && !settingsOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -1293,8 +1542,12 @@ export default function App() {
         authBusy={authBusy}
         authError={authError}
         playerProfile={playerProfile}
+        cloudSyncState={cloudSyncState}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
+        onlinePlayers={onlinePlayers}
+        invitedUids={invitedUids}
+        onInvitePlayer={handleInvitePlayer}
         openRooms={openRooms}
         activeRoom={activeRoom}
         roomPlayers={roomPlayers}
@@ -1306,6 +1559,40 @@ export default function App() {
         onToggleReady={handleToggleReady}
         onHostStartRoom={handleHostStartRoom}
       />
+
+      {/* Real-time Incoming Friend Race Invite Banner */}
+      {incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
+        <div
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,390px)] rounded-2xl border border-amber-400/70 bg-[#071422f5] p-3.5 shadow-2xl space-y-2.5"
+          dir="rtl"
+        >
+          <div className="text-xs font-extrabold text-amber-300">
+            دعوة سباق جديدة من {incomingInvites[0].fromName}
+          </div>
+          <div className="text-xs text-slate-200 flex items-center justify-between gap-2">
+            <span className="truncate">{incomingInvites[0].trackNameAr}</span>
+            <span className="font-telemetry text-emerald-300 font-bold whitespace-nowrap">
+              {incomingInvites[0].betEgp > 0 ? formatEgp(incomingInvites[0].betEgp) : 'مجاني'}
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleAcceptInvite(incomingInvites[0])}
+              className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+            >
+              قبول والانضمام
+            </button>
+            <button
+              type="button"
+              onClick={() => void dismissRaceInvite(incomingInvites[0].id)}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-xs cursor-pointer"
+            >
+              تجاهل
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick Return to Waiting Room Lobby button while driving */}
       {ready && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (

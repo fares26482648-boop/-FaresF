@@ -34,14 +34,26 @@ service cloud.firestore {
       return hex is string && hex.size() >= 4 && hex.size() <= 16 && hex.matches('^#[0-9a-fA-F]{3,8}$');
     }
 
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 300 && (url == '' || url.matches('^https://.*'));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'displayName', 'moneyEgp', 'wins', 'races',
-          'selectedCarId', 'selectedColor', 'createdAt', 'updatedAt'
+          'selectedCarId', 'selectedColor', 'selectedRim',
+          'ownedCarIds', 'completedMissionIds',
+          'equippedUpgradesJson', 'ownedUpgradesJson', 'bestRaceTimesJson',
+          'xp', 'driftBest', 'radarBestKmh',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'displayName', 'moneyEgp', 'wins', 'races',
-          'selectedCarId', 'selectedColor', 'createdAt', 'updatedAt'
+          'selectedCarId', 'selectedColor', 'selectedRim',
+          'ownedCarIds', 'completedMissionIds',
+          'equippedUpgradesJson', 'ownedUpgradesJson', 'bestRaceTimesJson',
+          'xp', 'driftBest', 'radarBestKmh',
+          'createdAt', 'updatedAt'
         ])
         && userId == request.auth.uid
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
@@ -50,8 +62,56 @@ service cloud.firestore {
         && data.races is number && data.races >= 0 && data.races <= 1000000
         && data.selectedCarId is string && isValidId(data.selectedCarId) && data.selectedCarId.size() <= 64
         && isValidHexColor(data.selectedColor)
+        && data.selectedRim in ['silver', 'black', 'gold']
+        && data.ownedCarIds is list && data.ownedCarIds.size() >= 1 && data.ownedCarIds.size() <= 40
+        && data.completedMissionIds is list && data.completedMissionIds.size() <= 40
+        && data.equippedUpgradesJson is string && data.equippedUpgradesJson.size() <= 4000
+        && data.ownedUpgradesJson is string && data.ownedUpgradesJson.size() <= 4000
+        && data.bestRaceTimesJson is string && data.bestRaceTimesJson.size() <= 2000
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.driftBest is number && data.driftBest >= 0 && data.driftBest <= 10000000
+        && data.radarBestKmh is number && data.radarBestKmh >= 0 && data.radarBestKmh <= 1000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePresence(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'carId', 'colorHex',
+          'status', 'roomCode', 'online', 'lastSeenMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'carId', 'colorHex',
+          'status', 'roomCode', 'online', 'lastSeenMs', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+        && isValidPhotoUrl(data.photoURL)
+        && data.carId is string && isValidId(data.carId) && data.carId.size() <= 64
+        && isValidHexColor(data.colorHex)
+        && data.status in ['lobby', 'in_room', 'racing', 'driving']
+        && data.roomCode is string && (data.roomCode == '' || isValidRoomCode(data.roomCode))
+        && data.online is bool
+        && data.lastSeenMs is number && data.lastSeenMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaceInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'createdAt'
+        ])
+        && isValidId(inviteId)
+        && data.fromUid is string && isValidId(data.fromUid)
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 48
+        && data.toUid is string && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && isValidRoomCode(data.roomCode)
+        && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
+        && data.betEgp is number && data.betEgp >= 0 && data.betEgp <= 5000000
+        && data.createdAt is timestamp;
     }
 
     function isValidRaceRoom(data, roomId) {
@@ -116,7 +176,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // 1. Private User Profile & Wallet (Owner-only PII isolation)
+    // 1. Private User Profile, Wallet & Full Cloud Save (Owner-only PII isolation)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
@@ -133,12 +193,58 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'moneyEgp', 'wins', 'races',
-          'selectedCarId', 'selectedColor', 'updatedAt'
+          'selectedCarId', 'selectedColor', 'selectedRim',
+          'ownedCarIds', 'completedMissionIds',
+          'equippedUpgradesJson', 'ownedUpgradesJson', 'bestRaceTimesJson',
+          'xp', 'driftBest', 'radarBestKmh', 'updatedAt'
         ]);
       allow delete: if false;
     }
 
-    // 2. Public Multiplayer Betting Race Rooms (Zero PII)
+    // 2. Public Online Player Presence (Zero PII: never stores email)
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.online == true;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidOnlinePresence(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidOnlinePresence(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+    }
+
+    // 3. Direct Real-Time Race Invites between online players
+    match /invites/{inviteId} {
+      allow get: if isSignedIn()
+        && isValidId(inviteId)
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.toUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidRaceInvite(incoming(), inviteId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode))
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.status == 'waiting';
+      allow update: if isVerifiedUser()
+        && isValidRaceInvite(incoming(), inviteId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode))
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.status == 'waiting';
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+    }
+
+    // 4. Public Multiplayer Betting Race Rooms (Zero PII)
     match /rooms/{roomId} {
       allow get: if isSignedIn() && isValidRoomCode(roomId);
       allow list: if isSignedIn() && resource.data.status == 'waiting';
@@ -201,7 +307,7 @@ service cloud.firestore {
         && existing().status == 'waiting'
         && existing().playerCount <= 1;
 
-      // 3. Room Players Subcollection (Master Gate checks parent room exists)
+      // 5. Room Players Subcollection (Master Gate checks parent room exists)
       match /players/{playerId} {
         allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId);
         allow list: if isSignedIn() && resource.data.uid is string;

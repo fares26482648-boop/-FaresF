@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private player profile, wallet balance, and multiplayer race stats.",
+      "description": "Private player profile, wallet balance, full cloud save, and multiplayer race stats.",
       "type": "object",
       "properties": {
         "displayName": {
@@ -37,6 +37,48 @@
           "pattern": "^#[0-9a-fA-F]{3,8}$",
           "description": "Selected paint hex color."
         },
+        "selectedRim": {
+          "type": "string",
+          "enum": ["silver", "black", "gold"],
+          "description": "Selected rim finish."
+        },
+        "ownedCarIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of owned car IDs saved in the cloud."
+        },
+        "completedMissionIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of completed mission IDs."
+        },
+        "equippedUpgradesJson": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Compact JSON of equipped upgrades per car."
+        },
+        "ownedUpgradesJson": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Compact JSON of owned upgrades per car."
+        },
+        "bestRaceTimesJson": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Compact JSON of best lap/track times."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Driver experience points."
+        },
+        "driftBest": {
+          "type": "number",
+          "description": "Best drift combo score."
+        },
+        "radarBestKmh": {
+          "type": "number",
+          "description": "Fastest radar speed recorded."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -55,8 +97,132 @@
         "races",
         "selectedCarId",
         "selectedColor",
+        "selectedRim",
+        "ownedCarIds",
+        "completedMissionIds",
+        "equippedUpgradesJson",
+        "ownedUpgradesJson",
+        "bestRaceTimesJson",
+        "xp",
+        "driftBest",
+        "radarBestKmh",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Public zero-PII online presence status of real players currently in the game.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "carId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colorHex": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{3,8}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "in_room", "racing", "driving"]
+        },
+        "roomCode": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "lastSeenMs": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "carId",
+        "colorHex",
+        "status",
+        "roomCode",
+        "online",
+        "lastSeenMs",
+        "updatedAt"
+      ]
+    },
+    "RaceInvite": {
+      "title": "RaceInvite",
+      "description": "Direct real-time race room invite sent from one online player to another.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "trackNameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96
+        },
+        "betEgp": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fromUid",
+        "fromName",
+        "toUid",
+        "roomCode",
+        "trackNameAr",
+        "betEgp",
+        "createdAt"
       ]
     },
     "RaceRoom": {
@@ -64,101 +230,26 @@
       "description": "Public online multiplayer betting race room with no PII.",
       "type": "object",
       "properties": {
-        "code": {
-          "type": "string",
-          "minLength": 6,
-          "maxLength": 6,
-          "pattern": "^[A-Z0-9]{6}$",
-          "description": "Six-character room join code."
-        },
-        "hostUid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the room creator."
-        },
-        "hostName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48,
-          "description": "Public display name of the room host."
-        },
-        "trackId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Race track identifier."
-        },
-        "trackNameAr": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 96,
-          "description": "Arabic track title."
-        },
-        "betEgp": {
-          "type": "number",
-          "description": "Entry wager per player in EGP."
-        },
-        "potEgp": {
-          "type": "number",
-          "description": "Total prize pool in EGP."
-        },
-        "maxPlayers": {
-          "type": "number",
-          "description": "Maximum allowed players (2 to 4)."
-        },
-        "playerCount": {
-          "type": "number",
-          "description": "Current number of joined players."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["waiting", "countdown", "racing", "finished"],
-          "description": "Current room lifecycle state."
-        },
-        "startAtMs": {
-          "type": "number",
-          "description": "Synchronized epoch ms for race start countdown."
-        },
-        "winnerUid": {
-          "type": "string",
-          "maxLength": 128,
-          "description": "UID of winning player once race finishes."
-        },
-        "winnerName": {
-          "type": "string",
-          "maxLength": 48,
-          "description": "Display name of winning player."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Room creation server timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last room update server timestamp."
-        }
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackNameAr": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "betEgp": { "type": "number" },
+        "potEgp": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "playerCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["waiting", "countdown", "racing", "finished"] },
+        "startAtMs": { "type": "number" },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "code",
-        "hostUid",
-        "hostName",
-        "trackId",
-        "trackNameAr",
-        "betEgp",
-        "potEgp",
-        "maxPlayers",
-        "playerCount",
-        "status",
-        "startAtMs",
-        "winnerUid",
-        "winnerName",
-        "createdAt",
-        "updatedAt"
+        "code", "hostUid", "hostName", "trackId", "trackNameAr",
+        "betEgp", "potEgp", "maxPlayers", "playerCount", "status",
+        "startAtMs", "winnerUid", "winnerName", "createdAt", "updatedAt"
       ]
     },
     "RoomPlayer": {
@@ -166,118 +257,45 @@
       "description": "Participant state, car choice, bet flag, and throttled telemetry inside a race room.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Participant Firebase Auth UID."
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48,
-          "description": "Participant public display name."
-        },
-        "carId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Selected vehicle ID."
-        },
-        "colorHex": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 16,
-          "pattern": "^#[0-9a-fA-F]{3,8}$",
-          "description": "Vehicle paint color hex."
-        },
-        "slotIndex": {
-          "type": "number",
-          "description": "Starting grid lane slot (0 to 3)."
-        },
-        "ready": {
-          "type": "boolean",
-          "description": "Whether player is ready to start."
-        },
-        "betPaid": {
-          "type": "boolean",
-          "description": "Whether entry wager was locked."
-        },
-        "payoutClaimed": {
-          "type": "boolean",
-          "description": "Whether winner prize payout was claimed."
-        },
-        "x": {
-          "type": "number",
-          "description": "World X coordinate."
-        },
-        "y": {
-          "type": "number",
-          "description": "World Y coordinate."
-        },
-        "z": {
-          "type": "number",
-          "description": "World Z coordinate."
-        },
-        "heading": {
-          "type": "number",
-          "description": "Heading angle in radians."
-        },
-        "speedKmh": {
-          "type": "number",
-          "description": "Current speed in km/h."
-        },
-        "wpIndex": {
-          "type": "number",
-          "description": "Current track waypoint index."
-        },
-        "finished": {
-          "type": "boolean",
-          "description": "Whether player crossed the finish line."
-        },
-        "finishTimeMs": {
-          "type": "number",
-          "description": "Elapsed race finish time in ms."
-        },
-        "joinedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Join server timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last telemetry or state update server timestamp."
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "carId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "slotIndex": { "type": "number" },
+        "ready": { "type": "boolean" },
+        "betPaid": { "type": "boolean" },
+        "payoutClaimed": { "type": "boolean" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "heading": { "type": "number" },
+        "speedKmh": { "type": "number" },
+        "wpIndex": { "type": "number" },
+        "finished": { "type": "boolean" },
+        "finishTimeMs": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "uid",
-        "name",
-        "carId",
-        "colorHex",
-        "slotIndex",
-        "ready",
-        "betPaid",
-        "payoutClaimed",
-        "x",
-        "y",
-        "z",
-        "heading",
-        "speedKmh",
-        "wpIndex",
-        "finished",
-        "finishTimeMs",
-        "joinedAt",
-        "updatedAt"
+        "uid", "name", "carId", "colorHex", "slotIndex",
+        "ready", "betPaid", "payoutClaimed",
+        "x", "y", "z", "heading", "speedKmh", "wpIndex",
+        "finished", "finishTimeMs", "joinedAt", "updatedAt"
       ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private player wallet, stats, and selected car preferences."
+      "description": "Private player wallet, full garage cloud save, and stats."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/OnlinePresence" },
+      "description": "Public zero-PII online presence of active players."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RaceInvite" },
+      "description": "Direct real-time race invites between online players."
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/RaceRoom" },

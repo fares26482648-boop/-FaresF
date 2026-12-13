@@ -3,10 +3,13 @@ import type { User } from 'firebase/auth';
 import {
   Car,
   Check,
+  CloudCheck,
+  CloudUpload,
   Copy,
   LogIn,
   LogOut,
   Play,
+  Send,
   Settings,
   ShieldCheck,
   Trophy,
@@ -18,6 +21,7 @@ import { CARS_CATALOG } from '../game/carsCatalog';
 import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
 import {
   normalizeRoomCode,
+  type OnlinePresenceDoc,
   type PlayerProfile,
   type RaceRoomDoc,
   type RoomPlayerDoc,
@@ -48,8 +52,13 @@ interface MainLobbyProps {
   authBusy: boolean;
   authError: string;
   playerProfile: PlayerProfile | null;
+  cloudSyncState: 'idle' | 'saving' | 'saved';
   onSignIn: () => void;
   onSignOut: () => void;
+
+  onlinePlayers: OnlinePresenceDoc[];
+  invitedUids: string[];
+  onInvitePlayer: (player: OnlinePresenceDoc) => void;
 
   openRooms: RaceRoomDoc[];
   activeRoom: RaceRoomDoc | null;
@@ -86,8 +95,12 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   authBusy,
   authError,
   playerProfile,
+  cloudSyncState,
   onSignIn,
   onSignOut,
+  onlinePlayers,
+  invitedUids,
+  onInvitePlayer,
   openRooms,
   activeRoom,
   roomPlayers,
@@ -213,7 +226,54 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
           ))}
         </nav>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {authUser ? (
+            <div
+              className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/5 border border-emerald-400/30"
+              title="حساب Google متصل والحفظ التلقائي مفعل"
+            >
+              {authUser.photoURL ? (
+                <img
+                  src={authUser.photoURL}
+                  alt=""
+                  className="w-6 h-6 rounded-full border border-emerald-400/50 object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="w-6 h-6 rounded-full bg-emerald-500/25 text-emerald-200 text-xs font-black flex items-center justify-center">
+                  {(playerProfile?.displayName || authUser.displayName || 'م').slice(0, 1)}
+                </span>
+              )}
+              <div className="leading-tight">
+                <div className="text-[11px] font-bold text-white max-w-[96px] truncate">
+                  {playerProfile?.displayName || authUser.displayName || 'متسابق'}
+                </div>
+                <div className="text-[9px] font-bold text-emerald-300 flex items-center gap-1 whitespace-nowrap">
+                  {cloudSyncState === 'saving' ? (
+                    <>
+                      <CloudUpload className="w-2.5 h-2.5" />
+                      <span>جاري الحفظ...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudCheck className="w-2.5 h-2.5" />
+                      <span>محفوظ تلقائياً</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignIn}
+              className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-sky-400/40 text-sky-100 text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <span>{authBusy ? 'جاري الدخول...' : 'حفظ بحساب Google'}</span>
+            </button>
+          )}
           <div className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#ffd24a] font-telemetry whitespace-nowrap">
             <Wallet className="w-4 h-4 text-amber-300" />
             <span>{formatEgp(moneyEgp)}</span>
@@ -621,6 +681,65 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       })}
                     </div>
 
+                    {/* Real online friends you can invite straight into this waiting room */}
+                    <div className="space-y-2 pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-200">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                          <span>لاعبون حقيقيون متصلون الآن</span>
+                        </span>
+                        <span className="font-telemetry text-emerald-300">
+                          {onlinePlayers.filter((op) => op.uid !== authUser?.uid && !roomPlayers.some((rp) => rp.uid === op.uid)).length}
+                        </span>
+                      </div>
+                      {onlinePlayers.filter((op) => op.uid !== authUser?.uid && !roomPlayers.some((rp) => rp.uid === op.uid)).length === 0 ? (
+                        <p className="text-[11px] text-slate-400">
+                          لا يوجد لاعبون آخرون خارج الغرفة الآن — شارك الكود مع أصدقائك لينضموا!
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                          {onlinePlayers
+                            .filter((op) => op.uid !== authUser?.uid && !roomPlayers.some((rp) => rp.uid === op.uid))
+                            .map((op) => {
+                              const invited = invitedUids.includes(op.uid);
+                              const opCar = CARS_CATALOG.find((c) => c.id === op.carId);
+                              return (
+                                <div
+                                  key={op.uid}
+                                  className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className="w-3 h-3 rounded-full border border-white/40 shrink-0"
+                                      style={{ backgroundColor: op.colorHex }}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-bold text-white truncate">{op.displayName}</div>
+                                      <div className="text-[10px] text-slate-400 truncate">
+                                        {opCar?.arLabel || op.carId}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={invited}
+                                    onClick={() => onInvitePlayer(op)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 whitespace-nowrap ${
+                                      invited
+                                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                        : 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white cursor-pointer'
+                                    }`}
+                                  >
+                                    {invited ? <Check className="w-3 h-3" /> : <Send className="w-3 h-3" />}
+                                    <span>{invited ? 'تمت الدعوة' : 'دعوة'}</span>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+
                     {roomError && (
                       <div className="text-xs text-rose-300 font-bold">{roomError}</div>
                     )}
@@ -793,6 +912,88 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     {roomError && (
                       <div className="text-xs text-rose-300 font-bold">{roomError}</div>
                     )}
+
+                    {/* Real Online Players Currently in the Game */}
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-200">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                          <span>لاعبون حقيقيون فاتحون اللعبة الآن</span>
+                        </span>
+                        <span className="font-telemetry text-emerald-300">
+                          {onlinePlayers.filter((p) => p.uid !== authUser?.uid).length}
+                        </span>
+                      </div>
+                      {onlinePlayers.filter((p) => p.uid !== authUser?.uid).length === 0 ? (
+                        <p className="text-xs text-slate-400 py-1.5">
+                          أنت متصل الآن ✓ — عندما يفتح أصدقاؤك اللعبة ويسجلون بحساب Google سيظهرون هنا فوراً.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {onlinePlayers
+                            .filter((p) => p.uid !== authUser?.uid)
+                            .map((op) => {
+                              const opCar = CARS_CATALOG.find((c) => c.id === op.carId);
+                              const statusLabel =
+                                op.status === 'in_room'
+                                  ? 'في غرفة انتظار'
+                                  : op.status === 'racing'
+                                    ? 'في سباق'
+                                    : op.status === 'driving'
+                                      ? 'يقود الآن'
+                                      : 'في الساحة';
+                              const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
+                              return (
+                                <div
+                                  key={op.uid}
+                                  className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {op.photoURL ? (
+                                      <img
+                                        src={op.photoURL}
+                                        alt=""
+                                        className="w-8 h-8 rounded-full border border-emerald-400/50 object-cover shrink-0"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                    ) : (
+                                      <div className="w-8 h-8 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-black flex items-center justify-center shrink-0">
+                                        {op.displayName.slice(0, 1)}
+                                      </div>
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-extrabold text-white truncate flex items-center gap-1.5">
+                                        <span className="truncate">{op.displayName}</span>
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                                          style={{ backgroundColor: op.colorHex }}
+                                        />
+                                      </div>
+                                      <div className="text-[10px] text-slate-300 truncate">
+                                        {statusLabel} · {opCar?.arLabel || op.carId}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {hasOpenRoom ? (
+                                    <button
+                                      type="button"
+                                      disabled={roomBusy}
+                                      onClick={() => onJoinRoom(op.roomCode)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold whitespace-nowrap cursor-pointer shrink-0"
+                                    >
+                                      انضمام
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-emerald-300 shrink-0">
+                                      متصل ●
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
 
                     {/* Live open rooms list */}
                     <div className="pt-3 border-t border-white/10 space-y-2">

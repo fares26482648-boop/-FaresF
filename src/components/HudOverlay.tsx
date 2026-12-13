@@ -246,7 +246,42 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     : 0;
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-20" dir="rtl">
+    <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden" dir="rtl">
+      {/* Kinetic Radial Speed Lines & Nitro Edge Glow (zero backdrop-blur) */}
+      {(hud.speedFxOpacity > 0.04 || hud.isNitroActive) && !hud.photoMode && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-100"
+          style={{
+            opacity: hud.isNitroActive ? 0.9 : hud.speedFxOpacity,
+            background: hud.isNitroActive
+              ? 'radial-gradient(ellipse at center, transparent 52%, rgba(56,189,248,0.28) 88%, rgba(14,165,233,0.42) 100%)'
+              : 'radial-gradient(ellipse at center, transparent 60%, rgba(255,255,255,0.12) 100%)',
+          }}
+        >
+          <div
+            className="w-full h-full"
+            style={{
+              background: hud.isNitroActive
+                ? 'repeating-conic-gradient(from 0deg at 50% 50%, rgba(125,211,252,0.22) 0deg 1.1deg, transparent 1.1deg 11deg)'
+                : 'repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.14) 0deg 0.8deg, transparent 0.8deg 14deg)',
+              WebkitMaskImage: 'radial-gradient(ellipse at center, transparent 56%, black 88%)',
+              maskImage: 'radial-gradient(ellipse at center, transparent 56%, black 88%)',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Subtle Warm Drift Edge Pulse */}
+      {hud.isDrifting && hud.speedKmh > 40 && !hud.photoMode && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, transparent 68%, rgba(251,146,60,0.22) 100%)',
+          }}
+        />
+      )}
+
       {/* Layout Edit Mode Banner */}
       {layoutEditMode && (
         <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-3 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-3 max-w-[95vw]">

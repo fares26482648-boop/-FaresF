@@ -432,6 +432,29 @@ export class FaresRacingEngine {
   private beaconMatPillar: THREE.MeshBasicMaterial;
   private beaconMatRing: THREE.MeshBasicMaterial;
 
+  // 3D Festival Race Archways (Next Checkpoint Gate & Checkered Finish Gantry)
+  private raceArchGroup: THREE.Group | null = null;
+  private raceArchMat: THREE.MeshBasicMaterial | null = null;
+  private finishArchGroup: THREE.Group | null = null;
+  private finishArchTex: THREE.CanvasTexture | null = null;
+
+  // Kinetic 3D Nitro Afterburner Flame Cones (reused across car swaps)
+  private nitroFlameGroup: THREE.Group | null = null;
+  private nitroFlameCones: THREE.Mesh[] = [];
+  private nitroFlameMat: THREE.MeshBasicMaterial | null = null;
+
+  // Kinetic 3D High-Speed Wind Streaks (zero-GC pooled LineSegments)
+  private windLines: THREE.LineSegments | null = null;
+  private windGeo: THREE.BufferGeometry | null = null;
+  private windPosAttr: THREE.BufferAttribute | null = null;
+  private windMat: THREE.LineBasicMaterial | null = null;
+  private windSeeds: Float32Array = new Float32Array(0);
+  private readonly windCount = 46;
+
+  // Near-miss combo tracking
+  private lastNearMissAt = -5;
+  private nearMissStreak = 0;
+
   // Reusable HUD array to reduce GC
   private _rivalsPosScratch: { x: number; z: number }[] = [];
   private _rivalsPosPool: { x: number; z: number }[] = [
@@ -1018,6 +1041,122 @@ export class FaresRacingEngine {
     this.scene.add(ghostGrp);
     this.ghostGroup = ghostGrp;
     this.ghostMat = gMat;
+
+    // 3D Race Checkpoint Archway (glowing neon gantry over the road)
+    const archGrp = new THREE.Group();
+    const archPillarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 });
+    const archGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+    });
+    const archPillarGeo = new THREE.BoxGeometry(1.15, 11.5, 1.15);
+    const archBarGeo = new THREE.BoxGeometry(26, 1.35, 1.25);
+    const leftP = new THREE.Mesh(archPillarGeo, archPillarMat);
+    leftP.position.set(-12.8, 5.75, 0);
+    const rightP = new THREE.Mesh(archPillarGeo, archPillarMat);
+    rightP.position.set(12.8, 5.75, 0);
+    const topBar = new THREE.Mesh(archBarGeo, archGlowMat);
+    topBar.position.set(0, 11.2, 0);
+    const leftStrip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 10.5, 1.25), archGlowMat);
+    leftStrip.position.set(-12.1, 5.25, 0);
+    const rightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 10.5, 1.25), archGlowMat);
+    rightStrip.position.set(12.1, 5.25, 0);
+    archGrp.add(leftP, rightP, topBar, leftStrip, rightStrip);
+    archGrp.visible = false;
+    this.scene.add(archGrp);
+    this.raceArchGroup = archGrp;
+    this.raceArchMat = archGlowMat;
+
+    // 3D Checkered Start/Finish Gantry
+    const finCanvas = document.createElement('canvas');
+    finCanvas.width = 256;
+    finCanvas.height = 64;
+    const fctx = finCanvas.getContext('2d');
+    if (fctx) {
+      for (let cy = 0; cy < 4; cy++) {
+        for (let cx = 0; cx < 16; cx++) {
+          fctx.fillStyle = (cx + cy) % 2 === 0 ? '#ffffff' : '#0b0f19';
+          fctx.fillRect(cx * 16, cy * 16, 16, 16);
+        }
+      }
+    }
+    const finTex = new THREE.CanvasTexture(finCanvas);
+    finTex.colorSpace = THREE.SRGBColorSpace;
+    const finGrp = new THREE.Group();
+    const fLeft = new THREE.Mesh(archPillarGeo, archPillarMat);
+    fLeft.position.set(-13.4, 5.75, 0);
+    const fRight = new THREE.Mesh(archPillarGeo, archPillarMat);
+    fRight.position.set(13.4, 5.75, 0);
+    const fBanner = new THREE.Mesh(
+      new THREE.BoxGeometry(27.2, 2.5, 1.0),
+      new THREE.MeshBasicMaterial({ map: finTex })
+    );
+    fBanner.position.set(0, 11.4, 0);
+    const fGoldStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(27.8, 0.38, 1.28),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    fGoldStrip.position.set(0, 9.95, 0);
+    const fGroundLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(26, 2.6),
+      new THREE.MeshBasicMaterial({ map: finTex, side: THREE.DoubleSide })
+    );
+    fGroundLine.rotation.x = -Math.PI / 2;
+    fGroundLine.position.y = 0.08;
+    finGrp.add(fLeft, fRight, fBanner, fGoldStrip, fGroundLine);
+    finGrp.visible = false;
+    this.scene.add(finGrp);
+    this.finishArchGroup = finGrp;
+    this.finishArchTex = finTex;
+
+    // Kinetic Dual Nitro Exhaust Afterburner Cones
+    const flameGrp = new THREE.Group();
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const coneGeo = new THREE.ConeGeometry(0.18, 1.45, 10, 1, true);
+    coneGeo.rotateX(Math.PI / 2);
+    coneGeo.translate(0, 0, 0.72);
+    const coneL = new THREE.Mesh(coneGeo, flameMat);
+    const coneR = new THREE.Mesh(coneGeo, flameMat);
+    flameGrp.add(coneL, coneR);
+    flameGrp.visible = false;
+    this.scene.add(flameGrp);
+    this.nitroFlameGroup = flameGrp;
+    this.nitroFlameCones = [coneL, coneR];
+    this.nitroFlameMat = flameMat;
+
+    // Kinetic 3D High-Speed Wind Streaks (zero-GC buffer update at >115 km/h or Nitro)
+    this.windSeeds = new Float32Array(this.windCount * 3);
+    const windPos = new Float32Array(this.windCount * 6);
+    for (let i = 0; i < this.windCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      this.windSeeds[i * 3 + 0] = side * (2.6 + Math.random() * 8.5);
+      this.windSeeds[i * 3 + 1] = 0.6 + Math.random() * 5.2;
+      this.windSeeds[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    }
+    this.windGeo = new THREE.BufferGeometry();
+    this.windPosAttr = new THREE.BufferAttribute(windPos, 3);
+    this.windPosAttr.setUsage(THREE.DynamicDrawUsage);
+    this.windGeo.setAttribute('position', this.windPosAttr);
+    this.windMat = new THREE.LineBasicMaterial({
+      color: 0xcbeeff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.windLines = new THREE.LineSegments(this.windGeo, this.windMat);
+    this.windLines.frustumCulled = false;
+    this.windLines.visible = false;
+    this.scene.add(this.windLines);
 
     // Shared Ultra-Lightweight Traffic LOD Proxy Assets (crisp painted silhouette + headlights & taillights)
     this.trafficLodBodyGeo = new THREE.BoxGeometry(1.96, 0.7, 4.48);
@@ -3606,6 +3745,62 @@ export class FaresRacingEngine {
       }
     }
 
+    // Dual 3D Nitro Afterburner Flame Cones
+    if (this.nitroFlameGroup && this.nitroFlameMat) {
+      const showFlame = !locked && (nt || this.backfireTimer > 0.02);
+      this.nitroFlameGroup.visible = showFlame;
+      if (showFlame) {
+        const rearTipBase = this.playerRearTipDist;
+        const rearTipY = this.visualRideY + 0.34 * CAR_SCALE;
+        const hwPipe = this.playerSpec.width * 0.6 * CAR_SCALE;
+        const pipeSpread = this.playerSpec.tripleExhaust ? 0.11 : this.playerSpec.centerExhaust ? 0.16 : 0.54;
+        const flicker = 0.72 + Math.random() * 0.55;
+        const lenScale = nt ? flicker * 1.35 : flicker * 0.75;
+        this.nitroFlameGroup.position.set(px, 0, pz);
+        this.nitroFlameGroup.rotation.y = this.heading;
+        this.nitroFlameCones[0].position.set(-hwPipe * pipeSpread, rearTipY, rearTipBase);
+        this.nitroFlameCones[1].position.set(hwPipe * pipeSpread, rearTipY, rearTipBase);
+        this.nitroFlameCones[0].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
+        this.nitroFlameCones[1].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
+        this.nitroFlameMat.color.setHex(nt ? (Math.random() < 0.25 ? 0xe0f2fe : 0x38bdf8) : 0xff7b22);
+        this.nitroFlameMat.opacity = nt ? 0.75 + Math.random() * 0.2 : 0.65;
+      }
+    }
+
+    // High-Speed 3D Wind Streaks
+    if (this.windLines && this.windPosAttr && this.windMat) {
+      const speedKmhNow = sv * 3.6;
+      const windAlpha = nt
+        ? 0.52
+        : THREE.MathUtils.clamp((speedKmhNow - 115) / 145, 0, 0.38);
+      this.windLines.visible = windAlpha > 0.02 && !this.showroomMode;
+      if (this.windLines.visible) {
+        this.windMat.opacity = windAlpha;
+        this.windMat.color.setHex(nt ? 0x7dd3fc : 0xe2f3ff);
+        const wArr = this.windPosAttr.array as Float32Array;
+        const streakLen = 2.4 + (nt ? 4.2 : (speedKmhNow / 260) * 3.5);
+        for (let i = 0; i < this.windCount; i++) {
+          let zRel = this.windSeeds[i * 3 + 2] + (sv * dt * 1.45);
+          if (zRel > 22) zRel -= 44;
+          this.windSeeds[i * 3 + 2] = zRel;
+          const xLat = this.windSeeds[i * 3 + 0];
+          const yH = this.visualRideY + this.windSeeds[i * 3 + 1];
+          const x1 = px + rx * xLat - fx * zRel;
+          const z1 = pz + rz * xLat - fz * zRel;
+          const x2 = x1 + fx * streakLen;
+          const z2 = z1 + fz * streakLen;
+          const b = i * 6;
+          wArr[b + 0] = x1;
+          wArr[b + 1] = yH;
+          wArr[b + 2] = z1;
+          wArr[b + 3] = x2;
+          wArr[b + 4] = yH;
+          wArr[b + 5] = z2;
+        }
+        this.windPosAttr.needsUpdate = true;
+      }
+    }
+
     if (sv > 20 || (!onPavedRoad && sv > 8) || (this.roadWetness > 0.25 && sv > 14)) {
       this.wakeTimer -= dt;
       if (this.wakeTimer <= 0) {
@@ -3943,6 +4138,19 @@ export class FaresRacingEngine {
       ) {
         this.raceStatus = 'fin';
         this.finTimer = 5.0;
+        // Celebratory finish-line gold/cyan spark fountain
+        for (let si = 0; si < 18; si++) {
+          const ang = (si / 18) * Math.PI * 2;
+          this.emitExhaustSpark(
+            px + Math.cos(ang) * 2.2,
+            this.visualRideY + 1.2,
+            pz + Math.sin(ang) * 2.2,
+            Math.cos(ang) * 9,
+            Math.sin(ang) * 9,
+            si % 2 === 0
+          );
+        }
+        this.shake = Math.max(this.shake, 0.55);
         if (this.multiplayerActive) {
           this.audio.playRewardFanfare();
           this.say('🏁 وصلت لخط النهاية!', 4500);
@@ -4077,6 +4285,35 @@ export class FaresRacingEngine {
       this.beaconMatRing.color.setHex(0x7dd3fc);
     } else {
       this.beaconGroup.visible = false;
+    }
+
+    // Update 3D Race Checkpoint Arch & Checkered Finish Gantry
+    if (this.raceArchGroup && this.finishArchGroup && this.raceArchMat) {
+      const showRaceGates = (this.raceStatus === 'cd' || this.raceStatus === 'go' || this.raceStatus === 'fin') && waypoints.length >= 2;
+      if (showRaceGates) {
+        const finWpG = waypoints[waypoints.length - 1];
+        const prevFinWp = waypoints[waypoints.length - 2];
+        const finHdg = Math.atan2(-(finWpG.x - prevFinWp.x), -(finWpG.z - prevFinWp.z));
+        this.finishArchGroup.visible = true;
+        this.finishArchGroup.position.set(finWpG.x, getRoadElevationAt(finWpG.x, finWpG.z, 0), finWpG.z);
+        this.finishArchGroup.rotation.y = finHdg;
+
+        const isLastLeg = this.playerWpIndex >= waypoints.length - 1;
+        if (this.raceStatus === 'go' && !isLastLeg) {
+          const cpCur = waypoints[this.playerWpIndex];
+          const cpPrev = waypoints[Math.max(0, this.playerWpIndex - 1)];
+          const cpHdg = Math.atan2(-(cpCur.x - cpPrev.x), -(cpCur.z - cpPrev.z));
+          this.raceArchGroup.visible = true;
+          this.raceArchGroup.position.set(cpCur.x, getRoadElevationAt(cpCur.x, cpCur.z, 0), cpCur.z);
+          this.raceArchGroup.rotation.y = cpHdg;
+          this.raceArchMat.opacity = 0.68 + Math.sin(now * 8) * 0.25;
+        } else {
+          this.raceArchGroup.visible = false;
+        }
+      } else {
+        this.raceArchGroup.visible = false;
+        this.finishArchGroup.visible = false;
+      }
     }
 
     // Roadside Fuel Station Auto-Refuel, Full Repair & Car Wash
@@ -4494,6 +4731,21 @@ export class FaresRacingEngine {
               }
             }
           }
+        } else if (
+          !t.isPolice &&
+          playerSpeedKmh > 95 &&
+          distSqToPlayer > 7.5 &&
+          distSqToPlayer < 36.0 &&
+          now - this.lastNearMissAt > 1.75
+        ) {
+          this.lastNearMissAt = now;
+          this.nearMissStreak = Math.min(8, this.nearMissStreak + 1);
+          const bonusEgp = 250 + this.nearMissStreak * 100;
+          this.xp += 18;
+          this.onEarnEgp?.(bonusEgp, 'تجاوز خطير');
+          this.onXpGain?.(18);
+          this.shake = Math.max(this.shake, 0.16);
+          this.say(`⚡ تجاوز خطير ×${this.nearMissStreak} · +${bonusEgp} ج.م`, 1600);
         }
       }
       if (distSqToPlayer <= 80 * 80) {
@@ -5105,6 +5357,11 @@ export class FaresRacingEngine {
     this.rainMat?.dispose();
     this.sandGeo?.dispose();
     this.sandMat?.dispose();
+    this.windGeo?.dispose();
+    this.windMat?.dispose();
+    this.raceArchMat?.dispose();
+    this.finishArchTex?.dispose();
+    this.nitroFlameMat?.dispose();
     this.beaconPillar.geometry.dispose();
     this.beaconRing.geometry.dispose();
     this.beaconMatPillar.dispose();

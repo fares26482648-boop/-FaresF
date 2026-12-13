@@ -16,13 +16,51 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 
-export interface PlayerProfile {
-  displayName: string;
+export type RimFinishType = 'silver' | 'black' | 'gold';
+
+export interface CloudSavePayload {
   moneyEgp: number;
-  wins: number;
-  races: number;
   selectedCarId: string;
   selectedColor: string;
+  selectedRim: RimFinishType;
+  ownedCarIds: string[];
+  completedMissionIds: string[];
+  equippedUpgradesJson: string;
+  ownedUpgradesJson: string;
+  bestRaceTimesJson: string;
+  xp: number;
+  driftBest: number;
+  radarBestKmh: number;
+}
+
+export interface PlayerProfile extends CloudSavePayload {
+  displayName: string;
+  wins: number;
+  races: number;
+}
+
+export type PresenceStatus = 'lobby' | 'in_room' | 'racing' | 'driving';
+
+export interface OnlinePresenceDoc {
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  carId: string;
+  colorHex: string;
+  status: PresenceStatus;
+  roomCode: string;
+  online: boolean;
+  lastSeenMs: number;
+}
+
+export interface RaceInviteDoc {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  toUid: string;
+  roomCode: string;
+  trackNameAr: string;
+  betEgp: number;
 }
 
 export type RoomStatus = 'waiting' | 'countdown' | 'racing' | 'finished';
@@ -75,6 +113,7 @@ export interface RemoteRacerPose {
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ONLINE_STALE_MS = 85_000;
 
 function clampName(raw: string | null | undefined, fallback = 'متسابق'): string {
   const cleaned = (raw || '').trim().slice(0, 48);
@@ -90,9 +129,35 @@ function clampCarId(id: string): string {
   return cleaned || 'chevrolet_camaro_1le';
 }
 
+function clampRim(raw: unknown): RimFinishType {
+  if (raw === 'black' || raw === 'gold' || raw === 'silver') return raw;
+  return 'silver';
+}
+
+function clampPhotoUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('https://')) return '';
+  return trimmed.slice(0, 300);
+}
+
 function clampNumber(n: number, min: number, max: number): number {
   if (!Number.isFinite(n)) return min;
   return Math.max(min, Math.min(max, n));
+}
+
+function clampIdList(raw: unknown, maxLen: number, fallback: string[]): string[] {
+  if (!Array.isArray(raw)) return fallback;
+  const out = raw
+    .map((item) => String(item || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64))
+    .filter(Boolean);
+  const uniq = Array.from(new Set(out)).slice(0, maxLen);
+  return uniq.length > 0 || fallback.length === 0 ? uniq : fallback;
+}
+
+function clampJsonStr(raw: unknown, maxLen: number, fallback = '{}'): string {
+  const s = typeof raw === 'string' ? raw : fallback;
+  return s.length <= maxLen ? s : fallback;
 }
 
 function makeRoomCode(): string {
@@ -113,65 +178,255 @@ export async function signInWithGooglePlayer(): Promise<User> {
 }
 
 export async function signOutPlayer(): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (uid) {
+    await setOfflinePresence(uid).catch(() => {});
+  }
   await signOut(auth);
 }
 
 export async function ensureUserProfile(
   user: User,
-  localMoneyEgp: number,
-  selectedCarId: string,
-  selectedColor: string
-): Promise<PlayerProfile> {
+  localSave: CloudSavePayload
+): Promise<{ profile: PlayerProfile; isNewAccount: boolean }> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
+  const displayName = clampName(user.displayName, user.email?.split('@')[0] || 'متسابق');
+
+  const cleanLocal: CloudSavePayload = {
+    moneyEgp: Math.round(clampNumber(localSave.moneyEgp, 0, 1_000_000_000)),
+    selectedCarId: clampCarId(localSave.selectedCarId),
+    selectedColor: clampColor(localSave.selectedColor),
+    selectedRim: clampRim(localSave.selectedRim),
+    ownedCarIds: clampIdList(localSave.ownedCarIds, 40, ['chevrolet_camaro_1le']),
+    completedMissionIds: clampIdList(localSave.completedMissionIds, 40, []),
+    equippedUpgradesJson: clampJsonStr(localSave.equippedUpgradesJson, 4000, '{}'),
+    ownedUpgradesJson: clampJsonStr(localSave.ownedUpgradesJson, 4000, '{}'),
+    bestRaceTimesJson: clampJsonStr(localSave.bestRaceTimesJson, 2000, '{}'),
+    xp: Math.round(clampNumber(localSave.xp, 0, 10_000_000)),
+    driftBest: Math.round(clampNumber(localSave.driftBest, 0, 10_000_000)),
+    radarBestKmh: Math.round(clampNumber(localSave.radarBestKmh, 0, 1000)),
+  };
+
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const d = snap.data();
-      return {
-        displayName: String(d.displayName || clampName(user.displayName)),
-        moneyEgp: Math.max(0, Math.round(Number(d.moneyEgp ?? localMoneyEgp))),
-        wins: Math.max(0, Math.round(Number(d.wins ?? 0))),
-        races: Math.max(0, Math.round(Number(d.races ?? 0))),
-        selectedCarId: String(d.selectedCarId || clampCarId(selectedCarId)),
-        selectedColor: String(d.selectedColor || clampColor(selectedColor)),
+      const hasNewSchema =
+        Array.isArray(d.ownedCarIds) &&
+        typeof d.equippedUpgradesJson === 'string' &&
+        typeof d.ownedUpgradesJson === 'string' &&
+        typeof d.selectedRim === 'string';
+
+      const merged: PlayerProfile = {
+        displayName: String(d.displayName || displayName).slice(0, 48),
+        moneyEgp: Math.round(clampNumber(Number(d.moneyEgp ?? cleanLocal.moneyEgp), 0, 1_000_000_000)),
+        wins: Math.round(clampNumber(Number(d.wins ?? 0), 0, 1_000_000)),
+        races: Math.round(clampNumber(Number(d.races ?? 0), 0, 1_000_000)),
+        selectedCarId: clampCarId(String(d.selectedCarId || cleanLocal.selectedCarId)),
+        selectedColor: clampColor(String(d.selectedColor || cleanLocal.selectedColor)),
+        selectedRim: clampRim(d.selectedRim ?? cleanLocal.selectedRim),
+        ownedCarIds: clampIdList(
+          Array.isArray(d.ownedCarIds) ? d.ownedCarIds : cleanLocal.ownedCarIds,
+          40,
+          cleanLocal.ownedCarIds
+        ),
+        completedMissionIds: clampIdList(
+          Array.isArray(d.completedMissionIds) ? d.completedMissionIds : cleanLocal.completedMissionIds,
+          40,
+          []
+        ),
+        equippedUpgradesJson: clampJsonStr(d.equippedUpgradesJson, 4000, cleanLocal.equippedUpgradesJson),
+        ownedUpgradesJson: clampJsonStr(d.ownedUpgradesJson, 4000, cleanLocal.ownedUpgradesJson),
+        bestRaceTimesJson: clampJsonStr(d.bestRaceTimesJson, 2000, cleanLocal.bestRaceTimesJson),
+        xp: Math.round(clampNumber(Number(d.xp ?? cleanLocal.xp), 0, 10_000_000)),
+        driftBest: Math.round(clampNumber(Number(d.driftBest ?? cleanLocal.driftBest), 0, 10_000_000)),
+        radarBestKmh: Math.round(clampNumber(Number(d.radarBestKmh ?? cleanLocal.radarBestKmh), 0, 1000)),
       };
+
+      if (!hasNewSchema) {
+        // Seamlessly migrate older profile docs to the full cloud-save schema
+        await updateDoc(ref, {
+          ...merged,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return { profile: merged, isNewAccount: false };
     }
+
     const profile: PlayerProfile = {
-      displayName: clampName(user.displayName, user.email?.split('@')[0] || 'متسابق'),
-      moneyEgp: Math.round(clampNumber(localMoneyEgp, 0, 1_000_000_000)),
+      displayName,
       wins: 0,
       races: 0,
-      selectedCarId: clampCarId(selectedCarId),
-      selectedColor: clampColor(selectedColor),
+      ...cleanLocal,
     };
     await setDoc(ref, {
       ...profile,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return profile;
+    return { profile, isNewAccount: true };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-export async function syncUserWallet(
+export async function syncCloudSave(
   uid: string,
-  moneyEgp: number,
-  selectedCarId: string,
-  selectedColor: string
+  displayName: string,
+  save: CloudSavePayload
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
-      moneyEgp: Math.round(clampNumber(moneyEgp, 0, 1_000_000_000)),
-      selectedCarId: clampCarId(selectedCarId),
-      selectedColor: clampColor(selectedColor),
+      displayName: clampName(displayName),
+      moneyEgp: Math.round(clampNumber(save.moneyEgp, 0, 1_000_000_000)),
+      selectedCarId: clampCarId(save.selectedCarId),
+      selectedColor: clampColor(save.selectedColor),
+      selectedRim: clampRim(save.selectedRim),
+      ownedCarIds: clampIdList(save.ownedCarIds, 40, ['chevrolet_camaro_1le']),
+      completedMissionIds: clampIdList(save.completedMissionIds, 40, []),
+      equippedUpgradesJson: clampJsonStr(save.equippedUpgradesJson, 4000, '{}'),
+      ownedUpgradesJson: clampJsonStr(save.ownedUpgradesJson, 4000, '{}'),
+      bestRaceTimesJson: clampJsonStr(save.bestRaceTimesJson, 2000, '{}'),
+      xp: Math.round(clampNumber(save.xp, 0, 10_000_000)),
+      driftBest: Math.round(clampNumber(save.driftBest, 0, 10_000_000)),
+      radarBestKmh: Math.round(clampNumber(save.radarBestKmh, 0, 1000)),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function publishOnlinePresence(opts: {
+  uid: string;
+  displayName: string;
+  photoURL?: string | null;
+  carId: string;
+  colorHex: string;
+  status: PresenceStatus;
+  roomCode?: string;
+}): Promise<void> {
+  const path = `presence/${opts.uid}`;
+  try {
+    await setDoc(doc(db, 'presence', opts.uid), {
+      uid: opts.uid,
+      displayName: clampName(opts.displayName),
+      photoURL: clampPhotoUrl(opts.photoURL),
+      carId: clampCarId(opts.carId),
+      colorHex: clampColor(opts.colorHex),
+      status: opts.status,
+      roomCode: opts.roomCode ? normalizeRoomCode(opts.roomCode) : '',
+      online: true,
+      lastSeenMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal transient presence failure
+  }
+}
+
+export async function setOfflinePresence(uid: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'presence', uid));
+  } catch {
+    // Best-effort cleanup on unload/signout
+  }
+}
+
+export function subscribeOnlinePlayers(
+  onUpdate: (players: OnlinePresenceDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'presence';
+  const q = query(collection(db, path), where('online', '==', true), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const now = Date.now();
+      const players = snap.docs
+        .map((d) => d.data() as OnlinePresenceDoc)
+        .filter((p) => p.online && now - Number(p.lastSeenMs || 0) <= ONLINE_STALE_MS)
+        .sort((a, b) => Number(b.lastSeenMs || 0) - Number(a.lastSeenMs || 0));
+      onUpdate(players);
+    },
+    (error) => {
+      onError?.(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // Logged structurally
+      }
+    }
+  );
+}
+
+export async function sendRaceInvite(opts: {
+  fromUid: string;
+  fromName: string;
+  toUid: string;
+  roomCode: string;
+  trackNameAr: string;
+  betEgp: number;
+}): Promise<void> {
+  const code = normalizeRoomCode(opts.roomCode);
+  if (code.length !== 6 || opts.fromUid === opts.toUid) return;
+  const inviteId = `${opts.toUid}_${code}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const path = `invites/${inviteId}`;
+  try {
+    await setDoc(doc(db, 'invites', inviteId), {
+      fromUid: opts.fromUid,
+      fromName: clampName(opts.fromName),
+      toUid: opts.toUid,
+      roomCode: code,
+      trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'سباق الأصدقاء',
+      betEgp: Math.round(clampNumber(opts.betEgp, 0, 5_000_000)),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeIncomingInvites(
+  uid: string,
+  onUpdate: (invites: RaceInviteDoc[]) => void
+): Unsubscribe {
+  const path = 'invites';
+  const q = query(collection(db, path), where('toUid', '==', uid), limit(6));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: RaceInviteDoc[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          fromUid: String(data.fromUid || ''),
+          fromName: String(data.fromName || 'صديق'),
+          toUid: String(data.toUid || uid),
+          roomCode: String(data.roomCode || ''),
+          trackNameAr: String(data.trackNameAr || 'سباق القاهرة'),
+          betEgp: Math.max(0, Math.round(Number(data.betEgp || 0))),
+        };
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // Logged structurally
+      }
+    }
+  );
+}
+
+export async function dismissRaceInvite(inviteId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'invites', inviteId));
+  } catch {
+    // Ignore if already deleted
   }
 }
 
