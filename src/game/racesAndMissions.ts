@@ -123,7 +123,7 @@ export interface RaceTrackDef {
   nameAr: string;
   regionAr: string;
   descAr: string;
-  country: 'egypt' | 'libya' | 'sudan';
+  country: 'egypt';
   basePrizeEgp: number;
   startHeading: number;
   waypoints: Waypoint[];
@@ -200,36 +200,20 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     ],
   },
   {
-    id: 'libya_coastal_run',
-    nameAr: 'سباق الساحل الليبي — بنغازي ← أجدابيا',
-    regionAr: 'ليبيا — برقة',
-    descAr: 'سباق دولي مفتوح على الطريق السريع بين بنغازي وأجدابيا.',
-    country: 'libya',
+    id: 'oasis_run',
+    nameAr: 'سباق الواحات — أكتوبر ← البحرية',
+    regionAr: 'مصر — الصحراء الغربية',
+    descAr: 'طريق صحراوي طويل ومفتوح من 6 أكتوبر حتى الواحات البحرية.',
+    country: 'egypt',
     basePrizeEgp: 300_000,
-    startHeading: Math.PI,
-    distanceLabelAr: '1.6 كم',
+    startHeading: 0.93,
+    distanceLabelAr: '2.0 كم',
     waypoints: [
-      { x: -6950, z: -3280 },
-      { x: -6960, z: -2920 },
-      { x: -6980, z: -2520 },
-      { x: -7515, z: -2650 },
-      { x: -8050, z: -2780 },
-    ],
-  },
-  {
-    id: 'sudan_tahaddi_run',
-    nameAr: 'سباق طريق التحدي — عطبرة ← الخرطوم',
-    regionAr: 'السودان — نهر النيل',
-    descAr: 'تحدي سرعة مفتوح من عطبرة وصولاً لقلب العاصمة الخرطوم.',
-    country: 'sudan',
-    basePrizeEgp: 280_000,
-    startHeading: Math.PI,
-    distanceLabelAr: '1.2 كم',
-    waypoints: [
-      { x: 680, z: 7340 },
-      { x: 600, z: 7600 },
-      { x: 510, z: 7880 },
-      { x: 420, z: 8160 },
+      { x: -1150, z: -1350 },
+      { x: -1550, z: -1050 },
+      { x: -1950, z: -750 },
+      { x: -2350, z: -450 },
+      { x: -2750, z: -150 },
     ],
   },
 ];
@@ -261,7 +245,7 @@ export interface MissionDef {
   titleAr: string;
   descAr: string;
   regionAr: string;
-  country: 'egypt' | 'libya' | 'sudan';
+  country: 'egypt';
   rewardEgp: number;
   replayRewardEgp: number;
   timeLimitSec: number;
@@ -374,35 +358,19 @@ export const GOVERNORATE_MISSIONS: MissionDef[] = [
     ],
   },
   {
-    id: 'border_aswan_halfa',
-    titleAr: 'عابر الحدود: أسوان ← وادي حلفا',
-    descAr: 'انطلق من أسوان واعبر معبر قسطل المفتوح نحو جمهورية السودان.',
-    regionAr: 'مصر ⇄ السودان',
-    country: 'sudan',
+    id: 'simbel_trip',
+    titleAr: 'رحلة المعابد: أسوان ← أبو سمبل',
+    descAr: 'اعبر الصحراء الجنوبية من أسوان إلى توشكى ثم معبد أبو سمبل.',
+    regionAr: 'مصر — النوبة',
+    country: 'egypt',
     rewardEgp: 380_000,
     replayRewardEgp: 150_000,
-    timeLimitSec: 75,
-    startHeading: Math.PI,
+    timeLimitSec: 110,
+    startHeading: 1.29,
     checkpoints: [
       { x: 240, z: 4240, labelAr: 'أسوان' },
-      { x: 240, z: 4820, labelAr: 'معبر قسطل الحدودي' },
-      { x: 240, z: 5200, labelAr: 'وادي حلفا — السودان' },
-    ],
-  },
-  {
-    id: 'border_salloum_derna',
-    titleAr: 'طريق الساحل الليبي: السلوم ← درنة',
-    descAr: 'اعبر معبر السلوم/امساعد ومُر بطبرق حتى درنة على الجبل الأخضر.',
-    regionAr: 'مصر ⇄ ليبيا',
-    country: 'libya',
-    rewardEgp: 420_000,
-    replayRewardEgp: 160_000,
-    timeLimitSec: 90,
-    startHeading: Math.PI / 2,
-    checkpoints: [
-      { x: -4680, z: -3460, labelAr: 'معبر السلوم - امساعد' },
-      { x: -5050, z: -3420, labelAr: 'مدينة طبرق' },
-      { x: -5950, z: -3520, labelAr: 'الوصول: درنة' },
+      { x: -900, z: 3900, labelAr: 'توشكى' },
+      { x: -550, z: 4500, labelAr: 'الوصول: أبو سمبل' },
     ],
   },
 ];

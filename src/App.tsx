@@ -273,7 +273,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز خريطة مصر وليبيا والسودان والحدود المفتوحة والطرق السريعة...'
+    'جاري تجهيز خريطة مصر والحارات الشعبية والطرق السريعة...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);

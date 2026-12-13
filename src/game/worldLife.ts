@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getEgyptTerrainHeight, getMinRoadDistance, isWaterAt } from './egyptData';
+import { getEgyptTerrainHeight, getMinRoadDistance, isWaterAt, HARAS } from './egyptData';
 import type { BuildingCollider } from './cityBuilder';
 
 interface PedestrianActor {
@@ -624,25 +624,16 @@ export function createWorldLifeSystem(
     { cx: 460, cz: -2220, count: 8, spread: 45, robe: true }, // Mit Ghamr Delta
     { cx: -910, cz: -200, count: 7, spread: 42, robe: true }, // Tunis Fayoum
     { cx: 300, cz: 790, count: 7, spread: 42, robe: true }, // Mallawi Upper Egypt
-    // Sudan Open Border, Cities & Sudanese Rural Villages (أهالي السودان والقرى السودانية)
-    { cx: 240, cz: 5160, count: 8, spread: 46, robe: true }, // Wadi Halfa
-    { cx: -140, cz: 6040, count: 8, spread: 46, robe: true }, // Dongola
-    { cx: 525, cz: 6865, count: 10, spread: 48, robe: true }, // Meroe Royal Pyramids
-    { cx: 410, cz: 8160, count: 18, spread: 54 }, // Khartoum Downtown & Al-Mogran
-    { cx: 95, cz: 8040, count: 14, spread: 48, robe: true }, // Omdurman Souq
-    { cx: 3150, cz: 7240, count: 12, spread: 48 }, // Port Sudan Corniche
-    { cx: 780, cz: 8920, count: 9, spread: 45, robe: true }, // Wad Madani
-    { cx: -1120, cz: 9420, count: 9, spread: 45, robe: true }, // El Obeid
-    { cx: -2820, cz: 8740, count: 8, spread: 45, robe: true }, // El Fasher
-    // Libya Cities & Oases (أهالي المدن والواحات الليبية)
-    { cx: -9980, cz: -3540, count: 18, spread: 54 }, // Tripoli Downtown & Martyrs Square
-    { cx: -9390, cz: -3320, count: 10, spread: 45, robe: true }, // Leptis Magna
-    { cx: -9020, cz: -3260, count: 12, spread: 48 }, // Misrata
-    { cx: -6950, cz: -3280, count: 16, spread: 50 }, // Benghazi Corniche
-    { cx: -5050, cz: -3420, count: 9, spread: 44 }, // Tubruq
-    { cx: -8450, cz: 920, count: 11, spread: 46, robe: true }, // Sebha Fezzan
-    { cx: -9520, cz: 1740, count: 8, spread: 42, robe: true }, // Ubari Oasis
-    { cx: -6250, cz: 2950, count: 8, spread: 42, robe: true }, // Kufra
+    // Popular quarters
+    ...HARAS.flatMap((h) => [
+      { cx: h.x - 27, cz: h.z + 4, count: 5, spread: 14, robe: true },
+      { cx: h.x + 2, cz: h.z - 24, count: 5, spread: 14 },
+    ]),
+    // New cities and oases
+    { cx: -1150, cz: -1310, count: 10, spread: 44 }, // 6th of October
+    { cx: 270, cz: 3740, count: 7, spread: 40, robe: true }, // Kom Ombo
+    { cx: -3560, cz: 2940, count: 7, spread: 40, robe: true }, // Dakhla
+    { cx: 3420, cz: -1250, count: 8, spread: 40 }, // Dahab
   ];
 
   let pedIdx = 0;
@@ -816,7 +807,7 @@ export function createWorldLifeSystem(
     });
   };
 
-  // Giza Plateau & Sudan Meroe Royal Pyramids Camel Caravans
+  // Giza Plateau camel caravans
   const camelAnchorZones: [number, number][] = [
     [-940, -320],
     [-1005, -455],
@@ -833,11 +824,6 @@ export function createWorldLifeSystem(
     [-1840, 120],
     [-1760, 290],
     [-1440, 345],
-    // Meroe Pyramids Caravans (أهرامات مروي البجراوية - السودان)
-    [515, 6840],
-    [545, 6950],
-    [655, 6860],
-    [635, 6975],
   ];
   for (let i = 0; i < 36; i++) {
     const [ax, az] = camelAnchorZones[i % camelAnchorZones.length];

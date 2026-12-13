@@ -745,7 +745,7 @@ export function createAsphaltTextures(anisotropy: number) {
       g.fillRect(0, 1027, w, 2);
 
       // Realistic tar-sealed alligator & branching longitudinal asphalt cracks
-      for (let ci = 0; ci < 14; ci++) {
+      for (let ci = 0; ci < 4; ci++) {
         let cx = 180 + ((ci * 239) % (w - 360));
         let cy = (ci * 197) % h;
         // Soft weathered crack shoulder darkening
@@ -782,20 +782,6 @@ export function createAsphaltTextures(anisotropy: number) {
         }
       }
 
-      // Fresh patched tarmac repairs with feathered tar-sealed borders
-      for (const [px, py, pw, ph] of [
-        [390, 420, 168, 240],
-        [1355, 1300, 190, 215],
-        [705, 1560, 132, 162],
-        [1130, 180, 145, 195],
-      ]) {
-        g.fillStyle = 'rgba(18,20,24,0.52)';
-        g.fillRect(px, py, pw, ph);
-        g.strokeStyle = 'rgba(6,7,9,0.78)';
-        g.lineWidth = 4.5;
-        g.strokeRect(px, py, pw, ph);
-      }
-
       // Dusty Saharan sand drift & gutter darkening along outer shoulder margins
       const leftShoulder = g.createLinearGradient(0, 0, 132, 0);
       leftShoulder.addColorStop(0, 'rgba(164,138,98,0.62)');
@@ -827,7 +813,7 @@ export function createAsphaltTextures(anisotropy: number) {
       for (const tx of [185, 290, 415, 520, 645, 750, 875, 975, 1075, 1175, 1300, 1405, 1530, 1635, 1760, 1865]) {
         const wg = g.createLinearGradient(tx - 40, 0, tx + 40, 0);
         wg.addColorStop(0, 'rgba(7,9,12,0)');
-        wg.addColorStop(0.5, 'rgba(7,9,12,0.42)');
+        wg.addColorStop(0.5, 'rgba(7,9,12,0.22)');
         wg.addColorStop(1, 'rgba(7,9,12,0)');
         g.fillStyle = wg;
         g.fillRect(tx - 40, 0, 80, h);
@@ -862,23 +848,32 @@ export function createAsphaltTextures(anisotropy: number) {
 
       // Thermoplastic painted lines (sharp retroreflective white & amber with micro edge texture)
       g.fillStyle = 'rgba(234,236,238,0.92)';
-      g.fillRect(52, 0, 20, h);
-      g.fillRect(w - 72, 0, 20, h);
+      g.fillRect(52, 0, 26, h);
+      g.fillRect(w - 78, 0, 26, h);
 
       g.fillStyle = 'rgba(232,235,238,0.92)';
       for (let dy = 60; dy < h; dy += 512) {
-        g.fillRect(344, dy, 16, 260);
-        g.fillRect(574, dy, 16, 260);
-        g.fillRect(804, dy, 16, 260);
-        g.fillRect(w - 360, dy, 16, 260);
-        g.fillRect(w - 590, dy, 16, 260);
-        g.fillRect(w - 820, dy, 16, 260);
+        g.fillRect(344, dy, 22, 270);
+        g.fillRect(574, dy, 22, 270);
+        g.fillRect(804, dy, 22, 270);
+        g.fillRect(w - 360, dy, 22, 270);
+        g.fillRect(w - 590, dy, 22, 270);
+        g.fillRect(w - 820, dy, 22, 270);
       }
 
       // Double amber/yellow median lines
       g.fillStyle = 'rgba(226,172,40,0.95)';
       g.fillRect(w / 2 - 24, 0, 15, h);
       g.fillRect(w / 2 + 9, 0, 15, h);
+
+      for (let sy = 40; sy < h; sy += 128) {
+        for (const sx of [w / 2 - 44, w / 2 + 34]) {
+          g.fillStyle = '#ffcf4a';
+          g.fillRect(sx, sy, 10, 16);
+          g.fillStyle = 'rgba(255,255,255,0.85)';
+          g.fillRect(sx + 2, sy + 2, 6, 4);
+        }
+      }
 
       // Subtle painted directional lane chevrons on inner fast lanes
       g.fillStyle = 'rgba(226,230,235,0.24)';
@@ -962,7 +957,7 @@ export function createAsphaltTextures(anisotropy: number) {
       // Glossy tar-sealed cracks (low roughness catches crisp sun streaks)
       g.strokeStyle = 'rgba(42,42,42,0.92)';
       g.lineWidth = 2.4;
-      for (let ci = 0; ci < 14; ci++) {
+      for (let ci = 0; ci < 4; ci++) {
         let cx = (180 + ((ci * 239) % (2048 - 360))) * 0.5;
         let cy = ((ci * 197) % 2048) * 0.5;
         g.beginPath();
@@ -1027,7 +1022,7 @@ export function createAsphaltTextures(anisotropy: number) {
       g.fillRect(w * 0.5 - 1, 0, 3, h);
       g.strokeStyle = '#181818';
       g.lineWidth = 2.6;
-      for (let ci = 0; ci < 14; ci++) {
+      for (let ci = 0; ci < 4; ci++) {
         let cx = (180 + ((ci * 239) % (2048 - 360))) * 0.5;
         let cy = ((ci * 197) % 2048) * 0.5;
         g.beginPath();
@@ -3283,109 +3278,6 @@ export function createMudPlasterMaterial(hexColor: string, anisotropy: number): 
     metalness: 0.02,
   });
 }
-
-export function createBorderGateSignTexture(
-  titleAr: string,
-  subText: string,
-  anisotropy: number,
-  leftCountry: 'egypt' | 'sudan' | 'libya' = 'egypt',
-  rightCountry: 'egypt' | 'sudan' | 'libya' = 'sudan'
-): THREE.CanvasTexture {
-  const drawFlag = (
-    g: CanvasRenderingContext2D,
-    country: 'egypt' | 'sudan' | 'libya',
-    fx: number,
-    fy: number,
-    fw: number,
-    fh: number
-  ) => {
-    if (country === 'egypt') {
-      const sh = fh / 3;
-      g.fillStyle = '#ce1126';
-      g.fillRect(fx, fy, fw, sh);
-      g.fillStyle = '#ffffff';
-      g.fillRect(fx, fy + sh, fw, sh);
-      g.fillStyle = '#111111';
-      g.fillRect(fx, fy + sh * 2, fw, sh);
-      g.fillStyle = '#c09300';
-      g.fillRect(fx + fw * 0.4, fy + sh + sh * 0.25, fw * 0.2, sh * 0.5);
-    } else if (country === 'sudan') {
-      const sh = fh / 3;
-      g.fillStyle = '#d21034';
-      g.fillRect(fx, fy, fw, sh);
-      g.fillStyle = '#ffffff';
-      g.fillRect(fx, fy + sh, fw, sh);
-      g.fillStyle = '#111111';
-      g.fillRect(fx, fy + sh * 2, fw, sh);
-      g.fillStyle = '#007229';
-      g.beginPath();
-      g.moveTo(fx, fy);
-      g.lineTo(fx + fw * 0.54, fy + fh * 0.5);
-      g.lineTo(fx, fy + fh);
-      g.closePath();
-      g.fill();
-    } else {
-      // Libya Flag: Red (1/4), Black (1/2) with White Crescent & Star, Green (1/4)
-      const q = fh / 4;
-      g.fillStyle = '#e70013';
-      g.fillRect(fx, fy, fw, q);
-      g.fillStyle = '#111111';
-      g.fillRect(fx, fy + q, fw, q * 2);
-      g.fillStyle = '#239e46';
-      g.fillRect(fx, fy + q * 3, fw, q);
-      // White crescent & star
-      const cx = fx + fw * 0.48;
-      const cy = fy + fh * 0.5;
-      g.fillStyle = '#ffffff';
-      g.beginPath();
-      g.arc(cx, cy, q * 0.58, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#111111';
-      g.beginPath();
-      g.arc(cx + q * 0.22, cy, q * 0.46, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#ffffff';
-      g.beginPath();
-      g.arc(cx + q * 0.62, cy, q * 0.16, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.strokeStyle = 'rgba(255,255,255,0.45)';
-    g.lineWidth = 2;
-    g.strokeRect(fx, fy, fw, fh);
-  };
-
-  return makeCanvasTex(
-    1024,
-    256,
-    (g, w, h) => {
-      const bg = g.createLinearGradient(0, 0, w, 0);
-      bg.addColorStop(0, '#072235');
-      bg.addColorStop(0.5, '#0c3b2e');
-      bg.addColorStop(1, '#072235');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, w, h);
-
-      drawFlag(g, leftCountry, 24, 34, 92, 186);
-      drawFlag(g, rightCountry, w - 116, 34, 92, 186);
-
-      g.strokeStyle = '#facc15';
-      g.lineWidth = 4;
-      g.strokeRect(8, 8, w - 16, h - 16);
-
-      g.fillStyle = '#ffffff';
-      g.font = 'bold 42px sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(titleAr, w / 2, 92);
-
-      g.fillStyle = '#fde047';
-      g.font = 'bold 24px sans-serif';
-      g.fillText(subText, w / 2, 168);
-    },
-    { srgb: true, anisotropy, clamp: true }
-  );
-}
-
 export function createThatchRoofMaterial(anisotropy: number): THREE.MeshStandardMaterial {
   const map = makeCanvasTex(
     256,

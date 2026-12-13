@@ -1,13 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Fuel, Layers, LocateFixed, ShieldAlert, ZoomIn, ZoomOut } from 'lucide-react';
 import {
-  BORDER_LINE_Z,
   CONGESTION_ZONES,
   EGYPT_GOVERNORATES,
-  EGYPT_LIBYA_BORDER_X,
   EGYPT_ROADS,
   findSafeTeleportPoint,
-  getBlueNileCenterX,
   getDeltaDamiettaX,
   getDeltaRosettaX,
   getEgyptTerrainHeight,
@@ -17,7 +14,6 @@ import {
   getNileCenterX,
   getRedSeaCoastX,
   getSuezCanalX,
-  getWhiteNileCenterX,
   isWaterAt,
   STREET_RACE_END_Z,
   STREET_RACE_START_Z,
@@ -38,7 +34,6 @@ interface WorldMapCanvasProps {
   playerZ: number;
   playerHeading: number;
   rivalsPositions: { x: number; z: number }[];
-  countryFilter: 'all' | 'egypt' | 'sudan' | 'libya';
   pois: MapPoiData;
   onTeleport: (x: number, z: number, labelAr: string, heading?: number) => void;
 }
@@ -90,16 +85,8 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
         const shade = Math.max(0.62, Math.min(1.42, 1.0 - (slopeX * 0.85 + slopeZ * 0.75) * 1.15));
 
         const inDelta = wz < -1420 && wx > -960 && wx < 1120;
-        const inNileValley = wz >= -1420 && wz <= 8100 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 210;
-        const inSudanNile =
-          wz > 8100 &&
-          wx > -1500 &&
-          (Math.abs(wx - getBlueNileCenterX(wz)) < 190 ||
-            Math.abs(wx - getWhiteNileCenterX(wz)) < 190 ||
-            (wx > getWhiteNileCenterX(wz) - 70 && wx < getBlueNileCenterX(wz) + 70 && wz < 10300));
-        const inJebelAkhdar = wx > -6750 && wx < -5450 && wz > -3550 && wz < -2550;
-
-        if (inDelta || inNileValley || inSudanNile || inJebelAkhdar) {
+        const inNileValley = wz >= -1420 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 210;
+        if (inDelta || inNileValley) {
           r = 34;
           g = 94;
           b = 52;
@@ -108,21 +95,6 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
           r = 104 + Math.min(48, hC * 0.3);
           g = 72 + Math.min(34, hC * 0.22);
           b = 46 + Math.min(22, hC * 0.14);
-        } else if (wx < EGYPT_LIBYA_BORDER_X && wz < BORDER_LINE_Z) {
-          // Libyan Sahara, Fezzan dunes & Nafusa
-          r = 84 + Math.min(36, hC * 0.28);
-          g = 65 + Math.min(28, hC * 0.22);
-          b = 41 + Math.min(18, hC * 0.14);
-        } else if (wz > 8300 && wx < -1600) {
-          // Darfur red earth & Jebel Marra
-          r = 96 + Math.min(40, hC * 0.25);
-          g = 58 + Math.min(22, hC * 0.14);
-          b = 38 + Math.min(14, hC * 0.08);
-        } else if (wz > 7600) {
-          // Sudan savanna plains
-          r = 80;
-          g = 73;
-          b = 44;
         } else if (wx > 960) {
           // Eastern Desert & Red Sea Hills
           r = 92 + Math.min(38, hC * 0.26);
@@ -195,9 +167,7 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
     ctx.stroke();
   };
 
-  strokeRiver(-1420, 8110, getNileCenterX, 3.6, '#1497c9');
-  strokeRiver(8090, 11650, getBlueNileCenterX, 2.8, '#1497c9');
-  strokeRiver(8090, 11650, getWhiteNileCenterX, 3.0, '#1497c9');
+  strokeRiver(-1420, 5100, getNileCenterX, 3.6, '#1497c9');
   strokeRiver(-3840, -1420, getDeltaRosettaX, 2.2, '#1497c9');
   strokeRiver(-3840, -1420, getDeltaDamiettaX, 2.2, '#1497c9');
   strokeRiver(-3840, -1160, getSuezCanalX, 2.6, '#38bdf8');
@@ -215,30 +185,13 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
   }
   ctx.stroke();
 
-  // International Open Borders
-  const bY = toY(BORDER_LINE_Z);
-  const lbX = toX(EGYPT_LIBYA_BORDER_X);
-  ctx.save();
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-  ctx.lineWidth = 2.0;
-  ctx.setLineDash([10, 7]);
-  ctx.beginPath();
-  ctx.moveTo(0, bY);
-  ctx.lineTo(TEX_SIZE, bY);
-  ctx.moveTo(lbX, 0);
-  ctx.lineTo(lbX, bY);
-  ctx.stroke();
-  ctx.restore();
-
   // Country Watermark Labels
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 26px Cairo, sans-serif';
   ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.fillText('ليبيا · LIBYA', toX(-8100), toY(300));
   ctx.fillText('مصر · EGYPT', toX(120), toY(1500));
-  ctx.fillText('السودان · SUDAN', toX(200), toY(9100));
   ctx.restore();
 
   cachedReliefCanvas = canvas;
@@ -260,7 +213,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   playerZ,
   playerHeading,
   rivalsPositions,
-  countryFilter,
   pois,
   onTeleport,
 }) => {
@@ -302,23 +254,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       return () => cancelAnimationFrame(id);
     }
   }, []);
-
-  // Re-center viewport when user switches country tabs
-  useEffect(() => {
-    if (countryFilter === 'egypt') {
-      setCenter({ nx: (-200 - WORLD_MIN_X) / WORLD_W, nz: (800 - WORLD_MIN_Z) / WORLD_H });
-      setZoom(2.05);
-    } else if (countryFilter === 'libya') {
-      setCenter({ nx: (-8100 - WORLD_MIN_X) / WORLD_W, nz: (-900 - WORLD_MIN_Z) / WORLD_H });
-      setZoom(2.15);
-    } else if (countryFilter === 'sudan') {
-      setCenter({ nx: (100 - WORLD_MIN_X) / WORLD_W, nz: (8200 - WORLD_MIN_Z) / WORLD_H });
-      setZoom(2.1);
-    } else {
-      setCenter({ nx: 0.5, nz: 0.5 });
-      setZoom(1.0);
-    }
-  }, [countryFilter]);
 
   const screenToWorld = (clientX: number, clientY: number) => {
     const el = canvasRef.current;
@@ -484,7 +419,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
 
     // 7. Cities, Governorates & States
     for (const gov of EGYPT_GOVERNORATES) {
-      if (countryFilter !== 'all' && gov.country !== countryFilter) continue;
       const gx = toSX(gov.x);
       const gy = toSY(gov.z);
       if (gx < -40 || gx > cssW + 40 || gy < -20 || gy > cssH + 20) continue;
@@ -495,10 +429,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
 
       ctx.fillStyle = isCapital
         ? '#38bdf8'
-        : gov.country === 'sudan'
-        ? '#fde047'
-        : gov.country === 'libya'
-        ? '#4ade80'
         : '#f1f5f9';
       ctx.strokeStyle = '#061220';
       ctx.lineWidth = 1.5;
@@ -571,7 +501,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     playerZ,
     playerHeading,
     rivalsPositions,
-    countryFilter,
+    
     pois,
     showRoads,
     showFuel,
@@ -631,7 +561,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       if (worldPt) {
         const { gov, dist } = getNearestGovernorate(worldPt.wx, worldPt.wz);
         if (dist < 180 / Math.sqrt(zoom)) {
-          const heading = gov.country === 'libya' ? Math.PI / 2 : gov.country === 'sudan' ? Math.PI : 0;
+          const heading = 0;
           onTeleport(gov.x, gov.z, `${gov.nameAr} (${gov.cityAr})`, heading);
         } else {
           const safe = findSafeTeleportPoint(worldPt.wx, worldPt.wz);

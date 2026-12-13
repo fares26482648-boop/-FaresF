@@ -912,9 +912,9 @@ export function applyCarUpgrades(spec: CarSpec, upgrades: CarUpgrades = DEFAULT_
     ...spec,
     horsepower: Math.round(spec.horsepower * (1 + eng * 0.14)),
     maxSpeedKmh: Math.round(spec.maxSpeedKmh + eng * 18 + aeroSpeed),
-    accelRate: Number((spec.accelRate * (1 + eng * 0.13)).toFixed(2)),
+    accelRate: Number((spec.accelRate * 1.08 * (1 + eng * 0.13)).toFixed(2)),
     handling: Number((spec.handling * (1 + hnd * 0.08 + aeroGrip)).toFixed(2)),
-    braking: Number((spec.braking * (1 + hnd * 0.1)).toFixed(1)),
+    braking: Number((spec.braking * 1.1 * (1 + hnd * 0.1)).toFixed(1)),
     redlineRpm: spec.redlineRpm + eng * 250,
   };
 }

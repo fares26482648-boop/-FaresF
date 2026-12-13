@@ -50,21 +50,17 @@ import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
-  BORDER_LINE_Z,
   CONGESTION_ZONES,
   distToSegment,
   EGYPT_GOVERNORATES,
-  EGYPT_LIBYA_BORDER_X,
   EGYPT_ROADS,
   evalFlyoverDeckY,
-  getBlueNileCenterX,
   getCongestionAt,
   getEgyptTerrainHeight,
   getLocationLabelAr,
   getMinRoadDistance,
   getNileCenterX,
   getRoadElevationAt,
-  getWhiteNileCenterX,
   isWaterAt,
   PLAY_MAX_X,
   PLAY_MAX_Z,
@@ -531,8 +527,6 @@ export class FaresRacingEngine {
   private radarSpeedKmh = 0;
   private radarFlash = 0;
   private lastCrashPursuitAt = -20;
-  private lastBorderBannerAt = -25;
-  private lastLibyaBorderBannerAt = -25;
   private dayPhase = 0.66; // Automatic full 24h cycle (~3m40s per full day)
   private dayCycleNightBlend = 0;
   private dayCycleGoldenBlend = 0.4;
@@ -838,7 +832,7 @@ export class FaresRacingEngine {
     this.bakeEnvironmentMaps();
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(32, 'جاري بناء خريطة مصر وليبيا والسودان والحدود المفتوحة والطرق...');
+    onProgress?.(32, 'جاري بناء مدن مصر والحارات الشعبية والطرق...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -1387,7 +1381,7 @@ export class FaresRacingEngine {
     const toMMX = (x: number) => (x - WORLD_MIN_X) * mmScaleX;
     const toMMZ = (z: number) => (z - WORLD_MIN_Z) * mmScaleZ;
 
-    // Paint physical geography of unified Egypt + Libya + Sudan map
+    // Paint the physical geography of Egypt
     const stepPx = 2;
     for (let py = 0; py < MM; py += stepPx) {
       const wz = WORLD_MIN_Z + (py + 1) / mmScaleZ;
@@ -1397,24 +1391,11 @@ export class FaresRacingEngine {
           mb.fillStyle = '#0d6e9e';
         } else if (wx > 2050 && wz < -480) {
           mb.fillStyle = '#563925'; // Sinai Mountains
-        } else if (wx > -6750 && wx < -5450 && wz > -3550 && wz < -2550) {
-          mb.fillStyle = '#27592f'; // Libya Jebel Akhdar Green Hills
         } else if (
           (wz < -1420 && wx > -960 && wx < 1120) ||
-          (wz >= -1420 && wz <= 8100 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 190) ||
-          (wz > 8100 &&
-            wx > -1500 &&
-            (Math.abs(wx - getBlueNileCenterX(wz)) < 170 ||
-              Math.abs(wx - getWhiteNileCenterX(wz)) < 170 ||
-              (wx > getWhiteNileCenterX(wz) - 60 && wx < getBlueNileCenterX(wz) + 60 && wz < 10300)))
+          (wz >= -1420 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 190)
         ) {
-          mb.fillStyle = '#1e522e'; // Nile Delta, Valley & Sudan Gezira Green
-        } else if (wx < EGYPT_LIBYA_BORDER_X && wz < BORDER_LINE_Z) {
-          mb.fillStyle = '#40311f'; // Libyan Sahara, Fezzan & Jebel Nafusa
-        } else if (wz > 8300 && wx < -1600) {
-          mb.fillStyle = '#4f3222'; // Darfur Red Earth & Jebel Marra
-        } else if (wz > 7600) {
-          mb.fillStyle = '#433c24'; // Sudan Savanna & Kordofan Plains
+          mb.fillStyle = '#1e522e'; // Nile Delta & Valley
         } else if (wx > 960) {
           mb.fillStyle = '#453323'; // Eastern Desert & Red Sea Hills
         } else {
@@ -1424,22 +1405,7 @@ export class FaresRacingEngine {
       }
     }
 
-    // Open Egypt–Sudan, Libya–Sudan & Egypt–Libya International Border Lines
-    const borderY = toMMZ(BORDER_LINE_Z);
-    const libyaBorderX = toMMX(EGYPT_LIBYA_BORDER_X);
-    mb.save();
-    mb.strokeStyle = 'rgba(250, 204, 21, 0.78)';
-    mb.lineWidth = 1.4;
-    mb.setLineDash([5, 4]);
-    mb.beginPath();
-    mb.moveTo(0, borderY);
-    mb.lineTo(MM, borderY);
-    mb.moveTo(libyaBorderX, 0);
-    mb.lineTo(libyaBorderX, borderY);
-    mb.stroke();
-    mb.restore();
-
-    // Draw all Egyptian, Sudanese & Libyan Highways with crisp casing
+    // Draw all highways with crisp casing
     for (const road of EGYPT_ROADS) {
       mb.strokeStyle =
         road.kind === 'coastal'
@@ -1456,34 +1422,20 @@ export class FaresRacingEngine {
       mb.stroke();
     }
 
-    // Egypt Governorates, Sudan States & Libya Cities Hub Dots
+    // City hub dots
     for (const gov of EGYPT_GOVERNORATES) {
-      mb.fillStyle =
-        gov.id === 'cairo' ||
-        gov.id === 'alexandria' ||
-        gov.id === 'khartoum' ||
-        gov.id === 'port_sudan' ||
-        gov.id === 'tripoli' ||
-        gov.id === 'benghazi'
-          ? '#38bdf8'
-          : gov.country === 'sudan'
-          ? '#fde047'
-          : gov.country === 'libya'
-          ? '#4ade80'
-          : '#e2e8f0';
+      mb.fillStyle = gov.id === 'cairo' || gov.id === 'alexandria' ? '#38bdf8' : '#e2e8f0';
       mb.beginPath();
       mb.arc(toMMX(gov.x), toMMZ(gov.z), gov.hubKind === 'capital' ? 3.2 : 2.0, 0, Math.PI * 2);
       mb.fill();
     }
 
-    // Giza Great Pyramids, Meroe Royal Pyramids & Leptis Magna Monument triangles
+    // Giza pyramid markers
     mb.fillStyle = '#eab308';
     for (const [px, pz, pr] of [
       [-1330, -390, 5.5],
       [-1680, 10, 5.0],
       [-1990, 310, 4.0],
-      [585, 6890, 4.8],
-      [-9390, -3320, 4.6],
     ]) {
       const mx = toMMX(px);
       const mz = toMMZ(pz);
@@ -2729,7 +2681,15 @@ export class FaresRacingEngine {
       const road = EGYPT_ROADS[roadIdx];
       const g = ROAD_GRAPH[roadIdx];
       const d: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      const tVal = 0.08 + Math.random() * 0.84;
+      const rdx = road.x2 - road.x1;
+      const rdz = road.z2 - road.z1;
+      const nearT = ((p.x - road.x1) * rdx + (p.z - road.z1) * rdz) / (g.length * g.length || 1);
+      const along = (Math.random() < 0.5 ? -1 : 1) * (65 + Math.random() * 380);
+      const tVal = THREE.MathUtils.clamp(
+        THREE.MathUtils.clamp(nearT, 0, 1) + along / Math.max(1, g.length),
+        0.03,
+        0.97
+      );
       const fx = g.ux * d;
       const fz = g.uz * d;
       const rx = -fz;
@@ -3329,53 +3289,25 @@ export class FaresRacingEngine {
       }
     }
 
-    // Unified Egypt + Libya + Sudan Map perimeter (all international borders remain completely open!)
+    // Map perimeter
     if (px < PLAY_MIN_X) {
       px = PLAY_MIN_X;
       if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر وليبيا والسودان', 900);
+      this.say('حدود خريطة مصر', 900);
     } else if (px > PLAY_MAX_X) {
       px = PLAY_MAX_X;
       if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر وليبيا والسودان', 900);
+      this.say('حدود خريطة مصر', 900);
     }
     if (pz < PLAY_MIN_Z) {
       pz = PLAY_MIN_Z;
       if (this.vz < 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر وليبيا والسودان', 900);
+      this.say('حدود خريطة مصر', 900);
     } else if (pz > PLAY_MAX_Z) {
       pz = PLAY_MAX_Z;
       if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر وليبيا والسودان', 900);
+      this.say('حدود خريطة مصر', 900);
     }
-    if (Math.abs(pz - BORDER_LINE_Z) < 28 && now - this.lastBorderBannerAt > 20) {
-      this.lastBorderBannerAt = now;
-      if (px < -4600) {
-        this.say(
-          this.vz >= 0
-            ? '🇸🇩 مرحباً بك في جمهورية السودان — معبر الكفرة ⇄ الفاشر مفتوح!'
-            : '🇱🇾 مرحباً بك في دولة ليبيا — معبر الكفرة ⇄ الفاشر مفتوح!',
-          2800
-        );
-      } else {
-        this.say(
-          this.vz >= 0
-            ? '🇸🇩 مرحباً بك في جمهورية السودان — المعبر الحدودي مفتوح!'
-            : '🇪🇬 مرحباً بك في جمهورية مصر العربية — المعبر الحدودي مفتوح!',
-          2800
-        );
-      }
-    }
-    if (Math.abs(px - EGYPT_LIBYA_BORDER_X) < 32 && pz < 1000 && now - this.lastLibyaBorderBannerAt > 20) {
-      this.lastLibyaBorderBannerAt = now;
-      this.say(
-        this.vx <= 0
-          ? '🇱🇾 مرحباً بك في دولة ليبيا — المعبر الحدودي مفتوح!'
-          : '🇪🇬 مرحباً بك في جمهورية مصر العربية — معبر السلوم / سيوة مفتوح!',
-        2800
-      );
-    }
-
     // Coastal Sea & Nile River Water Guard (bridges over highways stay seamlessly drivable!)
     const { dist: currRoadDist } = getMinRoadDistance(px, pz);
     const onPavedRoad = currRoadDist < 2.5;
@@ -4242,7 +4174,7 @@ export class FaresRacingEngine {
         t.car.group.matrixWorldAutoUpdate = false;
         if (t.lodGroup) t.lodGroup.visible = false;
         if (
-          q > 1200 * 1200 ||
+          q > 620 * 620 ||
           p.x < PLAY_MIN_X ||
           p.x > PLAY_MAX_X ||
           p.z < PLAY_MIN_Z ||
