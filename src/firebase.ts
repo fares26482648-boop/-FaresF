@@ -13,6 +13,7 @@ import {
   getFirestore,
   initializeFirestore,
   type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -42,14 +43,22 @@ export interface FirestoreErrorInfo {
   };
 }
 
+type ExtendedFirestoreSettings = FirestoreSettings & {
+  useFetchStreams?: boolean;
+};
+
 const app = initializeApp(firebaseConfig);
 export const firebaseProjectId = firebaseConfig.projectId;
 export const firestoreDatabaseId = firebaseConfig.firestoreDatabaseId;
 let dbInstance: Firestore;
 try {
+  // Force classic XHR long-polling so embedded iframes / buffering proxies never stall WebChannel until the 10s offline timeout
   dbInstance = initializeFirestore(
     app,
-    { experimentalAutoDetectLongPolling: true },
+    {
+      experimentalForceLongPolling: true,
+      useFetchStreams: false,
+    } as ExtendedFirestoreSettings,
     firebaseConfig.firestoreDatabaseId
   );
 } catch {
@@ -94,15 +103,17 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-let connectionTested = false;
-export async function testFirestoreConnection(): Promise<void> {
-  if (connectionTested) return;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+let connectionTestPromise: Promise<void> | null = null;
+export function testFirestoreConnection(): Promise<void> {
+  if (connectionTestPromise) return connectionTestPromise;
+  connectionTestPromise = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('the client is offline')) {
+        console.error('Please check your Firebase configuration.');
+      }
     }
-  }
+  })();
+  return connectionTestPromise;
 }

@@ -4,7 +4,6 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -370,12 +369,7 @@ export async function fetchPlayerAccountById(playerId: string): Promise<PlayerAc
   const path = `playerAccounts/${normalized}`;
   const ref = doc(db, 'playerAccounts', normalized);
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(ref);
-    } catch {
-      snap = await getDoc(ref);
-    }
+    const snap = await getDoc(ref);
     if (!snap.exists()) return null;
     return parseAccountDoc(normalized, snap.data());
   } catch (err) {
@@ -391,12 +385,7 @@ export async function ensurePlayerAccountRegistered(
   const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(ref);
-    } catch {
-      snap = await getDoc(ref);
-    }
+    const snap = await getDoc(ref);
     if (snap.exists()) {
       const existingData = snap.data();
       const parsed = parseAccountDoc(opts.playerId, existingData);

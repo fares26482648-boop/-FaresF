@@ -1079,29 +1079,38 @@ export default function App() {
       const now = Date.now();
       if (!manual && now - lastManualSyncAtRef.current < 4000) return;
       lastManualSyncAtRef.current = now;
-      const freshDoc = await fetchPlayerAccountById(playerId);
-      if (!freshDoc) return;
-      if (freshDoc.banned) {
-        setAccountBanned(true);
-        setAccountBanReason(freshDoc.banReason || 'مخالفة قوانين اللعبة');
-        return;
-      }
-      setAccountBanned(false);
-      setAccountBanReason('');
-      if (
-        manual ||
-        shouldAcceptCloudMoney(playerId, freshDoc, moneyRef.current, true)
-      ) {
-        if (freshDoc.moneyEgp !== moneyRef.current) {
-          applyActivePlayerMoneyFromCloud(playerId, freshDoc.moneyEgp, freshDoc.adminMoneySeq);
-          if (manual) {
-            engineRef.current?.say(
-              `💰 تم تحديث رصيدك: ${formatEgp(freshDoc.moneyEgp)}`,
-              3200
-            );
+      try {
+        const freshDoc = await fetchPlayerAccountById(playerId);
+        if (!freshDoc) return;
+        if (freshDoc.banned) {
+          setAccountBanned(true);
+          setAccountBanReason(freshDoc.banReason || 'مخالفة قوانين اللعبة');
+          return;
+        }
+        setAccountBanned(false);
+        setAccountBanReason('');
+        if (
+          manual ||
+          shouldAcceptCloudMoney(playerId, freshDoc, moneyRef.current, true)
+        ) {
+          if (freshDoc.moneyEgp !== moneyRef.current) {
+            applyActivePlayerMoneyFromCloud(playerId, freshDoc.moneyEgp, freshDoc.adminMoneySeq);
+            if (manual) {
+              engineRef.current?.say(
+                `💰 تم تحديث رصيدك: ${formatEgp(freshDoc.moneyEgp)}`,
+                3200
+              );
+            }
+          } else {
+            recordCloudMoney(playerId, freshDoc.moneyEgp);
           }
-        } else {
-          recordCloudMoney(playerId, freshDoc.moneyEgp);
+        }
+      } catch {
+        if (manual) {
+          engineRef.current?.say(
+            '⚠️ تعذر الاتصال بقاعدة البيانات حالياً، تحقق من الإنترنت.',
+            3200
+          );
         }
       }
     },
@@ -1115,9 +1124,11 @@ export default function App() {
       void refreshAccountFromCloud(false);
     };
     window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('online', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [playerId, racerName, refreshAccountFromCloud]);
@@ -1126,134 +1137,171 @@ export default function App() {
   useEffect(() => {
     if (!playerId || !racerName.trim()) return;
     let active = true;
-    let unsub: (() => void) | null = null;
+    let retryTimer = 0;
+    let retryAttempt = 0;
+    let registering = false;
+    accountHydratedRef.current = false;
 
-    void ensurePlayerAccountRegistered({
-      playerId,
-      displayName: racerName,
-      moneyEgp: moneyRef.current,
-      selectedCarId,
-      selectedColor,
-      selectedRim,
-      ownedCarIds,
-      completedMissionIds,
-      equippedUpgrades: equippedUpgradesByCar,
-      ownedUpgrades: ownedUpgradesByCar,
-      xp,
-      driftBest,
-      radarBestKmh,
-      bestRaceTime: hud.bestRaceTime,
-      mpWins,
-      racesCompleted,
-      dailyLastClaimDate,
-      dailyStreak,
-    }).then((initialDoc) => {
-      if (!active) return;
-      if (initialDoc) {
-        if (initialDoc.banned) {
-          setAccountBanned(true);
-          setAccountBanReason(initialDoc.banReason || 'مخالفة قوانين اللعبة');
-        } else {
-          setAccountBanned(false);
-          setAccountBanReason('');
-        }
-        if (initialDoc.adminMoneySeq < adminMoneySeqRef.current) {
-          adminMoneySeqRef.current = initialDoc.adminMoneySeq;
-          try {
-            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
-          } catch {
-            // ignore
-          }
-        }
-        if (skipNextAutoHydrateRef.current) {
-          skipNextAutoHydrateRef.current = false;
-          recordCloudMoney(playerId, initialDoc.moneyEgp);
-          persistLocalMoneyNow(initialDoc.moneyEgp);
-        } else if (
-          initialDoc.isNewAccount ||
-          shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)
-        ) {
-          applyActivePlayerMoneyFromCloud(
-            playerId,
-            initialDoc.moneyEgp,
-            initialDoc.adminMoneySeq
-          );
-        } else {
-          recordCloudMoney(playerId, initialDoc.moneyEgp);
-          if (
-            initialDoc.moneyEgp !== moneyRef.current ||
-            initialDoc.ownedCarIds.length !== ownedCarIds.length ||
-            initialDoc.xp !== xp ||
-            initialDoc.racesCompleted !== racesCompleted
-          ) {
-            const targetMoney = Math.max(0, Math.round(moneyRef.current));
-            inFlightSyncMoneyRef.current = targetMoney;
-            void syncMyPlayerProgress({
-              playerId,
-              displayName: racerName,
-              moneyEgp: targetMoney,
-              selectedCarId,
-              selectedColor,
-              selectedRim,
-              ownedCarIds,
-              completedMissionIds,
-              equippedUpgrades: equippedUpgradesByCar,
-              ownedUpgrades: ownedUpgradesByCar,
-              xp,
-              driftBest,
-              radarBestKmh,
-              bestRaceTime: hud.bestRaceTime,
-              mpWins,
-              racesCompleted,
-              dailyLastClaimDate,
-              dailyStreak,
-            }).then((ok) => {
-              if (inFlightSyncMoneyRef.current === targetMoney) {
-                inFlightSyncMoneyRef.current = null;
-              }
-              if (ok) recordCloudMoney(playerId, targetMoney);
-            });
-          }
-        }
-        accountHydratedRef.current = true;
-      }
-
-      unsub = subscribeMyPlayerAccount(playerId, (liveDoc) => {
-        if (!active || !liveDoc) return;
-        accountHydratedRef.current = true;
-        if (liveDoc.banned) {
-          setAccountBanned(true);
-          setAccountBanReason(liveDoc.banReason || 'مخالفة قوانين اللعبة');
-          return;
-        }
+    const handleRegisteredDoc = (initialDoc: PlayerAccountDoc) => {
+      if (initialDoc.banned) {
+        setAccountBanned(true);
+        setAccountBanReason(initialDoc.banReason || 'مخالفة قوانين اللعبة');
+      } else {
         setAccountBanned(false);
         setAccountBanReason('');
+      }
+      if (initialDoc.adminMoneySeq < adminMoneySeqRef.current) {
+        adminMoneySeqRef.current = initialDoc.adminMoneySeq;
+        try {
+          localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
+        } catch {
+          // ignore
+        }
+      }
+      if (skipNextAutoHydrateRef.current) {
+        skipNextAutoHydrateRef.current = false;
+        recordCloudMoney(playerId, initialDoc.moneyEgp);
+        persistLocalMoneyNow(initialDoc.moneyEgp);
+      } else if (
+        initialDoc.isNewAccount ||
+        shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)
+      ) {
+        applyActivePlayerMoneyFromCloud(
+          playerId,
+          initialDoc.moneyEgp,
+          initialDoc.adminMoneySeq
+        );
+      } else {
+        recordCloudMoney(playerId, initialDoc.moneyEgp);
+        if (
+          initialDoc.moneyEgp !== moneyRef.current ||
+          initialDoc.ownedCarIds.length !== ownedCarIds.length ||
+          initialDoc.xp !== xp ||
+          initialDoc.racesCompleted !== racesCompleted
+        ) {
+          const targetMoney = Math.max(0, Math.round(moneyRef.current));
+          inFlightSyncMoneyRef.current = targetMoney;
+          void syncMyPlayerProgress({
+            playerId,
+            displayName: racerName,
+            moneyEgp: targetMoney,
+            selectedCarId,
+            selectedColor,
+            selectedRim,
+            ownedCarIds,
+            completedMissionIds,
+            equippedUpgrades: equippedUpgradesByCar,
+            ownedUpgrades: ownedUpgradesByCar,
+            xp,
+            driftBest,
+            radarBestKmh,
+            bestRaceTime: hud.bestRaceTime,
+            mpWins,
+            racesCompleted,
+            dailyLastClaimDate,
+            dailyStreak,
+          }).then((ok) => {
+            if (inFlightSyncMoneyRef.current === targetMoney) {
+              inFlightSyncMoneyRef.current = null;
+            }
+            if (ok) recordCloudMoney(playerId, targetMoney);
+          });
+        }
+      }
+      accountHydratedRef.current = true;
+    };
 
-        if (liveDoc.moneyEgp === inFlightSyncMoneyRef.current) {
-          inFlightSyncMoneyRef.current = null;
-          recordCloudMoney(playerId, liveDoc.moneyEgp);
+    const attemptRegistration = () => {
+      if (!active || accountHydratedRef.current || registering) return;
+      registering = true;
+      void ensurePlayerAccountRegistered({
+        playerId,
+        displayName: racerName,
+        moneyEgp: moneyRef.current,
+        selectedCarId,
+        selectedColor,
+        selectedRim,
+        ownedCarIds,
+        completedMissionIds,
+        equippedUpgrades: equippedUpgradesByCar,
+        ownedUpgrades: ownedUpgradesByCar,
+        xp,
+        driftBest,
+        radarBestKmh,
+        bestRaceTime: hud.bestRaceTime,
+        mpWins,
+        racesCompleted,
+        dailyLastClaimDate,
+        dailyStreak,
+      }).then((initialDoc) => {
+        registering = false;
+        if (!active) return;
+        if (initialDoc) {
+          handleRegisteredDoc(initialDoc);
           return;
         }
-
-        if (shouldAcceptCloudMoney(playerId, liveDoc, moneyRef.current, true)) {
-          applyActivePlayerMoneyFromCloud(
-            playerId,
-            liveDoc.moneyEgp,
-            liveDoc.adminMoneySeq
-          );
-          engineRef.current?.say(
-            `💰 تم تحديث رصيدك من قاعدة البيانات: ${formatEgp(liveDoc.moneyEgp)}`,
-            4200
-          );
-        } else if (liveDoc.moneyEgp !== getKnownCloudMoney(playerId) && liveDoc.moneyEgp === moneyRef.current) {
-          recordCloudMoney(playerId, liveDoc.moneyEgp);
+        // Retry boundedly if initial network check was offline during boot
+        const backoffMs = [4000, 10000, 20000][retryAttempt];
+        if (backoffMs) {
+          retryAttempt += 1;
+          window.clearTimeout(retryTimer);
+          retryTimer = window.setTimeout(attemptRegistration, backoffMs);
         }
       });
+    };
+
+    attemptRegistration();
+
+    const unsub = subscribeMyPlayerAccount(playerId, (liveDoc) => {
+      if (!active) return;
+      if (!liveDoc) {
+        if (!accountHydratedRef.current) {
+          attemptRegistration();
+        }
+        return;
+      }
+      accountHydratedRef.current = true;
+      if (liveDoc.banned) {
+        setAccountBanned(true);
+        setAccountBanReason(liveDoc.banReason || 'مخالفة قوانين اللعبة');
+        return;
+      }
+      setAccountBanned(false);
+      setAccountBanReason('');
+
+      if (liveDoc.moneyEgp === inFlightSyncMoneyRef.current) {
+        inFlightSyncMoneyRef.current = null;
+        recordCloudMoney(playerId, liveDoc.moneyEgp);
+        return;
+      }
+
+      if (shouldAcceptCloudMoney(playerId, liveDoc, moneyRef.current, true)) {
+        applyActivePlayerMoneyFromCloud(
+          playerId,
+          liveDoc.moneyEgp,
+          liveDoc.adminMoneySeq
+        );
+        engineRef.current?.say(
+          `💰 تم تحديث رصيدك من قاعدة البيانات: ${formatEgp(liveDoc.moneyEgp)}`,
+          4200
+        );
+      } else if (liveDoc.moneyEgp !== getKnownCloudMoney(playerId) && liveDoc.moneyEgp === moneyRef.current) {
+        recordCloudMoney(playerId, liveDoc.moneyEgp);
+      }
     });
+
+    const onOnlineRetry = () => {
+      if (!accountHydratedRef.current) {
+        attemptRegistration();
+      }
+    };
+    window.addEventListener('online', onOnlineRetry);
 
     return () => {
       active = false;
-      unsub?.();
+      window.clearTimeout(retryTimer);
+      window.removeEventListener('online', onOnlineRetry);
+      unsub();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerId, racerName]);
@@ -1400,6 +1448,7 @@ export default function App() {
       // storage unavailable
     }
     let bootTimer = 0;
+    let connWaitTimer = 0;
 
     const startupSettings: GraphicsSettings = tabletLikeDevice && lastStartFailed
       ? {
@@ -1419,73 +1468,86 @@ export default function App() {
         }
       : initialPrefs.current.settings;
 
-    FaresRacingEngine.create(
-      container,
-      initialPrefs.current.carId,
-      initialPrefs.current.colorHex,
-      startupSettings,
-      initialPrefs.current.bestRaceTime,
-      (nextHud) => {
-        if (!aborted) setHud(nextHud);
-      },
-      initialPrefs.current.rimFinish,
-      (pct, stageAr) => {
-        if (!aborted) {
-          setLoadProgress(pct);
-          setLoadStage(stageAr);
-        }
-      },
-      () => aborted,
-      initialUpgrades
-    )
-      .then((engine) => {
-        if (aborted) {
-          engine.dispose();
-          return;
-        }
-        activeEngine = engine;
-        engineRef.current = engine;
-        engine.setCallbacks(handleRaceComplete, handleMissionComplete, (lost) => {
-          if (!aborted) setContextLost(lost);
-        });
-        engine.setEconomyStats(
-          initialPrefs.current.xp ?? 0,
-          initialPrefs.current.driftBest ?? 0,
-          initialPrefs.current.radarBestKmh ?? 0
-        );
-        engine.setEconomyCallbacks({
-          onEarnEgp: (amt) => setMoneyEgp((prev) => prev + amt),
-          onXpGain: (amt) => setXp((prev) => prev + amt),
-          onDriftBest: (sc) => setDriftBest(sc),
-          onRadarBest: (kmh) => setRadarBestKmh(kmh),
-        });
-        engine.setCompletedMissions(initialPrefs.current.completedMissionIds);
-        engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
-          setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
-        });
-        engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
-        engine.attachMinimap(minimapRef.current);
-        setReady(true);
-        // Still running after 20 seconds: this graphics level is safe on this device
-        bootTimer = window.setTimeout(() => {
-          try {
-            localStorage.removeItem('fares_boot_pending');
-          } catch {
-            // ignore
+    void (async () => {
+      // Let initial Firestore connection probe finish before heavy WebGL/world construction monopolizes the main thread
+      await Promise.race([
+        testFirestoreConnection(),
+        new Promise<void>((resolve) => {
+          connWaitTimer = window.setTimeout(resolve, 650);
+        }),
+      ]);
+      window.clearTimeout(connWaitTimer);
+      if (aborted) return;
+
+      FaresRacingEngine.create(
+        container,
+        initialPrefs.current.carId,
+        initialPrefs.current.colorHex,
+        startupSettings,
+        initialPrefs.current.bestRaceTime,
+        (nextHud) => {
+          if (!aborted) setHud(nextHud);
+        },
+        initialPrefs.current.rimFinish,
+        (pct, stageAr) => {
+          if (!aborted) {
+            setLoadProgress(pct);
+            setLoadStage(stageAr);
           }
-        }, 20000);
-      })
-      .catch((err) => {
-        if (aborted) return;
-        console.error('Failed to initialize 3D engine:', err);
-        const reason = err instanceof Error ? err.message : String(err);
-        setEngineError(
-          `تعذر تشغيل اللعبة. سبب الخطأ: ${reason || 'خطأ غير معروف'}. افتح اللعبة في متصفح Chrome محدّث وتأكد من تفعيل تسريع الرسومات.`
-        );
-      });
+        },
+        () => aborted,
+        initialUpgrades
+      )
+        .then((engine) => {
+          if (aborted) {
+            engine.dispose();
+            return;
+          }
+          activeEngine = engine;
+          engineRef.current = engine;
+          engine.setCallbacks(handleRaceComplete, handleMissionComplete, (lost) => {
+            if (!aborted) setContextLost(lost);
+          });
+          engine.setEconomyStats(
+            initialPrefs.current.xp ?? 0,
+            initialPrefs.current.driftBest ?? 0,
+            initialPrefs.current.radarBestKmh ?? 0
+          );
+          engine.setEconomyCallbacks({
+            onEarnEgp: (amt) => setMoneyEgp((prev) => prev + amt),
+            onXpGain: (amt) => setXp((prev) => prev + amt),
+            onDriftBest: (sc) => setDriftBest(sc),
+            onRadarBest: (kmh) => setRadarBestKmh(kmh),
+          });
+          engine.setCompletedMissions(initialPrefs.current.completedMissionIds);
+          engine.setGhostReplays(initialPrefs.current.ghostReplays ?? {}, (trackId, samples) => {
+            setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
+          });
+          engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
+          engine.attachMinimap(minimapRef.current);
+          setReady(true);
+          // Still running after 20 seconds: this graphics level is safe on this device
+          bootTimer = window.setTimeout(() => {
+            try {
+              localStorage.removeItem('fares_boot_pending');
+            } catch {
+              // ignore
+            }
+          }, 20000);
+        })
+        .catch((err) => {
+          if (aborted) return;
+          console.error('Failed to initialize 3D engine:', err);
+          const reason = err instanceof Error ? err.message : String(err);
+          setEngineError(
+            `تعذر تشغيل اللعبة. سبب الخطأ: ${reason || 'خطأ غير معروف'}. افتح اللعبة في متصفح Chrome محدّث وتأكد من تفعيل تسريع الرسومات.`
+          );
+        });
+    })();
 
     return () => {
       aborted = true;
+      window.clearTimeout(connWaitTimer);
       window.clearTimeout(bootTimer);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);

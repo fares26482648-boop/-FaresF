@@ -768,7 +768,7 @@ export class FaresRacingEngine {
         if (typeof document !== 'undefined' && document.hidden) {
           setTimeout(resolve, 0);
         } else {
-          requestAnimationFrame(() => resolve());
+          requestAnimationFrame(() => setTimeout(resolve, 0));
         }
       });
 
@@ -787,6 +787,9 @@ export class FaresRacingEngine {
     } catch {
       this.envTex = null;
     }
+
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
 
     const mobile = this.isMobileViewport();
     const maxGpuTex = this.renderer.capabilities.maxTextureSize || 1024;
@@ -833,6 +836,8 @@ export class FaresRacingEngine {
       true
     );
     this.city.setDrawDistance(this.settings.drawDistance);
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
 
     const uniqueColliders = new Set<BuildingCollider>();
     for (const arr of Object.values(this.city.solids)) {
@@ -1211,6 +1216,8 @@ export class FaresRacingEngine {
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.audio.setEngineType(this.playerSpec.engineType);
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
 
     // Spawn an immediate starter wave of 10 diverse vehicles for instant boot;
     // remaining traffic and AI rivals stream cleanly in the background at 2 per frame!
