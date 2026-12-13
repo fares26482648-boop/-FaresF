@@ -4,6 +4,12 @@ import {
   Camera,
   Car,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUp,
+  Octagon,
+  Wind,
+  Zap,
   Clock,
   Compass,
   Gauge,
@@ -241,17 +247,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   return (
     <div className="fixed inset-0 pointer-events-none z-20" dir="rtl">
-      {/* Subtle High-Speed Peripheral Vignette */}
-      <div
-        className="fixed inset-0 pointer-events-none transition-opacity duration-200"
-        style={{
-          opacity: hud.speedFxOpacity * 0.55,
-          background: hud.isNitroActive
-            ? 'radial-gradient(ellipse at center, transparent 48%, rgba(25, 110, 210, 0.36) 100%)'
-            : 'radial-gradient(ellipse at center, transparent 54%, rgba(12, 16, 24, 0.42) 100%)',
-        }}
-      />
-
       {/* Layout Edit Mode Banner */}
       {layoutEditMode && (
         <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-3 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-3 max-w-[95vw]">
@@ -1163,18 +1158,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="w-11 h-11 sm:w-14 sm:h-14 md:w-20 md:h-20 rounded-full border border-[#9deaff66] bg-[#09283a75] active:bg-[#13a9d9cc] text-white text-base sm:text-xl md:text-2xl font-bold shadow-lg cursor-pointer"
+                className="game-btn game-btn--steer w-13 h-13 sm:w-16 sm:h-16 md:w-22 md:h-22"
                 aria-label="يسار"
               >
-                ◀
+                <ChevronLeft className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="w-11 h-11 sm:w-14 sm:h-14 md:w-20 md:h-20 rounded-full border border-[#9deaff66] bg-[#09283a75] active:bg-[#13a9d9cc] text-white text-base sm:text-xl md:text-2xl font-bold shadow-lg cursor-pointer"
+                className="game-btn game-btn--steer w-13 h-13 sm:w-16 sm:h-16 md:w-22 md:h-22"
                 aria-label="يمين"
               >
-                ▶
+                <ChevronRight className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
               </button>
             </div>
           )}
@@ -1220,16 +1215,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 rounded-full border border-orange-400/65 bg-[#2a170e82] active:bg-[#e8591ccc] text-white text-[9px] sm:text-[10px] md:text-[11px] font-bold shadow-lg cursor-pointer"
+              className="game-btn game-btn--nitro w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[8px] sm:text-[9px] md:text-[11px]"
             >
-              NITRO
+              <Zap className="w-4 h-4 md:w-6 md:h-6" fill="currentColor" />
+              <span>NITRO</span>
             </button>
             <button
               type="button"
               {...bindBtn('hb')}
-              className="w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 rounded-full border border-[#9deaff66] bg-[#09283a75] active:bg-[#13a9d9cc] text-white text-[9px] sm:text-[10px] md:text-[11px] font-bold shadow-lg cursor-pointer"
+              className="game-btn game-btn--drift w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[8px] sm:text-[9px] md:text-[11px]"
             >
-              DRIFT
+              <Wind className="w-4 h-4 md:w-6 md:h-6" />
+              <span>DRIFT</span>
             </button>
           </div>
 
@@ -1255,17 +1252,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="w-12 h-14 sm:w-16 sm:h-20 md:w-19 md:h-26 rounded-xl md:rounded-2xl border border-[#ff8c9688] bg-[#5a121880] active:bg-[#e0283add] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="game-btn game-btn--brake w-13 h-16 sm:w-16 sm:h-20 md:w-20 md:h-28"
             >
-              <span className="text-sm sm:text-lg md:text-xl">▼</span>
+              <Octagon className="w-5 h-5 md:w-7 md:h-7" strokeWidth={2.5} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">فرامل</span>
             </button>
             <button
               type="button"
               {...bindBtn('gas')}
-              className="w-13 h-18 sm:w-17 sm:h-24 md:w-22 md:h-32 rounded-xl md:rounded-2xl border border-[#7dffb080] bg-[#0d4a3080] active:bg-[#16c46add] text-white font-bold flex flex-col items-center justify-center shadow-lg cursor-pointer"
+              className="game-btn game-btn--gas w-14 h-20 sm:w-18 sm:h-26 md:w-23 md:h-34"
             >
-              <span className="text-base sm:text-xl md:text-2xl">▲</span>
+              <ChevronsUp className="w-7 h-7 md:w-10 md:h-10" strokeWidth={3} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">بنزين</span>
             </button>
           </div>

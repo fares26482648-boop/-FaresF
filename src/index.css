@@ -173,3 +173,52 @@ canvas {
     height: 100dvh;
   }
 }
+
+/* ===== أزرار القيادة ===== */
+.game-btn {
+  --c: 56, 189, 248;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 9999px;
+  border: 2px solid rgba(var(--c), 0.95);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 48%),
+    linear-gradient(180deg, rgba(var(--c), 0.34), rgba(6, 14, 24, 0.78));
+  box-shadow:
+    0 5px 0 rgba(3, 8, 14, 0.75),
+    0 8px 18px rgba(0, 0, 0, 0.35),
+    inset 0 0 14px rgba(var(--c), 0.35);
+  color: #fff;
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  cursor: pointer;
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out;
+}
+
+.game-btn:active {
+  transform: translateY(4px) scale(0.96);
+  background: linear-gradient(180deg, rgba(var(--c), 0.95), rgba(var(--c), 0.6));
+  box-shadow:
+    0 1px 0 rgba(3, 8, 14, 0.75),
+    0 0 22px rgba(var(--c), 0.8);
+}
+
+.game-btn--steer { --c: 56, 189, 248; }
+.game-btn--nitro { --c: 251, 146, 60; }
+.game-btn--drift { --c: 192, 132, 252; }
+.game-btn--brake { --c: 248, 82, 100; border-radius: 22px; }
+.game-btn--gas   { --c: 52, 211, 120; border-radius: 26px; }
+
+/* ===== أزرار القوائم العلوية ===== */
+button.hud-surface {
+  box-shadow: 0 3px 0 rgba(3, 8, 14, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 120ms;
+}
+
+button.hud-surface:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(3, 8, 14, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}

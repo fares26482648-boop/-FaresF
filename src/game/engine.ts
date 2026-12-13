@@ -341,6 +341,8 @@ export class FaresRacingEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private cam: THREE.PerspectiveCamera;
+  /** مطفأ: الرسم المباشر أنقى (بلا فلاتر ألوان) وأسرع، مع تنعيم حواف من كرت الشاشة */
+  private readonly usePostProcessing: boolean = false;
   private composer: EffectComposer | null = null;
   private composerRT: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -687,7 +689,7 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: this.isMobileViewport() && this.settings.quality !== 'low',
+        antialias: this.settings.quality !== 'low',
         powerPreference: 'high-performance',
       });
     } catch {
@@ -1529,8 +1531,8 @@ export class FaresRacingEngine {
       maxPr = Math.min(maxPr, q === 'low' ? 1.0 : q === 'medium' ? 1.3 : q === 'high' ? 1.6 : 1.85);
     }
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, 1.05);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.15 : 1.2);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, 1.35);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.15);
 
     // Respect the GPU's maximum viewport dimensions before allocating the drawing buffer.
     const gl = this.renderer.getContext();
@@ -1578,7 +1580,7 @@ export class FaresRacingEngine {
     }
     if (this.sunLight) {
       const shQ = this.settings.shadowQuality;
-      const frustumBase = shQ === 'high' ? 34 : shQ === 'medium' ? 24 : 16;
+      const frustumBase = shQ === 'high' ? 26 : shQ === 'medium' ? 20 : 14;
       const frustum = this.adaptiveLevel >= 2 ? Math.min(frustumBase, 14) : frustumBase;
       if (this.sunLight.shadow.camera.right !== frustum) {
         this.sunLight.shadow.camera.left = -frustum;
@@ -1602,16 +1604,16 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows && shQ !== 'off';
     if (this.sunLight) {
       const glMaxTex = this.renderer.capabilities.maxTextureSize || 2048;
-      const highShadow = glMaxTex >= 4096 ? 4096 : glMaxTex >= 2048 ? 2048 : 1024;
+      const highShadow = glMaxTex >= 2048 ? 2048 : 1024;
       const shadowRes = this.isSoftwareGl
         ? 1024
         : this.isMobileViewport()
-          ? shQ === 'high' && glMaxTex >= 4096 ? 2048 : 1024
+          ? 1024
           : shQ === 'high'
             ? highShadow
             : shQ === 'medium'
-              ? 2048
-              : 1024;
+              ? 1024
+              : 512;
       if (this.sunLight.shadow.mapSize.x !== shadowRes) {
         this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
         if (this.sunLight.shadow.map) {
@@ -1634,7 +1636,7 @@ export class FaresRacingEngine {
     const q = this.settings.quality;
     const mobileViewport = this.isMobileViewport();
     // On phones/tablets, skip heavy offscreen EffectComposer FBOs unless Ultra/Extreme is explicitly requested
-    if (this.isSoftwareGl || q === 'low' || (mobileViewport && q !== 'ultra' && q !== 'extreme')) {
+    if (!this.usePostProcessing || this.isSoftwareGl || q === 'low' || (mobileViewport && q !== 'ultra' && q !== 'extreme')) {
       return;
     }
     try {
@@ -1767,7 +1769,7 @@ export class FaresRacingEngine {
       const effDraw = this.getEffectiveDrawDistance();
       const fogScale = effDraw === 'short' ? 0.58 : effDraw === 'medium' ? 0.84 : 1.08;
       this.scene.fog.near =
-        (520 * db + 440 * gb + 380 * nb) *
+        (950 * db + 800 * gb + 640 * nb) *
         (effDraw === 'short' ? 0.72 : 1.0) *
         (1 - this.sandIntensity * 0.62 - dawnMask * 0.22);
       this.scene.fog.far =
@@ -2792,7 +2794,7 @@ export class FaresRacingEngine {
     if (this.destroyed || this.contextLost) return;
     const nowMs = performance.now();
     // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
-    const minFrameMs = this.settings.targetFps === 30 ? 31.0 : this.settings.targetFps === 60 ? 14.2 : 0;
+    const minFrameMs = this.settings.targetFps === 30 ? 31.0 : this.settings.targetFps === 60 ? 10.5 : 0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
@@ -5051,7 +5053,7 @@ export class FaresRacingEngine {
     }
 
     // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
-    if (perfNow - this.lastHudEmit > 50) {
+    if (perfNow - this.lastHudEmit > 80) {
       this.lastHudEmit = perfNow;
       const distName = getLocationLabelAr(px, pz, this.visualRideY);
       const czNow = getCongestionAt(px, pz);

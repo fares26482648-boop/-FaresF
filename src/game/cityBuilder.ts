@@ -459,7 +459,7 @@ export function buildCityWorld(
     };
     duneMat.customProgramCacheKey = () => 'egypt-dunes';
 
-    const duneCell = lightweightMode ? 6.5 : 4;
+    const duneCell = lightweightMode ? 7.5 : 5;
     const colDuneDeep = new THREE.Color('#c98f4e');
     const colDuneRidge = new THREE.Color('#f1d3a0');
     for (const f of DUNE_FIELDS) {
