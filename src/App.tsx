@@ -424,7 +424,11 @@ export default function App() {
   const [racerInput, setRacerInput] = useState<string>('');
   const [accountBanned, setAccountBanned] = useState(false);
   const [accountBanReason, setAccountBanReason] = useState('');
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('admin') === '1' || window.location.hash.toLowerCase() === '#admin';
+  });
   const adminMoneySeqRef = useRef<number>((() => {
     try {
       const n = Number(localStorage.getItem(ADMIN_MONEY_SEQ_KEY) || '0');
