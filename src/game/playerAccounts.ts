@@ -13,9 +13,33 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { CARS_CATALOG } from './carsCatalog';
+import {
+  getCarPriceEgp,
+  GOVERNORATE_MISSIONS,
+  INITIAL_MONEY_EGP,
+  RACE_TRACKS,
+  STARTER_CAR_ID,
+} from './racesAndMissions';
+import {
+  AeroKit,
+  CarUpgrades,
+  DEFAULT_CAR_UPGRADES,
+  HeadlightTint,
+  UnderglowColor,
+  WindowTint,
+} from './types';
 
 export const ADMIN_EMAIL = 'km512028@gmail.com';
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export interface CloudCarOwnedUpgrades {
+  maxEngineStage: 0 | 1 | 2 | 3;
+  maxHandlingStage: 0 | 1 | 2 | 3;
+  maxNitroStage: 0 | 1 | 2 | 3;
+  aeroKits: AeroKit[];
+  headlightTints: HeadlightTint[];
+}
 
 export interface PlayerAccountDoc {
   playerId: string;
@@ -25,12 +49,100 @@ export interface PlayerAccountDoc {
   banReason: string;
   adminMoneySeq: number;
   selectedCarId: string;
+  selectedColor: string;
+  selectedRim: 'silver' | 'black' | 'gold';
+  ownedCarIds: string[];
   ownedCarCount: number;
+  completedMissionIds: string[];
+  equippedUpgrades: Record<string, CarUpgrades>;
+  ownedUpgrades: Record<string, CloudCarOwnedUpgrades>;
   xp: number;
+  driftBest: number;
+  radarBestKmh: number;
+  bestRaceTime: number | null;
+  mpWins: number;
+  racesCompleted: number;
+  dailyLastClaimDate: string;
+  dailyStreak: number;
   lastSeenMs: number;
   createdAtMs?: number;
   updatedAtMs?: number;
 }
+
+export interface GameConfigCarSummary {
+  id: string;
+  brand: string;
+  model: string;
+  arLabel: string;
+  category: string;
+  horsepower: number;
+  maxSpeedKmh: number;
+  priceEgp: number;
+}
+
+export interface GameConfigTrackSummary {
+  id: string;
+  nameAr: string;
+  regionAr: string;
+  basePrizeEgp: number;
+  distanceLabelAr: string;
+}
+
+export interface GameConfigMissionSummary {
+  id: string;
+  titleAr: string;
+  regionAr: string;
+  rewardEgp: number;
+  replayRewardEgp: number;
+  timeLimitSec: number;
+}
+
+export interface GameConfigDoc {
+  configId: string;
+  gameTitle: string;
+  version: string;
+  starterCarId: string;
+  starterMoneyEgp: number;
+  carsCount: number;
+  tracksCount: number;
+  missionsCount: number;
+  cars: GameConfigCarSummary[];
+  tracks: GameConfigTrackSummary[];
+  missions: GameConfigMissionSummary[];
+  updatedByEmail: string;
+  updatedAtMs?: number;
+}
+
+export interface PlayerProgressInput {
+  playerId: string;
+  displayName: string;
+  moneyEgp: number;
+  selectedCarId: string;
+  selectedColor: string;
+  selectedRim: 'silver' | 'black' | 'gold';
+  ownedCarIds: string[];
+  completedMissionIds: string[];
+  equippedUpgrades: Record<string, CarUpgrades>;
+  ownedUpgrades: Record<string, CloudCarOwnedUpgrades>;
+  xp: number;
+  driftBest: number;
+  radarBestKmh: number;
+  bestRaceTime: number | null;
+  mpWins: number;
+  racesCompleted: number;
+  dailyLastClaimDate: string;
+  dailyStreak: number;
+}
+
+const VALID_CAR_IDS = new Set(CARS_CATALOG.map((c) => c.id));
+const VALID_MISSION_IDS = new Set(GOVERNORATE_MISSIONS.map((m) => m.id));
+const DEFAULT_CLOUD_OWNED: CloudCarOwnedUpgrades = {
+  maxEngineStage: 0,
+  maxHandlingStage: 0,
+  maxNitroStage: 0,
+  aeroKits: ['stock'],
+  headlightTints: ['xenon'],
+};
 
 export function isAdminUser(user: User | null): boolean {
   if (!user || !user.emailVerified || !user.email) return false;
@@ -39,6 +151,10 @@ export function isAdminUser(user: User | null): boolean {
 
 export function isValidPlayerIdFormat(raw: string): boolean {
   return /^FR-[A-Z0-9]{6,10}$/.test(raw);
+}
+
+export function normalizePlayerIdInput(raw: string): string {
+  return (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 14);
 }
 
 export function generatePlayerId(): string {
@@ -64,7 +180,17 @@ function clampName(raw: string): string {
 
 function clampCarId(id: string): string {
   const cleaned = (id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  return cleaned || 'chevrolet_camaro_1le';
+  return cleaned && VALID_CAR_IDS.has(cleaned) ? cleaned : STARTER_CAR_ID;
+}
+
+function clampColor(hex: string, fallback = '#161b24'): string {
+  const clean = (hex || '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
+}
+
+function clampRim(rim: string): 'silver' | 'black' | 'gold' {
+  if (rim === 'black' || rim === 'gold') return rim;
+  return 'silver';
 }
 
 function clampNumber(n: number, min: number, max: number): number {
@@ -72,9 +198,108 @@ function clampNumber(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+function clampStage(val: unknown): 0 | 1 | 2 | 3 {
+  const n = Number(val);
+  if (n === 1 || n === 2 || n === 3) return n;
+  return 0;
+}
+
+function clampAero(val: unknown): AeroKit {
+  if (val === 'carbon_track' || val === 'wide_gt') return val;
+  return 'stock';
+}
+
+function clampHeadlight(val: unknown): HeadlightTint {
+  if (val === 'ice_blue' || val === 'amber_gt') return val;
+  return 'xenon';
+}
+
+function clampUnderglow(val: unknown): UnderglowColor {
+  if (val === 'cyan' || val === 'red' || val === 'gold' || val === 'purple' || val === 'green') {
+    return val;
+  }
+  return 'none';
+}
+
+function clampWindowTint(val: unknown): WindowTint {
+  if (val === 'clear' || val === 'limo') return val;
+  return 'smoke';
+}
+
+function sanitizeOwnedCarIds(raw: unknown): string[] {
+  const items = Array.isArray(raw)
+    ? raw.filter((x): x is string => typeof x === 'string' && VALID_CAR_IDS.has(x))
+    : [];
+  return Array.from(new Set([STARTER_CAR_ID, ...items])).slice(0, 40);
+}
+
+function sanitizeMissionIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(raw.filter((x): x is string => typeof x === 'string' && VALID_MISSION_IDS.has(x)))
+  ).slice(0, 40);
+}
+
+function sanitizeEquippedMap(
+  raw: unknown,
+  ownedCarIds: string[]
+): Record<string, CarUpgrades> {
+  const out: Record<string, CarUpgrades> = {};
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, Record<string, unknown>>) : {};
+  for (const carId of ownedCarIds.slice(0, 40)) {
+    const entry = src[carId] || {};
+    out[carId] = {
+      engineStage: clampStage(entry.engineStage),
+      handlingStage: clampStage(entry.handlingStage),
+      nitroStage: clampStage(entry.nitroStage),
+      aeroKit: clampAero(entry.aeroKit),
+      headlightTint: clampHeadlight(entry.headlightTint),
+      underglowColor: clampUnderglow(entry.underglowColor),
+      caliperColor:
+        typeof entry.caliperColor === 'string' ? entry.caliperColor.slice(0, 16) : '',
+      windowTint: clampWindowTint(entry.windowTint),
+      customPlate:
+        typeof entry.customPlate === 'string'
+          ? entry.customPlate.slice(0, 16)
+          : DEFAULT_CAR_UPGRADES.customPlate,
+    };
+  }
+  return out;
+}
+
+function sanitizeOwnedUpgradesMap(
+  raw: unknown,
+  ownedCarIds: string[]
+): Record<string, CloudCarOwnedUpgrades> {
+  const out: Record<string, CloudCarOwnedUpgrades> = {};
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, Record<string, unknown>>) : {};
+  for (const carId of ownedCarIds.slice(0, 40)) {
+    const entry = src[carId] || {};
+    const aeroKits: AeroKit[] = Array.isArray(entry.aeroKits)
+      ? Array.from(new Set(['stock' as AeroKit, ...entry.aeroKits.map(clampAero)]))
+      : ['stock'];
+    const headlightTints: HeadlightTint[] = Array.isArray(entry.headlightTints)
+      ? Array.from(new Set(['xenon' as HeadlightTint, ...entry.headlightTints.map(clampHeadlight)]))
+      : ['xenon'];
+    out[carId] = {
+      maxEngineStage: clampStage(entry.maxEngineStage),
+      maxHandlingStage: clampStage(entry.maxHandlingStage),
+      maxNitroStage: clampStage(entry.maxNitroStage),
+      aeroKits,
+      headlightTints,
+    };
+  }
+  return out;
+}
+
 function parseAccountDoc(playerId: string, d: Record<string, unknown>): PlayerAccountDoc {
   const createdTs = d.createdAt as { toMillis?: () => number } | undefined;
   const updatedTs = d.updatedAt as { toMillis?: () => number } | undefined;
+  const ownedCarIds = sanitizeOwnedCarIds(d.ownedCarIds);
+  const selectedCarId = clampCarId(String(d.selectedCarId || STARTER_CAR_ID));
+  const starterSpec = CARS_CATALOG.find((c) => c.id === selectedCarId) || CARS_CATALOG[0];
+  const rawBest = typeof d.bestRaceTime === 'number' ? d.bestRaceTime : -1;
+
   return {
     playerId: String(d.playerId || playerId),
     displayName: String(d.displayName || 'متسابق').slice(0, 32),
@@ -82,50 +307,115 @@ function parseAccountDoc(playerId: string, d: Record<string, unknown>): PlayerAc
     banned: Boolean(d.banned),
     banReason: String(d.banReason || '').slice(0, 120),
     adminMoneySeq: Math.max(0, Math.round(Number(d.adminMoneySeq ?? 0))),
-    selectedCarId: clampCarId(String(d.selectedCarId || 'chevrolet_camaro_1le')),
-    ownedCarCount: Math.max(1, Math.min(40, Math.round(Number(d.ownedCarCount ?? 1)))),
+    selectedCarId,
+    selectedColor: clampColor(String(d.selectedColor || starterSpec.defaultColor), starterSpec.defaultColor),
+    selectedRim: clampRim(String(d.selectedRim || 'silver')),
+    ownedCarIds,
+    ownedCarCount: ownedCarIds.length,
+    completedMissionIds: sanitizeMissionIds(d.completedMissionIds),
+    equippedUpgrades: sanitizeEquippedMap(d.equippedUpgrades, ownedCarIds),
+    ownedUpgrades: sanitizeOwnedUpgradesMap(d.ownedUpgrades, ownedCarIds),
     xp: Math.max(0, Math.round(Number(d.xp ?? 0))),
+    driftBest: Math.max(0, Math.round(Number(d.driftBest ?? 0))),
+    radarBestKmh: Math.max(0, Math.min(1000, Math.round(Number(d.radarBestKmh ?? 0)))),
+    bestRaceTime: rawBest >= 0 ? rawBest : null,
+    mpWins: Math.max(0, Math.round(Number(d.mpWins ?? 0))),
+    racesCompleted: Math.max(0, Math.round(Number(d.racesCompleted ?? 0))),
+    dailyLastClaimDate: String(d.dailyLastClaimDate || '').slice(0, 16),
+    dailyStreak: Math.max(0, Math.min(365, Math.round(Number(d.dailyStreak ?? 0)))),
     lastSeenMs: Math.max(0, Math.round(Number(d.lastSeenMs ?? 0))),
     createdAtMs: typeof createdTs?.toMillis === 'function' ? createdTs.toMillis() : undefined,
     updatedAtMs: typeof updatedTs?.toMillis === 'function' ? updatedTs.toMillis() : undefined,
   };
 }
 
-export async function ensurePlayerAccountRegistered(opts: {
-  playerId: string;
-  displayName: string;
-  moneyEgp: number;
-  selectedCarId: string;
-  ownedCarCount: number;
-  xp: number;
-  throwOnError?: boolean;
-}): Promise<PlayerAccountDoc | null> {
+function buildMutableProgressPayload(opts: PlayerProgressInput) {
+  const ownedCarIds = sanitizeOwnedCarIds(opts.ownedCarIds);
+  const selectedCarId = ownedCarIds.includes(opts.selectedCarId)
+    ? opts.selectedCarId
+    : STARTER_CAR_ID;
+  const spec = CARS_CATALOG.find((c) => c.id === selectedCarId) || CARS_CATALOG[0];
+
+  return {
+    displayName: clampName(opts.displayName),
+    moneyEgp: Math.round(clampNumber(opts.moneyEgp, 0, 1_000_000_000)),
+    selectedCarId,
+    selectedColor: clampColor(opts.selectedColor, spec.defaultColor),
+    selectedRim: clampRim(opts.selectedRim),
+    ownedCarIds,
+    ownedCarCount: ownedCarIds.length,
+    completedMissionIds: sanitizeMissionIds(opts.completedMissionIds),
+    equippedUpgrades: sanitizeEquippedMap(opts.equippedUpgrades, ownedCarIds),
+    ownedUpgrades: sanitizeOwnedUpgradesMap(opts.ownedUpgrades, ownedCarIds),
+    xp: Math.round(clampNumber(opts.xp, 0, 10_000_000)),
+    driftBest: Math.round(clampNumber(opts.driftBest, 0, 10_000_000)),
+    radarBestKmh: Math.round(clampNumber(opts.radarBestKmh, 0, 1_000)),
+    bestRaceTime:
+      typeof opts.bestRaceTime === 'number' && Number.isFinite(opts.bestRaceTime) && opts.bestRaceTime >= 0
+        ? Number(clampNumber(opts.bestRaceTime, 0, 3_600_000).toFixed(3))
+        : -1,
+    mpWins: Math.round(clampNumber(opts.mpWins, 0, 1_000_000)),
+    racesCompleted: Math.round(clampNumber(opts.racesCompleted, 0, 1_000_000)),
+    dailyLastClaimDate: String(opts.dailyLastClaimDate || '').slice(0, 16),
+    dailyStreak: Math.round(clampNumber(opts.dailyStreak, 0, 365)),
+    lastSeenMs: Date.now(),
+  };
+}
+
+export async function fetchPlayerAccountById(playerId: string): Promise<PlayerAccountDoc | null> {
+  const normalized = normalizePlayerIdInput(playerId);
+  if (!isValidPlayerIdFormat(normalized)) return null;
+  const path = `playerAccounts/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'playerAccounts', normalized));
+    if (!snap.exists()) return null;
+    return parseAccountDoc(normalized, snap.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+    return null;
+  }
+}
+
+export async function ensurePlayerAccountRegistered(
+  opts: PlayerProgressInput & { throwOnError?: boolean }
+): Promise<PlayerAccountDoc | null> {
   if (!isValidPlayerIdFormat(opts.playerId)) return null;
   const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      return parseAccountDoc(opts.playerId, snap.data());
+      const existingData = snap.data();
+      const parsed = parseAccountDoc(opts.playerId, existingData);
+      // Upgrade older sparse records silently if new cloud fields are missing
+      if (!parsed.banned && (!Array.isArray(existingData.ownedCarIds) || !existingData.equippedUpgrades)) {
+        const upgradePayload = {
+          ...buildMutableProgressPayload({
+            ...opts,
+            moneyEgp: parsed.adminMoneySeq > 0 ? parsed.moneyEgp : opts.moneyEgp,
+          }),
+          updatedAt: serverTimestamp(),
+        };
+        await updateDoc(ref, upgradePayload);
+      }
+      return parsed;
     }
-    const starterMoney = Math.round(clampNumber(opts.moneyEgp, 0, 150_000));
+
+    const mutable = buildMutableProgressPayload(opts);
+    const starterMoney = Math.round(clampNumber(mutable.moneyEgp, 0, 150_000));
     const docData = {
       playerId: opts.playerId,
-      displayName: clampName(opts.displayName),
+      ...mutable,
       moneyEgp: starterMoney,
       banned: false,
       banReason: '',
       adminMoneySeq: 0,
-      selectedCarId: clampCarId(opts.selectedCarId),
-      ownedCarCount: Math.round(clampNumber(opts.ownedCarCount, 1, 40)),
-      xp: Math.round(clampNumber(opts.xp, 0, 10_000_000)),
-      lastSeenMs: Date.now(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     await setDoc(ref, docData);
     return {
-      ...docData,
+      ...parseAccountDoc(opts.playerId, docData),
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
     };
@@ -159,24 +449,12 @@ export function subscribeMyPlayerAccount(
   );
 }
 
-export async function syncMyPlayerProgress(opts: {
-  playerId: string;
-  displayName: string;
-  moneyEgp: number;
-  selectedCarId: string;
-  ownedCarCount: number;
-  xp: number;
-}): Promise<void> {
+export async function syncMyPlayerProgress(opts: PlayerProgressInput): Promise<void> {
   if (!isValidPlayerIdFormat(opts.playerId)) return;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
     await updateDoc(ref, {
-      displayName: clampName(opts.displayName),
-      moneyEgp: Math.round(clampNumber(opts.moneyEgp, 0, 1_000_000_000)),
-      selectedCarId: clampCarId(opts.selectedCarId),
-      ownedCarCount: Math.round(clampNumber(opts.ownedCarCount, 1, 40)),
-      xp: Math.round(clampNumber(opts.xp, 0, 10_000_000)),
-      lastSeenMs: Date.now(),
+      ...buildMutableProgressPayload(opts),
       updatedAt: serverTimestamp(),
     });
   } catch {
@@ -252,3 +530,90 @@ export async function adminDeletePlayerAccount(playerId: string): Promise<void> 
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export function buildGameConfigSnapshot(adminEmail: string): Omit<GameConfigDoc, 'updatedAtMs'> {
+  return {
+    configId: 'live',
+    gameTitle: 'FARES RACING – CITY LIFE',
+    version: '4.0.0',
+    starterCarId: STARTER_CAR_ID,
+    starterMoneyEgp: INITIAL_MONEY_EGP,
+    carsCount: CARS_CATALOG.length,
+    tracksCount: RACE_TRACKS.length,
+    missionsCount: GOVERNORATE_MISSIONS.length,
+    cars: CARS_CATALOG.slice(0, 60).map((c) => ({
+      id: c.id,
+      brand: c.brand,
+      model: c.model,
+      arLabel: c.arLabel,
+      category: c.category,
+      horsepower: c.horsepower,
+      maxSpeedKmh: c.maxSpeedKmh,
+      priceEgp: getCarPriceEgp(c.id),
+    })),
+    tracks: RACE_TRACKS.slice(0, 60).map((t) => ({
+      id: t.id,
+      nameAr: t.nameAr,
+      regionAr: t.regionAr,
+      basePrizeEgp: t.basePrizeEgp,
+      distanceLabelAr: t.distanceLabelAr,
+    })),
+    missions: GOVERNORATE_MISSIONS.slice(0, 60).map((m) => ({
+      id: m.id,
+      titleAr: m.titleAr,
+      regionAr: m.regionAr,
+      rewardEgp: m.rewardEgp,
+      replayRewardEgp: m.replayRewardEgp,
+      timeLimitSec: m.timeLimitSec,
+    })),
+    updatedByEmail: adminEmail.slice(0, 120),
+  };
+}
+
+export async function fetchGameConfig(): Promise<GameConfigDoc | null> {
+  const path = 'gameConfig/live';
+  try {
+    const snap = await getDoc(doc(db, 'gameConfig', 'live'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    const updatedTs = d.updatedAt as { toMillis?: () => number } | undefined;
+    return {
+      configId: String(d.configId || 'live'),
+      gameTitle: String(d.gameTitle || 'FARES RACING – CITY LIFE'),
+      version: String(d.version || '4.0.0'),
+      starterCarId: String(d.starterCarId || STARTER_CAR_ID),
+      starterMoneyEgp: Number(d.starterMoneyEgp ?? INITIAL_MONEY_EGP),
+      carsCount: Number(d.carsCount ?? CARS_CATALOG.length),
+      tracksCount: Number(d.tracksCount ?? RACE_TRACKS.length),
+      missionsCount: Number(d.missionsCount ?? GOVERNORATE_MISSIONS.length),
+      cars: Array.isArray(d.cars) ? (d.cars as GameConfigCarSummary[]) : [],
+      tracks: Array.isArray(d.tracks) ? (d.tracks as GameConfigTrackSummary[]) : [],
+      missions: Array.isArray(d.missions) ? (d.missions as GameConfigMissionSummary[]) : [],
+      updatedByEmail: String(d.updatedByEmail || ''),
+      updatedAtMs: typeof updatedTs?.toMillis === 'function' ? updatedTs.toMillis() : undefined,
+    };
+  } catch (err) {
+    console.warn('[GameConfig] Read failed:', err);
+    return null;
+  }
+}
+
+export async function adminSyncGameConfig(adminEmail: string): Promise<GameConfigDoc> {
+  const path = 'gameConfig/live';
+  const snapshot = buildGameConfigSnapshot(adminEmail);
+  try {
+    await setDoc(doc(db, 'gameConfig', 'live'), {
+      ...snapshot,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...snapshot,
+      updatedAtMs: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+    return snapshot;
+  }
+}
+
+export { DEFAULT_CLOUD_OWNED };

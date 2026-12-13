@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Ban,
+  Car,
   Check,
+  CloudUpload,
   Copy,
   Database,
   LogOut,
@@ -10,18 +12,28 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Trophy,
   Unlock,
   Wallet,
   X,
 } from 'lucide-react';
-import { formatEgp } from '../game/racesAndMissions';
+import { CARS_CATALOG } from '../game/carsCatalog';
+import {
+  formatEgp,
+  GOVERNORATE_MISSIONS,
+  INITIAL_MONEY_EGP,
+  RACE_TRACKS,
+} from '../game/racesAndMissions';
 import {
   ADMIN_EMAIL,
   adminDeletePlayerAccount,
   adminSetPlayerBanned,
+  adminSyncGameConfig,
   adminUpdatePlayerMoney,
+  fetchGameConfig,
   isAdminUser,
   subscribeAllPlayerAccounts,
+  type GameConfigDoc,
   type PlayerAccountDoc,
 } from '../game/playerAccounts';
 
@@ -47,6 +59,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const isAdmin = isAdminUser(authUser);
 
   const [players, setPlayers] = useState<PlayerAccountDoc[]>([]);
+  const [gameConfig, setGameConfig] = useState<GameConfigDoc | null>(null);
+  const [syncingConfig, setSyncingConfig] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -71,8 +85,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         setLoading(false);
       }
     );
-    return unsub;
-  }, [open, isAdmin]);
+
+    let active = true;
+    void fetchGameConfig().then(async (cfg) => {
+      if (!active) return;
+      if (cfg && cfg.carsCount === CARS_CATALOG.length && cfg.tracksCount === RACE_TRACKS.length) {
+        setGameConfig(cfg);
+      } else if (authUser?.email) {
+        try {
+          const synced = await adminSyncGameConfig(authUser.email);
+          if (active) setGameConfig(synced);
+        } catch {
+          if (active && cfg) setGameConfig(cfg);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [open, isAdmin, authUser?.email]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -87,23 +120,34 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const stats = useMemo(() => {
     let bannedCount = 0;
     let totalMoney = 0;
+    let totalRaces = 0;
     for (const p of players) {
       if (p.banned) bannedCount++;
       totalMoney += p.moneyEgp || 0;
+      totalRaces += p.racesCompleted || 0;
     }
     return {
       total: players.length,
       active: players.length - bannedCount,
       banned: bannedCount,
       totalMoney,
+      totalRaces,
     };
   }, [players]);
+
+  const carLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of CARS_CATALOG) {
+      map.set(c.id, c.arLabel);
+    }
+    return map;
+  }, []);
 
   if (!open) return null;
 
   const flashNotice = (text: string) => {
     setNotice(text);
-    window.setTimeout(() => setNotice(''), 2400);
+    window.setTimeout(() => setNotice(''), 2600);
   };
 
   const handleCopyId = async (playerId: string) => {
@@ -113,6 +157,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       window.setTimeout(() => setCopiedId(null), 1500);
     } catch {
       // Clipboard unavailable
+    }
+  };
+
+  const handleSyncGameConfig = async () => {
+    if (!authUser?.email) return;
+    setSyncingConfig(true);
+    setError('');
+    try {
+      const synced = await adminSyncGameConfig(authUser.email);
+      setGameConfig(synced);
+      flashNotice(
+        `تم تحديث بيانات اللعبة على Firebase (${synced.carsCount} سيارة · ${synced.tracksCount} سباق · ${synced.missionsCount} مهمة)`
+      );
+    } catch {
+      setError('فشل رفع بيانات اللعبة إلى Firebase. تأكد من نشر قواعد Firestore.');
+    } finally {
+      setSyncingConfig(false);
     }
   };
 
@@ -177,17 +238,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       className="fixed inset-0 z-[60] flex items-center justify-center bg-[#040a12e8] p-3 sm:p-5"
       dir="rtl"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] rounded-3xl border border-sky-400/35 bg-[#071320] flex flex-col overflow-hidden shadow-2xl">
+      <div className="w-full max-w-4xl max-h-[92vh] rounded-3xl border border-sky-400/35 bg-[#071320] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
         <header className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#050d17]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Database className="w-5 h-5 text-[#38bdf8] shrink-0" />
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-black text-white truncate">
-                قاعدة بيانات اللاعبين ولوحة الإدارة
+                قاعدة بيانات اللعبة واللاعبين
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
-                تعديل أرصدة اللاعبين وحظر أو فك حظر الحسابات بشكل فوري
+                جميع بيانات اللاعبين والأموال والسيارات والمهام متزامنة مباشرة مع Firebase
               </p>
             </div>
           </div>
@@ -239,7 +300,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <div className="space-y-1.5 max-w-sm">
                   <h3 className="text-base font-black text-white">دخول مالك اللعبة (الإدارة)</h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    سجّل دخولك بحساب المالك ({ADMIN_EMAIL}) داخل AI Studio لفتح قاعدة بيانات اللاعبين وتعديل الفلوس وحظر الحسابات بأمان.
+                    سجّل دخولك بحساب المالك ({ADMIN_EMAIL}) لفتح قاعدة بيانات اللاعبين، مزامنة بيانات اللعبة، وتعديل الأموال أو حظر الحسابات.
                   </p>
                 </div>
                 {authError && (
@@ -260,7 +321,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex flex-col">
-            {/* Summary Strip & Search */}
+            {/* Summary Strip, Game Config Sync & Search */}
             <div className="p-4 border-b border-white/10 space-y-3 shrink-0">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
@@ -268,19 +329,44 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   <div className="text-lg font-black text-white font-telemetry">{stats.total}</div>
                 </div>
                 <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 p-2.5">
-                  <div className="text-[11px] text-emerald-300">حسابات نشطة</div>
-                  <div className="text-lg font-black text-emerald-200 font-telemetry">{stats.active}</div>
-                </div>
-                <div className="rounded-xl bg-rose-500/10 border border-rose-400/25 p-2.5">
-                  <div className="text-[11px] text-rose-300">حسابات محظورة</div>
-                  <div className="text-lg font-black text-rose-200 font-telemetry">{stats.banned}</div>
+                  <div className="text-[11px] text-emerald-300">حسابات نشطة / محظورة</div>
+                  <div className="text-lg font-black text-emerald-200 font-telemetry">
+                    {stats.active} / <span className="text-rose-300">{stats.banned}</span>
+                  </div>
                 </div>
                 <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 p-2.5">
-                  <div className="text-[11px] text-amber-300">إجمالي الأموال</div>
+                  <div className="text-[11px] text-amber-300">إجمالي الأموال باللعبة</div>
                   <div className="text-sm sm:text-base font-black text-amber-200 font-telemetry truncate">
                     {formatEgp(stats.totalMoney)}
                   </div>
                 </div>
+                <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 p-2.5">
+                  <div className="text-[11px] text-sky-300">إجمالي السباقات المكتملة</div>
+                  <div className="text-lg font-black text-sky-200 font-telemetry">{stats.totalRaces}</div>
+                </div>
+              </div>
+
+              {/* Global Game Catalog Sync Bar */}
+              <div className="rounded-xl border border-sky-400/25 bg-sky-950/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="text-xs text-slate-200 space-y-0.5">
+                  <div className="font-bold text-white">
+                    بيانات اللعبة الأساسية (gameConfig/live)
+                  </div>
+                  <div className="text-[11px] text-slate-300 font-telemetry">
+                    {gameConfig
+                      ? `متزامن: ${gameConfig.carsCount} سيارة · ${gameConfig.tracksCount} سباق · ${gameConfig.missionsCount} مهمة · رصيد البداية ${formatEgp(gameConfig.starterMoneyEgp)}`
+                      : `الكتالوج المحلي: ${CARS_CATALOG.length} سيارة · ${RACE_TRACKS.length} سباق · ${GOVERNORATE_MISSIONS.length} مهمة · البداية ${formatEgp(INITIAL_MONEY_EGP)}`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={syncingConfig}
+                  onClick={() => void handleSyncGameConfig()}
+                  className="px-3.5 py-2 rounded-lg bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  <span>{syncingConfig ? 'جاري الرفع...' : 'تحديث بيانات اللعبة على Firebase'}</span>
+                </button>
               </div>
 
               <div className="relative">
@@ -320,6 +406,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   const draftMoney = moneyDrafts[player.playerId] ?? String(player.moneyEgp);
                   const banDraft = banReasonDrafts[player.playerId] ?? player.banReason;
                   const isConfirmingDelete = confirmDeleteId === player.playerId;
+                  const carName = carLabelMap.get(player.selectedCarId) || player.selectedCarId;
 
                   return (
                     <div
@@ -377,8 +464,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             <Wallet className="w-3.5 h-3.5" />
                             <span>{formatEgp(player.moneyEgp)}</span>
                           </div>
+                          <div className="text-[10px] text-slate-300 flex items-center gap-2 justify-end flex-wrap">
+                            <span className="inline-flex items-center gap-1">
+                              <Car className="w-3 h-3 text-sky-300" />
+                              {carName}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Trophy className="w-3 h-3 text-amber-300" />
+                              فوز {player.mpWins} · سباقات {player.racesCompleted}
+                            </span>
+                          </div>
                           <div className="text-[10px] text-slate-400">
-                            XP {player.xp} · سيارات {player.ownedCarCount}
+                            XP {player.xp} · سيارات {player.ownedCarIds.length} · مهام {player.completedMissionIds.length} · درفت {player.driftBest} · رادار {player.radarBestKmh} كم/س
                           </div>
                         </div>
                       </div>

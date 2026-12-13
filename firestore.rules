@@ -194,12 +194,20 @@ service cloud.firestore {
     function isValidPlayerAccount(data, playerId) {
       return data.keys().hasAll([
           'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
-          'adminMoneySeq', 'selectedCarId', 'ownedCarCount', 'xp',
+          'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
+          'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
+          'equippedUpgrades', 'ownedUpgrades',
+          'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
+          'mpWins', 'racesCompleted', 'dailyLastClaimDate', 'dailyStreak',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
-          'adminMoneySeq', 'selectedCarId', 'ownedCarCount', 'xp',
+          'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
+          'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
+          'equippedUpgrades', 'ownedUpgrades',
+          'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
+          'mpWins', 'racesCompleted', 'dailyLastClaimDate', 'dailyStreak',
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && isValidPlayerId(playerId)
@@ -210,10 +218,50 @@ service cloud.firestore {
         && data.banReason is string && data.banReason.size() <= 120
         && data.adminMoneySeq is number && data.adminMoneySeq >= 0 && data.adminMoneySeq <= 1000000
         && data.selectedCarId is string && isValidId(data.selectedCarId) && data.selectedCarId.size() <= 64
+        && isValidHexColor(data.selectedColor)
+        && data.selectedRim in ['silver', 'black', 'gold']
+        && data.ownedCarIds is list && data.ownedCarIds.size() >= 1 && data.ownedCarIds.size() <= 40 && data.ownedCarIds[0] is string
         && data.ownedCarCount is number && data.ownedCarCount >= 1 && data.ownedCarCount <= 40
+        && data.completedMissionIds is list && data.completedMissionIds.size() <= 40 && (data.completedMissionIds.size() == 0 || data.completedMissionIds[0] is string)
+        && data.equippedUpgrades is map && data.equippedUpgrades.size() <= 40
+        && data.ownedUpgrades is map && data.ownedUpgrades.size() <= 40
         && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.driftBest is number && data.driftBest >= 0 && data.driftBest <= 10000000
+        && data.radarBestKmh is number && data.radarBestKmh >= 0 && data.radarBestKmh <= 1000
+        && data.bestRaceTime is number && data.bestRaceTime >= -1 && data.bestRaceTime <= 3600000
+        && data.mpWins is number && data.mpWins >= 0 && data.mpWins <= 1000000
+        && data.racesCompleted is number && data.racesCompleted >= 0 && data.racesCompleted <= 1000000
+        && data.dailyLastClaimDate is string && data.dailyLastClaimDate.size() <= 16
+        && data.dailyStreak is number && data.dailyStreak >= 0 && data.dailyStreak <= 365
         && data.lastSeenMs is number && data.lastSeenMs >= 0
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGameConfig(data, configId) {
+      return data.keys().hasAll([
+          'configId', 'gameTitle', 'version', 'starterCarId', 'starterMoneyEgp',
+          'carsCount', 'tracksCount', 'missionsCount',
+          'cars', 'tracks', 'missions', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'configId', 'gameTitle', 'version', 'starterCarId', 'starterMoneyEgp',
+          'carsCount', 'tracksCount', 'missionsCount',
+          'cars', 'tracks', 'missions', 'updatedByEmail', 'updatedAt'
+        ])
+        && isValidId(configId)
+        && data.configId is string && data.configId == configId
+        && data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 64
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
+        && data.starterCarId is string && isValidId(data.starterCarId) && data.starterCarId.size() <= 64
+        && data.starterMoneyEgp is number && data.starterMoneyEgp >= 0 && data.starterMoneyEgp <= 1000000
+        && data.carsCount is number && data.carsCount >= 1 && data.carsCount <= 100
+        && data.tracksCount is number && data.tracksCount >= 1 && data.tracksCount <= 100
+        && data.missionsCount is number && data.missionsCount >= 1 && data.missionsCount <= 100
+        && data.cars is list && data.cars.size() >= 1 && data.cars.size() <= 60 && data.cars[0] is map
+        && data.tracks is list && data.tracks.size() >= 1 && data.tracks.size() <= 60 && data.tracks[0] is map
+        && data.missions is list && data.missions.size() >= 1 && data.missions.size() <= 60 && data.missions[0] is map
+        && data.updatedByEmail is string && data.updatedByEmail.size() <= 120
         && data.updatedAt is timestamp;
     }
 
@@ -409,19 +457,35 @@ service cloud.firestore {
               'displayName', 'moneyEgp', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'
             ]))
           ||
-          // Tier 2: Active (non-banned) player self-syncs progress (cannot unban or override admin seq)
+          // Tier 2: Active (non-banned) player self-syncs full game progress (cannot unban or override admin seq)
           (existing().banned == false
             && incoming().banned == false
             && incoming().banReason == existing().banReason
             && incoming().adminMoneySeq == existing().adminMoneySeq
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'moneyEgp', 'selectedCarId', 'ownedCarCount', 'xp', 'lastSeenMs', 'updatedAt'
+              'displayName', 'moneyEgp', 'selectedCarId', 'selectedColor', 'selectedRim',
+              'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
+              'equippedUpgrades', 'ownedUpgrades',
+              'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
+              'mpWins', 'racesCompleted', 'dailyLastClaimDate', 'dailyStreak',
+              'lastSeenMs', 'updatedAt'
             ]))
         );
       allow delete: if isAdmin() && isValidPlayerId(playerId);
     }
 
-    // 7. Server-managed Admin Role Marker Collection (read-only own doc, zero client writes)
+    // 7. Global Game Catalog & Economy Metadata (readable by clients, writable only by Admin)
+    match /gameConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidGameConfig(incoming(), configId)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 8. Server-managed Admin Role Marker Collection (read-only own doc, zero client writes)
     match /admins/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;

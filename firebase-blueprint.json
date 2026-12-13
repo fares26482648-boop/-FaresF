@@ -285,7 +285,7 @@
     },
     "PlayerAccount": {
       "title": "PlayerAccount",
-      "description": "Registered player account keyed by unique game ID (FR-XXXXXXXX) with balance, ban status, and admin money adjustment sequence.",
+      "description": "Registered player account keyed by unique game ID (FR-XXXXXXXX) with full game progression, wallet balance, garage inventory, upgrades, missions, records, and admin controls.",
       "type": "object",
       "properties": {
         "playerId": {
@@ -325,13 +325,72 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Current selected car ID."
         },
+        "selectedColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{3,8}$",
+          "description": "Selected paint hex color."
+        },
+        "selectedRim": {
+          "type": "string",
+          "enum": ["silver", "black", "gold"],
+          "description": "Selected wheel rim finish."
+        },
+        "ownedCarIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of owned car catalog IDs."
+        },
         "ownedCarCount": {
           "type": "number",
           "description": "Number of owned cars."
         },
+        "completedMissionIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of completed governorate mission IDs."
+        },
+        "equippedUpgrades": {
+          "type": "object",
+          "description": "Map of carId -> equipped stage & kit upgrades."
+        },
+        "ownedUpgrades": {
+          "type": "object",
+          "description": "Map of carId -> unlocked upgrade stages & kits."
+        },
         "xp": {
           "type": "number",
           "description": "Driver experience points."
+        },
+        "driftBest": {
+          "type": "number",
+          "description": "Highest drift combo score."
+        },
+        "radarBestKmh": {
+          "type": "number",
+          "description": "Highest speed trap record in km/h."
+        },
+        "bestRaceTime": {
+          "type": "number",
+          "description": "Best single-player race time in seconds (-1 if none)."
+        },
+        "mpWins": {
+          "type": "number",
+          "description": "Total online multiplayer race wins."
+        },
+        "racesCompleted": {
+          "type": "number",
+          "description": "Total solo and multiplayer races completed."
+        },
+        "dailyLastClaimDate": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "YYYY-MM-DD date of last daily reward claim."
+        },
+        "dailyStreak": {
+          "type": "number",
+          "description": "Current daily reward login streak."
         },
         "lastSeenMs": {
           "type": "number",
@@ -356,10 +415,58 @@
         "banReason",
         "adminMoneySeq",
         "selectedCarId",
+        "selectedColor",
+        "selectedRim",
+        "ownedCarIds",
         "ownedCarCount",
+        "completedMissionIds",
+        "equippedUpgrades",
+        "ownedUpgrades",
         "xp",
+        "driftBest",
+        "radarBestKmh",
+        "bestRaceTime",
+        "mpWins",
+        "racesCompleted",
+        "dailyLastClaimDate",
+        "dailyStreak",
         "lastSeenMs",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Global FARES RACING game catalog, starter economy, tracks, and missions synced by the game admin.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "gameTitle": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "starterCarId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "starterMoneyEgp": { "type": "number" },
+        "carsCount": { "type": "number" },
+        "tracksCount": { "type": "number" },
+        "missionsCount": { "type": "number" },
+        "cars": { "type": "array", "items": { "type": "object" } },
+        "tracks": { "type": "array", "items": { "type": "object" } },
+        "missions": { "type": "array", "items": { "type": "object" } },
+        "updatedByEmail": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "configId",
+        "gameTitle",
+        "version",
+        "starterCarId",
+        "starterMoneyEgp",
+        "carsCount",
+        "tracksCount",
+        "missionsCount",
+        "cars",
+        "tracks",
+        "missions",
+        "updatedByEmail",
         "updatedAt"
       ]
     }
@@ -387,7 +494,11 @@
     },
     "/playerAccounts/{playerId}": {
       "schema": { "$ref": "#/entities/PlayerAccount" },
-      "description": "Registered player accounts with unique game IDs, money balances, and ban flags managed by the admin."
+      "description": "Registered player accounts with unique game IDs, full progression, money balances, and ban flags managed by the admin."
+    },
+    "/gameConfig/{configId}": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Global game catalog (cars, tracks, missions, starter economy) managed by the admin."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },

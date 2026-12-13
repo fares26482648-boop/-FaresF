@@ -330,9 +330,25 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                   })}
                 </div>
 
-                <div className="sm:hidden flex items-center gap-1.5 text-xs font-bold text-[#ffd24a] font-telemetry">
-                  <Wallet className="w-3.5 h-3.5" />
-                  <span>{formatEgp(moneyEgp)}</span>
+                <div className="sm:hidden flex flex-wrap items-center justify-between gap-2 text-xs font-bold font-telemetry">
+                  <div className="flex items-center gap-1.5 text-[#ffd24a]">
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>{formatEgp(moneyEgp)}</span>
+                  </div>
+                  {playerId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(playerId).catch(() => {});
+                        setIdCopied(true);
+                        window.setTimeout(() => setIdCopied(false), 1600);
+                      }}
+                      className="text-[10px] font-bold text-[#7dd3fc] hover:text-white flex items-center gap-1 cursor-pointer"
+                      dir="ltr"
+                    >
+                      <span>{idCopied ? 'تم النسخ ✓' : playerId}</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="text-[11px] text-slate-400">

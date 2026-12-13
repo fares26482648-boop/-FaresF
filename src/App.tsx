@@ -70,10 +70,13 @@ import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import {
   ensurePlayerAccountRegistered,
+  fetchPlayerAccountById,
   generatePlayerId,
   isValidPlayerIdFormat,
+  normalizePlayerIdInput,
   subscribeMyPlayerAccount,
   syncMyPlayerProgress,
+  type PlayerAccountDoc,
 } from './game/playerAccounts';
 
 const STORAGE_KEY = 'fares_racing_state_v4';
@@ -100,6 +103,7 @@ interface SavedPrefs {
   driftBest?: number;
   radarBestKmh?: number;
   mpWins?: number;
+  racesCompleted?: number;
   radioStation?: 0 | 1 | 2 | 3;
   dailyLastClaimDate?: string;
   dailyStreak?: number;
@@ -269,6 +273,7 @@ function loadPrefs(): SavedPrefs {
         driftBest: typeof parsed.driftBest === 'number' && Number.isFinite(parsed.driftBest) ? Math.max(0, Math.round(parsed.driftBest)) : 0,
         radarBestKmh: typeof parsed.radarBestKmh === 'number' && Number.isFinite(parsed.radarBestKmh) ? Math.max(0, Math.round(parsed.radarBestKmh)) : 0,
         mpWins: typeof parsed.mpWins === 'number' && Number.isFinite(parsed.mpWins) ? Math.max(0, Math.round(parsed.mpWins)) : 0,
+        racesCompleted: typeof parsed.racesCompleted === 'number' && Number.isFinite(parsed.racesCompleted) ? Math.max(0, Math.round(parsed.racesCompleted)) : 0,
         radioStation: parsed.radioStation === 1 || parsed.radioStation === 2 || parsed.radioStation === 3 ? parsed.radioStation : 0,
         dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
         dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
@@ -417,6 +422,10 @@ export default function App() {
     }
   });
   const [racerInput, setRacerInput] = useState<string>('');
+  const [entryMode, setEntryMode] = useState<'register' | 'restore'>('register');
+  const [restoreIdInput, setRestoreIdInput] = useState<string>('');
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
   const [accountBanned, setAccountBanned] = useState(false);
   const [accountBanReason, setAccountBanReason] = useState('');
   const [adminOpen, setAdminOpen] = useState<boolean>(() => {
@@ -433,6 +442,7 @@ export default function App() {
     }
   })());
   const accountHydratedRef = useRef(false);
+  const skipNextAutoHydrateRef = useRef(false);
   const hasAccount = Boolean(racerName.trim() && playerId);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
   const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
@@ -468,6 +478,7 @@ export default function App() {
   const [driftBest, setDriftBest] = useState<number>(initialPrefs.current.driftBest ?? 0);
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
   const [mpWins, setMpWins] = useState<number>(initialPrefs.current.mpWins ?? 0);
+  const [racesCompleted, setRacesCompleted] = useState<number>(initialPrefs.current.racesCompleted ?? 0);
   const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3>(initialPrefs.current.radioStation ?? 0);
   const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
   const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
@@ -550,6 +561,7 @@ export default function App() {
         driftBest,
         radarBestKmh,
         mpWins,
+        racesCompleted,
         radioStation,
         dailyLastClaimDate,
         dailyStreak,
@@ -576,6 +588,7 @@ export default function App() {
     driftBest,
     radarBestKmh,
     mpWins,
+    racesCompleted,
     radioStation,
     dailyLastClaimDate,
     dailyStreak,
@@ -584,6 +597,7 @@ export default function App() {
 
   const handleRaceComplete = useCallback((summary: RaceResultSummary) => {
     setMoneyEgp((prev) => prev + summary.totalEgp);
+    setRacesCompleted((prev) => prev + 1);
     setRaceResult(summary);
   }, []);
 
@@ -815,6 +829,7 @@ export default function App() {
           if (outcome.won) {
             setMpWins((prev) => prev + 1);
           }
+          setRacesCompleted((prev) => prev + 1);
           setMpResult({
             won: outcome.won,
             winnerName: outcome.winnerName,
@@ -873,6 +888,44 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, playerId, activeRoom?.status]);
 
+  const applyCloudAccountSnapshot = useCallback((cloudDoc: PlayerAccountDoc) => {
+    setMoneyEgp(cloudDoc.moneyEgp);
+    setOwnedCarIds(cloudDoc.ownedCarIds);
+    setSelectedCarId(cloudDoc.selectedCarId);
+    setSelectedColor(cloudDoc.selectedColor);
+    setSelectedRim(cloudDoc.selectedRim);
+    setPreviewCarId(cloudDoc.selectedCarId);
+    setPreviewColor(cloudDoc.selectedColor);
+    setOwnedUpgradesByCar(cloudDoc.ownedUpgrades);
+    setEquippedUpgradesByCar(cloudDoc.equippedUpgrades);
+    setCompletedMissionIds(cloudDoc.completedMissionIds);
+    setXp(cloudDoc.xp);
+    setDriftBest(cloudDoc.driftBest);
+    setRadarBestKmh(cloudDoc.radarBestKmh);
+    setMpWins(cloudDoc.mpWins);
+    setRacesCompleted(cloudDoc.racesCompleted);
+    setDailyLastClaimDate(cloudDoc.dailyLastClaimDate);
+    setDailyStreak(cloudDoc.dailyStreak);
+    if (cloudDoc.bestRaceTime !== null) {
+      setHud((prev) => ({ ...prev, bestRaceTime: cloudDoc.bestRaceTime }));
+    }
+    adminMoneySeqRef.current = cloudDoc.adminMoneySeq;
+    try {
+      localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(cloudDoc.adminMoneySeq));
+    } catch {
+      // ignore
+    }
+    const carUpg = cloudDoc.equippedUpgrades[cloudDoc.selectedCarId] || DEFAULT_CAR_UPGRADES;
+    engineRef.current?.restoreOwnedPlayerCar(
+      cloudDoc.selectedCarId,
+      cloudDoc.selectedColor,
+      cloudDoc.selectedRim,
+      carUpg
+    );
+    engineRef.current?.setEconomyStats(cloudDoc.xp, cloudDoc.driftBest, cloudDoc.radarBestKmh);
+    engineRef.current?.setCompletedMissions(cloudDoc.completedMissionIds);
+  }, []);
+
   // Register player account in Firestore DB & subscribe to live ban status + admin balance updates
   useEffect(() => {
     if (!playerId || !racerName.trim()) return;
@@ -884,8 +937,20 @@ export default function App() {
       displayName: racerName,
       moneyEgp: moneyRef.current,
       selectedCarId,
-      ownedCarCount: ownedCarIds.length,
+      selectedColor,
+      selectedRim,
+      ownedCarIds,
+      completedMissionIds,
+      equippedUpgrades: equippedUpgradesByCar,
+      ownedUpgrades: ownedUpgradesByCar,
       xp,
+      driftBest,
+      radarBestKmh,
+      bestRaceTime: hud.bestRaceTime,
+      mpWins,
+      racesCompleted,
+      dailyLastClaimDate,
+      dailyStreak,
     }).then((initialDoc) => {
       if (!active) return;
       if (initialDoc) {
@@ -896,7 +961,9 @@ export default function App() {
           setAccountBanned(false);
           setAccountBanReason('');
         }
-        if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
+        if (skipNextAutoHydrateRef.current) {
+          skipNextAutoHydrateRef.current = false;
+        } else if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
           adminMoneySeqRef.current = initialDoc.adminMoneySeq;
           try {
             localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
@@ -904,14 +971,31 @@ export default function App() {
             // ignore
           }
           setMoneyEgp(initialDoc.moneyEgp);
-        } else if (initialDoc.moneyEgp !== moneyRef.current) {
+        } else if (
+          initialDoc.moneyEgp !== moneyRef.current ||
+          initialDoc.ownedCarIds.length !== ownedCarIds.length ||
+          initialDoc.xp !== xp ||
+          initialDoc.racesCompleted !== racesCompleted
+        ) {
           void syncMyPlayerProgress({
             playerId,
             displayName: racerName,
             moneyEgp: moneyRef.current,
             selectedCarId,
-            ownedCarCount: ownedCarIds.length,
+            selectedColor,
+            selectedRim,
+            ownedCarIds,
+            completedMissionIds,
+            equippedUpgrades: equippedUpgradesByCar,
+            ownedUpgrades: ownedUpgradesByCar,
             xp,
+            driftBest,
+            radarBestKmh,
+            bestRaceTime: hud.bestRaceTime,
+            mpWins,
+            racesCompleted,
+            dailyLastClaimDate,
+            dailyStreak,
           });
         }
         accountHydratedRef.current = true;
@@ -950,7 +1034,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerId, racerName]);
 
-  // Debounced sync of active player's progress to /playerAccounts/{playerId}
+  // Debounced sync of ALL active player game progress to /playerAccounts/{playerId}
   useEffect(() => {
     if (!playerId || !racerName.trim() || !accountHydratedRef.current || accountBanned) return;
     const t = window.setTimeout(() => {
@@ -959,12 +1043,44 @@ export default function App() {
         displayName: racerName,
         moneyEgp,
         selectedCarId,
-        ownedCarCount: ownedCarIds.length,
+        selectedColor,
+        selectedRim,
+        ownedCarIds,
+        completedMissionIds,
+        equippedUpgrades: equippedUpgradesByCar,
+        ownedUpgrades: ownedUpgradesByCar,
         xp,
+        driftBest,
+        radarBestKmh,
+        bestRaceTime: hud.bestRaceTime,
+        mpWins,
+        racesCompleted,
+        dailyLastClaimDate,
+        dailyStreak,
       });
-    }, 2500);
+    }, 1800);
     return () => window.clearTimeout(t);
-  }, [playerId, racerName, accountBanned, moneyEgp, selectedCarId, ownedCarIds.length, xp]);
+  }, [
+    playerId,
+    racerName,
+    accountBanned,
+    moneyEgp,
+    selectedCarId,
+    selectedColor,
+    selectedRim,
+    ownedCarIds,
+    completedMissionIds,
+    equippedUpgradesByCar,
+    ownedUpgradesByCar,
+    xp,
+    driftBest,
+    radarBestKmh,
+    hud.bestRaceTime,
+    mpWins,
+    racesCompleted,
+    dailyLastClaimDate,
+    dailyStreak,
+  ]);
 
   // Mount Three.js engine once
   useEffect(() => {
@@ -1280,13 +1396,28 @@ export default function App() {
 
   const ensureSyncedPlayerAccount = async (): Promise<void> => {
     if (!playerId || !racerName.trim()) return;
-    const reg = await ensurePlayerAccountRegistered({
+    const progressPayload = {
       playerId,
       displayName: racerName,
       moneyEgp: moneyRef.current,
       selectedCarId,
-      ownedCarCount: ownedCarIds.length,
+      selectedColor,
+      selectedRim,
+      ownedCarIds,
+      completedMissionIds,
+      equippedUpgrades: equippedUpgradesByCar,
+      ownedUpgrades: ownedUpgradesByCar,
       xp,
+      driftBest,
+      radarBestKmh,
+      bestRaceTime: hud.bestRaceTime,
+      mpWins,
+      racesCompleted,
+      dailyLastClaimDate,
+      dailyStreak,
+    };
+    const reg = await ensurePlayerAccountRegistered({
+      ...progressPayload,
       throwOnError: true,
     });
     if (reg) {
@@ -1306,14 +1437,7 @@ export default function App() {
         setMoneyEgp(reg.moneyEgp);
         moneyRef.current = reg.moneyEgp;
       } else {
-        await syncMyPlayerProgress({
-          playerId,
-          displayName: racerName,
-          moneyEgp: moneyRef.current,
-          selectedCarId,
-          ownedCarCount: ownedCarIds.length,
-          xp,
-        });
+        await syncMyPlayerProgress(progressPayload);
       }
     }
   };
@@ -1614,7 +1738,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mandatory Clean Player Entry Gate */}
+      {/* Mandatory Clean Player Entry Gate (New Registration or Cloud Account Restore) */}
       {authReady && !hasAccount && !engineError && (
         <div
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
@@ -1634,43 +1758,133 @@ export default function App() {
                 تسجيل الدخول
               </h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                اكتب اسمك مرة واحدة فقط للبدء وتسجيل حسابك ورصيدك وتحدياتك في قاعدة بيانات اللعبة.
+                سجّل باسمك لحفظ أموالك وسياراتك وتقدمك في قاعدة البيانات، أو استرجع حسابك السابق بكود الـ ID.
               </p>
             </div>
 
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const clean = racerInput.trim().slice(0, 24);
-                if (!clean) return;
-                const assignedId = isValidPlayerIdFormat(playerId) ? playerId : generatePlayerId();
-                setRacerName(clean);
-                setPlayerId(assignedId);
-                try {
-                  localStorage.setItem(RACER_NAME_KEY, clean);
-                  localStorage.setItem(PLAYER_ID_KEY, assignedId);
-                } catch {
-                  // ignore storage errors
-                }
-              }}
-            >
-              <input
-                type="text"
-                maxLength={24}
-                value={racerInput}
-                onChange={(e) => setRacerInput(e.target.value)}
-                placeholder="اكتب اسمك في اللعبة..."
-                className="w-full rounded-xl border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
-              />
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/5 border border-white/10 text-xs font-bold">
               <button
-                type="submit"
-                disabled={!racerInput.trim()}
-                className="w-full py-3.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setEntryMode('register');
+                  setRestoreError('');
+                }}
+                className={`py-2 rounded-lg transition cursor-pointer ${
+                  entryMode === 'register'
+                    ? 'bg-[#0ea5e9] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
               >
-                تسجيل ودخول اللعبة
+                حساب جديد
               </button>
-            </form>
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode('restore');
+                  setRestoreError('');
+                }}
+                className={`py-2 rounded-lg transition cursor-pointer ${
+                  entryMode === 'restore'
+                    ? 'bg-[#0ea5e9] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                استرجاع حسابي (FR-)
+              </button>
+            </div>
+
+            {entryMode === 'register' ? (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = racerInput.trim().slice(0, 24);
+                  if (!clean) return;
+                  const assignedId = isValidPlayerIdFormat(playerId) ? playerId : generatePlayerId();
+                  setRacerName(clean);
+                  setPlayerId(assignedId);
+                  try {
+                    localStorage.setItem(RACER_NAME_KEY, clean);
+                    localStorage.setItem(PLAYER_ID_KEY, assignedId);
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  maxLength={24}
+                  value={racerInput}
+                  onChange={(e) => setRacerInput(e.target.value)}
+                  placeholder="اكتب اسمك في اللعبة..."
+                  className="w-full rounded-xl border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
+                />
+                <button
+                  type="submit"
+                  disabled={!racerInput.trim()}
+                  className="w-full py-3.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
+                >
+                  تسجيل ودخول اللعبة
+                </button>
+              </form>
+            ) : (
+              <form
+                className="space-y-3"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const normalized = normalizePlayerIdInput(restoreIdInput);
+                  if (!isValidPlayerIdFormat(normalized)) {
+                    setRestoreError('اكتب كود حساب صحيح يبدأ بـ FR- (مثال: FR-AB12CD34)');
+                    return;
+                  }
+                  setRestoreBusy(true);
+                  setRestoreError('');
+                  try {
+                    const cloudDoc = await fetchPlayerAccountById(normalized);
+                    if (!cloudDoc) {
+                      setRestoreError('لم يتم العثور على حساب بهذا الكود في قاعدة البيانات.');
+                      return;
+                    }
+                    skipNextAutoHydrateRef.current = true;
+                    applyCloudAccountSnapshot(cloudDoc);
+                    setRacerName(cloudDoc.displayName);
+                    setPlayerId(cloudDoc.playerId);
+                    try {
+                      localStorage.setItem(RACER_NAME_KEY, cloudDoc.displayName);
+                      localStorage.setItem(PLAYER_ID_KEY, cloudDoc.playerId);
+                    } catch {
+                      // ignore storage errors
+                    }
+                  } catch {
+                    setRestoreError('تعذر الاتصال بقاعدة البيانات حالياً. حاول مرة أخرى.');
+                  } finally {
+                    setRestoreBusy(false);
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={restoreIdInput}
+                  onChange={(e) => setRestoreIdInput(e.target.value.toUpperCase())}
+                  placeholder="FR-XXXXXXXX"
+                  dir="ltr"
+                  className="w-full rounded-xl border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold font-telemetry text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
+                />
+                {restoreError && (
+                  <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/35 rounded-xl px-3 py-2">
+                    {restoreError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={restoreBusy || !restoreIdInput.trim()}
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-sm shadow-lg transition cursor-pointer"
+                >
+                  {restoreBusy ? 'جاري استرجاع البيانات...' : 'استرجاع الحساب والرصيد'}
+                </button>
+              </form>
+            )}
 
             {!ready && (
               <div className="space-y-1.5 pt-1">
