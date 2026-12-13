@@ -70,13 +70,17 @@ function mergeInto(
 }
 
 /** دمج قطع السيارة داخل كل مجموعة على حدة، فيبقى دوران العجل والتوجيه كما هو */
-export function mergeCarMeshes(root: THREE.Object3D, track: (g: THREE.BufferGeometry) => void) {
+export function mergeCarMeshes(
+  root: THREE.Object3D,
+  track: (g: THREE.BufferGeometry) => void,
+  keep?: Set<unknown>
+) {
   root.updateMatrixWorld(true);
   const groups: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (o.children.length > 1) groups.push(o);
   });
-  for (const g of groups) mergeInto(g, g.children.filter(isMergeable), track);
+  for (const g of groups) mergeInto(g, g.children.filter((c): c is THREE.Mesh => !keep?.has(c) && isMergeable(c)), track);
 }
 
 function freeze(o: THREE.Object3D) {
@@ -149,7 +153,7 @@ export function splitInstances(
   distanceGroups: { obj: THREE.Object3D; x: number; z: number }[]
 ) {
   if (inst.count <= 24 || inst.matrixWorld.determinant() === 0) return;
-  const CELL = 500;
+  const CELL = 900;
   const m = new THREE.Matrix4();
   const colour = new THREE.Color();
   const cells = new Map<string, number[]>();

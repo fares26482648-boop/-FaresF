@@ -309,7 +309,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       )}
 
       {/* Top Right: Brand, EGP Balance & Telemetry */}
-      <div className="hud-top-right absolute top-2 right-2 md:top-3.5 md:right-3.5 flex flex-col items-end gap-1 md:gap-2">
+      <div className="hud-top-right absolute top-2 right-2 md:top-16 md:right-3.5 flex flex-col items-end gap-1 md:gap-2">
 
         {/* EGP Wallet & Driver Level Badge */}
         <div className="flex items-center gap-1 md:gap-1.5">

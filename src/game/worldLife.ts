@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getEgyptTerrainHeight, getMinRoadDistance, isWaterAt, HARAS } from './egyptData';
 import type { BuildingCollider } from './cityBuilder';
+import { mergeCarMeshes } from './optimize';
 
 interface PedestrianActor {
   group: THREE.Group;
@@ -1148,10 +1149,15 @@ export function createWorldLifeSystem(
     });
   }
 
+  // دمج قطع كل شخصية وحيوان، مع ترك الأجزاء المتحركة كما هي
+  const animated = [...pedestrians, ...camels, ...foxes, ...birds, ...feluccas];
+  const keep = new Set<unknown>(animated.flatMap((a) => Object.values(a)));
+  for (const a of animated) mergeCarMeshes(a.group, () => {}, keep);
+
   return {
     update: (dt: number, now: number, camX: number, camZ: number) => {
-      const activeSq = 250 * 250;
-      const limbDetailSq = 140 * 140;
+      const activeSq = 130 * 130;
+      const limbDetailSq = 90 * 90;
       for (let i = 0; i < pedestrians.length; i++) {
         const p = pedestrians[i];
         const dxC = p.group.position.x - camX;

@@ -455,6 +455,7 @@ export function buildCityWorld(
     };
     duneMat.customProgramCacheKey = () => 'egypt-dunes';
     // خامة الأرض العامة فيها حصى مربع يظهر عن قرب، فالكثيب بلا صورة سطح
+    duneMat.color.set('#c9a878');
     duneMat.map = null;
     duneMat.normalMap = null;
 
