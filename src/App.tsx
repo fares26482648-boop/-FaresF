@@ -134,6 +134,21 @@ function saveLastCloudMoney(forPlayerId: string, money: number): void {
   }
 }
 
+function persistLocalMoneyNow(money: number): void {
+  if (!Number.isFinite(money)) return;
+  const clean = Math.max(0, Math.round(money));
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      parsed.moneyEgp = clean;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface SavedPrefs {
   moneyEgp: number;
   ownedCarIds: string[];
@@ -536,8 +551,9 @@ export default function App() {
           cloudDoc.moneyEgp !== localMoney
         );
       }
-      // First load after introducing cloud-money tracking: never let a smaller local cache overwrite a larger console edit
-      return cloudDoc.moneyEgp > localMoney;
+      // Initial load when no prior cloud snapshot is recorded (new device, cleared storage, or DB switch):
+      // treat the existing Firestore document as authoritative over stale localStorage.
+      return cloudDoc.moneyEgp !== localMoney;
     },
     [getKnownCloudMoney]
   );
@@ -1017,6 +1033,7 @@ export default function App() {
     }
     adminMoneySeqRef.current = cloudDoc.adminMoneySeq;
     recordCloudMoney(cloudDoc.playerId, cloudDoc.moneyEgp);
+    persistLocalMoneyNow(cloudDoc.moneyEgp);
     moneyRef.current = cloudDoc.moneyEgp;
     skipNextDebouncedSyncMoneyRef.current = cloudDoc.moneyEgp;
     try {
@@ -1034,6 +1051,76 @@ export default function App() {
     engineRef.current?.setEconomyStats(cloudDoc.xp, cloudDoc.driftBest, cloudDoc.radarBestKmh);
     engineRef.current?.setCompletedMissions(cloudDoc.completedMissionIds);
   }, [recordCloudMoney]);
+
+  const applyActivePlayerMoneyFromCloud = useCallback(
+    (pid: string, nextMoney: number, nextAdminSeq: number) => {
+      const clean = Math.max(0, Math.round(nextMoney));
+      if (nextAdminSeq !== adminMoneySeqRef.current) {
+        adminMoneySeqRef.current = nextAdminSeq;
+        try {
+          localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(nextAdminSeq));
+        } catch {
+          // ignore
+        }
+      }
+      recordCloudMoney(pid, clean);
+      persistLocalMoneyNow(clean);
+      skipNextDebouncedSyncMoneyRef.current = clean;
+      moneyRef.current = clean;
+      setMoneyEgp(clean);
+    },
+    [recordCloudMoney]
+  );
+
+  const lastManualSyncAtRef = useRef<number>(0);
+  const refreshAccountFromCloud = useCallback(
+    async (manual = false) => {
+      if (!playerId || !racerName.trim()) return;
+      const now = Date.now();
+      if (!manual && now - lastManualSyncAtRef.current < 4000) return;
+      lastManualSyncAtRef.current = now;
+      const freshDoc = await fetchPlayerAccountById(playerId);
+      if (!freshDoc) return;
+      if (freshDoc.banned) {
+        setAccountBanned(true);
+        setAccountBanReason(freshDoc.banReason || 'مخالفة قوانين اللعبة');
+        return;
+      }
+      setAccountBanned(false);
+      setAccountBanReason('');
+      if (
+        manual ||
+        shouldAcceptCloudMoney(playerId, freshDoc, moneyRef.current, true)
+      ) {
+        if (freshDoc.moneyEgp !== moneyRef.current) {
+          applyActivePlayerMoneyFromCloud(playerId, freshDoc.moneyEgp, freshDoc.adminMoneySeq);
+          if (manual) {
+            engineRef.current?.say(
+              `💰 تم تحديث رصيدك: ${formatEgp(freshDoc.moneyEgp)}`,
+              3200
+            );
+          }
+        } else {
+          recordCloudMoney(playerId, freshDoc.moneyEgp);
+        }
+      }
+    },
+    [playerId, racerName, shouldAcceptCloudMoney, applyActivePlayerMoneyFromCloud, recordCloudMoney]
+  );
+
+  useEffect(() => {
+    if (!playerId || !racerName.trim()) return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshAccountFromCloud(false);
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [playerId, racerName, refreshAccountFromCloud]);
 
   // Register player account in Firestore DB & subscribe to live ban status + admin balance updates
   useEffect(() => {
@@ -1081,22 +1168,16 @@ export default function App() {
         if (skipNextAutoHydrateRef.current) {
           skipNextAutoHydrateRef.current = false;
           recordCloudMoney(playerId, initialDoc.moneyEgp);
+          persistLocalMoneyNow(initialDoc.moneyEgp);
         } else if (
           initialDoc.isNewAccount ||
           shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)
         ) {
-          if (initialDoc.adminMoneySeq !== adminMoneySeqRef.current) {
-            adminMoneySeqRef.current = initialDoc.adminMoneySeq;
-            try {
-              localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
-            } catch {
-              // ignore
-            }
-          }
-          recordCloudMoney(playerId, initialDoc.moneyEgp);
-          skipNextDebouncedSyncMoneyRef.current = initialDoc.moneyEgp;
-          moneyRef.current = initialDoc.moneyEgp;
-          setMoneyEgp(initialDoc.moneyEgp);
+          applyActivePlayerMoneyFromCloud(
+            playerId,
+            initialDoc.moneyEgp,
+            initialDoc.adminMoneySeq
+          );
         } else {
           recordCloudMoney(playerId, initialDoc.moneyEgp);
           if (
@@ -1155,18 +1236,11 @@ export default function App() {
         }
 
         if (shouldAcceptCloudMoney(playerId, liveDoc, moneyRef.current, true)) {
-          if (liveDoc.adminMoneySeq !== adminMoneySeqRef.current) {
-            adminMoneySeqRef.current = liveDoc.adminMoneySeq;
-            try {
-              localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(liveDoc.adminMoneySeq));
-            } catch {
-              // ignore
-            }
-          }
-          recordCloudMoney(playerId, liveDoc.moneyEgp);
-          skipNextDebouncedSyncMoneyRef.current = liveDoc.moneyEgp;
-          moneyRef.current = liveDoc.moneyEgp;
-          setMoneyEgp(liveDoc.moneyEgp);
+          applyActivePlayerMoneyFromCloud(
+            playerId,
+            liveDoc.moneyEgp,
+            liveDoc.adminMoneySeq
+          );
           engineRef.current?.say(
             `💰 تم تحديث رصيدك من قاعدة البيانات: ${formatEgp(liveDoc.moneyEgp)}`,
             4200
@@ -1220,7 +1294,7 @@ export default function App() {
         }
         if (ok) recordCloudMoney(playerId, targetMoney);
       });
-    }, 1800);
+    }, 600);
     return () => window.clearTimeout(t);
   }, [
     playerId,
@@ -1997,7 +2071,13 @@ export default function App() {
                   e.preventDefault();
                   const clean = racerInput.trim().slice(0, 24);
                   if (!clean) return;
-                  const assignedId = isValidPlayerIdFormat(playerId) ? playerId : generatePlayerId();
+                  const hadValidId = isValidPlayerIdFormat(playerId);
+                  const assignedId = hadValidId ? playerId : generatePlayerId();
+                  if (!hadValidId && moneyRef.current < INITIAL_MONEY_EGP) {
+                    moneyRef.current = INITIAL_MONEY_EGP;
+                    persistLocalMoneyNow(INITIAL_MONEY_EGP);
+                    setMoneyEgp(INITIAL_MONEY_EGP);
+                  }
                   setRacerName(clean);
                   setPlayerId(assignedId);
                   try {
@@ -2169,6 +2249,7 @@ export default function App() {
         racerName={racerName}
         playerId={playerId}
         mpWins={mpWins}
+        onSyncWallet={() => void refreshAccountFromCloud(true)}
         onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
         onlinePlayers={onlinePlayers}
         presenceSynced={presenceSynced}
@@ -2430,12 +2511,40 @@ export default function App() {
       {/* Player Database & Admin Panel Modal */}
       <AdminPanelModal
         open={adminOpen}
-        onClose={() => setAdminOpen(false)}
+        onClose={() => {
+          setAdminOpen(false);
+          void refreshAccountFromCloud(false);
+        }}
         authUser={authUser}
         authBusy={authBusy}
         authError={authError}
         onAdminSignIn={handleAdminSignIn}
         onAdminSignOut={handleAdminSignOut}
+        currentPlayerId={playerId}
+        currentRacerName={racerName}
+        currentMoneyEgp={moneyEgp}
+        onActivePlayerMoneyUpdated={(newMoney, nextSeq) => {
+          if (!playerId) return;
+          applyActivePlayerMoneyFromCloud(playerId, newMoney, nextSeq);
+          engineRef.current?.say(
+            `💰 تم تحديث رصيدك: ${formatEgp(newMoney)}`,
+            3500
+          );
+        }}
+        onActivatePlayerAccount={(account) => {
+          skipNextAutoHydrateRef.current = true;
+          applyCloudAccountSnapshot(account);
+          setRacerName(account.displayName);
+          setPlayerId(account.playerId);
+          setAccountBanned(account.banned);
+          setAccountBanReason(account.banReason || '');
+          try {
+            localStorage.setItem(RACER_NAME_KEY, account.displayName);
+            localStorage.setItem(PLAYER_ID_KEY, account.playerId);
+          } catch {
+            // ignore storage errors
+          }
+        }}
       />
     </div>
   );

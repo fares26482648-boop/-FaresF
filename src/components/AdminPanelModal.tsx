@@ -14,6 +14,7 @@ import {
   Trash2,
   Trophy,
   Unlock,
+  UserCheck,
   UserPlus,
   Wallet,
   X,
@@ -39,6 +40,20 @@ import {
   type PlayerAccountDoc,
 } from '../game/playerAccounts';
 
+function normalizeDigits(raw: string): string {
+  return (raw || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+function parseMoneyInput(raw: string): number | null {
+  const digitsOnly = normalizeDigits(raw).replace(/[^0-9]/g, '');
+  if (!digitsOnly) return null;
+  const parsed = Number(digitsOnly);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.min(1_000_000_000_000, Math.round(parsed));
+}
+
 interface AdminPanelModalProps {
   open: boolean;
   onClose: () => void;
@@ -47,6 +62,11 @@ interface AdminPanelModalProps {
   authError: string;
   onAdminSignIn: () => void;
   onAdminSignOut: () => void;
+  currentPlayerId: string;
+  currentRacerName: string;
+  currentMoneyEgp: number;
+  onActivePlayerMoneyUpdated: (newMoneyEgp: number, nextAdminSeq: number) => void;
+  onActivatePlayerAccount: (account: PlayerAccountDoc) => void;
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -57,6 +77,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   authError,
   onAdminSignIn,
   onAdminSignOut,
+  currentPlayerId,
+  currentRacerName,
+  currentMoneyEgp,
+  onActivePlayerMoneyUpdated,
+  onActivatePlayerAccount,
 }) => {
   const isAdmin = isAdminUser(authUser);
 
@@ -75,6 +100,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [createOpen, setCreateOpen] = useState(false);
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerMoney, setNewPlayerMoney] = useState(String(INITIAL_MONEY_EGP));
+  const [activateOnCreate, setActivateOnCreate] = useState(!currentPlayerId);
   const [creatingPlayer, setCreatingPlayer] = useState(false);
 
   useEffect(() => {
@@ -115,13 +141,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return players;
-    return players.filter(
-      (p) =>
-        p.displayName.toLowerCase().includes(q) ||
-        p.playerId.toLowerCase().includes(q)
-    );
-  }, [players, searchQuery]);
+    const matched = !q
+      ? players
+      : players.filter(
+          (p) =>
+            p.displayName.toLowerCase().includes(q) ||
+            p.playerId.toLowerCase().includes(q)
+        );
+    if (!currentPlayerId) return matched;
+    return [...matched].sort((a, b) => {
+      if (a.playerId === currentPlayerId && b.playerId !== currentPlayerId) return -1;
+      if (b.playerId === currentPlayerId && a.playerId !== currentPlayerId) return 1;
+      return 0;
+    });
+  }, [players, searchQuery, currentPlayerId]);
 
   const stats = useMemo(() => {
     let bannedCount = 0;
@@ -189,20 +222,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     if (raw.includes('PERMISSION_DENIED') || raw.includes('permission')) {
       return `صلاحيات قاعدة البيانات رفضت الطلب. تأكد أن حسابك (${ADMIN_EMAIL}) مسجل كمدير.`;
     }
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) return `${fallback} (${parsed.error})`;
+    } catch {
+      // plain string error
+    }
     return fallback;
   };
 
   const handleCreatePlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = newPlayerName.trim().slice(0, 32);
-    const cleanMoneyStr = newPlayerMoney.replace(/[^0-9]/g, '');
-    if (!cleanName || cleanMoneyStr === '') {
-      setError('اكتب اسم اللاعب والرصيد المبدئي.');
-      return;
-    }
-    const parsedMoney = Number(cleanMoneyStr);
-    if (!Number.isFinite(parsedMoney) || parsedMoney < 0) {
-      setError('قيمة الرصيد غير صالحة.');
+    const parsedMoney = parseMoneyInput(newPlayerMoney);
+    if (!cleanName || parsedMoney === null) {
+      setError('اكتب اسم اللاعب والرصيد المبدئي بشكل صحيح.');
       return;
     }
     setCreatingPlayer(true);
@@ -215,7 +249,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setNewPlayerName('');
       setNewPlayerMoney(String(INITIAL_MONEY_EGP));
       setCreateOpen(false);
-      flashNotice(`تم إنشاء حساب ${created.displayName} (${created.playerId}) برصيد ${formatEgp(created.moneyEgp)}`);
+      if (activateOnCreate) {
+        onActivatePlayerAccount(created);
+        flashNotice(`تم إنشاء وتفعيل حساب ${created.displayName} (${created.playerId}) برصيد ${formatEgp(created.moneyEgp)}`);
+      } else {
+        flashNotice(`تم إنشاء حساب ${created.displayName} (${created.playerId}) برصيد ${formatEgp(created.moneyEgp)}`);
+      }
     } catch (err) {
       setError(formatAdminError(err, 'تعذر إنشاء حساب اللاعب الجديد.'));
     } finally {
@@ -224,28 +263,33 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleSaveMoney = async (player: PlayerAccountDoc, overrideVal?: number) => {
-    let raw: number;
+    let raw: number | null;
     if (overrideVal !== undefined) {
-      raw = Math.max(0, Math.round(overrideVal));
+      raw = Math.max(0, Math.min(1_000_000_000_000, Math.round(overrideVal)));
     } else {
-      const draftStr = (moneyDrafts[player.playerId] ?? String(player.moneyEgp)).replace(/[^0-9]/g, '');
-      if (draftStr === '') {
-        setError('اكتب قيمة الرصيد أولاً أو اضغط زر تصفير.');
+      raw = parseMoneyInput(moneyDrafts[player.playerId] ?? String(player.moneyEgp));
+      if (raw === null) {
+        setError('اكتب قيمة الرصيد بالأرقام أولاً أو اضغط زر تصفير.');
         return;
       }
-      raw = Number(draftStr);
     }
-    if (!Number.isFinite(raw) || raw < 0) return;
     setBusyId(player.playerId);
     setError('');
     try {
-      await adminUpdatePlayerMoney(player, raw);
+      const updated = await adminUpdatePlayerMoney(player, raw);
+      if (player.playerId === currentPlayerId) {
+        onActivePlayerMoneyUpdated(updated.moneyEgp, updated.adminMoneySeq);
+      }
       setMoneyDrafts((prev) => {
         const next = { ...prev };
         delete next[player.playerId];
         return next;
       });
-      flashNotice(`تم تحديث رصيد ${player.displayName} إلى ${formatEgp(raw)}`);
+      flashNotice(
+        player.playerId === currentPlayerId
+          ? `تم تحديث رصيد حسابك (${player.displayName}) إلى ${formatEgp(updated.moneyEgp)} وتطبيقه فوراً في اللعبة`
+          : `تم تحديث رصيد ${player.displayName} (${player.playerId}) إلى ${formatEgp(updated.moneyEgp)}`
+      );
     } catch (err) {
       setError(formatAdminError(err, 'فشل تحديث الرصيد، حاول مرة أخرى.'));
     } finally {
@@ -399,6 +443,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               </div>
 
+              {/* Current Active In-Game Session Banner */}
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/25 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                {currentPlayerId ? (
+                  <>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                      <span className="text-slate-200 truncate">
+                        حسابك المفتوح حالياً في اللعبة:{' '}
+                        <b className="text-white">{currentRacerName || 'متسابق'}</b>{' '}
+                        <span className="font-telemetry text-[#7dd3fc]" dir="ltr">({currentPlayerId})</span>
+                      </span>
+                    </div>
+                    <span className="font-telemetry font-black text-amber-300">
+                      {formatEgp(currentMoneyEgp)}
+                    </span>
+                  </>
+                ) : (
+                  <div className="text-amber-200 font-semibold">
+                    لا يوجد حساب مفعّل في المتصفح حالياً — أنشئ حساباً أو اضغط «تفعيل في اللعبة» على أي لاعب بالأسفل.
+                  </div>
+                )}
+              </div>
+
               {/* Global Game Catalog Sync Bar */}
               <div className="rounded-xl border border-sky-400/25 bg-sky-950/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="text-xs text-slate-200 space-y-0.5">
@@ -446,33 +513,43 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               {createOpen && (
                 <form
                   onSubmit={(e) => void handleCreatePlayer(e)}
-                  className="rounded-xl border border-emerald-400/35 bg-emerald-950/25 p-3 flex flex-wrap items-center gap-2"
+                  className="rounded-xl border border-emerald-400/35 bg-emerald-950/25 p-3 space-y-2"
                 >
-                  <input
-                    type="text"
-                    maxLength={32}
-                    value={newPlayerName}
-                    onChange={(e) => setNewPlayerName(e.target.value)}
-                    placeholder="اسم اللاعب..."
-                    className="flex-1 min-w-[140px] rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={1_000_000_000_000}
-                    value={newPlayerMoney}
-                    onChange={(e) => setNewPlayerMoney(e.target.value)}
-                    placeholder="الرصيد (ج.م)"
-                    dir="ltr"
-                    className="w-36 rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs font-telemetry text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={creatingPlayer}
-                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
-                  >
-                    {creatingPlayer ? 'جاري الإنشاء...' : 'إنشاء الحساب'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={newPlayerName}
+                      onChange={(e) => setNewPlayerName(e.target.value)}
+                      placeholder="اسم اللاعب..."
+                      className="flex-1 min-w-[140px] rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={newPlayerMoney}
+                      onChange={(e) => setNewPlayerMoney(e.target.value)}
+                      placeholder="الرصيد (ج.م)"
+                      dir="ltr"
+                      className="w-40 rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs font-telemetry text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={creatingPlayer}
+                      className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
+                    >
+                      {creatingPlayer ? 'جاري الإنشاء...' : 'إنشاء الحساب'}
+                    </button>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activateOnCreate}
+                      onChange={(e) => setActivateOnCreate(e.target.checked)}
+                      className="accent-emerald-400"
+                    />
+                    <span>تفعيل هذا الحساب فوراً في اللعبة على هذا المتصفح</span>
+                  </label>
                 </form>
               )}
 
@@ -504,13 +581,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   const isConfirmingDelete = confirmDeleteId === player.playerId;
                   const carName = carLabelMap.get(player.selectedCarId) || player.selectedCarId;
 
+                  const isCurrentInGame = player.playerId === currentPlayerId;
                   return (
                     <div
                       key={player.playerId}
                       className={`rounded-2xl border p-3.5 space-y-3 ${
                         player.banned
                           ? 'bg-rose-950/35 border-rose-500/45'
-                          : 'bg-white/5 border-white/10'
+                          : isCurrentInGame
+                            ? 'bg-emerald-950/25 border-emerald-400/50'
+                            : 'bg-white/5 border-white/10'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -538,6 +618,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               >
                                 {player.banned ? 'محظور' : 'نشط'}
                               </span>
+                              {isCurrentInGame ? (
+                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-500/25 text-sky-200 border border-sky-400/40">
+                                  حسابك الحالي في اللعبة
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    onActivatePlayerAccount(player);
+                                    flashNotice(`تم تفعيل حساب ${player.displayName} (${player.playerId}) في اللعبة`);
+                                  }}
+                                  className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 cursor-pointer"
+                                >
+                                  تفعيل في اللعبة
+                                </button>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -579,9 +676,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       {/* Money Controls */}
                       <div className="flex flex-wrap items-center gap-2">
                         <input
-                          type="number"
-                          min={0}
-                          max={1_000_000_000_000}
+                          type="text"
+                          inputMode="numeric"
                           value={draftMoney}
                           onChange={(e) =>
                             setMoneyDrafts((prev) => ({
@@ -595,7 +691,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               void handleSaveMoney(player);
                             }
                           }}
-                          className="w-32 sm:w-40 rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-xs font-telemetry text-white focus:border-amber-400 focus:outline-none"
+                          placeholder="أدخل المبلغ..."
+                          className="w-36 sm:w-44 rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-xs font-telemetry text-white focus:border-amber-400 focus:outline-none"
                           dir="ltr"
                         />
                         <button

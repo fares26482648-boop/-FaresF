@@ -16,7 +16,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'hazataame@gmail.com'
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'hazataame@gmail.com')
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -228,7 +228,7 @@ service cloud.firestore {
         && data.xp is number && data.xp >= 0 && data.xp <= 10000000
         && data.driftBest is number && data.driftBest >= 0 && data.driftBest <= 10000000
         && data.radarBestKmh is number && data.radarBestKmh >= 0 && data.radarBestKmh <= 1000
-        && data.bestRaceTime is number && data.bestRaceTime >= -1 && data.bestRaceTime <= 3600000
+        && (data.bestRaceTime == null || (data.bestRaceTime is number && data.bestRaceTime >= -1 && data.bestRaceTime <= 3600000))
         && data.mpWins is number && data.mpWins >= 0 && data.mpWins <= 1000000
         && data.racesCompleted is number && data.racesCompleted >= 0 && data.racesCompleted <= 1000000
         && data.dailyLastClaimDate is string && data.dailyLastClaimDate.size() <= 16

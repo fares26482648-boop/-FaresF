@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -367,8 +368,14 @@ export async function fetchPlayerAccountById(playerId: string): Promise<PlayerAc
   const normalized = normalizePlayerIdInput(playerId);
   if (!isValidPlayerIdFormat(normalized)) return null;
   const path = `playerAccounts/${normalized}`;
+  const ref = doc(db, 'playerAccounts', normalized);
   try {
-    const snap = await getDoc(doc(db, 'playerAccounts', normalized));
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
     if (!snap.exists()) return null;
     return parseAccountDoc(normalized, snap.data());
   } catch (err) {
@@ -384,7 +391,12 @@ export async function ensurePlayerAccountRegistered(
   const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
   try {
-    const snap = await getDoc(ref);
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
     if (snap.exists()) {
       const existingData = snap.data();
       const parsed = parseAccountDoc(opts.playerId, existingData);
@@ -393,7 +405,7 @@ export async function ensurePlayerAccountRegistered(
         const upgradePayload = {
           ...buildMutableProgressPayload({
             ...opts,
-            moneyEgp: parsed.adminMoneySeq > 0 ? parsed.moneyEgp : opts.moneyEgp,
+            moneyEgp: typeof existingData.moneyEgp === 'number' ? parsed.moneyEgp : opts.moneyEgp,
           }),
           updatedAt: serverTimestamp(),
         };
@@ -576,7 +588,7 @@ export async function adminCreatePlayerAccount(opts: {
 export async function adminUpdatePlayerMoney(
   player: PlayerAccountDoc,
   newMoneyEgp: number
-): Promise<void> {
+): Promise<{ moneyEgp: number; adminMoneySeq: number }> {
   const path = `playerAccounts/${player.playerId}`;
   const clamped = Math.round(clampNumber(newMoneyEgp, 0, 1_000_000_000_000));
   const nextSeq = Math.min(1_000_000, Math.round(player.adminMoneySeq || 0) + 1);
@@ -586,6 +598,7 @@ export async function adminUpdatePlayerMoney(
       adminMoneySeq: nextSeq,
       updatedAt: serverTimestamp(),
     });
+    return { moneyEgp: clamped, adminMoneySeq: nextSeq };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }

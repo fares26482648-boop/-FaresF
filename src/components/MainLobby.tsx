@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Play,
+  RefreshCw,
   Send,
   Settings,
   ShieldCheck,
@@ -47,6 +48,7 @@ interface MainLobbyProps {
   racerName: string;
   playerId: string;
   mpWins: number;
+  onSyncWallet?: () => void;
 
   // Open Online Multiplayer Props (No Google Sign-In)
   onlinePlayers: OnlinePresenceDoc[];
@@ -92,6 +94,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   racerName,
   playerId,
   mpWins,
+  onSyncWallet,
   onlinePlayers,
   presenceSynced,
   presenceError,
@@ -273,9 +276,20 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
             <ShieldCheck className="w-4 h-4 text-[#38bdf8]" />
             <span className="hidden sm:inline">الإدارة</span>
           </button>
-          <div className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#ffd24a] font-telemetry whitespace-nowrap">
-            <Wallet className="w-4 h-4 text-amber-300" />
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold text-[#ffd24a] font-telemetry whitespace-nowrap bg-white/5 border border-amber-400/25 rounded-lg px-2 py-1.5">
+            <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
             <span>{formatEgp(moneyEgp)}</span>
+            {onSyncWallet && (
+              <button
+                type="button"
+                onClick={onSyncWallet}
+                title="تحديث الرصيد من قاعدة البيانات"
+                aria-label="تحديث الرصيد"
+                className="p-0.5 rounded hover:bg-white/10 text-sky-300 hover:text-white cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+            )}
           </div>
           <button
             type="button"
