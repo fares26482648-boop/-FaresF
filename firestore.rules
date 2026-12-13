@@ -16,7 +16,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'km512028@gmail.com'
+        request.auth.token.email == 'hazataame@gmail.com'
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -433,16 +433,21 @@ service cloud.firestore {
       }
     }
 
-    // 6. Registered Player Accounts DB (unique FR-XXXXXXXX IDs, admin km512028@gmail.com edits & bans)
+    // 6. Registered Player Accounts DB (unique FR-XXXXXXXX IDs, admin hazataame@gmail.com edits money, creates, & bans)
     match /playerAccounts/{playerId} {
       allow get: if isValidPlayerId(playerId);
       allow list: if isAdmin();
       allow create: if isValidPlayerId(playerId)
         && isValidPlayerAccount(incoming(), playerId)
-        && incoming().banned == false
-        && incoming().banReason == ''
-        && incoming().adminMoneySeq == 0
-        && incoming().moneyEgp <= 150000
+        && (
+          isAdmin()
+          || (
+            incoming().banned == false
+            && incoming().banReason == ''
+            && incoming().adminMoneySeq == 0
+            && incoming().moneyEgp <= 150000
+          )
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidPlayerId(playerId)
@@ -451,7 +456,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Verified Game Owner / Admin (km512028@gmail.com) can edit money, ban/unban, rename & bump sequence
+          // Tier 1: Verified Game Owner / Admin (hazataame@gmail.com) can edit money, ban/unban, rename & bump sequence
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'moneyEgp', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'

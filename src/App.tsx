@@ -35,7 +35,7 @@ import {
 import { GovernoratesModal } from './components/GovernoratesModal';
 import { SettingsModal } from './components/SettingsModal';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, testFirestoreConnection } from './firebase';
+import { auth, firestoreDatabaseId, testFirestoreConnection } from './firebase';
 import {
   consumeGoogleRedirectResult,
   createBettingRoom,
@@ -86,6 +86,19 @@ const RACER_NAME_KEY = 'fares_racer_name_v1';
 const PLAYER_ID_KEY = 'fares_player_id_v1';
 const ADMIN_MONEY_SEQ_KEY = 'fares_admin_money_seq_v1';
 const LAST_CLOUD_MONEY_KEY = 'fares_last_cloud_money_v1';
+const ACTIVE_DB_ID_KEY = 'fares_active_db_id_v1';
+
+// Reset stale cloud-tracking keys whenever the app switches to a clean/new Firestore database
+try {
+  const prevDbId = localStorage.getItem(ACTIVE_DB_ID_KEY);
+  if (prevDbId !== firestoreDatabaseId) {
+    localStorage.removeItem(ADMIN_MONEY_SEQ_KEY);
+    localStorage.removeItem(LAST_CLOUD_MONEY_KEY);
+    localStorage.setItem(ACTIVE_DB_ID_KEY, firestoreDatabaseId || '');
+  }
+} catch {
+  // ignore storage errors
+}
 
 function loadLastCloudMoney(forPlayerId: string): number | null {
   if (!forPlayerId) return null;
@@ -480,7 +493,7 @@ export default function App() {
   const skipNextAutoHydrateRef = useRef(false);
   const lastCloudMoneyRef = useRef<{ playerId: string; moneyEgp: number } | null>(null);
   const inFlightSyncMoneyRef = useRef<number | null>(null);
-  const skipNextDebouncedSyncRef = useRef(false);
+  const skipNextDebouncedSyncMoneyRef = useRef<number | null>(null);
 
   const getKnownCloudMoney = useCallback((pid: string): number | null => {
     if (!pid) return null;
@@ -711,7 +724,7 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
-  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (km512028@gmail.com)
+  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (hazataame@gmail.com)
   useEffect(() => {
     void testFirestoreConnection();
     void consumeGoogleRedirectResult().catch((err) => {
@@ -915,7 +928,7 @@ export default function App() {
           );
           if (outcome.newMoneyEgp !== null) {
             recordCloudMoney(playerId, outcome.newMoneyEgp);
-            skipNextDebouncedSyncRef.current = true;
+            skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
             moneyRef.current = outcome.newMoneyEgp;
             setMoneyEgp(outcome.newMoneyEgp);
           }
@@ -1005,7 +1018,7 @@ export default function App() {
     adminMoneySeqRef.current = cloudDoc.adminMoneySeq;
     recordCloudMoney(cloudDoc.playerId, cloudDoc.moneyEgp);
     moneyRef.current = cloudDoc.moneyEgp;
-    skipNextDebouncedSyncRef.current = true;
+    skipNextDebouncedSyncMoneyRef.current = cloudDoc.moneyEgp;
     try {
       localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(cloudDoc.adminMoneySeq));
     } catch {
@@ -1057,11 +1070,22 @@ export default function App() {
           setAccountBanned(false);
           setAccountBanReason('');
         }
+        if (initialDoc.adminMoneySeq < adminMoneySeqRef.current) {
+          adminMoneySeqRef.current = initialDoc.adminMoneySeq;
+          try {
+            localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
+          } catch {
+            // ignore
+          }
+        }
         if (skipNextAutoHydrateRef.current) {
           skipNextAutoHydrateRef.current = false;
           recordCloudMoney(playerId, initialDoc.moneyEgp);
-        } else if (shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)) {
-          if (initialDoc.adminMoneySeq > adminMoneySeqRef.current) {
+        } else if (
+          initialDoc.isNewAccount ||
+          shouldAcceptCloudMoney(playerId, initialDoc, moneyRef.current, false)
+        ) {
+          if (initialDoc.adminMoneySeq !== adminMoneySeqRef.current) {
             adminMoneySeqRef.current = initialDoc.adminMoneySeq;
             try {
               localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(initialDoc.adminMoneySeq));
@@ -1070,7 +1094,7 @@ export default function App() {
             }
           }
           recordCloudMoney(playerId, initialDoc.moneyEgp);
-          skipNextDebouncedSyncRef.current = true;
+          skipNextDebouncedSyncMoneyRef.current = initialDoc.moneyEgp;
           moneyRef.current = initialDoc.moneyEgp;
           setMoneyEgp(initialDoc.moneyEgp);
         } else {
@@ -1131,7 +1155,7 @@ export default function App() {
         }
 
         if (shouldAcceptCloudMoney(playerId, liveDoc, moneyRef.current, true)) {
-          if (liveDoc.adminMoneySeq > adminMoneySeqRef.current) {
+          if (liveDoc.adminMoneySeq !== adminMoneySeqRef.current) {
             adminMoneySeqRef.current = liveDoc.adminMoneySeq;
             try {
               localStorage.setItem(ADMIN_MONEY_SEQ_KEY, String(liveDoc.adminMoneySeq));
@@ -1140,7 +1164,7 @@ export default function App() {
             }
           }
           recordCloudMoney(playerId, liveDoc.moneyEgp);
-          skipNextDebouncedSyncRef.current = true;
+          skipNextDebouncedSyncMoneyRef.current = liveDoc.moneyEgp;
           moneyRef.current = liveDoc.moneyEgp;
           setMoneyEgp(liveDoc.moneyEgp);
           engineRef.current?.say(
@@ -1163,11 +1187,12 @@ export default function App() {
   // Debounced sync of ALL active player game progress to /playerAccounts/{playerId}
   useEffect(() => {
     if (!playerId || !racerName.trim() || !accountHydratedRef.current || accountBanned) return;
-    if (skipNextDebouncedSyncRef.current) {
-      skipNextDebouncedSyncRef.current = false;
+    const targetMoney = Math.max(0, Math.round(moneyEgp));
+    if (skipNextDebouncedSyncMoneyRef.current === targetMoney) {
+      skipNextDebouncedSyncMoneyRef.current = null;
       return;
     }
-    const targetMoney = Math.max(0, Math.round(moneyEgp));
+    skipNextDebouncedSyncMoneyRef.current = null;
     const t = window.setTimeout(() => {
       inFlightSyncMoneyRef.current = targetMoney;
       void syncMyPlayerProgress({
@@ -1575,7 +1600,7 @@ export default function App() {
           }
         }
         recordCloudMoney(playerId, reg.moneyEgp);
-        skipNextDebouncedSyncRef.current = true;
+        skipNextDebouncedSyncMoneyRef.current = reg.moneyEgp;
         setMoneyEgp(reg.moneyEgp);
         moneyRef.current = reg.moneyEgp;
       } else {
@@ -1646,7 +1671,7 @@ export default function App() {
         colorHex: selectedColor,
       });
       recordCloudMoney(playerId, newMoneyEgp);
-      skipNextDebouncedSyncRef.current = true;
+      skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
@@ -1682,7 +1707,7 @@ export default function App() {
         colorHex: selectedColor,
       });
       recordCloudMoney(playerId, newMoneyEgp);
-      skipNextDebouncedSyncRef.current = true;
+      skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
@@ -1718,7 +1743,7 @@ export default function App() {
         colorHex: selectedColor,
       });
       recordCloudMoney(playerId, newMoneyEgp);
-      skipNextDebouncedSyncRef.current = true;
+      skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setActiveRoom(room);
@@ -1740,7 +1765,7 @@ export default function App() {
       const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, playerId);
       if (newMoneyEgp > 0 || moneyEgp === 0) {
         recordCloudMoney(playerId, newMoneyEgp);
-        skipNextDebouncedSyncRef.current = true;
+        skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
         moneyRef.current = newMoneyEgp;
         setMoneyEgp(newMoneyEgp);
       }

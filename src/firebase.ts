@@ -44,6 +44,7 @@ export interface FirestoreErrorInfo {
 
 const app = initializeApp(firebaseConfig);
 export const firebaseProjectId = firebaseConfig.projectId;
+export const firestoreDatabaseId = firebaseConfig.firestoreDatabaseId;
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(

@@ -30,7 +30,7 @@ import {
   WindowTint,
 } from './types';
 
-export const ADMIN_EMAIL = 'km512028@gmail.com';
+export const ADMIN_EMAIL = 'hazataame@gmail.com';
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export interface CloudCarOwnedUpgrades {
@@ -67,6 +67,7 @@ export interface PlayerAccountDoc {
   lastSeenMs: number;
   createdAtMs?: number;
   updatedAtMs?: number;
+  isNewAccount?: boolean;
 }
 
 export interface GameConfigCarSummary {
@@ -418,6 +419,7 @@ export async function ensurePlayerAccountRegistered(
       ...parseAccountDoc(opts.playerId, docData),
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      isNewAccount: true,
     };
   } catch (err) {
     console.warn('[PlayerAccount] Registration deferred:', err);
@@ -433,6 +435,7 @@ export function subscribeMyPlayerAccount(
   onUpdate: (docData: PlayerAccountDoc | null) => void
 ): Unsubscribe {
   if (!isValidPlayerIdFormat(playerId)) return () => {};
+  const path = `playerAccounts/${playerId}`;
   const ref = doc(db, 'playerAccounts', playerId);
   return onSnapshot(
     ref,
@@ -445,7 +448,11 @@ export function subscribeMyPlayerAccount(
       onUpdate(parseAccountDoc(playerId, snap.data()));
     },
     (err) => {
-      console.warn('[PlayerAccount] Live sync error:', err);
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch {
+        // Logged structurally for diagnostics
+      }
     }
   );
 }
@@ -494,6 +501,76 @@ export function subscribeAllPlayerAccounts(
       }
     }
   );
+}
+
+export async function adminCreatePlayerAccount(opts: {
+  playerId?: string;
+  displayName: string;
+  moneyEgp: number;
+}): Promise<PlayerAccountDoc> {
+  const assignedId =
+    opts.playerId && isValidPlayerIdFormat(normalizePlayerIdInput(opts.playerId))
+      ? normalizePlayerIdInput(opts.playerId)
+      : generatePlayerId();
+  const path = `playerAccounts/${assignedId}`;
+  const ref = doc(db, 'playerAccounts', assignedId);
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      throw new Error('PLAYER_ID_EXISTS');
+    }
+
+    const starterSpec = CARS_CATALOG.find((c) => c.id === STARTER_CAR_ID) || CARS_CATALOG[0];
+    const mutable = buildMutableProgressPayload({
+      playerId: assignedId,
+      displayName: opts.displayName,
+      moneyEgp: opts.moneyEgp,
+      selectedCarId: STARTER_CAR_ID,
+      selectedColor: starterSpec.defaultColor,
+      selectedRim: 'silver',
+      ownedCarIds: [STARTER_CAR_ID],
+      completedMissionIds: [],
+      equippedUpgrades: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
+      ownedUpgrades: {
+        [STARTER_CAR_ID]: {
+          ...DEFAULT_CLOUD_OWNED,
+          aeroKits: [...DEFAULT_CLOUD_OWNED.aeroKits],
+          headlightTints: [...DEFAULT_CLOUD_OWNED.headlightTints],
+        },
+      },
+      xp: 0,
+      driftBest: 0,
+      radarBestKmh: 0,
+      bestRaceTime: null,
+      mpWins: 0,
+      racesCompleted: 0,
+      dailyLastClaimDate: '',
+      dailyStreak: 0,
+    });
+
+    const docData = {
+      playerId: assignedId,
+      ...mutable,
+      banned: false,
+      banReason: '',
+      adminMoneySeq: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, docData);
+    return {
+      ...parseAccountDoc(assignedId, docData),
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      isNewAccount: true,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'PLAYER_ID_EXISTS') {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 export async function adminUpdatePlayerMoney(

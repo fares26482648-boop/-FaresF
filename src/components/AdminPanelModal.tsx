@@ -14,6 +14,7 @@ import {
   Trash2,
   Trophy,
   Unlock,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
 } from '../game/racesAndMissions';
 import {
   ADMIN_EMAIL,
+  adminCreatePlayerAccount,
   adminDeletePlayerAccount,
   adminSetPlayerBanned,
   adminSyncGameConfig,
@@ -70,6 +72,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newPlayerName, setNewPlayerName] = useState('');
+  const [newPlayerMoney, setNewPlayerMoney] = useState(String(INITIAL_MONEY_EGP));
+  const [creatingPlayer, setCreatingPlayer] = useState(false);
 
   useEffect(() => {
     if (!open || !isAdmin) return;
@@ -177,11 +183,58 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const formatAdminError = (err: unknown, fallback: string): string => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    if (raw === 'PLAYER_ID_EXISTS') return 'كود اللاعب هذا مستخدم بالفعل، حاول مرة أخرى.';
+    if (raw.includes('PERMISSION_DENIED') || raw.includes('permission')) {
+      return `صلاحيات قاعدة البيانات رفضت الطلب. تأكد أن حسابك (${ADMIN_EMAIL}) مسجل كمدير.`;
+    }
+    return fallback;
+  };
+
+  const handleCreatePlayer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newPlayerName.trim().slice(0, 32);
+    const cleanMoneyStr = newPlayerMoney.replace(/[^0-9]/g, '');
+    if (!cleanName || cleanMoneyStr === '') {
+      setError('اكتب اسم اللاعب والرصيد المبدئي.');
+      return;
+    }
+    const parsedMoney = Number(cleanMoneyStr);
+    if (!Number.isFinite(parsedMoney) || parsedMoney < 0) {
+      setError('قيمة الرصيد غير صالحة.');
+      return;
+    }
+    setCreatingPlayer(true);
+    setError('');
+    try {
+      const created = await adminCreatePlayerAccount({
+        displayName: cleanName,
+        moneyEgp: parsedMoney,
+      });
+      setNewPlayerName('');
+      setNewPlayerMoney(String(INITIAL_MONEY_EGP));
+      setCreateOpen(false);
+      flashNotice(`تم إنشاء حساب ${created.displayName} (${created.playerId}) برصيد ${formatEgp(created.moneyEgp)}`);
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر إنشاء حساب اللاعب الجديد.'));
+    } finally {
+      setCreatingPlayer(false);
+    }
+  };
+
   const handleSaveMoney = async (player: PlayerAccountDoc, overrideVal?: number) => {
-    const raw =
-      overrideVal !== undefined
-        ? overrideVal
-        : Number((moneyDrafts[player.playerId] ?? String(player.moneyEgp)).replace(/[^0-9]/g, ''));
+    let raw: number;
+    if (overrideVal !== undefined) {
+      raw = Math.max(0, Math.round(overrideVal));
+    } else {
+      const draftStr = (moneyDrafts[player.playerId] ?? String(player.moneyEgp)).replace(/[^0-9]/g, '');
+      if (draftStr === '') {
+        setError('اكتب قيمة الرصيد أولاً أو اضغط زر تصفير.');
+        return;
+      }
+      raw = Number(draftStr);
+    }
     if (!Number.isFinite(raw) || raw < 0) return;
     setBusyId(player.playerId);
     setError('');
@@ -193,8 +246,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         return next;
       });
       flashNotice(`تم تحديث رصيد ${player.displayName} إلى ${formatEgp(raw)}`);
-    } catch {
-      setError('فشل تحديث الرصيد، حاول مرة أخرى.');
+    } catch (err) {
+      setError(formatAdminError(err, 'فشل تحديث الرصيد، حاول مرة أخرى.'));
     } finally {
       setBusyId(null);
     }
@@ -212,8 +265,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           ? `تم حظر حساب ${player.displayName} (${player.playerId})`
           : `تم فك الحظر عن ${player.displayName}`
       );
-    } catch {
-      setError('تعذر تغيير حالة الحظر.');
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر تغيير حالة الحظر.'));
     } finally {
       setBusyId(null);
     }
@@ -226,8 +279,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       await adminDeletePlayerAccount(player.playerId);
       setConfirmDeleteId(null);
       flashNotice(`تم حذف سجل ${player.displayName}`);
-    } catch {
-      setError('تعذر حذف الحساب.');
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر حذف الحساب.'));
     } finally {
       setBusyId(null);
     }
@@ -369,16 +422,59 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </button>
               </div>
 
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث باسم اللاعب أو الـ ID الخاص به (مثال: FR-...)"
-                  className="w-full rounded-xl border border-white/15 bg-white/5 pr-9 pl-3 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="ابحث باسم اللاعب أو الـ ID الخاص به (مثال: FR-...)"
+                    className="w-full rounded-xl border border-white/15 bg-white/5 pr-9 pl-3 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen((prev) => !prev)}
+                  className="px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>{createOpen ? 'إغلاق' : 'إضافة لاعب جديد'}</span>
+                </button>
               </div>
+
+              {createOpen && (
+                <form
+                  onSubmit={(e) => void handleCreatePlayer(e)}
+                  className="rounded-xl border border-emerald-400/35 bg-emerald-950/25 p-3 flex flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={newPlayerName}
+                    onChange={(e) => setNewPlayerName(e.target.value)}
+                    placeholder="اسم اللاعب..."
+                    className="flex-1 min-w-[140px] rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={1_000_000_000_000}
+                    value={newPlayerMoney}
+                    onChange={(e) => setNewPlayerMoney(e.target.value)}
+                    placeholder="الرصيد (ج.م)"
+                    dir="ltr"
+                    className="w-36 rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs font-telemetry text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingPlayer}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
+                  >
+                    {creatingPlayer ? 'جاري الإنشاء...' : 'إنشاء الحساب'}
+                  </button>
+                </form>
+              )}
 
               {notice && (
                 <div className="rounded-lg bg-emerald-500/20 border border-emerald-400/35 px-3 py-1.5 text-xs font-bold text-emerald-200">
@@ -493,6 +589,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               [player.playerId]: e.target.value,
                             }))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !isBusy) {
+                              e.preventDefault();
+                              void handleSaveMoney(player);
+                            }
+                          }}
                           className="w-32 sm:w-40 rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-xs font-telemetry text-white focus:border-amber-400 focus:outline-none"
                           dir="ltr"
                         />
@@ -521,6 +623,24 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           dir="ltr"
                         >
                           +1M
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveMoney(player, player.moneyEgp + 10_000_000)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-300 text-[11px] font-bold font-telemetry cursor-pointer"
+                          dir="ltr"
+                        >
+                          +10M
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy || player.moneyEgp <= 0}
+                          onClick={() => void handleSaveMoney(player, Math.max(0, player.moneyEgp - 100_000))}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-rose-300 text-[11px] font-bold font-telemetry cursor-pointer"
+                          dir="ltr"
+                        >
+                          -100K
                         </button>
                         <button
                           type="button"
