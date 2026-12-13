@@ -2103,9 +2103,16 @@ export class FaresRacingEngine {
       this.showroomYaw = this.heading + 0.65;
       this.showroomPitch = 0.16;
       this.showroomDist = 4.6;
+      // Render at the screen's sharper resolution while the car is on display
+      if (!this.isSoftwareGl) {
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+        this.onResize();
+      }
     } else {
       this.cam.clearViewOffset();
       this.snapCam = true;
+      this.applyRuntimeQualityState();
+      this.onResize();
     }
   }
 
@@ -2860,19 +2867,21 @@ export class FaresRacingEngine {
     if (this.showroomMode) {
       this.showroomYaw += dt * 0.42;
       const target = this.playerCar.group.position;
-      // The garage panel covers the left of the screen: centre the car in the free space beside it,
-      // and stand only as far back as needed for the whole car to fit there.
+      // Centre the car in whatever space the garage panel leaves free (beside it, or above it
+      // on narrow screens) and stand close enough for it to fill that space.
       const viewW = Math.max(1, this.container.clientWidth || window.innerWidth);
       const viewH = Math.max(1, this.container.clientHeight || window.innerHeight);
-      const panelW = Math.min(viewW, window.innerWidth >= 1024 ? window.innerWidth * 0.54 : 672) + 16;
-      const freeW = viewW - panelW;
-      const beside = freeW > 200;
-      this.cam.fov = 42;
-      if (beside) this.cam.setViewOffset(viewW, viewH, -panelW / 2, 0, viewW, viewH);
-      else this.cam.clearViewOffset();
+      const panel = document.querySelector('[data-showroom-panel]')?.getBoundingClientRect();
+      const sheet = Boolean(panel && panel.width > viewW * 0.75);
+      const coverW = panel && !sheet ? Math.min(viewW - 200, panel.right) : 0;
+      const coverH = panel && sheet ? Math.min(viewH - 160, viewH - panel.top) : 0;
+      const fitW = viewW - Math.max(0, coverW);
+      const fitH = viewH - Math.max(0, coverH);
+      this.cam.fov = 40;
+      this.cam.setViewOffset(viewW, viewH, -Math.max(0, coverW) / 2, Math.max(0, coverH) / 2, viewW, viewH);
       this.cam.updateProjectionMatrix();
-      const fitW = beside ? freeW : viewW;
-      const fitDist = THREE.MathUtils.clamp((5.0 * viewH) / (2 * Math.tan(THREE.MathUtils.degToRad(21)) * fitW), 4.4, 8);
+      const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(20)));
+      const fitDist = THREE.MathUtils.clamp(focal * Math.max(4.3 / fitW, 2.4 / fitH), 3.7, 11);
       const dist = fitDist * (this.showroomDist / 4.6);
       const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       const cy = target.y + 0.6 + Math.sin(this.showroomPitch) * dist;
@@ -4809,11 +4818,11 @@ export class FaresRacingEngine {
 
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 5.85 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
+      const d = 5.0 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.022, -0.48, 0.48);
       const cornerLookAhead = -this.steer * Math.min(2.1, sv * 0.034);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 2.28 + sv * 0.003 - this.pitch * 0.85;
+      targetCamY = this.visualRideY + 2.02 + sv * 0.003 - this.pitch * 0.85;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * 6.5 + rx * cornerLookAhead;
       lookY = this.visualRideY + 0.96;

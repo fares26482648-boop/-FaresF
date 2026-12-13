@@ -45,8 +45,8 @@ export function attachCarModel(
       const source = (gltf.scene.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial;
       // Sharp textures at grazing angles (GLTF textures default to no anisotropic filtering).
       for (const tex of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
-        if (tex && tex.anisotropy !== 8) {
-          tex.anisotropy = 8;
+        if (tex && tex.anisotropy !== 16) {
+          tex.anisotropy = 16;
           tex.needsUpdate = true;
         }
       }
@@ -57,12 +57,12 @@ export function attachCarModel(
         normalScale: source.normalScale.clone(),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.86,
+        roughness: 0.74,
         metalness: 1.0,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.09,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.035,
         reflectivity: 0.92,
-        envMapIntensity: 1.42,
+        envMapIntensity: 1.65,
       });
       // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
       bodyMat.onBeforeCompile = (shader) => {
