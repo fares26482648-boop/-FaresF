@@ -10,6 +10,8 @@ const MAX_VERTS = 6000;
 function isMergeable(o: THREE.Object3D): o is THREE.Mesh {
   const m = o as THREE.Mesh;
   if (o.type !== 'Mesh' || !o.visible || o.children.length > 0) return false;
+  // قطع يتحكم الكود في إظهارها لاحقاً (مثل الطرق أثناء رسم الانعكاس)
+  if (o.userData.noMerge) return false;
   if (Array.isArray(m.material) || m.material.transparent || !m.material.visible) return false;
   if (Object.keys(m.geometry.morphAttributes).length > 0) return false;
   const pos = m.geometry.attributes.position;

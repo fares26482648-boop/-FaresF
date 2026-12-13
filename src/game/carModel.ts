@@ -27,6 +27,7 @@ export function attachCarModel(
   colorHex: string
 ) {
   const paint = { value: new THREE.Color(colorHex) };
+  const tailGlow = { value: 2.3 };
   const materials: THREE.Material[] = [];
   const added: THREE.Object3D[] = [];
   const hidden: THREE.Object3D[] = [];
@@ -49,29 +50,40 @@ export function attachCarModel(
           tex.needsUpdate = true;
         }
       }
-      // Glossy lacquer over the paint, like a real car finish.
+      // Glossy clearcoat lacquer over metallic cobalt paint.
       const material = new THREE.MeshPhysicalMaterial({
         map: source.map,
         normalMap: source.normalMap,
         normalScale: source.normalScale.clone(),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.85,
-        metalness: 1,
-        clearcoat: 1,
-        clearcoatRoughness: 0.05,
+        roughness: 0.34,
+        metalness: 0.92,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.022,
+        reflectivity: 1.0,
       });
-      // Repaint only the blue bodywork of the texture; glass, lights and trim keep their colours.
+      // Repaint only the blue bodywork and illuminate crimson taillight clusters.
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uPaint = paint;
-        shader.fragmentShader = 'uniform vec3 uPaint;\n' + shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
-           float paintArea = smoothstep(0.12, 0.3, diffuseColor.b - diffuseColor.r);
-           diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.15, 0.0, 1.1), paintArea);`
-        );
+        shader.uniforms.uTailGlow = tailGlow;
+        shader.fragmentShader =
+          'uniform vec3 uPaint;\nuniform float uTailGlow;\n' +
+          shader.fragmentShader
+            .replace(
+              '#include <map_fragment>',
+              `#include <map_fragment>
+               float paintArea = smoothstep(0.12, 0.3, diffuseColor.b - diffuseColor.r);
+               diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.24, 0.0, 1.18), paintArea);`
+            )
+            .replace(
+              '#include <emissivemap_fragment>',
+              `#include <emissivemap_fragment>
+               float tailArea = smoothstep(0.16, 0.42, diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) * smoothstep(0.24, 0.52, diffuseColor.r);
+               totalEmissiveRadiance += vec3(1.0, 0.04, 0.03) * tailArea * uTailGlow;`
+            );
       };
-      material.envMapIntensity = 1.35;
+      material.envMapIntensity = 2.55;
       materials.push(material);
 
       // Procedural meshes to hide. Lights, flames and glows use additive or transparent materials and stay.
@@ -111,6 +123,9 @@ export function attachCarModel(
   return {
     setPaintColor: (hex: string) => {
       paint.value.set(hex);
+    },
+    setTailGlow: (glow: number) => {
+      tailGlow.value = glow;
     },
     setInteriorView: (active: boolean) => {
       interior = active;

@@ -70,6 +70,7 @@ export interface BuiltCar {
   setInteriorView: (active: boolean) => void;
   setRainWetness: (wetness: number) => void;
   setDust: (dust: number) => void;
+  setTailGlow?: (glow: number) => void;
   dispose: () => void;
 }
 
@@ -3619,7 +3620,7 @@ export function buildDetailedCar(
     bodyTiltGroup.add(tailPointLight);
 
     tailGroundGlow = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(p.halfW * 2.9, 2.8)),
+      trackGeo(new THREE.PlaneGeometry(p.halfW * 3.1, 3.2)),
       trackMat(
         new THREE.MeshBasicMaterial({
           map: assets.softGlowTex,
@@ -3632,7 +3633,7 @@ export function buildDetailedCar(
       )
     );
     tailGroundGlow.rotation.x = -Math.PI / 2;
-    tailGroundGlow.position.set(0, 0.055, p.zRear + 1.05);
+    tailGroundGlow.position.set(0, 0.056, p.zRear + 1.15);
     root.add(tailGroundGlow);
 
     exhaustPointLight = new THREE.PointLight(0xff7a22, 0, 11, 1.8);
@@ -3730,6 +3731,9 @@ export function buildDetailedCar(
         currentDust = clamped;
         applySurfaceSheen();
       }
+    },
+    setTailGlow: (glow: number) => {
+      model?.setTailGlow(glow);
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());

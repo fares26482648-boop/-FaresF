@@ -343,12 +343,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-4 md:py-3 min-w-[116px] md:min-w-[172px]">
+        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-4 md:py-3 min-w-[120px] md:min-w-[196px]">
           <div className="flex items-baseline justify-between gap-2 md:gap-3">
-            <span className="hidden md:inline text-[11px] text-slate-300 truncate max-w-[96px]">{carLabel}</span>
-            <div className="font-telemetry text-xl md:text-3xl font-bold text-white leading-none" dir="ltr">
+            <span className="hidden md:inline text-[11px] font-semibold text-slate-200 truncate max-w-[108px]">{carLabel}</span>
+            <div className="font-telemetry text-xl md:text-[32px] font-bold text-white leading-none" dir="ltr">
               {String(hud.speedKmh).padStart(3, '0')}
-              <span className="text-[9px] md:text-[10px] text-sky-300/80 mr-1 font-normal">KM/H</span>
+              <span className="text-[9px] md:text-[10px] text-sky-300/90 mr-1 font-normal">KM/H</span>
             </div>
           </div>
 
@@ -584,7 +584,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Compass className="w-4 h-4 text-emerald-400" />
-            <span>الخريطة (3 دول)</span>
+            <span>خريطة مصر</span>
           </button>
           <button
             type="button"
