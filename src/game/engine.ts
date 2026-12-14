@@ -3554,7 +3554,7 @@ export class FaresRacingEngine {
     const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
     const returningOrCounter =
       Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-    const steerSpeed = hb ? 14.5 : returningOrCounter ? 15.5 : 11.2;
+    const steerSpeed = hb ? 11.5 : returningOrCounter ? 10.2 : 8.8;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
     const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? 0.85) : 1.0;
@@ -3574,7 +3574,7 @@ export class FaresRacingEngine {
 
     const targetYawRate =
       this.steer *
-      2.55 *
+      2.3 *
       gripFactor *
       (0.86 + frontLoad * 0.32) *
       speedSteerAuthority *
@@ -3585,7 +3585,7 @@ export class FaresRacingEngine {
       (this.vf < -0.2 ? -1 : 1);
 
     // Crisp yaw damping plants street turns quickly while keeping physical chassis weight
-    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, 21.5, dt);
+    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, 13.8, dt);
 
     // Gravity + downforce planted lateral tire grip curve (carves street corners cleanly without floating)
     const corneringLoad = Math.abs(this.steer) * sv * 0.036;
@@ -3815,20 +3815,20 @@ export class FaresRacingEngine {
 
     const roadTexture =
       sv > 4
-        ? (Math.sin(now * 26 + px * 0.55 + pz * 0.55) * 0.65 + Math.sin(now * 43 + pz * 0.8) * 0.35) *
+        ? (Math.sin(now * 22 + px * 0.55 + pz * 0.55) * 0.65 + Math.sin(now * 36 + pz * 0.8) * 0.35) *
           Math.min(1, sv / 25) *
-          (onSand ? (inDunes ? 0.032 : 0.026) : 0.0065)
+          (onSand ? (inDunes ? 0.026 : 0.021) : 0.0038)
         : 0;
 
     // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & curb bounce
-    const targetPitch = THREE.MathUtils.clamp(a * 0.0028 + this.shiftKick * 0.025, -0.068, 0.068);
-    const latForce = this.steer * Math.min(1, sv / 22) * 0.056 + vl * 0.0036;
-    const targetRoll = THREE.MathUtils.clamp(-latForce, -0.075, 0.075);
+    const targetPitch = THREE.MathUtils.clamp(a * 0.0024 + this.shiftKick * 0.018, -0.058, 0.058);
+    const latForce = this.steer * Math.min(1, sv / 22) * 0.044 + vl * 0.0028;
+    const targetRoll = THREE.MathUtils.clamp(-latForce, -0.062, 0.062);
 
-    this.pitchVel += ((targetPitch - this.pitch) * 68 - this.pitchVel * 11.5) * dt;
+    this.pitchVel += ((targetPitch - this.pitch) * 48 - this.pitchVel * 13.5) * dt;
     this.pitch += this.pitchVel * dt;
 
-    this.rollVel += ((targetRoll - this.roll) * 74 - this.rollVel * 12.0) * dt;
+    this.rollVel += ((targetRoll - this.roll) * 52 - this.rollVel * 14.5) * dt;
     this.roll += this.rollVel * dt;
 
     this.heaveVel += (-this.heave * 115 - this.heaveVel * 13.5) * dt;
@@ -3895,15 +3895,15 @@ export class FaresRacingEngine {
       const curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
       const cornerBump =
         sv > 4
-          ? Math.sin(now * 31 + wx * 0.7 + wz * 0.65) * 0.0065 * Math.min(1, sv / 24)
+          ? Math.sin(now * 25 + wx * 0.7 + wz * 0.65) * 0.0038 * Math.min(1, sv / 24)
           : 0;
-      const cornerComp = -w.side * this.steer * Math.min(1, sv / 24) * 0.018;
+      const cornerComp = -w.side * this.steer * Math.min(1, sv / 24) * 0.012;
       const downforceSquat = -Math.min(0.014, (sv * sv) / 280000);
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
         curbDelta + cornerBump + cornerComp + downforceSquat,
-        22,
+        15.5,
         dt
       );
       this.suspOffsets[idx] = nextSusp;
@@ -5505,8 +5505,8 @@ export class FaresRacingEngine {
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
       const d = 5.0 + lenExtra * 0.72 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.022, -0.48, 0.48);
-      const cornerLookAhead = -this.steer * Math.min(2.1, sv * 0.034);
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.012, -0.28, 0.28);
+      const cornerLookAhead = -this.steer * Math.min(1.45, sv * 0.024);
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + 1.9 + lenExtra * 0.14 + sv * 0.003 - this.pitch * 0.85;
       targetCamZ = pz + cch * d - csh * latOffset;
@@ -5559,7 +5559,7 @@ export class FaresRacingEngine {
     }
 
     this.shake = Math.max(0, this.shake - dt * 2.8);
-    const roadBuzz = sv > 36 ? Math.sin(now * 46) * ((sv - 36) / 360) * (nt ? 2.1 : 0.85) : 0;
+    const roadBuzz = sv > 36 ? Math.sin(now * 34) * ((sv - 36) / 360) * (nt ? 0.38 : 0.18) : 0;
     const sa = this.shake * 0.42;
     if (this.camMode !== 2) {
       this.cam.position.x += (Math.random() - 0.5) * sa;
