@@ -33,6 +33,7 @@ import {
   EGYPT_GOVERNORATES,
   ZEFTA_VILLAGES,
   EGYPT_ROADS,
+  HARAS,
   evalFlyoverDeckY,
   getDeltaDamiettaX,
   getDeltaRosettaX,
