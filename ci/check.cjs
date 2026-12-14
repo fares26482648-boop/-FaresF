@@ -40,10 +40,10 @@ const { chromium } = require('playwright');
           let list, dist;
           if (kind === 'MOSQUE') { list = pick([54, 42, 52][n]); dist = 58; }
           else if (kind === 'BRICK') { list = pick(11); dist = 17; n = 0; }
-          else { list = pick(5.1); dist = 9; n = 0; }
+          else { list = pick(5.1); dist = 7; n = 0; }
           if (!list.length) return 'NONE ' + kind;
           const o = list[0];
-          window.__dbg.teleportTo(o.position.x, o.position.z + dist, 'test', Math.PI);
+          window.__dbg.teleportTo(o.position.x, o.position.z + dist, 'test', 0);
           return kind + ' count ' + list.length + ' at ' + o.position.x.toFixed(0) + ',' + o.position.z.toFixed(0);
         }, [x, z]);
         console.log('SPOT', info);
@@ -59,7 +59,7 @@ const { chromium } = require('playwright');
   }
   await page.close();
   };
-  await run('pc', { viewport: { width: 1280, height: 720 } }, [['city'], ['sea', -900, -3748, 3.1416], ['nile', 330, 400, 1.5708], ['mosque0', 445, -1050, 3.1416]]);
+  await run('pc', { viewport: { width: 1280, height: 720 } }, [['city'], ['sea', -900, -3836, 0], ['nile', 383, 400, -1.5708], ['mosque0', 445, -1055, 0]]);
   await run('spots', { viewport: { width: 1280, height: 720 } }, [['m1', 'MOSQUE', 0], ['m2', 'MOSQUE', 1], ['m3', 'MOSQUE', 2], ['brick', 'BRICK', 0], ['bus', 'BUS', 0]]);
   await browser.close();
 })();

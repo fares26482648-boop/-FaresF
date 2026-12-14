@@ -2849,7 +2849,7 @@ export function buildCityWorld(
         const off = road.width * 0.5 + 3.1;
         const x = road.x1 + ux * s + uz * side * off;
         const z = road.z1 + uz * s - ux * side * off;
-        if (s < 30 || s > len - 30 || isWaterAt(x, z) || getMinRoadDistance(x, z).dist < 7) continue;
+        if (s < 30 || s > len - 30 || isWaterAt(x, z) || getMinRoadDistance(x, z).dist < 2) continue;
         if (Math.abs(x - STREET_RACE_X) < 45 && z > STREET_RACE_END_Z - 60 && z < STREET_RACE_START_Z + 60) continue;
         if (placedBuildings.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 3)) continue;
         const yaw = Math.atan2(ux, uz) + (side > 0 ? Math.PI : 0);

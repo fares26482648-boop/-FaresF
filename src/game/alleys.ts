@@ -298,7 +298,7 @@ export function buildParkedCars(ctx: Ctx, getSector: (x: number, z: number) => n
       const off = r.width * 0.5 + 3.1;
       const x = r.x1 + ux * s + uz * side * off;
       const z = r.z1 + uz * s - ux * side * off;
-      if (isWaterAt(x, z) || getMinRoadDistance(x, z).dist < 7) continue;
+      if (isWaterAt(x, z) || getMinRoadDistance(x, z).dist < 2) continue;
       if (Math.abs(x - STREET_RACE_X) < 45 && z > STREET_RACE_END_Z - 60 && z < STREET_RACE_START_Z + 60) continue;
       if (HARAS.some((h) => Math.hypot(h.x - x, h.z - z) < 80)) continue;
       if (taken.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 6)) continue;
