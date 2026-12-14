@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildMicrobus } from './worldModels';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -1413,6 +1414,8 @@ export class FaresRacingEngine {
     const isEmergency = !isPolice && !isTaxi && i % 8 === 4 && this.trafficBedouinCount < 8;
     const isTukTuk = !isPolice && !isTaxi && !isEmergency && i % 7 === 3;
 
+    const isMicrobus = !isPolice && !isTaxi && !isEmergency && !isTukTuk && i % 6 === 1;
+
     const tSpec = isPolice
       ? policeSpecs[Math.floor(i / 9) % policeSpecs.length]
       : isEmergency
@@ -1426,7 +1429,7 @@ export class FaresRacingEngine {
     if (isTaxi) this.trafficTaxiCount++;
     if (isEmergency) this.trafficBedouinCount++;
 
-    const car = buildDetailedCar(tSpec, this.carAssets, {
+    const car = isMicrobus ? buildMicrobus(this.carAssets, i) : buildDetailedCar(tSpec, this.carAssets, {
       colorHex: isPolice
         ? '#111827'
         : isTaxi
@@ -1463,8 +1466,8 @@ export class FaresRacingEngine {
       laneTrack: isAmbulance ? 1 : ((i % 2) as 0 | 1),
       isPolice,
       isTruck: false,
-      halfW: isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
-      halfL: isAmbulance ? 3.15 : isTukTukTraffic ? 1.5 : undefined,
+      halfW: isMicrobus ? 1.12 : isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
+      halfL: isMicrobus ? 2.58 : isAmbulance ? 3.15 : isTukTukTraffic ? 1.5 : undefined,
       wheelR: isAmbulance ? 0.46 : isTukTukTraffic ? 0.27 : undefined,
       pursuing: false,
       heading: 0,

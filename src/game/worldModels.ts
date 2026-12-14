@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import type { BuiltCar, SharedCarAssets } from './carBuilder';
+
+/**
+ * Downloaded 3D models (see public/models/CREDITS.md).
+ * Every file is normalised: centred on X/Z, base at y=0, longest horizontal side = 1.
+ */
+export type ModelName = 'mosque-grand' | 'mosque-city' | 'mosque-nabawi' | 'brick-building' | 'hiace';
+
+/** Width (x), height (y) and depth (z) of each model at size 1. */
+export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
+  'mosque-grand': [0.972, 0.524, 1],
+  'mosque-city': [0.881, 0.908, 1],
+  'mosque-nabawi': [1, 0.654, 0.729],
+  'brick-building': [1, 0.437, 0.761],
+  hiace: [0.447, 0.42, 1],
+};
+
+const cache = new Map<ModelName, Promise<GLTF>>();
+
+export function loadModel(name: ModelName): Promise<GLTF> {
+  let p = cache.get(name);
+  if (!p) {
+    p = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then((gltf) => {
+      gltf.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (mat.map) {
+          mat.map.anisotropy = 8;
+          mat.map.needsUpdate = true;
+          // A little self-light so walls stay readable at dusk and at night.
+          mat.emissiveMap = mat.map;
+          mat.emissive.set(0xffffff);
+          mat.emissiveIntensity = 0.07;
+        }
+      });
+      return gltf;
+    });
+    p.catch(() => cache.delete(name));
+    cache.set(name, p);
+  }
+  return p;
+}
+
+/** A model placed in the world. It is only downloaded once the camera comes near it. */
+export interface ModelSpot {
+  holder: THREE.Group;
+  x: number;
+  z: number;
+  name: ModelName;
+  range: number;
+  requested: boolean;
+}
+
+export function createModelSpot(
+  name: ModelName,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  size: number,
+  range: number
+): ModelSpot {
+  const holder = new THREE.Group();
+  holder.position.set(x, y, z);
+  holder.rotation.y = yaw;
+  holder.scale.setScalar(size);
+  holder.updateMatrixWorld(true);
+  holder.visible = false;
+  return { holder, x, z, name, range, requested: false };
+}
+
+export function updateModelSpots(spots: ModelSpot[], camX: number, camZ: number, rangeScale: number) {
+  for (let i = 0; i < spots.length; i++) {
+    const s = spots[i];
+    const dx = s.x - camX;
+    const dz = s.z - camZ;
+    const r = s.range * rangeScale;
+    const near = dx * dx + dz * dz <= r * r;
+    if (s.holder.visible !== near) s.holder.visible = near;
+    if (near && !s.requested) {
+      s.requested = true;
+      loadModel(s.name)
+        .then((gltf) => {
+          s.holder.add(gltf.scene.clone(true));
+          s.holder.updateMatrixWorld(true);
+        })
+        .catch((error) => {
+          console.warn('Model failed to load', s.name, error);
+          s.requested = false;
+        });
+    }
+  }
+}
+
+const MICROBUS_TINTS = [0xffffff, 0xf4f7fb, 0xd8e6ff, 0xfff1c9];
+
+/** ميكروباص مصري (تويوتا هايس) يمشي ضمن المرور */
+export function buildMicrobus(assets: SharedCarAssets, idx: number): BuiltCar {
+  const sm = assets.sharedMats;
+  const disposables: { dispose: () => void }[] = [];
+  const track = <T extends { dispose: () => void }>(d: T): T => {
+    disposables.push(d);
+    return d;
+  };
+  const root = new THREE.Group();
+  root.rotation.order = 'YXZ';
+  const bodyTiltGroup = new THREE.Group();
+  root.add(bodyTiltGroup);
+
+  const paintMaterial = track(new THREE.MeshStandardMaterial({ color: MICROBUS_TINTS[idx % MICROBUS_TINTS.length] }));
+  const tailMaterial = track(
+    new THREE.MeshStandardMaterial({ color: 0x420000, emissive: 0xff181c, emissiveIntensity: 1.6 })
+  );
+  for (const sx of [-0.82, 0.82]) {
+    const lamp = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.34, 0.04)), tailMaterial);
+    lamp.position.set(sx, 0.95, 2.56);
+    bodyTiltGroup.add(lamp);
+  }
+
+  const shadow = new THREE.Mesh(track(new THREE.PlaneGeometry(2.5, 5.6)), sm.shadowPlaneMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.036;
+  root.add(shadow);
+
+  let disposed = false;
+  loadModel('hiace')
+    .then((gltf) => {
+      if (disposed) return;
+      const model = gltf.scene.clone(true);
+      model.scale.setScalar(5.1);
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const own = track((mesh.material as THREE.MeshStandardMaterial).clone());
+        own.color.copy(paintMaterial.color);
+        own.roughness = 0.35;
+        own.metalness = 0.2;
+        mesh.material = own;
+      });
+      bodyTiltGroup.add(model);
+    })
+    .catch((error) => console.warn('Microbus model failed to load', error));
+
+  const underglow = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(0.1, 0.1)),
+    track(new THREE.MeshBasicMaterial({ visible: false }))
+  );
+
+  return {
+    group: root,
+    bodyTiltGroup,
+    paintMaterial,
+    tailMaterial,
+    rotorMaterial: sm.rotorMat,
+    activeWing: null,
+    steeringWheel: new THREE.Group(),
+    wheels: [],
+    flames: [],
+    backfireFlashes: [],
+    headBeams: [],
+    headGroundPools: [],
+    headSpots: [],
+    tailPointLight: null,
+    tailGroundGlow: null,
+    exhaustPointLight: null,
+    underglow,
+    cockpitAnchor: new THREE.Object3D(),
+    setPaintColor: () => {},
+    setEnvMap: () => {},
+    setNightBeamIntensity: () => {},
+    setInteriorView: () => {},
+    setRainWetness: () => {},
+    setDust: () => {},
+    dispose: () => {
+      disposed = true;
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}

@@ -13,8 +13,6 @@ import {
   createGuardrailSteelTextures,
   createHighwaySignTexture,
   createJerseyBarrierTextures,
-  createMosqueDomeTextures,
-  createMosqueStoneTextures,
   createMudPlasterMaterial,
   createOldVillageMaterial,
   createPyramidStoneTextures,
@@ -34,6 +32,7 @@ import {
   EGYPT_GOVERNORATES,
   ZEFTA_VILLAGES,
   EGYPT_ROADS,
+  HARAS,
   evalFlyoverDeckY,
   getDeltaDamiettaX,
   getDeltaRosettaX,
@@ -58,7 +57,8 @@ import {
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { RACE_TRACKS } from './racesAndMissions';
-import { createRealWaterMaterial } from './water';
+import { createSeaWaves } from './seaWaves';
+import { createModelSpot, updateModelSpots, MODEL_EXTENT, type ModelName, type ModelSpot } from './worldModels';
 import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
 import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
@@ -478,9 +478,20 @@ export function buildCityWorld(
   }
 
   // 2. Vibrant Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
-  const waterTime = { value: 0 };
-  const seaMat = track(createRealWaterMaterial(waterTime, true));
-  const nileMat = track(createRealWaterMaterial(waterTime, false));
+  const createWaterMaterial = () => track(new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0.2 }));
+  const seaMat = createWaterMaterial();
+  const nileMat = createWaterMaterial();
+  const seaWaves = createSeaWaves(
+    scene,
+    track,
+    isWaterAt,
+    (x, z) =>
+      z > -1420
+        ? Math.abs(x - getNileCenterX(z)) < 80
+        : Math.abs(x - getDeltaRosettaX(z)) < 40 || Math.abs(x - getDeltaDamiettaX(z)) < 40
+  );
+  seaWaves.apply(seaMat, 0x043f5c, 0x0f9fb4);
+  seaWaves.apply(nileMat, 0x06395e, 0x1b7fa8);
 
   // Mediterranean Sea 
   const medSea = new THREE.Mesh(track(new THREE.PlaneGeometry(12400, 4800, 110, 28)), seaMat);
@@ -2753,10 +2764,103 @@ export function buildCityWorld(
       placedBuildings.push({ x, z, r });
     },
   };
+  // المساجد (مجسمات ثلاثية الأبعاد) تُحجز أماكنها قبل باقي المباني
+  const modelSpots: ModelSpot[] = [];
+  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true) => {
+    const y = getEgyptTerrainHeight(x, z) - 0.05;
+    const spot = createModelSpot(name, x, y, z, yaw, size, range);
+    scene.add(spot.holder);
+    modelSpots.push(spot);
+    if (solid) {
+      const [ex, ey, ez] = MODEL_EXTENT[name];
+      const c = Math.abs(Math.cos(yaw));
+      const sn = Math.abs(Math.sin(yaw));
+      registerBuildingCollider(x, z, (c * ex + sn * ez) * size * 0.46, (sn * ex + c * ez) * size * 0.46, y + ey * size);
+    }
+  };
+  const mosqueKinds: [ModelName, number][] = [
+    ['mosque-nabawi', 54],
+    ['mosque-city', 42],
+    ['mosque-grand', 52],
+  ];
+  // مواقع المساجد التاريخية
+  [
+    [445, -1120],
+    [95, -2300],
+    [75, 400],
+    [-1180, -3560],
+    [140, 2680],
+  ].forEach(([mx, mz], i) => {
+    const [name, size] = mosqueKinds[(i + 2) % 3];
+    placeModel(name, mx, mz, 0, Math.min(size, 46), 900);
+    placedBuildings.push({ x: mx, z: mz, r: 30 });
+  });
+  // مسجد كبير في كل مدينة
+  const findMosqueSpot = (cx: number, cz: number, maxR: number, clear: number) => {
+    for (let r = 46; r <= maxR; r += 14) {
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2 + r;
+        const x = cx + Math.cos(a) * r;
+        const z = cz + Math.sin(a) * r;
+        if (!canPlaceAt(x, z, clear)) continue;
+        if ([0, 1, 2, 3].some((q) => isWaterAt(x + (q % 2 ? clear : -clear), z + (q > 1 ? clear : -clear)))) continue;
+        if (Math.abs(x - STREET_RACE_X) < 60 && z > STREET_RACE_END_Z - 60 && z < STREET_RACE_START_Z + 60) continue;
+        if (HARAS.some((h) => Math.hypot(h.x - x, h.z - z) < 130)) continue;
+        if (NEW_LANDMARKS.some((l) => Math.hypot(l.x - x, l.z - z) < l.radius + clear)) continue;
+        if (ZEFTA_VILLAGES.some((v) => Math.hypot(v.x - x, v.z - z) < 40 + clear)) continue;
+        return { x, z };
+      }
+    }
+    return null;
+  };
+  EGYPT_GOVERNORATES.forEach((gov, i) => {
+    const [name, size] = mosqueKinds[gov.id === 'zefta' ? 0 : i % 3];
+    const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 1.3, size * 0.56);
+    if (!spot) return;
+    // اتجاه الواجهة نحو أقرب طريق
+    const { road } = getMinRoadDistance(spot.x, spot.z);
+    const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
+    const yaw = alongX ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0) : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
+    placeModel(name, spot.x, spot.z, yaw, size, 900);
+    placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.62 });
+  });
+
   const quarterNightMats = buildPopularQuarters(quarterCtx);
   quarterNightMats.push(...buildNewLandmarks(quarterCtx));
   buildBalloons(scene, track);
   buildParkedCars(quarterCtx, getSectorFromPos);
+  // ميكروباصات مصطفة على جانب الطريق
+  EGYPT_GOVERNORATES.forEach((gov) => {
+    let placed = 0;
+    for (const road of EGYPT_ROADS) {
+      if (placed >= 2) break;
+      const dx = road.x2 - road.x1;
+      const dz = road.z2 - road.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const near = (gov.x - road.x1) * ux + (gov.z - road.z1) * uz;
+      if (near < 40 || near > len - 40) continue;
+      if (Math.hypot(road.x1 + ux * near - gov.x, road.z1 + uz * near - gov.z) > gov.radius * 0.6) continue;
+      for (let tries = 0; tries < 12 && placed < 2; tries++) {
+        const s = near + (rand() - 0.5) * gov.radius;
+        const side = rand() < 0.5 ? 1 : -1;
+        const off = road.width * 0.5 + 3.1;
+        const x = road.x1 + ux * s + uz * side * off;
+        const z = road.z1 + uz * s - ux * side * off;
+        if (s < 30 || s > len - 30 || isWaterAt(x, z) || getMinRoadDistance(x, z).dist < 2) continue;
+        if (Math.abs(x - STREET_RACE_X) < 45 && z > STREET_RACE_END_Z - 60 && z < STREET_RACE_START_Z + 60) continue;
+        if (placedBuildings.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 3)) continue;
+        const yaw = Math.atan2(ux, uz) + (side > 0 ? Math.PI : 0);
+        placeModel('hiace', x, z, yaw, 5.1, 320, false);
+        const c = Math.abs(Math.cos(yaw));
+        const sn = Math.abs(Math.sin(yaw));
+        registerBuildingCollider(x, z, c * 1.1 + sn * 2.55, sn * 1.1 + c * 2.55, 2.1);
+        placedBuildings.push({ x, z, r: 3 });
+        placed++;
+      }
+    }
+  });
   quarterNightMats.push(
     ...buildHeritageCities(
       { ...quarterCtx, addWall: registerWall, sectorOf: getSectorFromPos },
@@ -3065,6 +3169,19 @@ export function buildCityWorld(
           }
           registerBuildingCollider(bx, bz, w * 0.52, d * 0.52, h + 1.5);
         }
+      }
+
+      // مباني الطوب القديمة (مجسم ثلاثي الأبعاد) على أطراف القرية
+      let bricks = 0;
+      for (let t = 0; t < 60 && bricks < (lightweightMode ? 2 : 4); t++) {
+        const ta = rand() * Math.PI * 2;
+        const tr = 30 + rand() * (rv.radius - 20);
+        const tx = rv.x + Math.cos(ta) * tr;
+        const tz = rv.z + Math.sin(ta) * tr;
+        if (!canPlaceAt(tx, tz, 7.5)) continue;
+        placeModel('brick-building', tx, tz, Math.floor(rand() * 4) * (Math.PI / 2), 11, 420);
+        placedBuildings.push({ x: tx, z: tz, r: 7.5 });
+        bricks++;
       }
 
       // Surround village with natural Date Palms & Nile Acacias
@@ -3984,179 +4101,6 @@ export function buildCityWorld(
       registerBuildingCollider(obX, obZ, 4.5, 4.5, 44);
     }
 
-    // Historic Islamic Cairo, Tanta, Minya, Alexandria & Aswan Mamluk Mosques
-    {
-      const { map: mMap, emissiveMap: mEmis, normalMap: mNorm } = createMosqueStoneTextures(anisotropy);
-      const { map: dmMap, normalMap: dmNorm } = createMosqueDomeTextures(anisotropy);
-      trackAniso(mMap);
-      trackAniso(mEmis);
-      trackAniso(mNorm);
-      trackAniso(dmMap);
-      trackAniso(dmNorm);
-
-      const mosqueStoneMat = track(
-        new THREE.MeshStandardMaterial({
-          map: mMap,
-          emissiveMap: mEmis,
-          emissive: 0xffc870,
-          emissiveIntensity: 0.65,
-          normalMap: mNorm,
-          normalScale: new THREE.Vector2(1.85, 1.85),
-          roughness: 0.72,
-          metalness: 0.05,
-        })
-      );
-      const mosqueTrimMat = track(
-        new THREE.MeshStandardMaterial({
-          color: 0xd8c39b,
-          normalMap: concreteNorm,
-          normalScale: new THREE.Vector2(0.9, 0.9),
-          roughness: 0.68,
-          metalness: 0.06,
-        })
-      );
-      const mosqueEmeraldMat = track(
-        new THREE.MeshStandardMaterial({
-          color: 0x10805e,
-          roughness: 0.34,
-          metalness: 0.2,
-        })
-      );
-      const domeMat = track(
-        new THREE.MeshStandardMaterial({
-          map: dmMap,
-          normalMap: dmNorm,
-          normalScale: new THREE.Vector2(1.8, 1.8),
-          roughness: 0.38,
-          metalness: 0.08,
-        })
-      );
-      const mosqueWinGlowMat = track(
-        new THREE.MeshStandardMaterial({
-          color: 0x223640,
-          emissive: 0xffca6b,
-          emissiveIntensity: 1.15,
-          roughness: 0.25,
-        })
-      );
-
-      const mParts: GeoList = [];
-      const trimParts: GeoList = [];
-      const emParts: GeoList = [];
-      const dParts: GeoList = [];
-      const wParts: GeoList = [];
-      const cParts: GeoList = [];
-
-      for (const [mx, mz] of [
-        [445, -1120],  // Historic Cairo
-        [95, -2300],   // Tanta
-        [75, 400],     // Minya
-        [-1180, -3560], // Alexandria Coast
-        [140, 2680],   // Upper Egypt / Aswan
-      ]) {
-        // Stepped marble/limestone podium platform
-        trimParts.push([new THREE.BoxGeometry(40, 0.9, 40), mat4(mx, 0.45, mz)]);
-        trimParts.push([new THREE.BoxGeometry(36.4, 0.7, 36.4), mat4(mx, 1.25, mz)]);
-
-        // Main sanctuary hall (ablak striped carved limestone + windows)
-        mParts.push([new THREE.BoxGeometry(32, 14.5, 32), mat4(mx, 8.85, mz)]);
-
-        // Corner buttresses & ornate entrance portal (iwan) projecting on front facade
-        for (const [bx, bz] of [[-16, -16], [16, -16], [-16, 16], [16, 16]]) {
-          trimParts.push([new THREE.BoxGeometry(2.6, 15.2, 2.6), mat4(mx + bx, 9.0, mz + bz)]);
-        }
-        mParts.push([new THREE.BoxGeometry(10.5, 16.2, 3.2), mat4(mx, 9.6, mz + 16.8)]);
-        emParts.push([new THREE.BoxGeometry(11.1, 0.75, 3.6), mat4(mx, 17.8, mz + 16.8)]);
-        wParts.push([new THREE.BoxGeometry(5.6, 9.6, 0.6), mat4(mx, 6.4, mz + 18.25)]);
-
-        // Ornate roofline crenellations (shurafat / stepped battlements)
-        emParts.push([new THREE.BoxGeometry(33.2, 0.65, 33.2), mat4(mx, 16.25, mz)]);
-        for (let t = -14; t <= 14; t += 4) {
-          trimParts.push([new THREE.BoxGeometry(1.5, 1.5, 0.8), mat4(mx + t, 17.2, mz + 15.8)]);
-          trimParts.push([new THREE.BoxGeometry(1.5, 1.5, 0.8), mat4(mx + t, 17.2, mz - 15.8)]);
-          trimParts.push([new THREE.BoxGeometry(0.8, 1.5, 1.5), mat4(mx + 15.8, 17.2, mz + t)]);
-          trimParts.push([new THREE.BoxGeometry(0.8, 1.5, 1.5), mat4(mx - 15.8, 17.2, mz + t)]);
-        }
-
-        // Transition zone + tall octagonal drum pierced by glowing clerestory arched windows
-        trimParts.push([new THREE.BoxGeometry(22.5, 2.6, 22.5), mat4(mx, 17.6, mz)]);
-        mParts.push([new THREE.CylinderGeometry(10.8, 11.4, 5.8, 8), mat4(mx, 21.8, mz)]);
-        emParts.push([new THREE.CylinderGeometry(11.1, 11.1, 0.65, 8), mat4(mx, 24.8, mz)]);
-        for (let wi = 0; wi < 8; wi++) {
-          const wa = (wi / 8) * Math.PI * 2 + Math.PI / 8;
-          wParts.push([
-            new THREE.BoxGeometry(2.1, 3.0, 0.45),
-            mat4(mx + Math.sin(wa) * 10.1, 21.8, mz + Math.cos(wa) * 10.1, 0, wa, 0),
-          ]);
-        }
-
-        // High carved ribbed Mamluk dome + 3-sphere gilded finial & crescent
-        dParts.push([new THREE.SphereGeometry(10.4, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.6), mat4(mx, 23.6, mz)]);
-        cParts.push([new THREE.CylinderGeometry(0.18, 0.28, 3.2, 8), mat4(mx, 34.4, mz)]);
-        cParts.push([new THREE.SphereGeometry(0.68, 10, 8), mat4(mx, 33.9, mz)]);
-        cParts.push([new THREE.SphereGeometry(0.46, 10, 8), mat4(mx, 34.9, mz)]);
-        cParts.push([new THREE.TorusGeometry(1.18, 0.22, 8, 16, Math.PI * 1.48), mat4(mx, 36.6, mz, 0, 0, Math.PI * 0.25)]);
-
-        // Dual 3-tier Mamluk Minarets with projecting muqarnas balconies & open lantern pavilions
-        for (const [ox, oz] of [[-14.5, -14.5], [14.5, 14.5]]) {
-          const bx = mx + ox;
-          const bz = mz + oz;
-          // Tier 1: Square stone base shaft
-          mParts.push([new THREE.BoxGeometry(4.4, 19, 4.4), mat4(bx, 10.8, bz)]);
-          // First projecting stone balcony + emerald parapet
-          trimParts.push([new THREE.CylinderGeometry(3.4, 2.7, 1.3, 8), mat4(bx, 20.6, bz)]);
-          emParts.push([new THREE.CylinderGeometry(3.45, 3.45, 0.9, 8), mat4(bx, 21.7, bz)]);
-          // Tier 2: Octagonal shaft + recessed windows
-          mParts.push([new THREE.CylinderGeometry(2.1, 2.4, 13.5, 8), mat4(bx, 28.4, bz)]);
-          for (let ai = 0; ai < 4; ai++) {
-            const aa = (ai / 4) * Math.PI * 2;
-            wParts.push([new THREE.BoxGeometry(0.8, 2.2, 0.3), mat4(bx + Math.sin(aa) * 2.15, 29.0, bz + Math.cos(aa) * 2.15, 0, aa, 0)]);
-          }
-          // Second projecting balcony
-          trimParts.push([new THREE.CylinderGeometry(2.9, 2.2, 1.0, 8), mat4(bx, 35.4, bz)]);
-          emParts.push([new THREE.CylinderGeometry(2.95, 2.95, 0.75, 8), mat4(bx, 36.25, bz)]);
-          // Tier 3: Open lantern pavilion with 6 slender columns + glowing core
-          for (let ci = 0; ci < 6; ci++) {
-            const ca = (ci / 6) * Math.PI * 2;
-            trimParts.push([
-              new THREE.CylinderGeometry(0.22, 0.24, 5.2, 6),
-              mat4(bx + Math.sin(ca) * 1.45, 39.2, bz + Math.cos(ca) * 1.45),
-            ]);
-          }
-          wParts.push([new THREE.CylinderGeometry(0.65, 0.65, 4.4, 8), mat4(bx, 39.1, bz)]);
-          // Ribbed mabkhara helmet dome + finial & crescent
-          dParts.push([new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), mat4(bx, 41.5, bz)]);
-          dParts.push([new THREE.ConeGeometry(1.25, 4.4, 12), mat4(bx, 44.3, bz)]);
-          cParts.push([new THREE.SphereGeometry(0.38, 8, 6), mat4(bx, 46.6, bz)]);
-          cParts.push([new THREE.TorusGeometry(0.72, 0.16, 6, 12, Math.PI * 1.48), mat4(bx, 47.9, bz, 0, 0, Math.PI * 0.25)]);
-        }
-
-        // Flanking courtyard arcades / side domes
-        for (const sx of [-11, 11]) {
-          dParts.push([new THREE.SphereGeometry(3.4, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), mat4(mx + sx, 16.4, mz + 9.5)]);
-          cParts.push([new THREE.SphereGeometry(0.28, 8, 6), mat4(mx + sx, 19.8, mz + 9.5)]);
-        }
-
-        registerBuildingCollider(mx, mz, 18.0, 18.5, 48);
-      }
-
-      const mMesh = new THREE.Mesh(track(mergeGeos(mParts)), mosqueStoneMat);
-      mMesh.castShadow = false;
-      mMesh.receiveShadow = false;
-      const tMesh = new THREE.Mesh(track(mergeGeos(trimParts)), mosqueTrimMat);
-      tMesh.castShadow = false;
-      tMesh.receiveShadow = false;
-      const emMesh = new THREE.Mesh(track(mergeGeos(emParts)), mosqueEmeraldMat);
-      emMesh.castShadow = false;
-      emMesh.receiveShadow = false;
-      const dMesh = new THREE.Mesh(track(mergeGeos(dParts)), domeMat);
-      dMesh.castShadow = false;
-      dMesh.receiveShadow = false;
-      const wMesh = new THREE.Mesh(track(mergeGeos(wParts)), mosqueWinGlowMat);
-      const cMesh = new THREE.Mesh(track(mergeGeos(cParts)), goldAccentMat);
-      scene.add(mMesh, tMesh, emMesh, dMesh, wMesh, cMesh);
-    }
-
     // --- C. Alexandria Landmarks: Bibliotheca Alexandrina, Qaitbay Citadel & Stanley Sea Bridge ---
     {
       const bibGeo = track(new THREE.CylinderGeometry(40, 40, 16, 28));
@@ -4506,7 +4450,8 @@ export function buildCityWorld(
           dg.obj.matrixWorldAutoUpdate = vis;
         }
       }
-      waterTime.value = now % 3600;
+      seaWaves.update(now, camX, camZ);
+      updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
       beaconMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(now * 2.2));
