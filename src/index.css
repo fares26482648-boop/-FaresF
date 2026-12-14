@@ -235,3 +235,12 @@ button.hud-surface:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 rgba(3, 8, 14, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
+
+/* موبايل بالعرض: أزرار أصغر وفي صف واحد حتى لا تغطي لوحة العدادات */
+@media (max-height: 500px) {
+  .hud-right-controls { flex-direction: row; align-items: flex-end; gap: 8px; }
+  .game-btn--steer { width: 62px !important; height: 62px !important; }
+  .game-btn--nitro, .game-btn--drift { width: 48px !important; height: 48px !important; }
+  .game-btn--brake { width: 56px !important; height: 68px !important; }
+  .game-btn--gas { width: 64px !important; height: 86px !important; }
+}

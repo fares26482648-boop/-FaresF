@@ -1279,7 +1279,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* Right Controls: Actions + Pedals independently draggable */}
-        <div className="flex flex-col items-end gap-1 md:gap-2">
+        <div className="hud-right-controls flex flex-col items-end gap-1 md:gap-2">
           {/* Actions Group (Cruise / Nitro / Drift) */}
           <div
             {...bindLayoutDrag('actions')}
