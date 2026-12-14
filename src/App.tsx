@@ -430,6 +430,10 @@ function loadPrefs(): SavedPrefs {
   };
 }
 
+// Loading-screen artwork, darkened so the text stays readable.
+const artBackdrop = (name: string) =>
+  `linear-gradient(rgba(5,12,22,0.35), rgba(5,12,22,0.72)), url(${import.meta.env.BASE_URL}art/${name}.jpg)`;
+
 export default function App() {
   const initialPrefs = useRef<SavedPrefs>(loadPrefs());
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -2085,7 +2089,10 @@ export default function App() {
 
       {/* Loading / Error Backdrop */}
       {!ready && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-gradient-to-br from-[#07111d] to-[#142c43] text-center p-6">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-[#07111d] bg-cover bg-center text-center p-6"
+          style={{ backgroundImage: artBackdrop('pyramids') }}
+        >
           <div className="max-w-md">
             <h1 className="text-5xl sm:text-6xl font-black text-[#42d9ff] drop-shadow-[0_0_24px_rgba(0,170,255,0.65)]">
               FARES RACING
@@ -2123,8 +2130,9 @@ export default function App() {
       {authReady && !hasAccount && !engineError && (
         <div
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
-            ready ? 'bg-[#060e189e]' : 'bg-gradient-to-br from-[#07111d] to-[#142c43]'
+            ready ? 'bg-[#060e189e]' : 'bg-[#07111d] bg-cover bg-center'
           }`}
+          style={ready ? undefined : { backgroundImage: artBackdrop('nile') }}
           dir="rtl"
         >
           <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">

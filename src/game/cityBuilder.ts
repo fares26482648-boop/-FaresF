@@ -2125,6 +2125,23 @@ export function buildCityWorld(
         })
       );
     });
+    // Picture billboards, alternated with the text ads.
+    const artLoader = new THREE.TextureLoader();
+    const artMats = ['bb-pyramids', 'bb-nile', 'bb-dunes'].map((name) => {
+      const tex = track(artLoader.load(`${import.meta.env.BASE_URL}art/${name}.jpg`));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = anisotropy;
+      return track(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.6,
+          color: 0x555555,
+          roughness: 0.30,
+        })
+      );
+    });
     const bbPillarInst = new THREE.InstancedMesh(bbPillarGeo, trimSteelMat, billboardSpots.length * 2);
     const bbFrameInst = new THREE.InstancedMesh(bbFrameGeo, trimSteelMat, billboardSpots.length);
     billboardSpots.forEach(([bx, bz, brot], idx) => {
@@ -2143,7 +2160,11 @@ export function buildCityWorld(
       dObj.updateMatrix();
       bbFrameInst.setMatrixAt(idx, dObj.matrix);
 
-      const board = new THREE.Mesh(bbBoardGeo, bbMats[idx % bbMats.length]);
+      const pick = idx >> 1;
+      const board = new THREE.Mesh(
+        bbBoardGeo,
+        idx % 2 === 0 ? artMats[pick % artMats.length] : bbMats[pick % bbMats.length]
+      );
       board.position.set(bx, 9.2, bz);
       board.rotation.y = brot;
       board.castShadow = false;
