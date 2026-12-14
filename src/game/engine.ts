@@ -3486,7 +3486,7 @@ export class FaresRacingEngine {
     const vm = nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
-    const downforce = 1.0 + Math.min(0.75, (sv * sv) / 5200);
+    const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
     let a = 0;
 
     // Fuel consumption curve (~110-140s full-throttle range across highways)
@@ -3606,7 +3606,7 @@ export class FaresRacingEngine {
     a -= Math.sign(this.vf) * (rollDrag + 0.0011 * this.vf * this.vf + cornerScrub + (hb ? 5.8 : 0));
 
     // الجاذبية على منحدرات الكثبان: أبطأ في الطلوع وأسرع في النزول
-    a -= 5.2 * Math.sin(this.dunePitch);
+    a -= 9.81 * Math.sin(this.dunePitch);
     this.prevAccel = THREE.MathUtils.damp(this.prevAccel, a, 12, dt);
     this.vf += a * dt;
     if (this.vf < -12.5) this.vf = -12.5;
@@ -5560,10 +5560,10 @@ export class FaresRacingEngine {
 
     this.shake = Math.max(0, this.shake - dt * 2.8);
     const roadBuzz = sv > 36 ? Math.sin(now * 34) * ((sv - 36) / 360) * (nt ? 0.38 : 0.18) : 0;
-    const sa = this.shake * 0.42;
+    const sa = this.shake * 0.24;
     if (this.camMode !== 2) {
-      this.cam.position.x += (Math.random() - 0.5) * sa;
-      this.cam.position.y += roadBuzz + (Math.random() - 0.5) * sa;
+      this.cam.position.x += Math.sin(now * 38) * sa * 0.32;
+      this.cam.position.y += roadBuzz + Math.cos(now * 43) * sa * 0.32;
     }
 
     if (this.camMode === 0) {
