@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   page.on('console', (m) => /GL_INVALID|Shader Error|THREE\.WebGLProgram/.test(m.text()) && console.log('CONSOLE', m.text().slice(0, 900)));
+  page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && console.log('LOG', m.type(), m.text().slice(0, 700)));
   await page.addInitScript((q) => {
     localStorage.setItem('fares_racer_name_v1', 'test');
     localStorage.setItem('fares_player_id_v1', 'FR-TEST1234');
@@ -26,7 +27,8 @@ const { chromium } = require('playwright');
     requestAnimationFrame(tick);
   }, quality);
   await page.goto('http://localhost:4173/', { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__dbg, null, { timeout: 600000 });
+  try { await page.waitForFunction(() => window.__dbg, null, { timeout: 150000 }); }
+  catch (e) { console.log('NOENGINE', (await page.evaluate(() => document.body.innerText)).slice(0, 600)); await page.screenshot({ path: `/tmp/out/${tag}-fail.jpg`, timeout: 180000 }); throw e; }
   await page.waitForTimeout(18000);
   await page.locator('text=ابدأ القيادة الحرة').first().click({ timeout: 120000 }).catch(() => console.log('NO START BUTTON'));
   for (const [name, x, z, h, drive, clock] of places) {
