@@ -64,6 +64,7 @@ import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 import { buildBalloons, buildNewLandmarks } from './landmarks';
+import { createSharedFeluccaAssets, buildEgyptianFelucca } from './feluccaBuilder';
 
 const FUEL_SPECS: { id: string; t: number; side: 1 | -1; nameAr: string }[] = [
   { id: 'ring_north_w', t: 0.48, side: -1, nameAr: 'محطة بنزين الدائري الشمالي' },
@@ -3696,6 +3697,9 @@ export function buildCityWorld(
     phase: number;
     range: number;
     speed: number;
+    laneOffset?: number;
+    sailPivot?: THREE.Object3D;
+    flagPivot?: THREE.Object3D;
   }
   const vessels: AnimatedVessel[] = [];
 
@@ -4219,32 +4223,29 @@ export function buildCityWorld(
       scene.add(beaconTop);
       registerBuildingCollider(1760, -3620, 6, 6, 58);
 
-      const hullGeo = track(new THREE.BoxGeometry(3.2, 1.0, 11.4));
-      const mastGeo = track(new THREE.CylinderGeometry(0.08, 0.12, 11.6, 6));
-      const sailGeo = track(new THREE.ConeGeometry(3.8, 10.0, 3));
-      const woodMat = track(new THREE.MeshStandardMaterial({ color: 0x6b4123, roughness: 0.78 }));
-      const sailMat = track(new THREE.MeshStandardMaterial({ color: 0xf9f6ee, roughness: 0.65, side: THREE.DoubleSide }));
+      const feluccaAssets = createSharedFeluccaAssets(anisotropy);
+      disposables.push(feluccaAssets);
 
       for (const cfg of [
-        { x: 358, z: -660, phase: 0, range: 135, speed: 0.12 },
-        { x: 452, z: 750, phase: 1.8, range: 145, speed: 0.1 },
-        { x: 560, z: 3040, phase: 3.2, range: 135, speed: 0.13 },
+        { laneOffset: -11, z: -660, phase: 0, range: 135, speed: 0.12 },
+        { laneOffset: 10, z: 750, phase: 1.8, range: 145, speed: 0.1 },
+        { laneOffset: 12, z: 3040, phase: 3.2, range: 135, speed: 0.13 },
       ]) {
-        const g = new THREE.Group();
-        const hull = new THREE.Mesh(hullGeo, woodMat);
-        hull.position.y = 0.28;
-        g.add(hull);
-        const mast = new THREE.Mesh(mastGeo, woodMat);
-        mast.position.set(0, 5.8, 0.6);
-        g.add(mast);
-        const sail = new THREE.Mesh(sailGeo, sailMat);
-        sail.position.set(0.45, 6.8, -0.5);
-        sail.rotation.set(0.18, Math.PI / 2, 0.12);
-        sail.scale.set(0.22, 1, 1.25);
-        g.add(sail);
-        g.position.set(cfg.x, -0.42, cfg.z);
-        scene.add(g);
-        vessels.push({ group: g, baseX: cfg.x, baseZ: cfg.z, phase: cfg.phase, range: cfg.range, speed: cfg.speed });
+        const built = buildEgyptianFelucca(feluccaAssets);
+        const bx = getNileCenterX(cfg.z) + cfg.laneOffset;
+        built.group.position.set(bx, -0.46, cfg.z);
+        scene.add(built.group);
+        vessels.push({
+          group: built.group,
+          baseX: bx,
+          baseZ: cfg.z,
+          phase: cfg.phase,
+          range: cfg.range,
+          speed: cfg.speed,
+          laneOffset: cfg.laneOffset,
+          sailPivot: built.sailPivot,
+          flagPivot: built.flagPivot,
+        });
       }
 
       // Container Ship sailing down the Suez Canal
@@ -4529,10 +4530,20 @@ export function buildCityWorld(
 
       for (const vs of vessels) {
         const s = now * vs.speed + vs.phase;
-        vs.group.position.z = vs.baseZ + Math.sin(s) * vs.range;
-        vs.group.position.y = -0.44 + Math.sin(now * 1.8 + vs.phase) * 0.08;
+        const nz = vs.baseZ + Math.sin(s) * vs.range;
+        vs.group.position.z = nz;
+        if (vs.laneOffset !== undefined) {
+          vs.group.position.x = getNileCenterX(nz) + vs.laneOffset;
+        }
+        vs.group.position.y = -0.46 + Math.sin(now * 1.8 + vs.phase) * 0.08;
         vs.group.rotation.z = Math.sin(now * 1.4 + vs.phase) * 0.03;
         vs.group.rotation.y = Math.cos(s) >= 0 ? 0 : Math.PI;
+        if (vs.sailPivot) {
+          vs.sailPivot.rotation.y = Math.sin(now * 0.65 + vs.phase) * 0.16 + 0.12;
+        }
+        if (vs.flagPivot) {
+          vs.flagPivot.rotation.y = Math.sin(now * 4.2 + vs.phase) * 0.14;
+        }
       }
 
       for (let k = LF.length - 1; k >= 0; k--) {

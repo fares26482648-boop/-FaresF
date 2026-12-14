@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { getEgyptTerrainHeight, getMinRoadDistance, isWaterAt, HARAS } from './egyptData';
+import { getEgyptTerrainHeight, getMinRoadDistance, getNileCenterX, isWaterAt, HARAS } from './egyptData';
+import { createSharedFeluccaAssets, buildEgyptianFelucca } from './feluccaBuilder';
 import type { BuildingCollider } from './cityBuilder';
 
 interface PedestrianActor {
@@ -78,7 +79,8 @@ interface BirdActor {
 interface FeluccaActor {
   group: THREE.Group;
   sailPivot: THREE.Object3D;
-  baseX: number;
+  flagPivot: THREE.Object3D;
+  laneOffset: number;
   zMin: number;
   zMax: number;
   z: number;
@@ -1073,79 +1075,34 @@ export function createWorldLifeSystem(
     });
   }
 
-  // Animated Nile Felucca Sailboats (فلوكات ومراكب شراعية تبحر في النيل)
+  // Animated Nile Felucca Sailboats (فلوكات ومراكب نيلية مصرية مفصلة تبحر في مجرى النيل)
   const feluccas: FeluccaActor[] = [];
-  const hullGeo = trackGeo(new THREE.BoxGeometry(2.6, 0.9, 8.8));
-  const bowGeo = trackGeo(new THREE.ConeGeometry(1.5, 3.0, 4));
-  bowGeo.rotateX(Math.PI / 2);
-  bowGeo.rotateY(Math.PI / 4);
-  const mastGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 11.5, 8));
-  const boomGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 10.6, 6));
-  const sailShape = new THREE.Shape();
-  sailShape.moveTo(0, 0);
-  sailShape.lineTo(0, 9.8);
-  sailShape.quadraticCurveTo(3.4, 5.2, 7.6, 0.4);
-  sailShape.closePath();
-  const sailGeo = trackGeo(new THREE.ShapeGeometry(sailShape, 8));
-  const hullMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c361c, roughness: 0.78 }));
-  const deckTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.65 }));
-  const sailMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xfaf7ef,
-      roughness: 0.68,
-      side: THREE.DoubleSide,
-    })
-  );
+  const feluccaAssets = createSharedFeluccaAssets(4);
+  disposables.push(feluccaAssets);
 
-  const feluccaLanes: { x: number; zMin: number; zMax: number }[] = [
-    { x: -165, zMin: -1350, zMax: -650 },
-    { x: -195, zMin: -1150, zMax: -320 },
-    { x: -155, zMin: -2050, zMax: -1350 },
-    { x: -180, zMin: 180, zMax: 980 },
-    { x: -160, zMin: 2650, zMax: 3450 },
-    { x: 245, zMin: 7650, zMax: 8450 },
+  const feluccaLanes: { laneOffset: number; zMin: number; zMax: number }[] = [
+    { laneOffset: -13, zMin: -1340, zMax: -740 },
+    { laneOffset: 13, zMin: -720, zMax: -120 },
+    { laneOffset: -11, zMin: -60, zMax: 520 },
+    { laneOffset: 12, zMin: 600, zMax: 1500 },
+    { laneOffset: -12, zMin: 1650, zMax: 2350 },
+    { laneOffset: 12, zMin: 2450, zMax: 3320 },
+    { laneOffset: -10, zMin: 3550, zMax: 4220 },
+    { laneOffset: 24, zMin: 4440, zMax: 5000 },
   ];
-  for (let i = 0; i < 8; i++) {
-    const lane = feluccaLanes[i % feluccaLanes.length];
-    const grp = new THREE.Group();
-    const hull = new THREE.Mesh(hullGeo, hullMat);
-    hull.position.y = 0.25;
-    grp.add(hull);
-    const trim = new THREE.Mesh(hullGeo, deckTrimMat);
-    trim.scale.set(0.92, 0.22, 0.96);
-    trim.position.y = 0.72;
-    grp.add(trim);
-    const bow = new THREE.Mesh(bowGeo, hullMat);
-    bow.position.set(0, 0.35, 5.5);
-    grp.add(bow);
-
-    const mast = new THREE.Mesh(mastGeo, hullMat);
-    mast.position.set(0, 5.8, 0.8);
-    grp.add(mast);
-
-    const sailPivot = new THREE.Group();
-    sailPivot.position.set(0, 1.4, 0.8);
-    const boom = new THREE.Mesh(boomGeo, hullMat);
-    boom.position.set(0, 4.9, -0.4);
-    boom.rotation.z = 0.52;
-    boom.rotation.y = Math.PI / 2;
-    sailPivot.add(boom);
-
-    const sail = new THREE.Mesh(sailGeo, sailMat);
-    sail.rotation.y = -Math.PI / 2 + 0.14;
-    sail.position.set(0, 0.6, 0.2);
-    sailPivot.add(sail);
-    grp.add(sailPivot);
-
-    const frac = ((i * 0.37) % 1);
+  for (let i = 0; i < feluccaLanes.length; i++) {
+    const lane = feluccaLanes[i];
+    const built = buildEgyptianFelucca(feluccaAssets);
+    const frac = (i * 0.37) % 1;
     const z0 = THREE.MathUtils.lerp(lane.zMin, lane.zMax, frac);
-    const x0 = lane.x + Math.sin(i * 1.9) * 14;
-    grp.position.set(x0, 0.08, z0);
-    scene.add(grp);
+    const x0 = getNileCenterX(z0) + lane.laneOffset;
+    built.group.position.set(x0, -0.46, z0);
+    scene.add(built.group);
     feluccas.push({
-      group: grp,
-      sailPivot,
-      baseX: x0,
+      group: built.group,
+      sailPivot: built.sailPivot,
+      flagPivot: built.flagPivot,
+      laneOffset: lane.laneOffset,
       zMin: lane.zMin,
       zMax: lane.zMax,
       z: z0,
@@ -1341,10 +1298,11 @@ export function createWorldLifeSystem(
       }
 
       // Animated Nile Felucca Sailboats
-      const boatActiveSq = 480 * 480;
+      const boatActiveSq = 540 * 540;
       for (let i = 0; i < feluccas.length; i++) {
         const fc = feluccas[i];
-        const dxF = fc.baseX - camX;
+        const boatX = getNileCenterX(fc.z) + fc.laneOffset;
+        const dxF = boatX - camX;
         const dzF = fc.z - camZ;
         const vis = dxF * dxF + dzF * dzF <= boatActiveSq;
         if (fc.group.visible !== vis) {
@@ -1360,10 +1318,16 @@ export function createWorldLifeSystem(
           fc.z = fc.zMin;
           fc.dir = 1;
         }
-        fc.group.position.set(fc.baseX + Math.sin(now * 0.18 + fc.phase) * 4.5, 0.08 + Math.sin(now * 1.8 + fc.phase) * 0.12, fc.z);
+        fc.group.position.set(
+          getNileCenterX(fc.z) + fc.laneOffset + Math.sin(now * 0.16 + fc.phase) * 2.4,
+          -0.46 + Math.sin(now * 1.7 + fc.phase) * 0.08,
+          fc.z
+        );
         fc.group.rotation.y = fc.dir === 1 ? 0 : Math.PI;
-        fc.group.rotation.z = Math.sin(now * 1.2 + fc.phase) * 0.045;
-        fc.sailPivot.rotation.y = Math.sin(now * 0.7 + fc.phase) * 0.22;
+        fc.group.rotation.z = Math.sin(now * 1.25 + fc.phase) * 0.032;
+        fc.group.rotation.x = Math.cos(now * 1.05 + fc.phase) * 0.015;
+        fc.sailPivot.rotation.y = Math.sin(now * 0.65 + fc.phase) * 0.16 + 0.12;
+        fc.flagPivot.rotation.y = Math.sin(now * 4.4 + fc.phase) * 0.14;
       }
     },
     dispose: () => {

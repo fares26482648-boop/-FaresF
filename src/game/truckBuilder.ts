@@ -1,39 +1,65 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BuiltCar, SharedCarAssets, WheelAssembly } from './carBuilder';
-import { createTruckTrailerTexture } from './textures';
+import { createEuroCurtainTrailerTextures, createTruckTrailerTexture } from './textures';
 
 export interface TruckLiverySpec {
   cabColor: string;
+  tarpColor: string;
   companyAr: string;
   subEn: string;
   stripeHex: string;
+  badgeText: string;
 }
 
 export const TRUCK_LIVERIES: TruckLiverySpec[] = [
   {
-    cabColor: '#0284c7',
-    companyAr: 'شركة النيل للنقل الثقيل',
-    subEn: 'NILE HEAVY LOGISTICS · EGYPT',
-    stripeHex: '#0ea5e9',
+    cabColor: '#8f9eb2',
+    tarpColor: '#161a21',
+    companyAr: 'أكتروس أوروبا للشحن',
+    subEn: 'EURO-TRANS ACTROS · CARGO',
+    stripeHex: '#cbd5e1',
+    badgeText: 'ACTROS',
   },
   {
-    cabColor: '#dc2626',
+    cabColor: '#1d4ed8',
+    tarpColor: '#162544',
+    companyAr: 'شركة النيل للنقل الثقيل',
+    subEn: 'NILE HEAVY LOGISTICS · EGYPT',
+    stripeHex: '#38bdf8',
+    badgeText: 'NILE',
+  },
+  {
+    cabColor: '#b91c1c',
+    tarpColor: '#1e2128',
     companyAr: 'القاهرة للشحن الدولي',
     subEn: 'CAIRO EXPRESS FREIGHT',
     stripeHex: '#f97316',
+    badgeText: 'CAIRO',
   },
   {
-    cabColor: '#059669',
+    cabColor: '#047857',
+    tarpColor: '#10261f',
     companyAr: 'ناقلات السويس اللوجستية',
     subEn: 'SUEZ CANAL CARGO LINE',
     stripeHex: '#10b981',
+    badgeText: 'SUEZ',
   },
   {
-    cabColor: '#f59e0b',
+    cabColor: '#d97706',
+    tarpColor: '#1c1917',
     companyAr: 'الأهرام لنقل البضائع',
     subEn: 'GIZA OVERLAND TRANSPORT',
-    stripeHex: '#eab308',
+    stripeHex: '#facc15',
+    badgeText: 'GIZA',
+  },
+  {
+    cabColor: '#e2e8f0',
+    tarpColor: '#0f3f4c',
+    companyAr: 'الإسكندرية للحاويات',
+    subEn: 'ALEXANDRIA PORT CARGO',
+    stripeHex: '#22d3ee',
+    badgeText: 'ALEX',
   },
 ];
 
@@ -94,237 +120,318 @@ export function buildHeavyTruck(
   const chromeMat = sm.chromeMat;
   const glassMat = sm.glassOpaqueMat;
   const headLedMat = sm.headLedMat;
+  const drlMat = sm.drlMat;
   const amberMarkerMat = sm.amberMarkerMat;
 
   const paintMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: spec.cabColor,
-      metalness: 0.34,
-      roughness: 0.24,
+      metalness: 0.56,
+      roughness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.45,
     })
   );
 
-  const trailerTex = trackTex(
-    createTruckTrailerTexture(spec.companyAr, spec.subEn, spec.stripeHex, anisotropy)
+  const aluminumMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc8d2de,
+      metalness: 0.82,
+      roughness: 0.26,
+      envMapIntensity: 1.4,
+    })
   );
+
+  const trailerTexSet = createEuroCurtainTrailerTextures(
+    {
+      tarpColor: spec.tarpColor,
+      accentColor: spec.stripeHex,
+      companyAr: spec.companyAr,
+      subEn: spec.subEn,
+      badgeText: spec.badgeText,
+    },
+    anisotropy
+  );
+  trackTex(trailerTexSet.sideTex);
+  trackTex(trailerTexSet.rearTex);
+  trackTex(trailerTexSet.normalMap);
+
   const trailerSideMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: trailerTex,
-      roughness: 0.54,
+      map: trailerTexSet.sideTex,
+      normalMap: trailerTexSet.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.62,
+      metalness: 0.08,
+      envMapIntensity: 1.05,
+    })
+  );
+  const trailerRearMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trailerTexSet.rearTex,
+      roughness: 0.5,
       metalness: 0.14,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.1,
     })
   );
   const trailerRoofMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.45,
+      color: 0xdbe2ea,
+      roughness: 0.42,
       metalness: 0.22,
+    })
+  );
+  const trailerFrontMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: spec.tarpColor,
+      roughness: 0.48,
+      metalness: 0.24,
     })
   );
   const tailMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x420000,
       emissive: 0xff181c,
-      emissiveIntensity: 1.8,
+      emissiveIntensity: 2.0,
       roughness: 0.14,
     })
   );
 
-  // Batch static parts per material
+  // Batch static parts per material for crisp visuals with minimal draw calls
   const cabPaintItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
   const darkItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
   const chromeItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
+  const aluminumItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
   const amberItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
   const headItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
+  const drlItems: [THREE.BufferGeometry, THREE.Matrix4][] = [];
 
-  // 1. Heavy Tractor Chassis Frame (-7.4 .. +7.6) + Sleeper Cab (-6.8 .. -3.9)
-  darkItems.push([new THREE.BoxGeometry(1.12, 0.24, 14.6), composeMat(0, 0.66, 0.15)]);
-  // Front heavy steel bumper & air dam
-  chromeItems.push([new THREE.BoxGeometry(2.46, 0.36, 0.22), composeMat(0, 0.56, -7.42)]);
-  darkItems.push([new THREE.BoxGeometry(2.48, 0.16, 0.24), composeMat(0, 0.32, -7.40)]);
+  // 1. Heavy 6x4 Tractor Chassis Frame & Fifth Wheel (-7.30 .. +7.55)
+  darkItems.push([new THREE.BoxGeometry(0.96, 0.22, 14.4), composeMat(0, 0.64, 0.15)]);
+  darkItems.push([new THREE.CylinderGeometry(0.46, 0.50, 0.14, 14), composeMat(0, 1.06, -3.65)]);
 
-  // Sculpted Engine Hood & Front Fender Arches (curved beveled profile!)
-  const hoodShape = new THREE.Shape();
-  hoodShape.moveTo(-7.38, 0.72);
-  hoodShape.lineTo(-7.36, 1.72);
-  hoodShape.quadraticCurveTo(-7.20, 1.98, -5.76, 2.08);
-  hoodShape.lineTo(-5.76, 0.72);
-  hoodShape.closePath();
-  const sculptedHood = new THREE.ExtrudeGeometry(hoodShape, {
-    depth: 2.18,
+  // Sculpted Cab-Over Euro Tractor Cab (GigaSpace flat-front profile matching reference!)
+  const cabShape = new THREE.Shape();
+  cabShape.moveTo(-7.30, 0.86);
+  cabShape.lineTo(-7.32, 1.98);
+  cabShape.quadraticCurveTo(-7.26, 2.65, -7.00, 3.24);
+  cabShape.quadraticCurveTo(-6.86, 3.68, -6.28, 3.74);
+  cabShape.lineTo(-4.02, 3.74);
+  cabShape.lineTo(-3.94, 0.86);
+  cabShape.closePath();
+  const euroCabGeo = new THREE.ExtrudeGeometry(cabShape, {
+    depth: 2.34,
     bevelEnabled: true,
     bevelThickness: 0.08,
-    bevelSize: 0.06,
-    bevelSegments: 2,
+    bevelSize: 0.07,
+    bevelSegments: 3,
   });
-  sculptedHood.translate(0, 0, -1.09);
-  sculptedHood.rotateY(-Math.PI / 2);
-  cabPaintItems.push([sculptedHood, composeMat(0, 0, 0)]);
-  cabPaintItems.push([new THREE.BoxGeometry(2.44, 0.56, 1.62), composeMat(0, 0.92, -6.48)]);
+  euroCabGeo.translate(0, 0, -1.17);
+  euroCabGeo.rotateY(-Math.PI / 2);
+  cabPaintItems.push([euroCabGeo, composeMat(0, 0, 0)]);
 
-  // Sculpted Sleeper Cab Body + Interior Silhouette Backing
-  const cabShell = new THREE.ExtrudeGeometry(
-    (() => {
-      const s = new THREE.Shape();
-      s.moveTo(-5.78, 0.92);
-      s.lineTo(-5.74, 2.98);
-      s.quadraticCurveTo(-5.60, 3.36, -4.05, 3.42);
-      s.lineTo(-3.92, 0.92);
-      s.closePath();
-      return s;
-    })(),
-    { depth: 2.34, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.06, bevelSegments: 2 }
-  );
-  cabShell.translate(0, 0, -1.17);
-  cabShell.rotateY(-Math.PI / 2);
-  cabPaintItems.push([cabShell, composeMat(0, 0, 0)]);
-  darkItems.push([new THREE.BoxGeometry(2.14, 0.95, 1.45), composeMat(0, 2.25, -4.92)]);
-  // Aerodynamic Sleeper Cab Roof Wind Deflector + Boarding Step Ladder
-  cabPaintItems.push([new THREE.BoxGeometry(2.28, 0.58, 1.48), composeMat(0, 3.55, -4.68, 0.34, 0, 0)]);
-  for (const sx of [-1.22, 1.22]) {
-    chromeItems.push([new THREE.BoxGeometry(0.14, 0.04, 0.62), composeMat(sx, 0.64, -5.24)]);
-    chromeItems.push([new THREE.BoxGeometry(0.14, 0.04, 0.62), composeMat(sx, 0.92, -5.24)]);
+  // Cab Interior Backing (seats + dash silhouette visible through panoramic glass)
+  darkItems.push([new THREE.BoxGeometry(2.14, 1.05, 1.65), composeMat(0, 2.34, -5.60)]);
+
+  // Cab Rear Side Aero Fairing Wings & Upper Wind Deflector Collar
+  for (const sx of [-1, 1] as const) {
+    cabPaintItems.push([new THREE.BoxGeometry(0.14, 2.45, 0.56), composeMat(sx * 1.22, 2.38, -3.72)]);
+    cabPaintItems.push([new THREE.BoxGeometry(0.46, 0.68, 1.72), composeMat(sx * 0.96, 0.82, -6.15)]);
+    // Front wheel arch flare & lower fender step recess
+    darkItems.push([
+      new THREE.TorusGeometry(0.62, 0.055, 8, 18, Math.PI),
+      composeMat(sx * 1.24, 0.54, -6.15, 0, Math.PI / 2, 0),
+    ]);
+    // 3 recessed boarding steps beneath cab door
+    for (let st = 0; st < 3; st++) {
+      aluminumItems.push([
+        new THREE.BoxGeometry(0.14, 0.045, 0.52),
+        composeMat(sx * 1.21, 0.44 + st * 0.24, -5.42),
+      ]);
+    }
+    // Door seams, chrome door handle & vertical grab rails
+    darkItems.push([new THREE.BoxGeometry(0.02, 1.92, 0.03), composeMat(sx * 1.25, 1.92, -6.48)]);
+    darkItems.push([new THREE.BoxGeometry(0.02, 1.92, 0.03), composeMat(sx * 1.25, 1.92, -4.72)]);
+    chromeItems.push([new THREE.BoxGeometry(0.05, 0.045, 0.22), composeMat(sx * 1.27, 1.72, -4.92)]);
+    // Tall Euro Dual-Arm Mirrors + Kerb Mirror
+    darkItems.push([new THREE.BoxGeometry(0.04, 0.04, 0.28), composeMat(sx * 1.32, 2.86, -6.58, 0, sx * 0.35, 0)]);
+    darkItems.push([new THREE.BoxGeometry(0.04, 0.04, 0.28), composeMat(sx * 1.32, 2.24, -6.58, 0, sx * 0.35, 0)]);
+    darkItems.push([new THREE.BoxGeometry(0.12, 0.56, 0.22), composeMat(sx * 1.40, 2.55, -6.68)]);
+    cabPaintItems.push([new THREE.BoxGeometry(0.09, 0.50, 0.16), composeMat(sx * 1.42, 2.55, -6.66)]);
+
+    // Ribbed Aluminum Saddle Fuel & AdBlue Fairing Tank between front steer & rear drive axles
+    aluminumItems.push([new THREE.BoxGeometry(0.46, 0.58, 1.18), composeMat(sx * 0.98, 0.62, -5.12)]);
+    darkItems.push([new THREE.BoxGeometry(0.48, 0.05, 1.20), composeMat(sx * 0.98, 0.46, -5.12)]);
+    darkItems.push([new THREE.BoxGeometry(0.48, 0.05, 1.20), composeMat(sx * 0.98, 0.78, -5.12)]);
+
+    // Tractor & Trailer Mudflaps + Tandem Fender Tops
+    darkItems.push([new THREE.BoxGeometry(0.58, 0.52, 0.05), composeMat(sx * 0.88, 0.40, -2.35)]);
+    darkItems.push([new THREE.BoxGeometry(0.58, 0.54, 0.05), composeMat(sx * 0.88, 0.40, 7.56)]);
+    darkItems.push([new THREE.BoxGeometry(0.58, 0.07, 2.25), composeMat(sx * 0.94, 1.08, -3.65)]);
+  }
+  // Passenger kerb blind-spot mirror
+  darkItems.push([new THREE.BoxGeometry(0.14, 0.16, 0.20), composeMat(1.28, 3.12, -6.82)]);
+
+  // Front Sculpted Lower Bumper, Grille Insert, Horizontal Louvers & Circular Emblem
+  cabPaintItems.push([new THREE.BoxGeometry(2.44, 0.42, 0.24), composeMat(0, 0.58, -7.36)]);
+  darkItems.push([new THREE.BoxGeometry(1.42, 0.34, 0.26), composeMat(0, 0.52, -7.37)]);
+  darkItems.push([new THREE.BoxGeometry(2.48, 0.11, 0.28), composeMat(0, 0.32, -7.35)]);
+
+  // Upper & Mid Trapezoidal Black Slatted Euro Grille + Chrome Accent Ribs
+  darkItems.push([new THREE.BoxGeometry(1.78, 1.18, 0.12), composeMat(0, 1.48, -7.35)]);
+  for (let bar = -2; bar <= 2; bar++) {
+    const bw = 1.66 - Math.abs(bar) * 0.06;
+    darkItems.push([new THREE.BoxGeometry(bw, 0.075, 0.15), composeMat(0, 1.44 + bar * 0.19, -7.37)]);
+    if (bar === 1 || bar === 2) {
+      chromeItems.push([new THREE.BoxGeometry(bw * 0.34, 0.032, 0.16), composeMat(-0.48, 1.44 + bar * 0.19, -7.375)]);
+      chromeItems.push([new THREE.BoxGeometry(bw * 0.34, 0.032, 0.16), composeMat(0.48, 1.44 + bar * 0.19, -7.375)]);
+    }
+  }
+  // Prominent Central Chrome Circular Star-Ring Emblem Medallion
+  chromeItems.push([new THREE.TorusGeometry(0.19, 0.028, 8, 22), composeMat(0, 1.72, -7.42)]);
+  for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+    chromeItems.push([
+      new THREE.BoxGeometry(0.036, 0.18, 0.032),
+      composeMat(Math.sin(ang) * 0.08, 1.72 + Math.cos(ang) * 0.08, -7.42, 0, 0, -ang),
+    ]);
   }
 
-  // Wrap-around Tinted Windshield & Side Cab Windows
-  const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.28, 0.80, 0.10)), glassMat);
-  windshield.position.set(0, 2.48, -5.78);
-  windshield.rotation.x = 0.18;
+  // Modern Angular Headlights + C-Shaped DRL Eyebrows + Lower Bumper Fog Lamps
+  for (const sx of [-0.94, 0.94] as const) {
+    darkItems.push([new THREE.BoxGeometry(0.44, 0.24, 0.10), composeMat(sx, 0.78, -7.38)]);
+    headItems.push([new THREE.BoxGeometry(0.32, 0.14, 0.09), composeMat(sx, 0.77, -7.40)]);
+    drlItems.push([new THREE.BoxGeometry(0.40, 0.04, 0.09), composeMat(sx, 0.87, -7.40)]);
+    amberItems.push([new THREE.BoxGeometry(0.10, 0.16, 0.09), composeMat(sx * 1.18, 0.78, -7.39)]);
+    headItems.push([new THREE.CylinderGeometry(0.065, 0.065, 0.05, 12), composeMat(sx * 0.72, 0.45, -7.44, Math.PI / 2)]);
+  }
+
+  // Wrap-Around Panoramic Windshield, Gloss Sun Visor & Wipers
+  const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.26, 0.88, 0.10)), glassMat);
+  windshield.position.set(0, 2.58, -7.06);
+  windshield.rotation.x = 0.21;
   bodyTiltGroup.add(windshield);
 
+  darkItems.push([new THREE.BoxGeometry(2.32, 0.20, 0.22), composeMat(0, 3.16, -7.06, 0.22)]);
+  chromeItems.push([new THREE.BoxGeometry(2.24, 0.03, 0.06), composeMat(0, 3.08, -7.14)]);
+  for (const sx of [-0.46, 0.46]) {
+    darkItems.push([new THREE.BoxGeometry(0.76, 0.03, 0.03), composeMat(sx, 2.16, -7.16, 0, 0, sx * 0.35)]);
+  }
   for (const sx of [-1.25, 1.25]) {
-    const sideWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.68, 1.18)), glassMat);
-    sideWin.position.set(sx, 2.44, -5.08);
+    const sideWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.76, 1.38)), glassMat);
+    sideWin.position.set(sx, 2.56, -5.66);
     bodyTiltGroup.add(sideWin);
-
-    // Tall Wing Mirrors on Chrome Brackets
-    chromeItems.push([new THREE.BoxGeometry(0.24, 0.036, 0.036), composeMat(sx * 1.10, 2.48, -5.52)]);
-    chromeItems.push([new THREE.BoxGeometry(0.24, 0.036, 0.036), composeMat(sx * 1.10, 2.02, -5.52)]);
-    darkItems.push([new THREE.BoxGeometry(0.11, 0.54, 0.19), composeMat(sx * 1.20, 2.25, -5.52)]);
-
-    // Twin Vertical Chrome Exhaust Stacks Behind Cab
-    chromeItems.push([new THREE.CylinderGeometry(0.075, 0.085, 2.75, 12), composeMat(sx * 0.88, 2.34, -3.82)]);
-    // Chrome Saddle Diesel Fuel Tanks
-    chromeItems.push([
-      new THREE.CylinderGeometry(0.29, 0.29, 1.52, 14),
-      composeMat(sx * 0.86, 0.60, -4.25, Math.PI / 2, 0, 0),
-    ]);
-    // Rear Mudflaps
-    darkItems.push([new THREE.BoxGeometry(0.54, 0.56, 0.05), composeMat(sx * 0.78, 0.42, -2.25)]);
-    darkItems.push([new THREE.BoxGeometry(0.54, 0.56, 0.05), composeMat(sx * 0.78, 0.42, 7.45)]);
   }
 
-  // Wide Chrome Slatted Front Radiator Grille & Quad Headlights
-  chromeItems.push([new THREE.BoxGeometry(1.44, 0.96, 0.12), composeMat(0, 1.36, -7.42)]);
-  for (let bar = -2; bar <= 2; bar++) {
-    darkItems.push([new THREE.BoxGeometry(1.30, 0.06, 0.14), composeMat(0, 1.36 + bar * 0.16, -7.43)]);
+  // Cab Roof Chrome Light Bar with 4 Round LED Spotlights + Twin Amber Warning Beacons + Air Horns (exact match to photo!)
+  chromeItems.push([new THREE.CylinderGeometry(0.038, 0.038, 2.10, 10), composeMat(0, 3.84, -6.38, 0, 0, Math.PI / 2)]);
+  for (const lx of [-0.52, -0.18, 0.18, 0.52]) {
+    chromeItems.push([new THREE.CylinderGeometry(0.11, 0.09, 0.12, 14), composeMat(lx, 3.92, -6.42, Math.PI / 2)]);
+    headItems.push([new THREE.CylinderGeometry(0.09, 0.09, 0.04, 14), composeMat(lx, 3.92, -6.48, Math.PI / 2)]);
   }
-  for (const sx of [-0.92, 0.92]) {
-    headItems.push([new THREE.BoxGeometry(0.34, 0.20, 0.08), composeMat(sx, 0.96, -7.42)]);
-    amberItems.push([new THREE.BoxGeometry(0.14, 0.16, 0.08), composeMat(sx * 1.16, 0.96, -7.42)]);
-  }
-  // Cab Roof Amber Clearance Lights
-  for (const ax of [-0.78, -0.39, 0, 0.39, 0.78]) {
-    amberItems.push([new THREE.BoxGeometry(0.12, 0.07, 0.10), composeMat(ax, 3.12, -5.58)]);
+  for (const bx of [-0.94, 0.94]) {
+    amberItems.push([new THREE.CylinderGeometry(0.075, 0.095, 0.16, 12), composeMat(bx, 3.92, -6.36)]);
+    chromeItems.push([new THREE.CylinderGeometry(0.04, 0.10, 0.62, 10), composeMat(bx * 0.65, 3.82, -5.75, -Math.PI / 2)]);
   }
 
-  // 2. Heavy 40ft Corrugated Cargo Container Trailer (-3.00 .. +7.60)
-  const trailerBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.54, 2.75, 10.6)), [
-    trailerSideMat, // +x
-    trailerSideMat, // -x
-    trailerRoofMat, // +y
-    darkTrimMat,    // -y
-    trailerRoofMat, // +z rear doors
-    trailerRoofMat, // -z front bulkhead
+  // 2. Heavy Tri-Axle Curtain-Sider Semi-Trailer (-3.55 .. +7.72)
+  const trailerBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.54, 2.84, 11.27)), [
+    trailerSideMat,  // +x
+    trailerSideMat,  // -x
+    trailerRoofMat,  // +y
+    darkTrimMat,     // -y
+    trailerRearMat,  // +z rear doors
+    trailerFrontMat, // -z front bulkhead
   ]);
-  trailerBox.position.set(0, 2.42, 2.30);
+  trailerBox.position.set(0, 2.52, 2.08);
   trailerBox.castShadow = trailerBox.receiveShadow = false;
   bodyTiltGroup.add(trailerBox);
 
-  // Trailer Rear Doors Latch Bars + Underride Guard + License Plate + Tail Light Bars
-  for (const sx of [-0.42, 0.42]) {
-    chromeItems.push([new THREE.CylinderGeometry(0.028, 0.028, 2.60, 8), composeMat(sx, 2.42, 7.63)]);
-  }
-  darkItems.push([new THREE.BoxGeometry(2.50, 0.20, 0.16), composeMat(0, 0.66, 7.62)]);
-  const rearPlate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 0.12)), sm.plateMat);
-  rearPlate.position.set(0, 0.66, 7.71);
-  bodyTiltGroup.add(rearPlate);
-  const frontPlate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.44, 0.11)), sm.plateMat);
-  frontPlate.position.set(0, 0.56, -7.54);
-  frontPlate.rotation.y = Math.PI;
-  bodyTiltGroup.add(frontPlate);
-  const tailBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.38, 0.16, 0.08)), tailMat);
-  tailBar.position.set(0, 0.94, 7.63);
-  bodyTiltGroup.add(tailBar);
+  // Trailer Corner Extrusions, Roof Cap Edge, Tension Clasp Hardware, Landing Gear & Side Pallet Underrun Guards
+  for (const sx of [-1, 1] as const) {
+    aluminumItems.push([new THREE.BoxGeometry(0.09, 2.86, 0.09), composeMat(sx * 1.26, 2.52, -3.54)]);
+    aluminumItems.push([new THREE.BoxGeometry(0.09, 2.86, 0.09), composeMat(sx * 1.26, 2.52, 7.71)]);
+    aluminumItems.push([new THREE.BoxGeometry(0.06, 0.08, 11.28), composeMat(sx * 1.27, 3.94, 2.08)]);
+    // Aluminum side pallet / underrun guard rails (between landing gear and tri-axle)
+    for (const py of [0.56, 0.80]) {
+      aluminumItems.push([new THREE.BoxGeometry(0.05, 0.09, 3.95), composeMat(sx * 1.21, py, 1.85)]);
+    }
+    for (const pz of [-0.02, 1.22, 2.46, 3.70]) {
+      aluminumItems.push([new THREE.BoxGeometry(0.05, 0.42, 0.08), composeMat(sx * 1.19, 0.68, pz)]);
+    }
+    // Landing Gear Telescopic Legs & Foot Pads
+    darkItems.push([new THREE.BoxGeometry(0.14, 0.86, 0.16), composeMat(sx * 0.82, 0.66, -0.78)]);
+    darkItems.push([new THREE.BoxGeometry(0.24, 0.06, 0.30), composeMat(sx * 0.82, 0.22, -0.78)]);
 
-  // Trailer Roof & Side Amber Marker Lights
-  for (const sx of [-1.26, 1.26]) {
-    for (const tz of [-1.8, 0.9, 3.6, 6.2]) {
-      amberItems.push([new THREE.BoxGeometry(0.05, 0.07, 0.14), composeMat(sx, 1.06, tz)]);
+    // Side Amber Marker LEDs along lower trailer rail
+    for (let tz = -2.8; tz <= 7.2; tz += 1.65) {
+      amberItems.push([new THREE.BoxGeometry(0.04, 0.06, 0.14), composeMat(sx * 1.28, 1.14, tz)]);
     }
   }
+  // Spare tire & tool locker slung beneath trailer
+  darkItems.push([new THREE.TorusGeometry(0.36, 0.14, 8, 18), composeMat(0, 0.44, 2.05, Math.PI / 2)]);
+  aluminumItems.push([new THREE.BoxGeometry(1.65, 0.42, 0.85), composeMat(0, 0.72, 0.65)]);
 
-  // Grab handles, door seams, sun visor, air horns and fog lamps
-  cabPaintItems.push([new THREE.BoxGeometry(2.34, 0.07, 0.42), composeMat(0, 3.02, -5.88, 0.18)]);
-  for (const sx of [-1, 1]) {
-    darkItems.push([new THREE.BoxGeometry(0.02, 1.9, 0.035), composeMat(sx * 1.25, 1.95, -5.62)]);
-    darkItems.push([new THREE.BoxGeometry(0.02, 1.9, 0.035), composeMat(sx * 1.25, 1.95, -4.42)]);
-    chromeItems.push([new THREE.BoxGeometry(0.06, 0.05, 0.3), composeMat(sx * 1.27, 1.78, -4.62)]);
-    chromeItems.push([new THREE.CylinderGeometry(0.03, 0.03, 1.3, 8), composeMat(sx * 1.24, 2.0, -4.2)]);
-    chromeItems.push([new THREE.CylinderGeometry(0.05, 0.13, 0.75, 10), composeMat(sx * 0.42, 3.56, -5.2, -Math.PI / 2)]);
-    headItems.push([new THREE.CylinderGeometry(0.09, 0.09, 0.05, 12), composeMat(sx * 0.62, 0.45, -7.53, Math.PI / 2)]);
-    // Chromed front wheel arch, air tank, side under-run rails and rear bumper lamps
-    chromeItems.push([new THREE.TorusGeometry(0.66, 0.05, 6, 16, Math.PI), composeMat(sx * 1.24, 0.52, -6.25, 0, Math.PI / 2)]);
-    darkItems.push([new THREE.CylinderGeometry(0.2, 0.2, 1.1, 12), composeMat(sx * 0.74, 0.62, -0.9, Math.PI / 2)]);
-    for (const y of [0.55, 0.82]) chromeItems.push([new THREE.BoxGeometry(0.05, 0.08, 6.4), composeMat(sx * 1.2, y, 1.4)]);
-    for (let z = -1.6; z <= 4.4; z += 1.5) chromeItems.push([new THREE.BoxGeometry(0.05, 0.36, 0.08), composeMat(sx * 1.19, 0.68, z)]);
-    // Container corner posts, top rail and red/amber reflective strip
-    chromeItems.push([new THREE.BoxGeometry(0.1, 2.8, 0.1), composeMat(sx * 1.27, 2.42, -2.98)]);
-    chromeItems.push([new THREE.BoxGeometry(0.1, 2.8, 0.1), composeMat(sx * 1.27, 2.42, 7.6)]);
-    darkItems.push([new THREE.BoxGeometry(0.08, 0.12, 10.6), composeMat(sx * 1.28, 3.8, 2.3)]);
-    for (let z = -2.6; z < 7.4; z += 1.1) amberItems.push([new THREE.BoxGeometry(0.02, 0.09, 0.5), composeMat(sx * 1.285, 1.16, z)]);
-    // Windscreen wipers
-    darkItems.push([new THREE.BoxGeometry(0.72, 0.03, 0.03), composeMat(sx * 0.52, 2.2, -5.9, 0, 0, sx * 0.5)]);
+  // Trailer Rear Container Door Locking Rods, Underride Bumper, Plate & Multi-Segment Tail Lights
+  for (const rx of [-0.62, -0.24, 0.24, 0.62]) {
+    chromeItems.push([new THREE.CylinderGeometry(0.024, 0.024, 2.72, 8), composeMat(rx, 2.52, 7.75)]);
   }
-  // Spare wheel slung under the trailer
-  darkItems.push([new THREE.TorusGeometry(0.36, 0.14, 8, 18), composeMat(0, 0.4, 3.3, Math.PI / 2)]);
+  darkItems.push([new THREE.BoxGeometry(2.50, 0.22, 0.16), composeMat(0, 0.68, 7.74)]);
+  const rearPlate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 0.12)), sm.plateMat);
+  rearPlate.position.set(0, 0.68, 7.83);
+  bodyTiltGroup.add(rearPlate);
+  const frontPlate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.44, 0.11)), sm.plateMat);
+  frontPlate.position.set(0, 0.56, -7.49);
+  frontPlate.rotation.y = Math.PI;
+  bodyTiltGroup.add(frontPlate);
+
+  for (const tx of [-0.88, 0.88]) {
+    const tailLamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.14, 0.07)), tailMat);
+    tailLamp.position.set(tx, 0.90, 7.76);
+    bodyTiltGroup.add(tailLamp);
+    amberItems.push([new THREE.BoxGeometry(0.14, 0.14, 0.08), composeMat(tx * 1.26, 0.90, 7.76)]);
+  }
 
   // Merge batched static truck meshes (ultra-low draw calls!)
-  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, _cast: boolean) => {
+  const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material) => {
     if (!items.length) return;
     const m = new THREE.Mesh(trackGeo(mergeTruckGeos(items)), mat);
     m.castShadow = false;
     m.receiveShadow = false;
     bodyTiltGroup.add(m);
   };
-  pushBatch(cabPaintItems, paintMat, true);
-  pushBatch(darkItems, darkTrimMat, true);
-  pushBatch(chromeItems, chromeMat, false);
-  pushBatch(amberItems, amberMarkerMat, false);
-  pushBatch(headItems, headLedMat, false);
+  pushBatch(cabPaintItems, paintMat);
+  pushBatch(darkItems, darkTrimMat);
+  pushBatch(chromeItems, chromeMat);
+  pushBatch(aluminumItems, aluminumMat);
+  pushBatch(amberItems, amberMarkerMat);
+  pushBatch(headItems, headLedMat);
+  pushBatch(drlItems, drlMat);
 
-  // 3. Heavy-Duty Spinning Semi Wheels across 5 Axles (Dual tires on rear 4 drive/trailer axles!)
-  const wr = 0.52;
+  // 3. Heavy-Duty Spinning Semi Wheels across 6 Axles (Front Steer + Tandem Tractor Drive + Tri-Axle Trailer!)
+  const wr = 0.50;
   const tireW = 0.34;
   const wheels: WheelAssembly[] = [];
   const axleConfigs: { z: number; isFront: boolean }[] = [
-    { z: -6.25, isFront: true },
-    { z: -4.05, isFront: false },
-    { z: -2.85, isFront: false },
-    { z: 5.25, isFront: false },
-    { z: 6.45, isFront: false },
+    { z: -6.15, isFront: true },
+    { z: -4.25, isFront: false },
+    { z: -3.05, isFront: false },
+    { z: 4.65, isFront: false },
+    { z: 5.75, isFront: false },
+    { z: 6.85, isFront: false },
   ];
 
   const tireGeoShared = trackGeo(new THREE.CylinderGeometry(wr, wr, tireW, 28));
   tireGeoShared.rotateZ(Math.PI / 2);
-  const hubGeoShared = trackGeo(new THREE.CylinderGeometry(wr * 0.56, wr * 0.56, tireW + 0.02, 18));
+  const hubGeoShared = trackGeo(new THREE.CylinderGeometry(wr * 0.58, wr * 0.58, tireW + 0.02, 20));
   hubGeoShared.rotateZ(Math.PI / 2);
+  const centerCapGeo = trackGeo(new THREE.CylinderGeometry(wr * 0.22, wr * 0.25, tireW + 0.08, 12));
+  centerCapGeo.rotateZ(Math.PI / 2);
 
   for (const ax of axleConfigs) {
     for (const sx of [-1, 1] as const) {
       const steerPivot = new THREE.Group();
-      steerPivot.position.set(sx * 1.06, wr, ax.z);
+      steerPivot.position.set(sx * 1.07, wr, ax.z);
       const suspPivot = new THREE.Group();
       steerPivot.add(suspPivot);
       const spinGroup = new THREE.Group();
@@ -338,11 +445,16 @@ export function buildHeavyTruck(
         spinGroup.add(innerTire);
       }
 
-      const hub = new THREE.Mesh(hubGeoShared, sm.rimMats.silver);
+      const hub = new THREE.Mesh(hubGeoShared, chromeMat);
       spinGroup.add(hub);
-      const lugRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(wr * 0.34, 0.022, 6, 14)), sm.chromeMat);
+      const cap = new THREE.Mesh(centerCapGeo, aluminumMat);
+      spinGroup.add(cap);
+      const lugRing = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(wr * 0.36, 0.022, 6, 14)),
+        darkTrimMat
+      );
       lugRing.rotation.y = Math.PI / 2;
-      lugRing.position.x = sx * (tireW * 0.50);
+      lugRing.position.x = sx * (tireW * 0.52);
       spinGroup.add(lugRing);
 
       const blurMat = trackMat(
@@ -357,7 +469,7 @@ export function buildHeavyTruck(
       );
       const blurDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(wr * 0.62, 18)), blurMat);
       blurDisc.rotation.y = sx * (Math.PI / 2);
-      blurDisc.position.x = sx * (tireW * 0.52);
+      blurDisc.position.x = sx * (tireW * 0.54);
       blurDisc.visible = false;
       spinGroup.add(blurDisc);
 
@@ -369,7 +481,7 @@ export function buildHeavyTruck(
         blurDisc,
         blurMat,
         baseY: wr,
-        xLocal: sx * 1.06,
+        xLocal: sx * 1.07,
         zLocal: ax.z,
         isFront: ax.isFront,
         side: sx,
@@ -382,7 +494,7 @@ export function buildHeavyTruck(
     sm.shadowPlaneMat
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.set(0, 0.036, 0.1);
+  shadowPlane.position.set(0, 0.036, 0.15);
   root.add(shadowPlane);
 
   const underglow = new THREE.Mesh(
@@ -416,7 +528,7 @@ export function buildHeavyTruck(
     setNightBeamIntensity: () => {},
     setInteriorView: () => {},
     setRainWetness: (w: number) => {
-      paintMat.roughness = 0.24 - Math.min(1, Math.max(0, w)) * 0.08;
+      paintMat.roughness = 0.22 - Math.min(1, Math.max(0, w)) * 0.08;
     },
     setDust: () => {},
     dispose: () => {
@@ -428,27 +540,35 @@ export function buildHeavyTruck(
 export const EGYPT_MEDIUM_TRUCK_LIVERIES: TruckLiverySpec[] = [
   {
     cabColor: '#ffffff',
+    tarpColor: '#f1f5f9',
     companyAr: 'شركة الدلتا لتوزيع البضائع',
     subEn: 'DELTA EGYPT CARGO · JUMBO',
     stripeHex: '#0284c7',
+    badgeText: 'DELTA',
   },
   {
     cabColor: '#dc2626',
+    tarpColor: '#f8fafc',
     companyAr: 'نقل الصعيد والوادي السريع',
     subEn: 'UPPER EGYPT LOGISTICS',
     stripeHex: '#fbbf24',
+    badgeText: 'UPPER',
   },
   {
     cabColor: '#1d4ed8',
+    tarpColor: '#eff6ff',
     companyAr: 'القاهرة الكبرى للتموين والشحن',
     subEn: 'GREATER CAIRO DISTRIBUTION',
     stripeHex: '#10b981',
+    badgeText: 'CAIRO',
   },
   {
     cabColor: '#059669',
+    tarpColor: '#ecfdf5',
     companyAr: 'تعاونية الخضر والفاكهة - مصر',
     subEn: 'EGYPT FARM FRESH TRANSPORT',
     stripeHex: '#facc15',
+    badgeText: 'FRESH',
   },
 ];
 

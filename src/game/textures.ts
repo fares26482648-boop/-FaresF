@@ -3899,3 +3899,559 @@ export function createJerseyBarrierTextures(anisotropy: number) {
   );
   return { map, normalMap };
 }
+
+export interface EuroTrailerTextureSet {
+  sideTex: THREE.CanvasTexture;
+  rearTex: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+/**
+ * European Actros-style Curtain-Sider (Tautliner) side & rear door textures with
+ * vertical tension straps, metallic ratchet buckles, reflective safety tape, and company livery.
+ */
+export function createEuroCurtainTrailerTextures(
+  opts: {
+    tarpColor: string;
+    accentColor: string;
+    companyAr: string;
+    subEn: string;
+    badgeText: string;
+  },
+  anisotropy: number
+): EuroTrailerTextureSet {
+  const sideTex = makeCanvasTex(
+    1024,
+    256,
+    (g, w, h) => {
+      // Base satin-matte tarpaulin gradient
+      const bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0.0, opts.tarpColor);
+      bg.addColorStop(0.55, opts.tarpColor);
+      bg.addColorStop(1.0, '#0a0d12');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle vertical canvas sag/pleats & specular folds
+      const bayCount = 18;
+      const bayW = w / bayCount;
+      for (let i = 0; i < bayCount; i++) {
+        const bx = i * bayW;
+        const pleat = g.createLinearGradient(bx, 0, bx + bayW, 0);
+        pleat.addColorStop(0.0, 'rgba(0,0,0,0.22)');
+        pleat.addColorStop(0.22, 'rgba(255,255,255,0.06)');
+        pleat.addColorStop(0.5, 'rgba(255,255,255,0.11)');
+        pleat.addColorStop(0.8, 'rgba(0,0,0,0.08)');
+        pleat.addColorStop(1.0, 'rgba(0,0,0,0.25)');
+        g.fillStyle = pleat;
+        g.fillRect(bx, 12, bayW, h - 38);
+      }
+
+      // Upper aluminum curtain rail & lower tension rail
+      g.fillStyle = '#94a3b8';
+      g.fillRect(0, 0, w, 9);
+      g.fillStyle = '#475569';
+      g.fillRect(0, 9, w, 4);
+
+      g.fillStyle = '#cbd5e1';
+      g.fillRect(0, h - 22, w, 22);
+      g.fillStyle = '#334155';
+      g.fillRect(0, h - 25, w, 3);
+
+      // Sleek company racing accent stripe & branding panel
+      g.fillStyle = opts.accentColor;
+      g.fillRect(0, 42, w, 7);
+      g.fillRect(0, h - 32, w, 4);
+
+      // Subtle translucent dark backing behind company lettering
+      g.fillStyle = 'rgba(8, 12, 18, 0.42)';
+      g.fillRect(150, 66, w - 300, 122);
+      g.strokeStyle = opts.accentColor;
+      g.lineWidth = 3;
+      g.strokeRect(150, 66, w - 300, 122);
+
+      // Left geometric emblem medallion
+      g.save();
+      g.translate(215, 127);
+      g.strokeStyle = '#e2e8f0';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(0, 0, 32, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = opts.accentColor;
+      g.font = 'bold 24px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(opts.badgeText, 0, 1);
+      g.restore();
+
+      // Company Arabic & English typography
+      g.fillStyle = '#f8fafc';
+      g.font = 'bold 42px sans-serif';
+      g.textAlign = 'center';
+      g.fillText(opts.companyAr, w * 0.54, 118);
+
+      g.fillStyle = '#cbd5e1';
+      g.font = 'bold 22px monospace';
+      g.fillText(opts.subEn, w * 0.54, 162);
+
+      // Vertical webbing straps & stainless tension buckles over the curtain
+      for (let i = 0; i <= bayCount; i++) {
+        const sx = Math.min(w - 6, Math.round(i * bayW));
+        // Subtle vertical strap shadow
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.fillRect(sx - 2, 10, 6, h - 32);
+        // Dark reinforced webbing strap
+        g.fillStyle = 'rgba(22,26,34,0.85)';
+        g.fillRect(sx - 1, 10, 4, h - 32);
+        // Metallic silver ratchet buckle at bottom aluminum rail
+        g.fillStyle = '#e2e8f0';
+        g.fillRect(sx - 4, h - 20, 10, 15);
+        g.fillStyle = '#334155';
+        g.fillRect(sx - 2, h - 16, 6, 7);
+      }
+
+      // ECE-104 amber/silver reflective contour markers along lower aluminum sill
+      for (let x = 24; x < w - 24; x += 64) {
+        g.fillStyle = '#f59e0b';
+        g.fillRect(x, h - 14, 24, 6);
+      }
+      addMicroNoise(g, w, h, 8000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const rearTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = opts.tarpColor;
+      g.fillRect(0, 0, w, h);
+
+      // Aluminum perimeter frame
+      g.strokeStyle = '#94a3b8';
+      g.lineWidth = 18;
+      g.strokeRect(9, 9, w - 18, h - 18);
+
+      // Center double-door rubber gasket seam
+      g.fillStyle = '#090d12';
+      g.fillRect(w * 0.5 - 6, 18, 12, h - 36);
+
+      // Top & vertical high-visibility orange/red ECE-104 contour tape (like reference rear view)
+      g.fillStyle = '#f97316';
+      g.fillRect(14, 14, w - 28, 10);
+      for (let y = 32; y < h - 36; y += 36) {
+        g.fillStyle = (y / 36) % 2 === 0 ? '#f97316' : '#ef4444';
+        g.fillRect(14, y, 10, 26);
+        g.fillRect(w - 24, y, 10, 26);
+      }
+
+      // Subtle company badge on upper rear door
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.font = 'bold 28px monospace';
+      g.textAlign = 'center';
+      g.fillText(opts.badgeText, w * 0.27, 92);
+      g.fillStyle = opts.accentColor;
+      g.fillRect(w * 0.55, 74, 150, 12);
+
+      // Rear lower hazard chevron stripe
+      for (let x = 20; x < w - 20; x += 32) {
+        g.fillStyle = ((x - 20) / 32) % 2 === 0 ? '#facc15' : '#dc2626';
+        g.fillRect(x, h - 22, 24, 10);
+      }
+      addMicroNoise(g, w, h, 4000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    128,
+    (g, w, h) => {
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, w, h);
+      const bayCount = 18;
+      const bayW = w / bayCount;
+      for (let i = 0; i < bayCount; i++) {
+        const bx = i * bayW;
+        const p = g.createLinearGradient(bx, 0, bx + bayW, 0);
+        p.addColorStop(0.0, '#585858');
+        p.addColorStop(0.5, '#b8b8b8');
+        p.addColorStop(1.0, '#585858');
+        g.fillStyle = p;
+        g.fillRect(bx, 0, bayW, h);
+        g.fillStyle = '#e8e8e8';
+        g.fillRect(bx, 0, 3, h);
+      }
+    },
+    2.4,
+    { anisotropy }
+  );
+
+  return { sideTex, rearTex, normalMap };
+}
+
+export interface FeluccaTextureSet {
+  hullTex: THREE.CanvasTexture;
+  hullNormal: THREE.DataTexture;
+  sailTex: THREE.CanvasTexture;
+  canopyTex: THREE.CanvasTexture;
+  cushionTex: THREE.CanvasTexture;
+  flagTex: THREE.CanvasTexture;
+}
+
+/**
+ * Draws a crisp stylized Egyptian Eagle of Saladin (نسر صلاح الدين) onto a 2D canvas context.
+ */
+function drawEgyptianEagle(g: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
+  g.save();
+  g.translate(cx, cy);
+  const s = size / 100;
+  g.scale(s, s);
+
+  // Golden wings & tail plumage
+  g.fillStyle = '#c89428';
+  g.strokeStyle = '#6b470c';
+  g.lineWidth = 2.6;
+
+  // Wings outer silhouette
+  g.beginPath();
+  g.moveTo(-48, -28);
+  g.lineTo(-14, -30);
+  g.lineTo(-8, -42);
+  g.lineTo(0, -48);
+  g.lineTo(9, -40);
+  g.lineTo(14, -30);
+  g.lineTo(48, -28);
+  g.lineTo(42, 16);
+  g.lineTo(18, 22);
+  g.lineTo(14, 42);
+  g.lineTo(0, 48);
+  g.lineTo(-14, 42);
+  g.lineTo(-18, 22);
+  g.lineTo(-42, 16);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Feather rib lines on both wings
+  g.strokeStyle = '#785112';
+  g.lineWidth = 1.8;
+  for (const sx of [-1, 1]) {
+    for (let f = 0; f < 4; f++) {
+      g.beginPath();
+      g.moveTo(sx * (19 + f * 6), -24);
+      g.lineTo(sx * (17 + f * 6), 14 - f * 2);
+      g.stroke();
+    }
+  }
+
+  // Eagle head facing left
+  g.fillStyle = '#d4a134';
+  g.beginPath();
+  g.arc(-1, -38, 8, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.moveTo(-8, -40);
+  g.lineTo(-16, -37);
+  g.lineTo(-8, -33);
+  g.closePath();
+  g.fill();
+
+  // Chest shield (Red / White / Black vertical tricolor)
+  g.fillStyle = '#ce1126';
+  g.fillRect(-13, -18, 8.6, 30);
+  g.fillStyle = '#ffffff';
+  g.fillRect(-4.4, -18, 8.8, 30);
+  g.fillStyle = '#111111';
+  g.fillRect(4.4, -18, 8.6, 30);
+  g.strokeStyle = '#785112';
+  g.lineWidth = 2;
+  g.strokeRect(-13, -18, 26, 30);
+
+  // Base pedestal scroll
+  g.fillStyle = '#d4a134';
+  g.fillRect(-24, 40, 48, 9);
+  g.strokeRect(-24, 40, 48, 9);
+
+  g.restore();
+}
+
+/**
+ * Draws the ancient Egyptian Eye of Horus (Wedjat) emblem onto the felucca bow.
+ */
+function drawEyeOfHorus(g: CanvasRenderingContext2D, cx: number, cy: number, scale: number) {
+  g.save();
+  g.translate(cx, cy);
+  g.scale(scale, scale);
+
+  g.strokeStyle = '#111827';
+  g.lineWidth = 3.2;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+
+  // Curved eyebrow
+  g.beginPath();
+  g.moveTo(-22, -12);
+  g.quadraticCurveTo(2, -20, 24, -10);
+  g.stroke();
+
+  // Almond eye outline with gold/cream fill
+  g.fillStyle = '#f8fafc';
+  g.beginPath();
+  g.moveTo(-20, 0);
+  g.quadraticCurveTo(0, -12, 20, 0);
+  g.quadraticCurveTo(0, 11, -20, 0);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Gold iris & dark pupil
+  g.fillStyle = '#d4a134';
+  g.beginPath();
+  g.arc(0, 0, 6.5, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#111827';
+  g.beginPath();
+  g.arc(0, 0, 3.3, 0, Math.PI * 2);
+  g.fill();
+
+  // Winged outer eyeliner tail
+  g.beginPath();
+  g.moveTo(20, 0);
+  g.lineTo(28, -2);
+  g.stroke();
+
+  // Vertical teardrop & spiral flourish below eye
+  g.beginPath();
+  g.moveTo(-2, 7);
+  g.lineTo(-4, 21);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(4, 7);
+  g.quadraticCurveTo(10, 18, 17, 19);
+  g.quadraticCurveTo(22, 18, 20, 13);
+  g.stroke();
+
+  g.restore();
+}
+
+/**
+ * Procedural weathered planked hull, stitched lateen sail with Eagle & red/blue bands,
+ * woven reed sunshade canopy, traditional Egyptian kilim cushions, and national flag.
+ */
+export function createFeluccaTextures(anisotropy: number): FeluccaTextureSet {
+  // U runs stern (0.0) -> bow (1.0), V runs keel (0.0) -> gunwale (1.0)
+  const hullTex = makeCanvasTex(
+    1024,
+    256,
+    (g, w, h) => {
+      // Base weathered cream-white upper hull wood
+      g.fillStyle = '#e7dfd1';
+      g.fillRect(0, 0, w, h);
+
+      // Horizontal wood plank seams + subtle weathered paint patina
+      for (let py = 0; py < h; py += 22) {
+        g.fillStyle = py % 44 === 0 ? 'rgba(92,58,32,0.10)' : 'rgba(255,255,255,0.12)';
+        g.fillRect(0, py, w, 20);
+        g.fillStyle = 'rgba(58,36,18,0.34)';
+        g.fillRect(0, py + 20, w, 2);
+      }
+
+      // Deep terracotta-red anti-fouling lower hull (V: 0 .. 0.28 -> canvas bottom)
+      const lowerH = Math.round(h * 0.28);
+      g.fillStyle = '#991b1b';
+      g.fillRect(0, h - lowerH, w, lowerH);
+      g.fillStyle = '#7f1d1d';
+      g.fillRect(0, h - lowerH, w, 4);
+
+      // Twin crimson horizontal stripes along upper white planking
+      g.fillStyle = '#b91c1c';
+      g.fillRect(0, Math.round(h * 0.44), w, 12);
+      g.fillRect(0, h - lowerH - 18, w, 8);
+
+      // Cobalt blue top gunwale & bow stem stripe (canvas top = gunwale rim)
+      g.fillStyle = '#1d4ed8';
+      g.fillRect(0, 0, w, 24);
+      g.fillStyle = '#1e3a8a';
+      g.fillRect(0, 24, w, 5);
+      // Blue painted bow stem zone near u > 0.93
+      g.fillStyle = '#1d4ed8';
+      g.fillRect(Math.round(w * 0.93), 0, Math.round(w * 0.07), h - lowerH + 10);
+
+      // Authentic weathered wood flecks & paint wear along planks
+      let seed = 7319;
+      for (let i = 0; i < 360; i++) {
+        seed = (seed * 1664525 + 1013904223) | 0;
+        const fx = ((seed >>> 16) & 0x7fff) % w;
+        seed = (seed * 1664525 + 1013904223) | 0;
+        const fy = ((seed >>> 16) & 0x7fff) % h;
+        g.fillStyle = i % 3 === 0 ? 'rgba(102,68,38,0.22)' : 'rgba(65,44,24,0.16)';
+        g.fillRect(fx, fy, 10 + (i % 18), 3);
+      }
+
+      // Eye of Horus painted cleanly near the bow (u ~ 0.855)
+      drawEyeOfHorus(g, w * 0.855, h * 0.26, 0.92);
+
+      addMicroNoise(g, w, h, 8000, 0.08, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const hullNormal = makeNormalMapFromHeight(
+    512,
+    128,
+    (g, w, h) => {
+      g.fillStyle = '#929292';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 11) {
+        g.fillStyle = '#404040';
+        g.fillRect(0, y + 10, w, 1.5);
+      }
+    },
+    2.2,
+    { anisotropy }
+  );
+
+  // Sail UV coordinates: (0,0) = mast tack, (0,1) = mast peak, (1,0) = aft clew
+  // In canvas coordinates (y=0 is top = V=1, y=h is bottom = V=0):
+  // Peak is (0, 0), Tack is (0, h), Clew is (w, h).
+  // Diagonal luff/yard runs from (0, 0) to (w, h)!
+  const sailTex = makeCanvasTex(
+    1024,
+    1024,
+    (g, w, h) => {
+      // Natural warm cream stitched sailcloth
+      const bg = g.createLinearGradient(0, 0, w * 0.7, h);
+      bg.addColorStop(0.0, '#f4ecdc');
+      bg.addColorStop(0.55, '#ebe0cc');
+      bg.addColorStop(1.0, '#d8cab2');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle woven sailcloth panel seams perpendicular/diagonal to yard
+      g.strokeStyle = 'rgba(120, 96, 68, 0.24)';
+      g.lineWidth = 3;
+      for (let i = 1; i < 14; i++) {
+        const t = i / 14;
+        g.beginPath();
+        g.moveTo(0, t * h);
+        g.lineTo(t * w, t * h);
+        g.stroke();
+      }
+      for (let i = 1; i < 12; i++) {
+        const x = (i / 12) * w;
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, h);
+        g.stroke();
+      }
+
+      // Parallel Red & Royal Blue stripes running along the diagonal upper yard edge (0,0 -> w,h)
+      g.save();
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(w, h);
+      g.strokeStyle = '#c81e1e';
+      g.lineWidth = 52;
+      g.stroke();
+
+      g.beginPath();
+      g.moveTo(-26, 36);
+      g.lineTo(w - 26, h + 36);
+      g.strokeStyle = '#1d4ed8';
+      g.lineWidth = 26;
+      g.stroke();
+      g.restore();
+
+      // Golden Eagle of Saladin centered cleanly in the sail triangle (~(0.27*w, 0.63*h))
+      drawEgyptianEagle(g, w * 0.28, h * 0.63, 210);
+
+      addMicroNoise(g, w, h, 12000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const canopyTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = '#c9a675';
+      g.fillRect(0, 0, w, h);
+      // Woven palm/bamboo reed strips
+      for (let y = 0; y < h; y += 12) {
+        g.fillStyle = (y / 12) % 2 === 0 ? 'rgba(92,64,34,0.18)' : 'rgba(255,236,204,0.14)';
+        g.fillRect(0, y, w, 10);
+      }
+      for (let x = 0; x < w; x += 16) {
+        g.fillStyle = 'rgba(84,56,28,0.16)';
+        g.fillRect(x, 0, 3, h);
+      }
+      // Scalloped brown border edge
+      g.fillStyle = '#784e2a';
+      g.fillRect(0, 0, w, 18);
+      g.fillRect(0, h - 18, w, 18);
+      addMicroNoise(g, w, h, 5000, 0.08, 1);
+    },
+    { srgb: true, anisotropy, repeatX: 2, repeatY: 2 }
+  );
+
+  const cushionTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      // Rich crimson Egyptian kilim base
+      g.fillStyle = '#8b1e24';
+      g.fillRect(0, 0, w, h);
+
+      const cell = 64;
+      for (let y = 0; y < h; y += cell) {
+        for (let x = 0; x < w; x += cell) {
+          const cx = x + cell * 0.5;
+          const cy = y + cell * 0.5;
+          // Black outer diamond
+          g.fillStyle = '#141414';
+          g.beginPath();
+          g.moveTo(cx, y + 6);
+          g.lineTo(x + cell - 6, cy);
+          g.lineTo(cx, y + cell - 6);
+          g.lineTo(x + 6, cy);
+          g.closePath();
+          g.fill();
+          // Gold inner diamond
+          g.fillStyle = '#eab308';
+          g.beginPath();
+          g.moveTo(cx, y + 14);
+          g.lineTo(x + cell - 14, cy);
+          g.lineTo(cx, y + cell - 14);
+          g.lineTo(x + 14, cy);
+          g.closePath();
+          g.fill();
+          // White geometric star center
+          g.fillStyle = '#fef2f2';
+          g.fillRect(cx - 5, cy - 5, 10, 10);
+        }
+      }
+      addMicroNoise(g, w, h, 5000, 0.07, 1);
+    },
+    { srgb: true, anisotropy, repeatX: 3, repeatY: 1 }
+  );
+
+  const flagTex = makeCanvasTex(
+    256,
+    160,
+    (g, w, h) => {
+      g.fillStyle = '#ce1126';
+      g.fillRect(0, 0, w, h / 3);
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, h / 3, w, h / 3);
+      g.fillStyle = '#111111';
+      g.fillRect(0, (h * 2) / 3, w, h / 3);
+      drawEgyptianEagle(g, w * 0.5, h * 0.5, 42);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  return { hullTex, hullNormal, sailTex, canopyTex, cushionTex, flagTex };
+}
+

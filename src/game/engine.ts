@@ -1379,7 +1379,7 @@ export class FaresRacingEngine {
     const initAniso = this.getEffectiveAnisotropy();
 
     const isPolice = i % 10 === 0;
-    const isHeavyTruck = !isPolice && i % 9 === 1 && this.trafficHeavyCount < 4;
+    const isHeavyTruck = !isPolice && i % 7 === 1 && this.trafficHeavyCount < 6;
     const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && this.trafficMediumCount < 6;
     const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && this.trafficTaxiCount < 10;
     const isBedouin =
