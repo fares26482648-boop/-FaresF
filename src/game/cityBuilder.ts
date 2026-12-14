@@ -2041,25 +2041,13 @@ export function buildCityWorld(
           grp.add(jBar);
         }
 
-        // Full AAA Sculpted Parked Egyptian Police Interceptor Cruiser (zero boxy primitives!)
+        // Parked Egyptian Police Interceptor Cruiser (GLB model)
         if (createPoliceCruiser) {
           const cruiser = createPoliceCruiser();
           cruiser.group.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
           cruiser.group.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
           grp.add(cruiser.group);
           disposables.push({ dispose: cruiser.dispose });
-        } else {
-          const pCar = new THREE.Group();
-          pCar.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
-          pCar.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
-          const lowerBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.90, 0.54, 4.55)), policeWhiteMat);
-          lowerBody.position.y = 0.50;
-          lowerBody.castShadow = false;
-          pCar.add(lowerBody);
-          const cabinGlass = new THREE.Mesh(track(new THREE.BoxGeometry(1.52, 0.42, 2.05)), policeGlassMat);
-          cabinGlass.position.set(0, 1.02, 0.12);
-          pCar.add(cabinGlass);
-          grp.add(pCar);
         }
       }
 

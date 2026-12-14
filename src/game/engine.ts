@@ -48,8 +48,8 @@ import { SkyCloudSystem } from './skySystem';
 import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
+import { preloadCarModels } from './carModel';
 import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
-import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
   CONGESTION_ZONES,
@@ -245,7 +245,6 @@ interface TrafficEntity {
   cachedDesiredSpeed?: number;
   cachedHazard?: boolean;
   cachedCzMaxSpeed?: number;
-  lodGroup?: THREE.Group;
 }
 
 interface RoadGraphEntry {
@@ -365,18 +364,9 @@ export class FaresRacingEngine {
   private traffic: TrafficEntity[] = [];
   private trafficNextSpawnIdx = 0;
   private trafficTotalTarget = 0;
-  private trafficHeavyCount = 0;
-  private trafficMediumCount = 0;
   private trafficTaxiCount = 0;
   private trafficBedouinCount = 0;
   private activeTrafficIndices: number[] = [];
-  private trafficLodBodyGeo: THREE.BoxGeometry | null = null;
-  private trafficLodCabinGeo: THREE.BoxGeometry | null = null;
-  private trafficLodGlassMat: THREE.MeshBasicMaterial | null = null;
-  private trafficLodTailMat: THREE.MeshBasicMaterial | null = null;
-  private trafficLodTailGeo: THREE.BoxGeometry | null = null;
-  private trafficLodHeadGeo: THREE.BoxGeometry | null = null;
-  private trafficLodHeadMat: THREE.MeshBasicMaterial | null = null;
   private lastCityLightNight = -1;
   private lastCityLightGold = -1;
   private thunderCooldown = 9;
@@ -852,6 +842,7 @@ export class FaresRacingEngine {
 
     const softGlow = createSoftGlowTexture();
     const initAniso = this.getEffectiveAnisotropy();
+    preloadCarModels(CARS_CATALOG.map((c) => c.modelUrl || '').filter(Boolean));
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
     this.scene.background = new THREE.Color(0x9bd3ff);
@@ -1259,15 +1250,6 @@ export class FaresRacingEngine {
     this.windLines.visible = false;
     this.scene.add(this.windLines);
 
-    // Shared Ultra-Lightweight Traffic LOD Proxy Assets (crisp painted silhouette + headlights & taillights)
-    this.trafficLodBodyGeo = new THREE.BoxGeometry(1.96, 0.7, 4.48);
-    this.trafficLodCabinGeo = new THREE.BoxGeometry(1.56, 0.56, 2.15);
-    this.trafficLodTailGeo = new THREE.BoxGeometry(1.58, 0.17, 0.12);
-    this.trafficLodHeadGeo = new THREE.BoxGeometry(1.52, 0.16, 0.12);
-    this.trafficLodGlassMat = new THREE.MeshBasicMaterial({ color: 0x16263a });
-    this.trafficLodTailMat = new THREE.MeshBasicMaterial({ color: 0xff2b38 });
-    this.trafficLodHeadMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
-
     this.buildMinimapBase();
 
     onProgress?.(68, 'جاري تجهيز سيارتك وحركة المرور...');
@@ -1295,7 +1277,7 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Spawn an immediate starter wave of 10 diverse vehicles for instant boot;
+    // Spawn an immediate starter wave of 10 diverse GLB vehicles for instant boot;
     // remaining traffic and AI rivals stream cleanly in the background at 2 per frame!
     this.trafficTotalTarget = this.isSoftwareGl
       ? 24
@@ -1305,8 +1287,6 @@ export class FaresRacingEngine {
           ? 42
           : 54;
     this.trafficNextSpawnIdx = 0;
-    this.trafficHeavyCount = 0;
-    this.trafficMediumCount = 0;
     this.trafficTaxiCount = 0;
     this.trafficBedouinCount = 0;
     this.pendingRivalIdx = 0;
@@ -1384,13 +1364,11 @@ export class FaresRacingEngine {
       findCar('chevrolet_camaro_1le'),
       findCar('lotus_exige_cup_380_2017'),
       findCar('aston_martin_vantage_gte_2018'),
+      findCar('renault_megane_grand_tour_2009'),
+      findCar('ford_e450_ambulance_2003'),
     ];
-    const bedouinSpecs = [findCar('ford_e450_ambulance_2003'), findCar('chevrolet_camaro_1le')];
-    const bedouinPalette = ['#d4b886', '#f3efe6', '#556146', '#c9a466', '#6e2629'];
-    const taxiSpecs = [findCar('renault_megane_grand_tour_2009'), findCar('chevrolet_camaro_1le')];
     const policeSpecs = [
       findCar('chevrolet_camaro_1le'),
-      findCar('ford_e450_ambulance_2003'),
       findCar('lotus_exige_cup_380_2017'),
       findCar('aston_martin_vantage_gte_2018'),
     ];
@@ -1404,119 +1382,62 @@ export class FaresRacingEngine {
       '#171a21',
       '#d6dde6',
       '#9ca3af',
-      '#3f6212',
+      '#0c5ee8',
     ];
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
-    const initAniso = this.getEffectiveAnisotropy();
 
-    const isPolice = i % 10 === 0;
-    const isHeavyTruck = !isPolice && i % 7 === 1 && this.trafficHeavyCount < 6;
-    const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && this.trafficMediumCount < 6;
-    const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && this.trafficTaxiCount < 10;
-    const isBedouin =
-      !isPolice &&
-      !isHeavyTruck &&
-      !isMediumTruck &&
-      !isTaxi &&
-      (i % 5 === 4 || i % 7 === 5) &&
-      this.trafficBedouinCount < 10;
-    const isTruck = isHeavyTruck || isMediumTruck;
+    const isPolice = i % 9 === 0;
+    const isTaxi = !isPolice && i % 5 === 2 && this.trafficTaxiCount < 10;
+    const isEmergency = !isPolice && !isTaxi && i % 8 === 4 && this.trafficBedouinCount < 8;
 
     const tSpec = isPolice
-      ? policeSpecs[Math.floor(i / 10) % policeSpecs.length]
-      : isTaxi
-      ? taxiSpecs[this.trafficTaxiCount % taxiSpecs.length]
-      : isBedouin
-      ? bedouinSpecs[this.trafficBedouinCount % bedouinSpecs.length]
-      : trafficSpecs[i % trafficSpecs.length];
+      ? policeSpecs[Math.floor(i / 9) % policeSpecs.length]
+      : isEmergency
+        ? findCar('ford_e450_ambulance_2003')
+        : isTaxi
+          ? findCar('renault_megane_grand_tour_2009')
+          : trafficSpecs[i % trafficSpecs.length];
 
     if (isTaxi) this.trafficTaxiCount++;
-    if (isBedouin) this.trafficBedouinCount++;
+    if (isEmergency) this.trafficBedouinCount++;
 
-    const car = isHeavyTruck
-      ? buildHeavyTruck(this.carAssets, this.trafficHeavyCount++, initAniso)
-      : isMediumTruck
-      ? buildMediumCargoTruck(this.carAssets, this.trafficMediumCount++, initAniso)
-      : buildDetailedCar(tSpec, this.carAssets, {
-          colorHex: isPolice
-            ? '#f4f7fb'
-            : isTaxi
-            ? '#f8fafc'
-            : isBedouin
-            ? bedouinPalette[this.trafficBedouinCount % bedouinPalette.length]
-            : trafficPalette[i % trafficPalette.length],
-          detailedInterior: false,
-          withLights: false,
-          lightweightPaint: true,
-          rimFinish: isPolice || isTaxi || isBedouin ? 'black' : trafficRims[i % trafficRims.length],
-          policeLivery: isPolice,
-          taxiLivery: isTaxi,
-        });
+    const car = buildDetailedCar(tSpec, this.carAssets, {
+      colorHex: isPolice
+        ? '#111827'
+        : isTaxi
+          ? '#f8fafc'
+          : trafficPalette[i % trafficPalette.length],
+      detailedInterior: false,
+      withLights: false,
+      lightweightPaint: true,
+      rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
+      policeLivery: isPolice,
+      taxiLivery: isTaxi,
+    });
     car.group.visible = false;
     this.scene.add(car.group);
 
-    let lodGroup: THREE.Group | undefined;
-    if (
-      !isTruck &&
-      this.trafficLodBodyGeo &&
-      this.trafficLodCabinGeo &&
-      this.trafficLodTailGeo &&
-      this.trafficLodGlassMat &&
-      this.trafficLodTailMat
-    ) {
-      const lColor = isPolice
-        ? '#f4f7fb'
-        : isTaxi
-        ? '#facc15'
-        : isBedouin
-        ? bedouinPalette[this.trafficBedouinCount % bedouinPalette.length]
-        : trafficPalette[i % trafficPalette.length];
-      const lg = new THREE.Group();
-      const lBodyMat = new THREE.MeshBasicMaterial({ color: lColor });
-      const lBody = new THREE.Mesh(this.trafficLodBodyGeo, lBodyMat);
-      lBody.position.y = 0.67;
-      const lCab = new THREE.Mesh(this.trafficLodCabinGeo, this.trafficLodGlassMat);
-      lCab.position.set(0, 1.2, 0.12);
-      const lTail = new THREE.Mesh(this.trafficLodTailGeo, this.trafficLodTailMat);
-      lTail.position.set(0, 0.72, 2.25);
-      lg.add(lBody, lCab, lTail);
-      if (this.trafficLodHeadGeo && this.trafficLodHeadMat) {
-        const lHead = new THREE.Mesh(this.trafficLodHeadGeo, this.trafficLodHeadMat);
-        lHead.position.set(0, 0.7, -2.25);
-        lg.add(lHead);
-      }
-      lg.visible = false;
-      this.scene.add(lg);
-      lodGroup = lg;
-    }
-
-    const baseSpd = isHeavyTruck
-      ? 11 + Math.random() * 5
-      : isMediumTruck
-      ? 13 + Math.random() * 6
+    const isAmbulance = tSpec.id === 'ford_e450_ambulance_2003';
+    const baseSpd = isAmbulance
+      ? 14 + Math.random() * 6
       : isPolice
-      ? 12 + Math.random() * 5
-      : isTaxi
-      ? 14 + Math.random() * 7
-      : isBedouin
-      ? 15 + Math.random() * 9
-      : 16 + Math.random() * 10;
+        ? 14 + Math.random() * 6
+        : 16 + Math.random() * 10;
 
     this.traffic.push({
       spec: tSpec,
       car,
-      lodGroup,
       sp: baseSpd,
       curSpeed: baseSpd,
       d: 1,
       roadIdx: 0,
       t: 0.5,
-      laneTrack: isTruck ? 1 : ((i % 2) as 0 | 1),
+      laneTrack: isAmbulance ? 1 : ((i % 2) as 0 | 1),
       isPolice,
-      isTruck,
-      halfW: isHeavyTruck ? 1.27 : isMediumTruck ? 1.09 : undefined,
-      halfL: isHeavyTruck ? 7.45 : isMediumTruck ? 3.45 : undefined,
-      wheelR: isHeavyTruck ? 0.52 : isMediumTruck ? 0.41 : undefined,
+      isTruck: false,
+      halfW: isAmbulance ? 1.15 : undefined,
+      halfL: isAmbulance ? 3.15 : undefined,
+      wheelR: isAmbulance ? 0.46 : undefined,
       pursuing: false,
       heading: 0,
       targetHeading: 0,
@@ -4444,7 +4365,9 @@ export class FaresRacingEngine {
         r.car.group.rotation.y = r.heading + r.spin;
         r.car.bodyTiltGroup.rotation.x = r.pitch;
         r.car.bodyTiltGroup.rotation.z = r.roll;
-        r.car.tailMaterial.emissiveIntensity = rAccel < -3.0 ? 5.8 : 1.7;
+        const rTail = rAccel < -3.0 ? 5.8 : 1.7;
+        r.car.tailMaterial.emissiveIntensity = rTail;
+        r.car.setTailGlow?.(rAccel < -3.0 ? 4.8 : 0.4);
         for (let fi = 0; fi < r.car.flames.length; fi++) {
           const fl = r.car.flames[fi];
           fl.visible = rivalNitro;
@@ -4808,7 +4731,6 @@ export class FaresRacingEngine {
         : effDrawForTraffic === 'medium'
           ? 320 * 320
           : 420 * 420;
-    const lodDetailSq = this.isMobileViewport() ? 75 * 75 : 110 * 110;
     this.activeTrafficIndices.length = 0;
 
     for (let ti = 0; ti < this.traffic.length; ti++) {
@@ -4819,7 +4741,6 @@ export class FaresRacingEngine {
         if (civilianShown > civilianLimit) {
           t.car.group.visible = false;
           t.car.group.matrixWorldAutoUpdate = false;
-          if (t.lodGroup) t.lodGroup.visible = false;
           continue;
         }
       }
@@ -4842,7 +4763,6 @@ export class FaresRacingEngine {
         // Off-screen distant traffic: lightweight road progress & skip expensive AI/matrix updates
         t.car.group.visible = false;
         t.car.group.matrixWorldAutoUpdate = false;
-        if (t.lodGroup) t.lodGroup.visible = false;
         if (
           q > 430 * 430 ||
           p.x < PLAY_MIN_X ||
@@ -5076,19 +4996,11 @@ export class FaresRacingEngine {
       t.car.bodyTiltGroup.rotation.x = t.pitch;
       t.car.bodyTiltGroup.rotation.z = t.roll;
       t.car.tailMaterial.emissiveIntensity = t.braking ? 5.6 : 1.5;
+      t.car.setTailGlow?.(t.braking ? 4.6 : 0.35);
 
       const isVis = distSqToPlayer < visibleSq || isActivePursuit;
-      const useHighLod = isVis && (!t.lodGroup || distSqToPlayer < lodDetailSq || isActivePursuit);
-      t.car.group.visible = useHighLod;
-      t.car.group.matrixWorldAutoUpdate = useHighLod;
-      if (t.lodGroup) {
-        const useProxy = isVis && !useHighLod;
-        t.lodGroup.visible = useProxy;
-        if (useProxy) {
-          t.lodGroup.position.set(p.x, p.y, p.z);
-          t.lodGroup.rotation.y = tHeading;
-        }
-      }
+      t.car.group.visible = isVis;
+      t.car.group.matrixWorldAutoUpdate = isVis;
 
       if (t.car.policeLights && isVis) {
         const strobeRate = isActivePursuit ? 18 : 11;
@@ -5446,12 +5358,11 @@ export class FaresRacingEngine {
       targetCamX = this._v3a.x;
       targetCamY = this._v3a.y;
       targetCamZ = this._v3a.z;
-      // Frame steering wheel, turbine AC vents, center console shifter & gloved hands alongside windshield road view
       const rxh = ch;
       const rzh = -sh;
-      lookX = targetCamX - sh * 14 + rxh * 0.35;
-      lookY = targetCamY - 0.7;
-      lookZ = targetCamZ - ch * 14 + rzh * 0.35;
+      lookX = targetCamX - sh * 14 + rxh * 0.2;
+      lookY = targetCamY - 0.32;
+      lookZ = targetCamZ - ch * 14 + rzh * 0.2;
     } else {
       targetCamX = px + 8.5;
       targetCamY = this.visualRideY + 4.4;
@@ -5768,27 +5679,7 @@ export class FaresRacingEngine {
     this.remoteRacers.clear();
     this.traffic.forEach((t) => {
       t.car.dispose();
-      if (t.lodGroup) {
-        t.lodGroup.children.forEach((ch) => {
-          const m = ch as THREE.Mesh;
-          if (
-            m.material &&
-            m.material !== this.trafficLodGlassMat &&
-            m.material !== this.trafficLodTailMat &&
-            m.material !== this.trafficLodHeadMat
-          ) {
-            (m.material as THREE.Material).dispose();
-          }
-        });
-      }
     });
-    this.trafficLodBodyGeo?.dispose();
-    this.trafficLodCabinGeo?.dispose();
-    this.trafficLodTailGeo?.dispose();
-    this.trafficLodHeadGeo?.dispose();
-    this.trafficLodGlassMat?.dispose();
-    this.trafficLodTailMat?.dispose();
-    this.trafficLodHeadMat?.dispose();
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
