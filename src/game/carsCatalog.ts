@@ -945,6 +945,8 @@ CARS_CATALOG.push(
     wheelBaseRear: 1.38,
     wheelRadius: 0.36,
     wingStyle: 'none',
+    rimStyle: 'five_spoke',
+    caliperColor: '#d71920',
     preserveOriginalMaterials: true,
     modelUrl: 'cars/2009_renault_megane_grand_tour.glb',
   }),
@@ -972,6 +974,8 @@ CARS_CATALOG.push(
     wheelBaseRear: 2.05,
     wheelRadius: 0.48,
     wingStyle: 'none',
+    rimStyle: 'deep_muscle',
+    caliperColor: '#e11d48',
     preserveOriginalMaterials: true,
     modelUrl: 'cars/2003_ford_e-450_ambulance.glb',
   })
