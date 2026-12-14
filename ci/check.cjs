@@ -43,7 +43,7 @@ const { chromium } = require('playwright');
   }
   await page.close();
   };
-  await run('phone', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, [['day'], ['dusk', undefined, 0, 0, false, 235], ['night', undefined, 0, 0, false, 340]], 'medium');
-  await run('pc', { viewport: { width: 1280, height: 720 } }, [['day'], ['dusk', undefined, 0, 0, false, 225], ['night', undefined, 0, 0, false, 340]]);
+  await run('pc', { viewport: { width: 1280, height: 720 } }, [['city'], ['zefta', 300, -2050, 1.57], ['zefta2', 440, -2050, -1.57], ['nahtay', 345, -1961, -0.70], ['shahin', 345, -2124, -0.79], ['desert', -1630, -990, 0.93]]);
+  await run('phone', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, [['zefta', 300, -2050, 1.57]], 'medium');
   await browser.close();
 })();

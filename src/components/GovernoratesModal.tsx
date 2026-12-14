@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Compass, MapPin, Navigation, Search, X } from 'lucide-react';
-import { EGYPT_GOVERNORATES, HARAS, NEW_LANDMARKS, GovernorateDef } from '../game/egyptData';
+import { EGYPT_GOVERNORATES, HARAS, NEW_LANDMARKS, ZEFTA_VILLAGES, GovernorateDef } from '../game/egyptData';
 import { DUNE_FIELDS } from '../game/dunes';
 import { MapPoiData, WorldMapCanvas } from './WorldMapCanvas';
 
@@ -35,6 +35,7 @@ const REGIONS: RegionGroup[] = [
       'beheira',
       'kafr_el_sheikh',
       'gharbia',
+      'zefta',
       'monufia',
       'dakahlia',
       'damietta',
@@ -75,6 +76,7 @@ const REGIONS: RegionGroup[] = [
 ];
 
 const FEATURED_LANDMARKS = [
+  ...ZEFTA_VILLAGES.map((v) => ({ id: v.id, nameAr: v.nameAr, cityAr: 'مركز زفتى — الغربية', x: v.x, z: v.z, heading: 0 })),
   ...NEW_LANDMARKS.map((m) => ({ id: m.id, nameAr: m.nameAr, cityAr: 'معلم سياحي', x: m.x, z: m.z + m.radius + 8, heading: 0 })),
   ...DUNE_FIELDS.map((f) => ({ id: f.id, nameAr: f.nameAr, cityAr: 'الصحراء الغربية — قيادة على الرمال', ...f.spawn })),
   ...HARAS.map((h) => ({ id: h.id, nameAr: h.nameAr, cityAr: 'حارة شعبية', x: h.x, z: h.z + 66, heading: 0 })),
@@ -156,7 +158,7 @@ export const GovernoratesModal: React.FC<GovernoratesModalProps> = ({
                 خريطة مصر التفاعلية
               </h2>
               <p className="text-[11px] text-slate-300">
-                51 مدينة ومحافظة · 10 حارات شعبية · اضغط على أي موقع للانتقال الفوري
+                52 مدينة ومحافظة · قرى زفتى · 10 حارات شعبية · اضغط على أي موقع للانتقال الفوري
               </p>
             </div>
           </div>

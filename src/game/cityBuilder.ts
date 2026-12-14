@@ -30,9 +30,10 @@ import {
   createWeatheredConcreteTextures,
   makeCanvasTex,
 } from './textures';
-import { addGroundVariation } from './detail';
+import { addGroundVariation, addRoadGrain } from './detail';
 import {
   EGYPT_GOVERNORATES,
+  ZEFTA_VILLAGES,
   EGYPT_ROADS,
   evalFlyoverDeckY,
   getDeltaDamiettaX,
@@ -627,21 +628,36 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: roadMap,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.4, 1.4),
-      roughness: 0.56,
-      metalness: 0.08,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.45,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
 
-  addGroundVariation(roadMat, 0.13);
+  addRoadGrain(roadMat);
+  // طرق القرى: أسفلت سادة بلا حارات مرسومة
+  const localRoadMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x47474a,
+      roughness: 0.93,
+      metalness: 0,
+      envMapIntensity: 0.4,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  addRoadGrain(localRoadMat);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
   const junctionSet = new Map<string, { x: number; z: number; r: number }>();
   const sectorRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorLocalRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const roadStudPositions: [number, number][] = [];
@@ -719,7 +735,9 @@ export function buildCityWorld(
         uv.setY(i, uv.getY(i) * repY);
       }
       const sec = getSectorFromPos(mx, mz);
-      sectorRoads[sec].push([g, mat4(mx, 0.08, mz, 0, angle, 0)]);
+      const local = r.width <= 16;
+      // ارتفاع أقل قليلاً حتى تغطي الطرق الرئيسية نقاط التقاطع
+      (local ? sectorLocalRoads : sectorRoads)[sec].push([g, mat4(mx, local ? 0.06 : 0.08, mz, 0, angle, 0)]);
 
       if (!isWaterAt(mx, mz)) {
         const hw = r.width * 0.5;
@@ -741,7 +759,7 @@ export function buildCityWorld(
     const overWater = (wx: number, wz: number) => isWaterAt(wx, wz);
 
     // 5 tracks of glowing Cat's-Eye Studs scaled across wide multi-lane highways
-    for (let d = 32; d < len - 32; d += 34) {
+    for (let d = 32; d < len - 32 && r.width > 16; d += 34) {
       const px = r.x1 + (dx / len) * d;
       const pz = r.z1 + (dz / len) * d;
       roadStudPositions.push([px, pz]);
@@ -871,6 +889,11 @@ export function buildCityWorld(
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
       rm.receiveShadow = true;
       sg.add(freezeStatic(rm));
+    }
+    if (sectorLocalRoads[s].length) {
+      const lm = new THREE.Mesh(track(mergeGeos(sectorLocalRoads[s])), localRoadMat);
+      lm.receiveShadow = true;
+      sg.add(freezeStatic(lm));
     }
     if (sectorShoulders[s].length) {
       const shm = new THREE.Mesh(track(mergeGeos(sectorShoulders[s])), shoulderMat);
@@ -2367,10 +2390,10 @@ export function buildCityWorld(
   const buildingMaterials = [
     ['#eed09d', 0], // 0: Vibrant Cairo Cream Sandstone
     ['#dfb575', 0], // 1: Warm Upper Egypt Limestone
-    ['#1d6fb8', 1], // 2: Vivid Curtain Glass Blue
+    ['#e4c59a', 0], // 2: عمارة سكنية بلون الرمل
     ['#f5f0e4', 0], // 3: Crisp Mediterranean White Stucco
-    ['#1e3a5f', 1], // 4: Rich Navy Steel Glass
-    ['#38bdf8', 1], // 5: Bright Coastal Azure Glass
+    ['#c98f62', 2], // 4: طوب محروق
+    ['#eadfc6', 2], // 5: حجر جيري فاتح
     ['#d46a43', 2], // 6: Rich Terracotta Nile Brick
   ].map(([hex, st]) => track(createBuildingMaterial(hex as string, st as number, anisotropy)));
 
@@ -2859,10 +2882,11 @@ export function buildCityWorld(
     const thatchGeos: GeoList = [];
 
     const ruralVillages: { name: string; x: number; z: number; radius: number; houses: number; oldRatio: number; qatati?: boolean }[] = [
+      ...ZEFTA_VILLAGES.map((v) => ({ name: v.nameAr, x: v.x, z: v.z, radius: 82, houses: 16, oldRatio: 0.35 })),
       { name: 'كرداسة والريف الغربي', x: -720, z: -1160, radius: 135, houses: 18, oldRatio: 0.52 },
       { name: 'قرية سقارة التراثية', x: 75, z: -480, radius: 130, houses: 16, oldRatio: 0.65 },
       { name: 'قرى أشمون بالمنوفية', x: -45, z: -1830, radius: 145, houses: 20, oldRatio: 0.45 },
-      { name: 'ميت غمر والدلتا', x: 460, z: -2220, radius: 145, houses: 20, oldRatio: 0.48 },
+      { name: 'ميت غمر والدلتا', x: 720, z: -2080, radius: 130, houses: 20, oldRatio: 0.48 },
       { name: 'كفر الزيات وقرى النيل', x: -380, z: -2680, radius: 140, houses: 18, oldRatio: 0.45 },
       { name: 'قرية تونس بالفيوم', x: -910, z: -200, radius: 130, houses: 16, oldRatio: 0.72 },
       { name: 'قرى بني سويف الريفية', x: 120, z: 140, radius: 135, houses: 16, oldRatio: 0.55 },
@@ -3053,6 +3077,32 @@ export function buildCityWorld(
         if (placedBuildings.some((b) => Math.hypot(tx - b.x, tz - b.z) < b.r + 3.5)) continue;
         if (rand() < 0.42) oaks.push([tx, tz]);
         else palms.push([tx, tz]);
+      }
+    }
+
+    // لافتة باسم كل قرية من قرى زفتى، تُقرأ من الاتجاهين
+    const signGeo = track(new THREE.PlaneGeometry(7.4, 1.85));
+    for (const v of ZEFTA_VILLAGES) {
+      const tex = track(createGovernorateSignTexture(v.nameAr, 'مركز زفتى — محافظة الغربية', anisotropy));
+      const mat = track(
+        new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.4 })
+      );
+      // على بعد 45 متراً من القرية باتجاه زفتى، وبجانب الطريق
+      const dx = 420 - v.x;
+      const dz = -2050 - v.z;
+      const len = Math.hypot(dx, dz);
+      const sx = v.x + (dx / len) * 48 + (dz / len) * 11;
+      const sz = v.z + (dz / len) * 48 - (dx / len) * 11;
+      const yaw = Math.atan2(dx, dz);
+      for (const turn of [0, Math.PI]) {
+        const sign = new THREE.Mesh(signGeo, mat);
+        sign.position.set(sx, 3.6, sz);
+        sign.rotation.y = yaw + turn;
+        sign.translateZ(0.05);
+        scene.add(freezeStatic(sign));
+      }
+      for (const side of [-3.2, 3.2]) {
+        concreteGeos.push([new THREE.BoxGeometry(0.24, 3.4, 0.24), mat4(sx + Math.cos(yaw) * side, 1.6, sz - Math.sin(yaw) * side)]);
       }
     }
 

@@ -76,117 +76,213 @@ const STYLES: Style[] = [
   { wall: '#db7648', trim: '#fbe4c0', shutter: '#19698f', pointed: false, arched: false, seed: 71 },
 ];
 
-function facadeTexture(st: Style, anisotropy: number) {
-  return makeCanvasTex(
-    256,
-    256,
-    (g, w, h) => {
-      g.fillStyle = st.wall;
-      g.fillRect(0, 0, w, h);
-      for (let row = 0; row < 8; row++) {
-        const y = (row * h) / 8;
-        if (st.stripe && row % 2) {
-          g.fillStyle = st.stripe;
-          g.fillRect(0, y, w, h / 8);
-        }
-        g.fillStyle = 'rgba(80,55,30,0.22)';
-        g.fillRect(0, y, w, 2);
-        for (let x = (row % 2) * 32; x < w; x += 64) g.fillRect(x, y, 2, h / 8);
-      }
-      grain(g, w, h, st.seed);
-      const x = w * 0.27;
-      const ww = w * 0.46;
-      const y = h * 0.14;
-      const hh = h * 0.68;
-      const shape = (pad: number) => {
-        if (st.arched) arch(g, x - pad, y - pad, ww + pad * 2, hh + pad, st.pointed);
-        else {
-          g.beginPath();
-          g.rect(x - pad, y - pad, ww + pad * 2, hh + pad);
-        }
-      };
-      g.fillStyle = st.trim;
-      shape(w * 0.045);
-      g.fill();
-      g.fillStyle = 'rgba(40,25,10,0.45)';
-      shape(w * 0.008);
-      g.fill();
-      g.save();
-      shape(-w * 0.012);
-      g.clip();
-      const glass = g.createLinearGradient(x, y, x + ww, y + hh);
-      glass.addColorStop(0, '#41566a');
-      glass.addColorStop(0.5, '#17212c');
-      glass.addColorStop(1, '#2b3946');
-      g.fillStyle = glass;
-      g.fillRect(x, y, ww, hh);
-      if (st.stripe) {
-        g.strokeStyle = st.shutter;
-        g.lineWidth = 3;
-        for (let k = -hh; k < ww + hh; k += 14) {
-          g.beginPath();
-          g.moveTo(x + k, y);
-          g.lineTo(x + k + hh, y + hh);
-          g.moveTo(x + k, y);
-          g.lineTo(x + k - hh, y + hh);
-          g.stroke();
-        }
-      } else {
-        g.fillStyle = st.shutter;
-        for (const sx of [x, x + ww * 0.72]) g.fillRect(sx, y, ww * 0.28, hh);
-        g.fillStyle = 'rgba(0,0,0,0.3)';
-        for (let ly = y + 6; ly < y + hh; ly += 9) {
-          g.fillRect(x, ly, ww * 0.28, 2.5);
-          g.fillRect(x + ww * 0.72, ly, ww * 0.28, 2.5);
-        }
-        g.fillStyle = st.trim;
-        g.fillRect(x + ww * 0.485, y, ww * 0.03, hh);
-        g.fillRect(x, y + hh * 0.36, ww, hh * 0.022);
-      }
-      g.restore();
-      // Keystone, sill and the shadow it casts
-      g.fillStyle = st.trim;
-      g.fillRect(w * 0.47, y - h * 0.085, w * 0.06, h * 0.085);
-      g.fillRect(x - w * 0.07, y + hh, ww + w * 0.14, h * 0.045);
-      g.fillStyle = 'rgba(40,25,10,0.3)';
-      g.fillRect(x - w * 0.05, y + hh + h * 0.045, ww + w * 0.1, h * 0.03);
-    },
-    { repeatX: 1, repeatY: 1, anisotropy }
-  );
+/** شقة واحدة (فتحة × دور) بحجم 256. variant يغيّر حالة الشباك وما حوله. */
+function flat(g: G, st: Style, variant: number) {
+  const w = 256;
+  const h = 256;
+  g.fillStyle = st.wall;
+  g.fillRect(0, 0, w, h);
+  for (let row = 0; row < 8; row++) {
+    const y = (row * h) / 8;
+    if (st.stripe && row % 2) {
+      g.fillStyle = st.stripe;
+      g.fillRect(0, y, w, h / 8);
+    }
+    g.fillStyle = 'rgba(80,55,30,0.18)';
+    g.fillRect(0, y, w, 2);
+    g.fillStyle = 'rgba(255,246,222,0.14)';
+    g.fillRect(0, y + 2, w, 1);
+    for (let x = (row % 2) * 32; x < w; x += 64) {
+      g.fillStyle = 'rgba(80,55,30,0.16)';
+      g.fillRect(x, y, 2, h / 8);
+    }
+  }
+  grain(g, w, h, st.seed + variant * 7);
+  // كرنيشة الدور
+  g.fillStyle = st.trim;
+  g.fillRect(0, h - 14, w, 9);
+  g.fillStyle = 'rgba(45,28,12,0.42)';
+  g.fillRect(0, h - 5, w, 5);
+
+  const x = 66;
+  const ww = 124;
+  const y = 38;
+  const hh = 176;
+  const shape = (pad: number) => {
+    if (st.arched) arch(g, x - pad, y - pad, ww + pad * 2, hh + pad, st.pointed);
+    else {
+      g.beginPath();
+      g.rect(x - pad, y - pad, ww + pad * 2, hh + pad);
+    }
+  };
+  // ظل تحت البرواز ثم البرواز الحجري
+  g.fillStyle = 'rgba(50,30,12,0.35)';
+  g.save();
+  g.translate(4, 5);
+  shape(13);
+  g.fill();
+  g.restore();
+  g.fillStyle = st.trim;
+  shape(13);
+  g.fill();
+  g.fillStyle = '#2b1d10';
+  shape(3);
+  g.fill();
+  g.save();
+  shape(-3);
+  g.clip();
+  const glass = g.createLinearGradient(x, y, x + ww, y + hh);
+  glass.addColorStop(0, '#6d8aa0');
+  glass.addColorStop(0.35, '#1c2935');
+  glass.addColorStop(0.7, '#141c24');
+  glass.addColorStop(1, '#3a4a58');
+  g.fillStyle = glass;
+  g.fillRect(x, y, ww, hh);
+  if (variant === 2) {
+    // ستارة مزاحة
+    g.fillStyle = '#e8dcc4';
+    g.fillRect(x, y, ww * 0.34, hh);
+    g.fillStyle = 'rgba(90,70,40,0.25)';
+    for (let k = x + 8; k < x + ww * 0.34; k += 11) g.fillRect(k, y, 3, hh);
+  }
+  g.fillStyle = st.trim;
+  g.fillRect(x + ww / 2 - 2, y, 4, hh);
+  g.fillRect(x, y + hh * 0.34, ww, 4);
+  // الشيش: مقفول / موارب / مفتوح
+  const leaf = variant === 1 ? ww / 2 - 1 : variant === 3 ? ww * 0.3 : ww * 0.22;
+  for (const sx of [x, x + ww - leaf]) {
+    g.fillStyle = st.shutter;
+    g.fillRect(sx, y, leaf, hh);
+    for (let ly = y + 8; ly < y + hh - 4; ly += 9) {
+      g.fillStyle = 'rgba(0,0,0,0.38)';
+      g.fillRect(sx + 4, ly, leaf - 8, 3);
+      g.fillStyle = 'rgba(255,255,255,0.2)';
+      g.fillRect(sx + 4, ly + 3, leaf - 8, 1.5);
+    }
+    g.strokeStyle = 'rgba(20,10,4,0.6)';
+    g.lineWidth = 2;
+    g.strokeRect(sx + 1, y + 1, leaf - 2, hh - 2);
+  }
+  g.restore();
+
+  // مفتاح العقد والجلسة وظلها وآثار المطر تحتها
+  g.fillStyle = st.trim;
+  g.fillRect(120, y - 24, 16, 22);
+  g.fillRect(x - 18, y + hh, ww + 36, 11);
+  g.fillStyle = 'rgba(45,28,12,0.4)';
+  g.fillRect(x - 14, y + hh + 11, ww + 28, 7);
+  const drip = g.createLinearGradient(0, y + hh + 16, 0, h - 14);
+  drip.addColorStop(0, 'rgba(70,48,28,0.3)');
+  drip.addColorStop(1, 'rgba(70,48,28,0)');
+  g.fillStyle = drip;
+  g.fillRect(x - 10, y + hh + 16, 9, 26);
+  g.fillRect(x + ww + 2, y + hh + 16, 7, 22);
+
+  if (variant === 3) {
+    // تكييف
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(202, 176, 46, 34);
+    g.fillStyle = '#e6e3da';
+    g.fillRect(198, 170, 46, 34);
+    g.fillStyle = '#77756f';
+    for (let k = 176; k < 200; k += 5) g.fillRect(202, k, 30, 2);
+  }
 }
+
+function facadeTexture(st: Style, anisotropy: number) {
+  const tex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      g.save();
+      g.scale(w / 512, h / 512);
+      [0, 1, 2, 3].forEach((v) => {
+        g.save();
+        g.translate((v % 2) * 256, Math.floor(v / 2) * 256);
+        g.beginPath();
+        g.rect(0, 0, 256, 256);
+        g.clip();
+        flat(g, st, v);
+        g.restore();
+      });
+      g.restore();
+    },
+    { repeatX: 0.5, repeatY: 0.5, anisotropy }
+  );
+  return tex;
+}
+
+const SHOP_SIGNS = ['بقالة الأمانة', 'عطارة البركة', 'فول وطعمية', 'مكوجي النصر'];
 
 function groundTexture(anisotropy: number) {
   return makeCanvasTex(
-    256,
+    1024,
     256,
     (g, w, h) => {
+      g.save();
+      g.scale(w / 1024, h / 256);
       g.fillStyle = '#b39a72';
-      g.fillRect(0, 0, w, h);
+      g.fillRect(0, 0, 1024, 256);
       for (let row = 0; row < 6; row++) {
-        const y = (row * h) / 6;
+        const y = (row * 256) / 6;
         g.fillStyle = 'rgba(70,48,25,0.3)';
-        g.fillRect(0, y, w, 3);
-        for (let x = (row % 2) * 40; x < w; x += 80) g.fillRect(x, y, 3, h / 6);
+        g.fillRect(0, y, 1024, 3);
+        for (let x = (row % 2) * 40; x < 1024; x += 80) g.fillRect(x, y, 3, 256 / 6);
       }
-      grain(g, w, h, 91);
-      g.fillStyle = '#e2cfa6';
-      arch(g, w * 0.14, h * 0.12, w * 0.72, h * 0.88, false);
-      g.fill();
-      g.fillStyle = '#4a2f1b';
-      arch(g, w * 0.2, h * 0.19, w * 0.6, h * 0.81, false);
-      g.fill();
-      g.fillStyle = '#22303a';
-      g.fillRect(w * 0.24, h * 0.52, w * 0.52, h * 0.4);
-      g.fillStyle = '#7a5232';
-      for (const px of [0.24, 0.41, 0.58, 0.74]) g.fillRect(w * px, h * 0.5, w * 0.02, h * 0.5);
-      g.fillRect(w * 0.22, h * 0.5, w * 0.56, h * 0.035);
-      g.fillStyle = '#d9a441';
-      g.fillRect(w * 0.465, h * 0.7, w * 0.018, h * 0.07);
-      g.fillRect(w * 0.52, h * 0.7, w * 0.018, h * 0.07);
+      grain(g, 1024, 256, 91);
+      for (let bay = 0; bay < 4; bay++) {
+        const o = bay * 256;
+        if (bay % 2 === 0) {
+          // بوابة خشب بعقد
+          g.fillStyle = '#e2cfa6';
+          arch(g, o + 40, 24, 176, 232, false);
+          g.fill();
+          g.fillStyle = bay ? '#2f4f3a' : '#4a2f1b';
+          arch(g, o + 56, 42, 144, 214, false);
+          g.fill();
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(o + 126, 80, 4, 176);
+          for (const px of [72, 140]) {
+            g.strokeStyle = 'rgba(255,225,180,0.28)';
+            g.lineWidth = 3;
+            g.strokeRect(o + px, 128, 44, 46);
+            g.strokeRect(o + px, 188, 44, 52);
+          }
+          g.fillStyle = '#d9a441';
+          g.fillRect(o + 116, 176, 6, 16);
+          g.fillRect(o + 134, 176, 6, 16);
+        } else {
+          // محل بيافطة عربي وتندة
+          g.fillStyle = '#1b2328';
+          g.fillRect(o + 24, 76, 208, 180);
+          g.fillStyle = '#e9b96a';
+          g.fillRect(o + 34, 122, 188, 96);
+          g.fillStyle = 'rgba(60,30,10,0.55)';
+          for (let sy = 150; sy < 218; sy += 30) {
+            g.fillRect(o + 34, sy, 188, 5);
+            for (let sx = 42; sx < 214; sx += 22) g.fillRect(o + sx, sy - 18, 14, 18);
+          }
+          for (let ax = 0; ax < 208; ax += 26) {
+            g.fillStyle = ax % 52 ? '#f4ead2' : bay === 1 ? '#a8321f' : '#1d6a4a';
+            g.fillRect(o + 24 + ax, 82, 26, 36);
+          }
+          g.fillStyle = bay === 1 ? '#0f4a38' : '#7a1f16';
+          g.fillRect(o + 20, 22, 216, 52);
+          g.strokeStyle = '#f3d27a';
+          g.lineWidth = 3;
+          g.strokeRect(o + 24, 26, 208, 44);
+          g.fillStyle = '#fff4d6';
+          g.font = 'bold 30px sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(SHOP_SIGNS[(bay + 1) % SHOP_SIGNS.length], o + 128, 50);
+        }
+      }
       g.fillStyle = 'rgba(30,20,10,0.35)';
-      g.fillRect(0, h * 0.95, w, h * 0.05);
+      g.fillRect(0, 243, 1024, 13);
+      g.restore();
     },
-    { repeatX: 1, repeatY: 1, anisotropy }
+    { repeatX: 0.25, repeatY: 1, anisotropy }
   );
 }
 
@@ -275,6 +371,8 @@ export function buildHeritageCities(
   const wood = std({ map: track(latticeTexture('#6b4224', true)), alphaTest: 0.5, side: THREE.DoubleSide });
   const inside = std({ color: 0x1b1410 });
   const awnings = [std({ color: 0xc93224 }), std({ color: 0x168556 }), std({ color: 0x1868b0 })];
+  const dishMat = std({ color: 0xe9e9e4, roughness: 0.45, side: THREE.DoubleSide });
+  const tankMat = std({ color: 0x2b5f8a, roughness: 0.55 });
   const lantern = std({ color: 0xffdf9e, emissive: 0xffb04f, emissiveIntensity: 0.15 });
 
   const sectors = new Map<number, { x: number; z: number; bins: Map<THREE.Material, Items> }>();
@@ -379,6 +477,15 @@ export function buildHeritageCities(
       put(stone, new THREE.CylinderGeometry(1.8, 1.8, 2.4, 12), cx, top + 1.5, front - 2.2);
       put(dome, new THREE.SphereGeometry(1.9, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cx, top + 2.7, front - 2.2);
     }
+    // سطح مصري: أطباق دش وخزان مياه
+    const dishes = Math.floor(rand() * 3);
+    for (let k = 0; k < dishes; k++) {
+      const dx = (rand() - 0.5) * (w - 2);
+      const dz = (rand() - 0.5) * (d - 3);
+      put(stone, box(0.1, 1.1, 0.1), dx, top + 0.85, dz);
+      put(dishMat, new THREE.SphereGeometry(0.75, 10, 4, 0, Math.PI * 2, 0, Math.PI * 0.3), dx, top + 1.9, dz, -2.1);
+    }
+    if (rand() < 0.45) put(tankMat, new THREE.CylinderGeometry(0.75, 0.75, 1.6, 10), (rand() - 0.5) * (w - 3), top + 1.1, -d / 4);
     if (!detail) return;
 
     for (let f = 0; f < floors; f++) {
@@ -398,6 +505,12 @@ export function buildHeritageCities(
           const bw = bayW * 0.9;
           put(stone, box(bw, 0.18, 1.1), x, y + 0.35, front + 0.55);
           put(iron, new THREE.PlaneGeometry(bw, 1), x, y + 0.94, front + 1.08);
+          if (rand() < 0.3) {
+            // غسيل منشور على البلكونة
+            for (let k = 0; k < 3; k++) {
+              put(awnings[Math.floor(rand() * 3)], box(bw * 0.22, 0.55 + rand() * 0.35, 0.05), x + (k - 1) * bw * 0.28, y + 0.85, front + 1.16);
+            }
+          }
           for (const sx of [-1, 1]) {
             put(iron, new THREE.PlaneGeometry(1.05, 1), x + (sx * bw) / 2, y + 0.94, front + 0.55, 0, Math.PI / 2);
             put(stone, box(0.22, 0.45, 0.7), x + sx * bw * 0.36, y + 0.05, front + 0.3);
@@ -417,7 +530,7 @@ export function buildHeritageCities(
   let mosqueCount = 0;
   for (const gov of EGYPT_GOVERNORATES) {
     const capital = gov.hubKind === 'capital';
-    const budget = Math.round(18 * (capital ? 1.5 : 1));
+    const budget = Math.round((ctx.lightweight ? 20 : 30) * (capital ? 1.5 : 1));
     let placed = 0;
     const style0 = Math.floor(rand() * STYLES.length);
 
