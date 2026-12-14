@@ -69,6 +69,8 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
           float grain = gNoise(vGroundXZ * 1.7) - 0.5;
           float near = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition));
           diffuseColor.rgb *= 1.0 + (broad * 1.1 + patchy * 0.7 + grain * 0.8 * near) * ${strength.toFixed(3)};
+          // تهدئة تشبّع الأخضر والأصفر حتى لا تبدو الأرض كرتونية
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${strength > 0.2 ? '0.74' : '1.0'});
         }`
       );
   };
@@ -91,8 +93,7 @@ export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
         {
           float a = (1.0 - smoothstep(8.0, 26.0, rDist));
           float b = (1.0 - smoothstep(22.0, 70.0, rDist));
-          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.75 * a + (rStone - 0.5) * 0.45 * b;
-          diffuseColor.rgb += vec3(0.11) * smoothstep(0.78, 0.95, rStone) * a;
+          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.42 * a + (rStone - 0.5) * 0.16 * b;
         }`
       )
       .replace(
