@@ -14,6 +14,7 @@ import {
   createSmokePuffTexture,
   createSoftGlowTexture,
   createTireRoughnessMap,
+  createTireRubberGrainNormalMap,
   createTireSidewallTexture,
   createTireTreadNormalMap,
   createTireTreadTexture,
@@ -35,6 +36,7 @@ export interface WheelAssembly {
   baseY: number;
   xLocal: number;
   zLocal: number;
+  actualRadius?: number;
   isFront: boolean;
   side: -1 | 1;
 }
@@ -91,6 +93,7 @@ export interface SharedCarMaterials {
 export interface SharedCarAssets {
   tireTex: THREE.CanvasTexture;
   tireNormal: THREE.DataTexture;
+  tireGrainNormal: THREE.DataTexture;
   tireRoughness: THREE.CanvasTexture;
   sidewallTex: THREE.CanvasTexture;
   rotorTex: THREE.CanvasTexture;
@@ -116,6 +119,7 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
   const leather = createCockpitLeatherTextures(anisotropy);
   const tireTex = createTireTreadTexture(anisotropy);
   const tireNormal = createTireTreadNormalMap(anisotropy);
+  const tireGrainNormal = createTireRubberGrainNormalMap(anisotropy);
   const tireRoughness = createTireRoughnessMap(anisotropy);
   const sidewallTex = createTireSidewallTexture(anisotropy);
   const rotorTex = createBrakeRotorTexture(anisotropy);
@@ -206,6 +210,7 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
   return {
     tireTex,
     tireNormal,
+    tireGrainNormal,
     tireRoughness,
     sidewallTex,
     rotorTex,
@@ -233,6 +238,7 @@ export function setSharedCarTextureAnisotropy(assets: SharedCarAssets, aniso: nu
   const texs: THREE.Texture[] = [
     assets.tireTex,
     assets.tireNormal,
+    assets.tireGrainNormal,
     assets.tireRoughness,
     assets.sidewallTex,
     assets.rotorTex,
@@ -280,6 +286,7 @@ export function disposeSharedCarAssets(assets: SharedCarAssets) {
 
   assets.tireTex.dispose();
   assets.tireNormal.dispose();
+  assets.tireGrainNormal.dispose();
   assets.tireRoughness.dispose();
   assets.sidewallTex.dispose();
   assets.rotorTex.dispose();
@@ -352,9 +359,8 @@ export function buildDetailedCar(
   cockpitAnchor.position.set(0, cowlY, cowlZ);
   bodyTiltGroup.add(cockpitAnchor);
 
-  // 4 empty physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
-  const dummyBlurGeo = trackGeo(new THREE.PlaneGeometry(0.01, 0.01));
-  const dummyBlurMat = trackMat(new THREE.MeshBasicMaterial({ visible: false }));
+  // 4 physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
+  const sharedBlurGeo = trackGeo(new THREE.PlaneGeometry(2, 2));
   const wheels: WheelAssembly[] = [];
   for (const side of [-1, 1] as const) {
     for (const isFront of [true, false]) {
@@ -370,8 +376,21 @@ export function buildDetailedCar(
       const spinGroup = new THREE.Group();
       suspPivot.add(spinGroup);
 
-      const blurDisc = new THREE.Mesh(dummyBlurGeo, dummyBlurMat);
+      const blurMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: assets.wheelBlurTex,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      const blurDisc = new THREE.Mesh(sharedBlurGeo, blurMat);
+      blurDisc.rotation.y = side * (Math.PI / 2);
+      blurDisc.position.set(side * 0.12, 0, 0);
+      blurDisc.scale.setScalar(wheelR * 0.7);
       blurDisc.visible = false;
+      spinGroup.add(blurDisc);
 
       root.add(steerPivot);
       wheels.push({
@@ -379,10 +398,11 @@ export function buildDetailedCar(
         suspPivot,
         spinGroup,
         blurDisc,
-        blurMat: dummyBlurMat,
+        blurMat,
         baseY: wheelR,
         xLocal,
         zLocal,
+        actualRadius: wheelR,
         isFront,
         side,
       });
@@ -658,7 +678,9 @@ export function buildDetailedCar(
     wheels,
     opts.colorHex ?? spec.defaultColor,
     assets.tireTex.anisotropy || 8,
-    Boolean(opts.lightweightPaint)
+    Boolean(opts.lightweightPaint),
+    assets,
+    opts.rimFinish ?? 'silver'
   );
   disposables.push(model);
 

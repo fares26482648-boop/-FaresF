@@ -13,7 +13,10 @@ export type CarBrand =
   | 'Renault'
   | 'Ford'
   | 'Lotus'
-  | 'Aston Martin';
+  | 'Aston Martin'
+  | 'Jeep'
+  | 'HESS'
+  | 'Tuk-Tuk';
 
 export type EngineType = 'v12' | 'v10' | 'v8_fp' | 'v8_sc' | 'flat6' | 'i6_tt' | 'v6_tt';
 
@@ -56,6 +59,8 @@ export interface CarSpec {
   wheelBaseFront: number;
   wheelBaseRear: number;
   wheelRadius: number;
+  targetLengthM?: number;
+  wheelCount?: 3 | 4 | 6;
   sideBlades?: boolean;
   hoodScoop?: boolean;
   panamericanaGrille?: boolean;

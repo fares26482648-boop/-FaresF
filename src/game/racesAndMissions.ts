@@ -9,8 +9,12 @@ export function formatEgp(amount: number): string {
 
 export const CAR_PRICES_EGP: Record<string, number> = {
   chevrolet_camaro_1le: 0, // Starter car (unlocked)
+  tuktuk_classic: 75_000,
+  tuktuk_taxi: 120_000,
   renault_megane_grand_tour_2009: 280_000,
   ford_e450_ambulance_2003: 600_000,
+  jeep_gladiator_2020: 1_150_000,
+  brisbane_metro_bus_25: 1_650_000,
   lotus_exige_cup_380_2017: 2_200_000,
   aston_martin_vantage_gte_2018: 5_200_000,
 };
