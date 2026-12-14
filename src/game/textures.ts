@@ -720,9 +720,9 @@ export function createAsphaltTextures(anisotropy: number) {
     1024,
     (g, actualW, actualH) => {
       // Rich crisp dark asphalt base
-      g.fillStyle = '#2b2b2d';
+      g.fillStyle = '#303237';
       g.fillRect(0, 0, actualW, actualH);
-      addMicroNoise(g, actualW, actualH, 60000, 0.12, 1);
+      addMicroNoise(g, actualW, actualH, 72000, 0.14, 1);
 
       // Sharp quartz, calcite & basalt mineral flecks embedded across surface
       for (let i = 0; i < 2600; i++) {
@@ -761,7 +761,7 @@ export function createAsphaltTextures(anisotropy: number) {
 
       // Weathered asphalt resurfacing patches: shallow irregular overlays with tar-sealed edges.
       // Kept subtle so lane paint and existing road markings remain fully readable.
-      for (let pi = 0; pi < 11; pi++) {
+      for (let pi = 0; pi < 18; pi++) {
         const px = 190 + ((pi * 379) % 1660);
         const py = 150 + ((pi * 557) % 1720);
         const pw = 54 + ((pi * 47) % 86);
