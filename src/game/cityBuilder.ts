@@ -26,7 +26,6 @@ import {
   createThatchRoofMaterial,
   createTollSignTexture,
   createVolumetricBeamTexture,
-  createWaterNormalMap,
   createWeatheredConcreteTextures,
   makeCanvasTex,
 } from './textures';
@@ -59,6 +58,7 @@ import {
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { RACE_TRACKS } from './racesAndMissions';
+import { createRealWaterMaterial } from './water';
 import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
@@ -476,20 +476,9 @@ export function buildCityWorld(
   }
 
   // 2. Vibrant Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
-  const waterNormal = trackAniso(createWaterNormalMap(anisotropy));
-  const createWaterMaterial = (baseHex: number) =>
-    track(
-      new THREE.MeshStandardMaterial({
-        color: baseHex,
-        normalMap: waterNormal,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.18,
-        metalness: 0.25,
-      })
-    );
-
-  const seaMat = createWaterMaterial(0x0099dd);
-  const nileMat = createWaterMaterial(0x0974c4);
+  const waterTime = { value: 0 };
+  const seaMat = track(createRealWaterMaterial(waterTime, true));
+  const nileMat = track(createRealWaterMaterial(waterTime, false));
 
   // Mediterranean Sea 
   const medSea = new THREE.Mesh(track(new THREE.PlaneGeometry(12400, 4800, 110, 28)), seaMat);
@@ -4556,8 +4545,7 @@ export function buildCityWorld(
           dg.obj.matrixWorldAutoUpdate = vis;
         }
       }
-      waterNormal.offset.x = now * 0.015;
-      waterNormal.offset.y = now * 0.01;
+      waterTime.value = now % 3600;
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
       beaconMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(now * 2.2));

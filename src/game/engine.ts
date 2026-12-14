@@ -825,15 +825,17 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, tq === 'low' ? 512 : 768)
+        ? Math.min(maxGpuTex, tq === 'low' ? 512 : 1024)
         : Math.min(maxGpuTex, tq === 'low' ? 512 : tq === 'medium' ? 1024 : qInit === 'ultra' ? 2048 : 1536)
     );
     const texScale =
-      this.isSoftwareGl || tq === 'low'
+      this.isSoftwareGl
         ? 0.48
-        : mobile || tq === 'medium'
-          ? 0.72
-          : 1.0;
+        : tq === 'low'
+          ? 0.65
+          : mobile || tq === 'medium'
+            ? 0.9
+            : 1.0;
     setTextureDetailScale(texScale);
 
     const softGlow = createSoftGlowTexture();
@@ -1740,10 +1742,10 @@ export class FaresRacingEngine {
     const mobileViewport = this.isMobileViewport();
     let maxPr = mobileViewport
       ? q === 'low'
-        ? 0.9
+        ? 1.15
         : q === 'medium'
-          ? 1.25
-          : 1.5
+          ? 1.45
+          : 1.75
       : q === 'low'
         ? 1.0
         : q === 'medium'
@@ -1754,8 +1756,8 @@ export class FaresRacingEngine {
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.15);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.25);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.85 : 1.0);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.2 : 1.25);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
 
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
