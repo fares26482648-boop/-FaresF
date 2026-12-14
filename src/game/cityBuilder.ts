@@ -631,10 +631,10 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: roadMap,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      roughness: 0.9,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.94,
       metalness: 0.0,
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.3,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -645,10 +645,10 @@ export function buildCityWorld(
   // طرق القرى: أسفلت سادة بلا حارات مرسومة
   const localRoadMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x47474a,
-      roughness: 0.93,
+      color: 0x3d4147,
+      roughness: 0.96,
       metalness: 0,
-      envMapIntensity: 0.4,
+      envMapIntensity: 0.24,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
