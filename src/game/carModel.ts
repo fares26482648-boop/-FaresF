@@ -1218,7 +1218,7 @@ function getCachedWheelUpgradeGeos(
     new THREE.Vector2(rimR * 1.03, halfW),
     new THREE.Vector2(innerRimR, halfW * 0.94),
   ];
-  const tireGeo = new THREE.LatheGeometry(tireProfile, 32);
+  const tireGeo = new THREE.LatheGeometry(tireProfile, 48);
   tireGeo.rotateZ(Math.PI / 2);
   tireGeo.computeVertexNormals();
   tireGeo.computeBoundingSphere();
@@ -1226,7 +1226,7 @@ function getCachedWheelUpgradeGeos(
   const swSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   const swParts: THREE.BufferGeometry[] = [];
   for (const s of swSides) {
-    const rg = new THREE.RingGeometry(rimR * 1.01, R * 0.96, 32);
+    const rg = new THREE.RingGeometry(rimR * 1.01, R * 0.96, 48);
     rg.rotateY(s * (Math.PI / 2));
     rg.translate(s * (halfW * 1.012), 0, 0);
     swParts.push(rg);
@@ -1373,12 +1373,12 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(1.9, 1.9),
+        normalScale: new THREE.Vector2(2.05, 2.05),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
         roughness: 0.92,
-        metalness: 0.04,
-        envMapIntensity: 0.58,
+        metalness: 0.01,
+        envMapIntensity: 0.38,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
@@ -1389,8 +1389,8 @@ function buildHighDetailWheelUpgrade(
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
       roughness: 0.92,
-      metalness: 0.04,
-      envMapIntensity: 0.58,
+      metalness: 0.01,
+      envMapIntensity: 0.38,
     });
     disposableMats.push(tireMat);
     tireMaterials.push(tireMat);
