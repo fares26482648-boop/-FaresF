@@ -377,8 +377,10 @@ const SKY_DOME_FRAG = `
 
     // Photographed daytime sky (Poly Haven "quarry_03", CC0)
     if (uPhotoMix > 0.001) {
-      vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
-      sky = mix(sky, linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb, uPhotoMix);
+      vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5 + uTime * 0.0006, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
+      vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
+      cloudSky = clamp((cloudSky - 0.62) * 1.22 + 0.62, 0.0, 1.0);
+      sky = mix(sky, cloudSky, uPhotoMix);
     }
 
     gl_FragColor = vec4(sky, 1.0);
@@ -443,6 +445,7 @@ const CLOUD_PUFF_VERT = `
 const CLOUD_PUFF_FRAG = `
   uniform float uTime;
   uniform float uCloudQuality;
+  uniform float uFade;
   uniform vec3 uCloudTop;
   uniform vec3 uCloudMid;
   uniform vec3 uCloudBase;
@@ -497,7 +500,7 @@ const CLOUD_PUFF_FRAG = `
     float alpha = falloff * smoothstep(0.08, 0.38, fbm * 0.72 + billowRidge * 0.36) * vSeed.z;
 
     float distFade = (1.0 - smoothstep(2120.0, 2570.0, vDist)) * smoothstep(70.0, 190.0, vDist);
-    alpha *= distFade;
+    alpha *= distFade * uFade;
     if (alpha < 0.015) discard;
 
     float nz = sqrt(max(0.0, 1.0 - clamp(radial * radial, 0.0, 0.96)));
@@ -559,7 +562,7 @@ export class SkyCloudSystem {
     this.scene = scene;
     const pal = KEYFRAMES[5];
 
-    this.skyGeom = new THREE.SphereGeometry(7800, 24, 16);
+    this.skyGeom = new THREE.SphereGeometry(3600, 48, 24);
     this.skyMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -642,6 +645,7 @@ export class SkyCloudSystem {
       uniforms: {
         uTime: { value: 0 },
         uCloudQuality: { value: 1.0 },
+        uFade: { value: 1.0 },
         uCamPos: { value: new THREE.Vector3() },
         uSunDir: { value: pal.sunDir.clone() },
         uCloudTop: { value: pal.cloudTop.clone() },
@@ -760,7 +764,8 @@ export class SkyCloudSystem {
     const { nightBlend, goldenBlend } = this.cycleState;
     const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) : 0;
     this.skyMat.uniforms.uPhotoMix.value = mix;
-    this.cloudMesh.visible = this.showClouds && mix < 0.5;
+    this.puffMat.uniforms.uFade.value = 1 - mix;
+    this.cloudMesh.visible = this.showClouds && mix < 0.98;
   }
 
   public dispose() {
