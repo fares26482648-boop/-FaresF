@@ -357,7 +357,17 @@ export function attachCarModel(
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || !o.visible) return;
-        if (added.includes(o)) return;
+        // The imported GLB root is stored in "added"; protect every mesh beneath it
+        // from the procedural-body cleanup below. Checking only the root object
+        // caused all imported body meshes to be hidden while the separate wheels remained.
+        let belongsToAddedModel = false;
+        for (let parent: THREE.Object3D | null = o; parent; parent = parent.parent) {
+          if (added.includes(parent)) {
+            belongsToAddedModel = true;
+            break;
+          }
+        }
+        if (belongsToAddedModel) return;
         const m = mesh.material as THREE.Material;
         if (!Array.isArray(m) && m.transparent && !m.depthWrite) return;
         // Keep lighting halos, beams, ground pools, shadow plane, and exhaust backfire cones
