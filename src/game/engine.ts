@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -47,6 +46,7 @@ import {
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
+import { createOutdoorEnvironment, GroundClutter, HorizonRidge } from './detail';
 import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
@@ -302,6 +302,8 @@ export class FaresRacingEngine {
   private rainSeeds: Float32Array | null = null;
   private readonly rainCount = 340;
   private rainIntensity = 0;
+  private clutter: GroundClutter | null = null;
+  private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
   private sandGeo: THREE.BufferGeometry | null = null;
@@ -708,7 +710,7 @@ export class FaresRacingEngine {
     this.scene = new THREE.Scene();
     const aspect = viewW / viewH;
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 9200);
-    this.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
     this.hemiLight = new THREE.HemisphereLight(0x7cc8ff, 0x7a6342, 1.38);
@@ -784,12 +786,8 @@ export class FaresRacingEngine {
 
     // Generate studio/sky IBL inside initAsync after first progress paint so UI never stalls at 5%.
     try {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const roomEnv = new RoomEnvironment();
-      this.envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+      this.envTex = createOutdoorEnvironment(this.renderer);
       this.scene.environment = this.envTex;
-      roomEnv.dispose();
-      pmrem.dispose();
     } catch {
       this.envTex = null;
     }
@@ -842,6 +840,10 @@ export class FaresRacingEngine {
         }),
       true
     );
+    if (!this.isSoftwareGl && this.settings.quality !== 'low') {
+      this.clutter = new GroundClutter(this.scene);
+      this.horizon = new HorizonRidge(this.scene);
+    }
     this.city.setDrawDistance(this.settings.drawDistance);
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -5193,6 +5195,8 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.clutter?.update(px, pz);
+    this.horizon?.update(px, pz);
     const texelWorldStep =
       this.sunLight.castShadow && this.currentShadowMapSize > 0
         ? (this.sunLight.shadow.camera.right * 2) / this.currentShadowMapSize
@@ -5545,6 +5549,8 @@ export class FaresRacingEngine {
   };
 
   public dispose() {
+    this.clutter?.dispose();
+    this.horizon?.dispose();
     this.destroyed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);

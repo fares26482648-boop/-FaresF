@@ -30,6 +30,7 @@ import {
   createWeatheredConcreteTextures,
   makeCanvasTex,
 } from './textures';
+import { addGroundVariation } from './detail';
 import {
   EGYPT_GOVERNORATES,
   EGYPT_ROADS,
@@ -421,6 +422,7 @@ export function buildCityWorld(
         metalness: 0.02,
       })
     );
+    addGroundVariation(terrainMat, 0.22);
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(freezeStatic(terrainMesh));
@@ -633,6 +635,8 @@ export function buildCityWorld(
       polygonOffsetUnits: -1,
     })
   );
+
+  addGroundVariation(roadMat, 0.13);
 
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
