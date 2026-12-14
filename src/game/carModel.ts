@@ -1713,6 +1713,28 @@ function hardenAndCloneGlbMaterial(
       phys.clearcoatRoughness = 0.06;
       phys.envMapIntensity = 1.85;
     }
+  } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
+    // Keep the Jeep's original livery and decals, but give painted panels a more convincing automotive clearcoat.
+    mat.metalness = 0.38;
+    mat.roughness = 0.27;
+    if ('clearcoat' in phys) {
+      phys.clearcoat = 0.82;
+      phys.clearcoatRoughness = 0.12;
+      phys.envMapIntensity = 1.35;
+    } else {
+      mat.envMapIntensity = 1.25;
+    }
+  } else if (/^exterior_seg[123]?(?:_|$)/i.test(name)) {
+    // Brisbane bus exterior: satin painted metal with a controlled clear reflection, without tinting windows.
+    mat.metalness = 0.24;
+    mat.roughness = 0.34;
+    if ('clearcoat' in phys) {
+      phys.clearcoat = 0.62;
+      phys.clearcoatRoughness = 0.18;
+      phys.envMapIntensity = 1.25;
+    } else {
+      mat.envMapIntensity = 1.1;
+    }
   } else if (isWheelMesh) {
     mat.normalScale = new THREE.Vector2(1.55, 1.55);
     mat.envMapIntensity = 1.45;
