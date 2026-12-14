@@ -156,6 +156,7 @@ function rigMultiPartWheelsByQuadrant(
     targetWheel.zLocal = hub.z;
     targetWheel.baseY = hub.y;
     targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
+    targetWheel.steerPivot.updateMatrix();
     root.updateMatrixWorld(true);
 
     for (const part of list) {
@@ -164,6 +165,96 @@ function rigMultiPartWheelsByQuadrant(
     }
   }
   return true;
+}
+
+function hardenGlbMaterial(
+  mat: THREE.Material,
+  preserveOriginalMaterials: boolean,
+  targetAniso: number,
+  paint: { value: THREE.Color },
+  paintMaterials: THREE.MeshStandardMaterial[],
+  tailMaterials: THREE.MeshStandardMaterial[]
+) {
+  if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+
+  const name = (mat.name || '').toLowerCase();
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap'] as const) {
+    const tex = mat[key] as THREE.Texture | null | undefined;
+    if (tex && tex.anisotropy !== targetAniso) {
+      tex.anisotropy = targetAniso;
+      tex.needsUpdate = true;
+    }
+  }
+
+  // Always draw both sides so thin or single-sided car panels never disappear at grazing angles
+  mat.side = THREE.DoubleSide;
+
+  // Disable KHR_materials_transmission — it triggers an extra render pass that conflicts with
+  // EffectComposer HDR bloom and makes cars appear ghostly or invisible on mobile/software WebGL.
+  const phys = mat as THREE.MeshPhysicalMaterial;
+  const hadTransmission = typeof phys.transmission === 'number' && phys.transmission > 0;
+  if (hadTransmission) {
+    phys.transmission = 0;
+    if ('thickness' in phys) phys.thickness = 0;
+    if ('ior' in phys) phys.ior = 1.45;
+  }
+
+  const isGlassLike =
+    hadTransmission || /glass|windshield|window|light_glass|red_glass/i.test(name);
+  const isDecalOrAdditive =
+    !isGlassLike && /badge|grill|alpha|add|glow|break|nozwrite/i.test(name);
+
+  if (isGlassLike && (hadTransmission || mat.transparent || mat.opacity < 0.99 || !/black_opaque|surr/i.test(name))) {
+    if (!/black_opaque|surr/i.test(name)) {
+      mat.transparent = true;
+      mat.depthWrite = false;
+      mat.opacity = Math.min(Math.max(mat.opacity || 0.35, 0.22), 0.45);
+      mat.roughness = Math.min(mat.roughness, 0.08);
+      if ('clearcoat' in phys) phys.clearcoat = 1.0;
+      phys.envMapIntensity = 1.8;
+      mat.needsUpdate = true;
+      return;
+    }
+  }
+
+  if (isDecalOrAdditive && mat.transparent) {
+    mat.depthWrite = false;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  // Solid / opaque body, chassis, rim, tire, interior panels — guarantee full visibility
+  if (!mat.transparent || /opaque/i.test(name) || !isGlassLike) {
+    if (!isGlassLike && !isDecalOrAdditive) {
+      mat.transparent = false;
+      mat.opacity = 1.0;
+      mat.depthWrite = true;
+      mat.alphaTest = 0;
+    }
+  }
+
+  if (
+    !preserveOriginalMaterials &&
+    /paint|carosserie|body_color|body|exterior|color|coat|main|coloured/i.test(name) &&
+    !/interior|seat|carpet|dash|leather/i.test(name)
+  ) {
+    mat.color.copy(paint.value);
+    mat.roughness = 0.12;
+    mat.metalness = 0.65;
+    if ('clearcoat' in phys) {
+      phys.clearcoat = 1.0;
+      phys.clearcoatRoughness = 0.04;
+      phys.envMapIntensity = 2.0;
+    }
+    paintMaterials.push(mat);
+  } else if (
+    /taillight|light_red|redlight|rear_light/i.test(name) ||
+    (/emiss/i.test(name) && !/int|sw_|dash|steer|cabin/i.test(name))
+  ) {
+    tailMaterials.push(mat);
+  }
+
+  mat.needsUpdate = true;
 }
 
 /**
@@ -252,6 +343,8 @@ export function attachCarModel(
 
       // 4. Ground alignment (align tire bottom flush with ground)
       carScene.position.y = -scaledBox.min.y;
+      carScene.matrixAutoUpdate = true;
+      carScene.matrixWorldAutoUpdate = true;
       carScene.updateMatrixWorld(true);
       root.updateMatrixWorld(true);
 
@@ -282,6 +375,10 @@ export function attachCarModel(
               clearcoat: 1.0,
               clearcoatRoughness: 0.04,
               envMapIntensity: 1.95,
+              side: THREE.DoubleSide,
+              transparent: false,
+              opacity: 1.0,
+              depthWrite: true,
             });
 
             bodyMat.onBeforeCompile = (shader) => {
@@ -306,6 +403,12 @@ export function attachCarModel(
             };
 
             bodyPart.material = bodyMat;
+            bodyPart.castShadow = true;
+            bodyPart.receiveShadow = true;
+            bodyPart.visible = true;
+            if (bodyPart.geometry && !bodyPart.geometry.boundingSphere) {
+              bodyPart.geometry.computeBoundingSphere();
+            }
             paintMaterials.push(bodyMat as unknown as THREE.MeshStandardMaterial);
           }
         }
@@ -314,6 +417,26 @@ export function attachCarModel(
         for (let i = 0; i < 4; i++) {
           const wNode = carScene.getObjectByName(`wheel_${i}`);
           if (!wNode) continue;
+          wNode.traverse((child) => {
+            const wm = child as THREE.Mesh;
+            if (!wm.isMesh) return;
+            wm.castShadow = true;
+            wm.receiveShadow = true;
+            wm.visible = true;
+            if (wm.geometry && !wm.geometry.boundingSphere) {
+              wm.geometry.computeBoundingSphere();
+            }
+            const mats = Array.isArray(wm.material) ? wm.material : [wm.material];
+            mats.forEach((mm) => {
+              if (mm instanceof THREE.MeshStandardMaterial) {
+                mm.side = THREE.DoubleSide;
+                mm.transparent = false;
+                mm.opacity = 1.0;
+                mm.depthWrite = true;
+                mm.needsUpdate = true;
+              }
+            });
+          });
           const wBox = new THREE.Box3().setFromObject(wNode);
           const hub = new THREE.Vector3();
           wBox.getCenter(hub);
@@ -328,6 +451,7 @@ export function attachCarModel(
           wheel.zLocal = hub.z;
           wheel.baseY = hub.y;
           wheel.steerPivot.position.set(hub.x, hub.y, hub.z);
+          wheel.steerPivot.updateMatrix();
           root.updateMatrixWorld(true);
 
           wheel.spinGroup.attach(wNode);
@@ -381,54 +505,63 @@ export function attachCarModel(
           }
         }
 
-        // Upgrade materials across the body shell with realistic PBR clearcoat
+        // Harden and upgrade materials across the body shell (no transmission glitches, solid opaque panels, DoubleSide)
         carScene.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
+          mesh.visible = true;
           mesh.castShadow = true;
           mesh.receiveShadow = true;
+          if (mesh.geometry && !mesh.geometry.boundingSphere) {
+            mesh.geometry.computeBoundingSphere();
+          }
 
           const mList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           mList.forEach((m) => {
             if (!m) return;
-            const name = (m.name || '').toLowerCase();
-            for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap'] as const) {
-              const tex = (m as any)[key] as THREE.Texture | undefined;
-              if (tex && tex.anisotropy !== targetAniso) {
-                tex.anisotropy = targetAniso;
-                tex.needsUpdate = true;
-              }
-            }
-            if (!spec.preserveOriginalMaterials && /paint|carosserie|body_color|body|exterior|color|coat|main|coloured/i.test(name) && !/interior|seat|carpet|dash|leather/i.test(name)) {
-              if (m instanceof THREE.MeshStandardMaterial) {
-                m.color.copy(paint.value);
-                m.roughness = 0.12;
-                m.metalness = 0.65;
-                if ('clearcoat' in m) {
-                  (m as any).clearcoat = 1.0;
-                  (m as any).clearcoatRoughness = 0.04;
-                  (m as any).envMapIntensity = 2.0;
-                }
-                paintMaterials.push(m);
-              }
-            } else if (!spec.preserveOriginalMaterials && /glass|windshield|window/i.test(name)) {
-              if (m instanceof THREE.MeshStandardMaterial) {
-                m.transparent = true;
-                m.opacity = 0.45;
-                m.roughness = 0.04;
-                if ('clearcoat' in m) (m as any).clearcoat = 1.0;
-                (m as any).envMapIntensity = 2.2;
-              }
-            } else if (
-              /taillight|light_red|redlight|rear_light/i.test(name) ||
-              (/emiss/i.test(name) && !/int|sw_|dash|steer|cabin/i.test(name))
-            ) {
-              if (m instanceof THREE.MeshStandardMaterial) {
-                tailMaterials.push(m);
-              }
-            }
+            hardenGlbMaterial(
+              m,
+              Boolean(spec.preserveOriginalMaterials),
+              targetAniso,
+              paint,
+              paintMaterials,
+              tailMaterials
+            );
           });
         });
+
+        // Also harden materials on wheels that were already re-parented to wheel.spinGroup
+        if (wheelsRigged) {
+          wheels.forEach((w) => {
+            w.spinGroup.traverse((o) => {
+              const mesh = o as THREE.Mesh;
+              if (!mesh.isMesh || !added.some((a) => {
+                for (let p: THREE.Object3D | null = o; p; p = p.parent) {
+                  if (p === a) return true;
+                }
+                return false;
+              })) return;
+              mesh.visible = true;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              if (mesh.geometry && !mesh.geometry.boundingSphere) {
+                mesh.geometry.computeBoundingSphere();
+              }
+              const mList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              mList.forEach((m) => {
+                if (!m) return;
+                hardenGlbMaterial(
+                  m,
+                  Boolean(spec.preserveOriginalMaterials),
+                  targetAniso,
+                  paint,
+                  paintMaterials,
+                  tailMaterials
+                );
+              });
+            });
+          });
+        }
 
         // If the model did not supply separate wheel nodes (and doesn't have baked-in wheels), keep procedural wheels
         if (!wheelsRigged && !hasBakedWheels(url)) {
@@ -443,15 +576,15 @@ export function attachCarModel(
       }
 
       // Hide procedural body meshes while keeping lights, beams, and flame cones
+      const addedSet = new Set(added);
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || !o.visible) return;
-        // The imported GLB root is stored in "added"; protect every mesh beneath it
-        // from the procedural-body cleanup below. Checking only the root object
-        // caused all imported body meshes to be hidden while the separate wheels remained.
+        // The imported GLB root and attached wheel nodes are stored in "addedSet";
+        // protect every mesh beneath them from the procedural-body cleanup below.
         let belongsToAddedModel = false;
         for (let parent: THREE.Object3D | null = o; parent; parent = parent.parent) {
-          if (added.includes(parent)) {
+          if (addedSet.has(parent)) {
             belongsToAddedModel = true;
             break;
           }
@@ -473,6 +606,7 @@ export function attachCarModel(
       });
 
       apply();
+      root.updateMatrixWorld(true);
     })
     .catch((error) => console.warn('Car model failed to load', error));
 

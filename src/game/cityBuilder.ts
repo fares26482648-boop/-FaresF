@@ -2063,7 +2063,14 @@ export function buildCityWorld(
         }
       }
 
-      scene.add(freezeStatic(grp));
+      if (createPoliceCruiser) {
+        grp.updateMatrix();
+        grp.updateMatrixWorld(true);
+        grp.matrixAutoUpdate = false;
+        scene.add(grp);
+      } else {
+        scene.add(freezeStatic(grp));
+      }
       distanceGroups.push({ obj: grp, x: rp.cx, z: rp.cz });
       checkpoints.push({ x: rp.cx, z: rp.cz, nameAr: cp.nameAr, speedLimit: cp.limit });
       stationBlockedSpots.push([rp.cx, rp.cz]);
