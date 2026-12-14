@@ -11,7 +11,9 @@ export type CarBrand =
   | 'McLaren'
   | 'Chevrolet'
   | 'Renault'
-  | 'Ford';
+  | 'Ford'
+  | 'Lotus'
+  | 'Aston Martin';
 
 export type EngineType = 'v12' | 'v10' | 'v8_fp' | 'v8_sc' | 'flat6' | 'i6_tt' | 'v6_tt';
 

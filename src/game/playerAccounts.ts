@@ -610,6 +610,38 @@ export async function adminSetPlayerBanned(
   }
 }
 
+export async function getPlayerAccountById(rawId: string): Promise<PlayerAccountDoc | null> {
+  const cleanId = rawId.trim().toUpperCase();
+  if (!isValidPlayerIdFormat(cleanId)) return null;
+  const path = `playerAccounts/${cleanId}`;
+  try {
+    const snap = await getDoc(doc(db, 'playerAccounts', cleanId));
+    if (!snap.exists()) return null;
+    return parseAccountDoc(cleanId, snap.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function adminGrantMoneyToAll(
+  players: PlayerAccountDoc[],
+  bonusEgp: number
+): Promise<number> {
+  const safeBonus = Math.round(clampNumber(bonusEgp, 1, 1_000_000_000));
+  let updatedCount = 0;
+  for (let i = 0; i < players.length; i += 10) {
+    const batch = players.slice(i, i + 10);
+    await Promise.all(
+      batch.map(async (player) => {
+        const nextMoney = Math.min(1_000_000_000, Math.round((player.moneyEgp || 0) + safeBonus));
+        await adminUpdatePlayerMoney(player, nextMoney);
+        updatedCount++;
+      })
+    );
+  }
+  return updatedCount;
+}
+
 export async function adminDeletePlayerAccount(playerId: string): Promise<void> {
   const path = `playerAccounts/${playerId}`;
   try {

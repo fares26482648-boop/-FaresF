@@ -864,13 +864,13 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[1];
+    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
     this.city = buildCityWorld(
       this.scene,
       softGlow,
       initAniso,
       () =>
-        buildDetailedCar(findCar('dodge_hellcat'), this.carAssets, {
+        buildDetailedCar(findCar('chevrolet_camaro_1le'), this.carAssets, {
           policeLivery: true,
           detailedInterior: false,
           withLights: false,
@@ -1333,10 +1333,15 @@ export class FaresRacingEngine {
   }
 
   private buildSingleRival(idx: number) {
-    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[1];
-    const rivalCarIds = ['ferrari_sf90', 'porsche_gt3rs', 'mercedes_amg_gt', 'mclaren_765lt'];
+    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
+    const rivalCarIds = [
+      'aston_martin_vantage_gte_2018',
+      'lotus_exige_cup_380_2017',
+      'chevrolet_camaro_1le',
+      'renault_megane_grand_tour_2009',
+    ];
     const rivalRims: ('silver' | 'black' | 'gold')[] = ['gold', 'black', 'silver', 'gold'];
-    const spec = findCar(rivalCarIds[idx] || 'ferrari_sf90');
+    const spec = findCar(rivalCarIds[idx] || 'aston_martin_vantage_gte_2018');
     const car = buildDetailedCar(spec, this.carAssets, {
       colorHex: spec.defaultColor,
       detailedInterior: false,
@@ -1373,23 +1378,21 @@ export class FaresRacingEngine {
   }
 
   private spawnTrafficActor(i: number) {
-    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[1];
+    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
     const trafficSpecs = [
-      findCar('bmw_m4'),
-      findCar('nissan_gtr'),
-      findCar('toyota_supra'),
-      findCar('dodge_hellcat'),
-      findCar('audi_r8'),
-      findCar('mercedes_amg_gt'),
+      findCar('renault_megane_grand_tour_2009'),
+      findCar('chevrolet_camaro_1le'),
+      findCar('lotus_exige_cup_380_2017'),
+      findCar('aston_martin_vantage_gte_2018'),
     ];
-    const bedouinSpecs = [findCar('bedouin_shas_pickup'), findCar('bedouin_patrol_safari')];
+    const bedouinSpecs = [findCar('ford_e450_ambulance_2003'), findCar('chevrolet_camaro_1le')];
     const bedouinPalette = ['#d4b886', '#f3efe6', '#556146', '#c9a466', '#6e2629'];
-    const taxiSpecs = [findCar('bmw_m4'), findCar('mercedes_amg_gt'), findCar('dodge_hellcat')];
+    const taxiSpecs = [findCar('renault_megane_grand_tour_2009'), findCar('chevrolet_camaro_1le')];
     const policeSpecs = [
-      findCar('dodge_hellcat'),
-      findCar('bmw_m4'),
-      findCar('mercedes_amg_gt'),
-      findCar('nissan_gtr'),
+      findCar('chevrolet_camaro_1le'),
+      findCar('ford_e450_ambulance_2003'),
+      findCar('lotus_exige_cup_380_2017'),
+      findCar('aston_martin_vantage_gte_2018'),
     ];
     const trafficPalette = [
       '#eef2f6',
@@ -3460,7 +3463,7 @@ export class FaresRacingEngine {
       if (this.vf > 0.65) {
         this.reverseHoldTimer = 0;
         // Progressive ABS threshold braking aided by aerodynamic downforce
-        const absMod = 1 - Math.abs(this.steer) * 0.12;
+        const absMod = 1 - Math.abs(this.steer) * 0.08;
         a =
           -effSpec.braking *
           (0.9 + 0.18 * Math.min(1, sv / 22)) *
@@ -3485,14 +3488,14 @@ export class FaresRacingEngine {
     const rearLoad = 1.0 - frontLoad;
 
     if (!this.inputs.wheelDragging) {
-      this.inputs.wheelAngle *= Math.exp(-dt * 11.5);
+      this.inputs.wheelAngle *= Math.exp(-dt * 14.0);
     }
-    const targetSteer = THREE.MathUtils.clamp(
-      (rg ? 1 : 0) - (lf ? 1 : 0) + (this.inputs.wheelAngle * this.wheelSensitivity) / 80,
-      -1,
-      1
-    );
-    const steerSpeed = hb ? 13.0 : 9.8;
+    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 95, -1, 1);
+    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.2) * this.wheelSensitivity;
+    const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
+    const returningOrCounter =
+      Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
+    const steerSpeed = hb ? 14.5 : returningOrCounter ? 15.5 : 11.2;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
     const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? 0.85) : 1.0;
@@ -3500,42 +3503,42 @@ export class FaresRacingEngine {
     const driftFactor = effSpec.driftBias;
 
     // Speed-dependent Ackerman turn authority + aerodynamic downforce bite on street corners
-    const speedSteerAuthority = 1 / (1 + Math.pow(sv / 46, 1.24));
+    const speedSteerAuthority = 1 / (1 + Math.pow(sv / 54, 1.18));
     const counterSteerBonus =
-      this.steer * vl < -0.5 ? 1 + Math.min(0.48, Math.abs(vl) * 0.036) : 1.0;
+      this.steer * vl < -0.45 ? 1 + Math.min(0.56, Math.abs(vl) * 0.042) : 1.0;
 
     // Throttle-on oversteer kick at mid speeds + front-axle load responsiveness
     const powerOversteer =
       gas && sv > 8 && sv < 40 && Math.abs(this.steer) > 0.45
-        ? 1 + 0.11 * (driftFactor - 0.9)
+        ? 1 + 0.09 * (driftFactor - 0.9)
         : 1.0;
 
     const targetYawRate =
       this.steer *
-      2.42 *
+      2.55 *
       gripFactor *
-      (0.84 + frontLoad * 0.34) *
+      (0.86 + frontLoad * 0.32) *
       speedSteerAuthority *
       counterSteerBonus *
       powerOversteer *
-      Math.min(1, sv / 3.4) *
-      (hb ? 1.54 * driftFactor : 1) *
+      Math.min(1, sv / 2.6) *
+      (hb ? 1.52 * driftFactor : 1) *
       (this.vf < -0.2 ? -1 : 1);
 
     // Crisp yaw damping plants street turns quickly while keeping physical chassis weight
-    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, 19.5, dt);
+    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, 21.5, dt);
 
     // Gravity + downforce planted lateral tire grip curve (carves street corners cleanly without floating)
-    const corneringLoad = Math.abs(this.steer) * sv * 0.042;
-    const throttleSlip = gas && sv < 28 && Math.abs(this.steer) > 0.55 && !hb ? 0.94 : 1.0;
+    const corneringLoad = Math.abs(this.steer) * sv * 0.036;
+    const throttleSlip = gas && sv < 28 && Math.abs(this.steer) > 0.55 && !hb ? 0.95 : 1.0;
     const baseGrip = hb
-      ? 1.75 / driftFactor
+      ? 1.9 / driftFactor
       : Math.max(
-          4.8,
-          12.8 * gripFactor * downforce * throttleSlip * (0.85 + rearLoad * 0.26) -
-            Math.min(3.4, corneringLoad)
+          5.6,
+          14.2 * gripFactor * downforce * throttleSlip * (0.86 + rearLoad * 0.24) -
+            Math.min(3.2, corneringLoad)
         );
-    const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.48 : 1.0;
+    const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.68 : 1.0;
     vl *= Math.exp(-baseGrip * recoveryBoost * dt);
 
     // Aerodynamic drag + rolling resistance + cornering scrub + handbrake rear lock drag

@@ -8,20 +8,11 @@ export function formatEgp(amount: number): string {
 }
 
 export const CAR_PRICES_EGP: Record<string, number> = {
-  toyota_supra: 350_000,
-  bedouin_shas_pickup: 450_000,
-  bmw_m4: 650_000,
-  bedouin_patrol_safari: 850_000,
-  nissan_gtr: 1_100_000,
-  dodge_hellcat: 1_450_000,
-  porsche_gt3rs: 1_950_000,
   chevrolet_camaro_1le: 0, // Starter car (unlocked)
-  mercedes_amg_gt: 2_500_000,
-  audi_r8: 3_200_000,
-  ferrari_458: 4_500_000,
-  mclaren_765lt: 6_200_000,
-  lambo_svj: 8_500_000,
-  ferrari_sf90: 12_000_000,
+  renault_megane_grand_tour_2009: 280_000,
+  ford_e450_ambulance_2003: 600_000,
+  lotus_exige_cup_380_2017: 2_200_000,
+  aston_martin_vantage_gte_2018: 5_200_000,
 };
 
 export function getCarPriceEgp(carId: string): number {

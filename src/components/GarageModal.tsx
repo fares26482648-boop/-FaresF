@@ -80,6 +80,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   const [previewId, setPreviewId] = useState(selectedCarId);
   const [shopMsg, setShopMsg] = useState<string>('');
   const [fullView, setFullView] = useState(false);
+  const [storeFilter, setStoreFilter] = useState<'all' | 'shop' | 'owned'>('all');
   const activeSpec: CarSpec = CARS_CATALOG.find((c) => c.id === previewId) || CARS_CATALOG[0];
   const [color, setColor] = useState(
     previewId === selectedCarId ? selectedColor : activeSpec.defaultColor
@@ -88,13 +89,19 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
   // Sort catalog: unlocked starter & owned cars first, then by price ascending
   const sortedCatalog = useMemo(() => {
-    return [...CARS_CATALOG].sort((a, b) => {
+    const filtered =
+      storeFilter === 'owned'
+        ? CARS_CATALOG.filter((c) => ownedCarIds.includes(c.id))
+        : storeFilter === 'shop'
+          ? CARS_CATALOG.filter((c) => !ownedCarIds.includes(c.id))
+          : CARS_CATALOG;
+    return [...filtered].sort((a, b) => {
       const aOwned = ownedCarIds.includes(a.id) ? 0 : 1;
       const bOwned = ownedCarIds.includes(b.id) ? 0 : 1;
       if (aOwned !== bOwned) return aOwned - bOwned;
       return getCarPriceEgp(a.id) - getCarPriceEgp(b.id);
     });
-  }, [ownedCarIds]);
+  }, [ownedCarIds, storeFilter]);
 
   const currentCarUpgrades: CarUpgrades =
     equippedUpgradesByCar[previewId] || { ...DEFAULT_CAR_UPGRADES };
@@ -322,6 +329,31 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
         {/* Content Split */}
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+          {/* Store Filter Bar */}
+          <div className="shrink-0 px-3 pt-3 pb-1 flex items-center gap-1.5 border-b border-white/10">
+            {[
+              { id: 'all' as const, label: `الكل (${CARS_CATALOG.length})` },
+              {
+                id: 'shop' as const,
+                label: `للشراء (${CARS_CATALOG.filter((c) => !ownedCarIds.includes(c.id)).length})`,
+              },
+              { id: 'owned' as const, label: `مملوكة (${ownedCarIds.length})` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStoreFilter(item.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  storeFilter === item.id
+                    ? 'bg-[#0ea5e9] text-white'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           {/* Car List */}
           <div className="shrink-0 border-b border-white/10 p-3 space-y-2 overflow-y-auto max-h-[30vh]">
             {sortedCatalog.map((car) => {

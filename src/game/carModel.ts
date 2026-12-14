@@ -37,8 +37,10 @@ function getModelRotationY(url: string): number {
   if (url.includes('sedan')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
   if (url.includes('offroad')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
   if (url.includes('suv')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
-  if (url.includes('2009_renault_megane_grand_tour')) return 0; // Model front already matches the game's -Z forward direction
-  if (url.includes('2003_ford_e-450_ambulance')) return 0; // Model front already matches the game's -Z forward direction
+  if (url.includes('2009_renault_megane_grand_tour')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('2003_ford_e-450_ambulance')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('2017_lotus_exige_cup_380')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('2018_aston_martin_vantage_gte')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
   return 0; // camaro and ferrari natively face -Z
 }
 
@@ -100,6 +102,70 @@ function findModelWheels(carScene: THREE.Object3D): {
   return { fl: fl || undefined, fr: fr || undefined, rl: rl || undefined, rr: rr || undefined };
 }
 
+function hasBakedWheels(url: string): boolean {
+  return url.includes('2009_renault_megane_grand_tour') || url.includes('2003_ford_e-450_ambulance');
+}
+
+function rigMultiPartWheelsByQuadrant(
+  carScene: THREE.Object3D,
+  root: THREE.Group,
+  wheels: WheelAssembly[],
+  added: THREE.Object3D[],
+  matcher: (node: THREE.Object3D) => boolean
+): boolean {
+  const parts: THREE.Object3D[] = [];
+  carScene.traverse((child) => {
+    if (matcher(child)) parts.push(child);
+  });
+  if (parts.length < 4) return false;
+
+  const buckets = new Map<string, THREE.Object3D[]>();
+  const box = new THREE.Box3();
+  const center = new THREE.Vector3();
+
+  for (const part of parts) {
+    box.setFromObject(part);
+    if (box.isEmpty()) continue;
+    box.getCenter(center);
+    root.worldToLocal(center);
+    const side = center.x < 0 ? -1 : 1;
+    const isFront = center.z < 0;
+    const key = `${side}_${isFront ? 'F' : 'R'}`;
+    const list = buckets.get(key) || [];
+    list.push(part);
+    buckets.set(key, list);
+  }
+
+  if (buckets.size < 4) return false;
+
+  for (const [key, list] of buckets.entries()) {
+    const side: -1 | 1 = key.startsWith('-1_') ? -1 : 1;
+    const isFront = key.endsWith('_F');
+    const targetWheel = wheels.find((w) => w.side === side && w.isFront === isFront);
+    if (!targetWheel) continue;
+
+    const combined = new THREE.Box3();
+    for (const part of list) {
+      combined.expandByObject(part);
+    }
+    const hub = new THREE.Vector3();
+    combined.getCenter(hub);
+    root.worldToLocal(hub);
+
+    targetWheel.xLocal = hub.x;
+    targetWheel.zLocal = hub.z;
+    targetWheel.baseY = hub.y;
+    targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
+    root.updateMatrixWorld(true);
+
+    for (const part of list) {
+      targetWheel.spinGroup.attach(part);
+      added.push(part);
+    }
+  }
+  return true;
+}
+
 /**
  * Swaps procedural body and wheels for a realistic production 3D car model once loaded.
  * Seamlessly handles multi-part rigs (Ferrari, Porsche, Lamborghini, Nissan, Camaro, BMW, Mercedes)
@@ -152,6 +218,11 @@ export function attachCarModel(
 
       // Clone scene hierarchy so multiple cars can share the same model concurrently
       const carScene = gltf.scene.clone(true);
+      // Remove duplicate LOD mesh stacked over the primary Ford E-450 ambulance mesh
+      if ((spec.modelUrl || '').includes('2003_ford_e-450_ambulance')) {
+        const dupLod = carScene.getObjectByName('LOD');
+        if (dupLod && dupLod.parent) dupLod.parent.remove(dupLod);
+      }
       bodyTiltGroup.add(carScene);
       added.push(carScene);
 
@@ -264,37 +335,50 @@ export function attachCarModel(
         }
       } else {
         // Universal multi-part realistic 3D production models
-        const foundWheels = findModelWheels(carScene);
+        const url = spec.modelUrl || '';
         let wheelsRigged = false;
 
-        if (foundWheels.fl && foundWheels.fr && foundWheels.rl && foundWheels.rr) {
-          const wheelPairs = [
-            { node: foundWheels.fl, side: -1 as const, isFront: true },
-            { node: foundWheels.fr, side: 1 as const, isFront: true },
-            { node: foundWheels.rl, side: -1 as const, isFront: false },
-            { node: foundWheels.rr, side: 1 as const, isFront: false },
-          ];
+        if (url.includes('2017_lotus_exige_cup_380')) {
+          wheelsRigged = rigMultiPartWheelsByQuadrant(carScene, root, wheels, added, (node) =>
+            /^wheel_(FL|FR|RL|RR)_.+_0$/i.test(node.name) && (node as THREE.Mesh).isMesh
+          );
+        } else if (url.includes('2018_aston_martin_vantage_gte')) {
+          wheelsRigged = rigMultiPartWheelsByQuadrant(carScene, root, wheels, added, (node) =>
+            /^(?:vantage_gte:)?LOD_A_(TYRE|WHEEL|ROTOR)_mm_(?:tyre|wheel|rotor)\d*$/i.test(node.name)
+          );
+        }
 
-          // Attach each wheel node to physical steering & spin assembly
-          for (const { node, side, isFront } of wheelPairs) {
-            const targetWheel = wheels.find((w) => w.side === side && w.isFront === isFront);
-            if (!targetWheel) continue;
+        if (!wheelsRigged) {
+          const foundWheels = findModelWheels(carScene);
+          if (foundWheels.fl && foundWheels.fr && foundWheels.rl && foundWheels.rr) {
+            const wheelPairs = [
+              { node: foundWheels.fl, side: -1 as const, isFront: true },
+              { node: foundWheels.fr, side: 1 as const, isFront: true },
+              { node: foundWheels.rl, side: -1 as const, isFront: false },
+              { node: foundWheels.rr, side: 1 as const, isFront: false },
+            ];
 
-            const wBox = new THREE.Box3().setFromObject(node);
-            const hub = new THREE.Vector3();
-            wBox.getCenter(hub);
-            root.worldToLocal(hub);
+            // Attach each wheel node to physical steering & spin assembly
+            for (const { node, side, isFront } of wheelPairs) {
+              const targetWheel = wheels.find((w) => w.side === side && w.isFront === isFront);
+              if (!targetWheel) continue;
 
-            targetWheel.xLocal = hub.x;
-            targetWheel.zLocal = hub.z;
-            targetWheel.baseY = hub.y;
-            targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
-            root.updateMatrixWorld(true);
+              const wBox = new THREE.Box3().setFromObject(node);
+              const hub = new THREE.Vector3();
+              wBox.getCenter(hub);
+              root.worldToLocal(hub);
 
-            targetWheel.spinGroup.attach(node);
-            added.push(node);
+              targetWheel.xLocal = hub.x;
+              targetWheel.zLocal = hub.z;
+              targetWheel.baseY = hub.y;
+              targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
+              root.updateMatrixWorld(true);
+
+              targetWheel.spinGroup.attach(node);
+              added.push(node);
+            }
+            wheelsRigged = true;
           }
-          wheelsRigged = true;
         }
 
         // Upgrade materials across the body shell with realistic PBR clearcoat
@@ -335,7 +419,10 @@ export function attachCarModel(
                 if ('clearcoat' in m) (m as any).clearcoat = 1.0;
                 (m as any).envMapIntensity = 2.2;
               }
-            } else if (/taillight|light_red|redlight|rear_light|emiss/i.test(name)) {
+            } else if (
+              /taillight|light_red|redlight|rear_light/i.test(name) ||
+              (/emiss/i.test(name) && !/int|sw_|dash|steer|cabin/i.test(name))
+            ) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 tailMaterials.push(m);
               }
@@ -343,8 +430,8 @@ export function attachCarModel(
           });
         });
 
-        // If the model did not supply separate wheel nodes, keep the game's high-poly procedural wheels
-        if (!wheelsRigged) {
+        // If the model did not supply separate wheel nodes (and doesn't have baked-in wheels), keep procedural wheels
+        if (!wheelsRigged && !hasBakedWheels(url)) {
           wheels.forEach((w) => {
             w.steerPivot.traverse((child) => {
               if ((child as THREE.Mesh).isMesh) {
