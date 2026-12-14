@@ -313,7 +313,7 @@ export function attachCarModel(
                 tex.needsUpdate = true;
               }
             }
-            if (/paint|carosserie|body_color|body|exterior|color|coat|main|coloured/i.test(name) && !/interior|seat|carpet|dash|leather/i.test(name)) {
+            if (!spec.preserveOriginalMaterials && /paint|carosserie|body_color|body|exterior|color|coat|main|coloured/i.test(name) && !/interior|seat|carpet|dash|leather/i.test(name)) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 m.color.copy(paint.value);
                 m.roughness = 0.12;
@@ -325,7 +325,7 @@ export function attachCarModel(
                 }
                 paintMaterials.push(m);
               }
-            } else if (/glass|windshield|window/i.test(name)) {
+            } else if (!spec.preserveOriginalMaterials && /glass|windshield|window/i.test(name)) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 m.transparent = true;
                 m.opacity = 0.45;

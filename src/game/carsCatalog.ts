@@ -919,6 +919,64 @@ CARS_CATALOG.push(
   })
 );
 
+
+CARS_CATALOG.push(
+  cloneCatalogCar('toyota_gr_yaris', {
+    id: 'renault_megane_grand_tour_2009',
+    brand: 'Renault',
+    model: 'Megane Grand Tour',
+    arLabel: 'رينو ميجان جراند تور 2009',
+    year: 2009,
+    category: 'ستيشن واجن',
+    engineLabel: 'محرك بنزين',
+    horsepower: 110,
+    maxSpeedKmh: 190,
+    accelRate: 7.2,
+    handling: 1.02,
+    driftBias: 0.92,
+    braking: 23,
+    massKg: 1390,
+    redlineRpm: 6500,
+    defaultColor: '#6d7782',
+    palette: [{ name: 'اللون الأصلي للموديل', hex: '#6d7782' }],
+    width: 1.72,
+    cabinWidth: 1.48,
+    wheelBaseFront: -1.38,
+    wheelBaseRear: 1.38,
+    wheelRadius: 0.36,
+    wingStyle: 'none',
+    preserveOriginalMaterials: true,
+    modelUrl: 'cars/2009_renault_megane_grand_tour.glb',
+  }),
+  cloneCatalogCar('bedouin_patrol_safari', {
+    id: 'ford_e450_ambulance_2003',
+    brand: 'Ford',
+    model: 'E-450 Ambulance',
+    arLabel: 'فورد E-450 إسعاف 2003',
+    year: 2003,
+    category: 'سيارة إسعاف',
+    engineLabel: 'محرك V8',
+    horsepower: 255,
+    maxSpeedKmh: 150,
+    accelRate: 5.8,
+    handling: 0.86,
+    driftBias: 0.72,
+    braking: 21,
+    massKg: 4300,
+    redlineRpm: 5200,
+    defaultColor: '#f2f2ed',
+    palette: [{ name: 'الألوان الأصلية لسيارة الإسعاف', hex: '#f2f2ed' }],
+    width: 2.05,
+    cabinWidth: 1.82,
+    wheelBaseFront: -2.05,
+    wheelBaseRear: 2.05,
+    wheelRadius: 0.48,
+    wingStyle: 'none',
+    preserveOriginalMaterials: true,
+    modelUrl: 'cars/2003_ford_e-450_ambulance.glb',
+  })
+);
+
 export function applyCarUpgrades(spec: CarSpec, upgrades: CarUpgrades = DEFAULT_CAR_UPGRADES): CarSpec {
   const eng = upgrades.engineStage ?? 0;
   const hnd = upgrades.handlingStage ?? 0;
