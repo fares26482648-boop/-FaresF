@@ -59,6 +59,7 @@ import {
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
 import { RACE_TRACKS } from './racesAndMissions';
 import { createRealWaterMaterial } from './water';
+import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
 import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
@@ -3548,43 +3549,7 @@ export function buildCityWorld(
       }
     };
 
-    const pg = new THREE.CylinderGeometry(0.2, 0.38, 8.6, 9, 6);
-    pg.translate(0, 4.3, 0);
-    bend(pg, 0.65, 8.6);
-    const crownShaft = new THREE.CylinderGeometry(0.26, 0.21, 0.95, 8);
-    crownShaft.translate(0.65, 8.55, 0);
-
-    const palmTrunkParts: GeoList = [
-      [pg, mat4(0, 0, 0)],
-      [crownShaft, mat4(0, 0, 0)],
-    ];
-    for (let db = 0; db < 4; db++) {
-      const a = (db * Math.PI) / 2 + 0.35;
-      palmTrunkParts.push([
-        new THREE.SphereGeometry(0.26, 7, 6),
-        mat4(0.65 + Math.cos(a) * 0.42, 8.15, Math.sin(a) * 0.42, 0, 0, 0, 0.85, 1.4, 0.85),
-      ]);
-    }
-
-    const fl: GeoList = [];
-    for (let i = 0; i < 18; i++) {
-      const tier = i < 6 ? 0 : i < 12 ? 1 : 2;
-      const countInTier = 6;
-      const a = (i * Math.PI * 2) / countInTier + tier * 0.36 + Math.random() * 0.22;
-      const yOff = tier === 0 ? 8.3 : tier === 1 ? 8.7 : 9.05;
-      const tilt = (tier === 0 ? -0.14 : tier === 1 ? 0.14 : 0.42) + Math.random() * 0.14;
-      fl.push([
-        makeFrond(tier === 0 ? 0.19 : tier === 1 ? 0.14 : 0.1),
-        mat4(0.65, yOff, 0, 0, -a, tilt, 0.82 + Math.random() * 0.38),
-      ]);
-    }
-    instantiate(
-      [
-        [mergeGeos(palmTrunkParts), barkMat, true],
-        [mergeGeos(fl), frMat, false, () => new THREE.Color().setHSL(0.26 + Math.random() * 0.04, 0.68, 0.74 + Math.random() * 0.18)],
-      ],
-      palms
-    );
+    instantiate([[palmBillboardGeometry().clone(), palmBillboardMaterial(), false]], palms);
 
     const og: GeoList = [
       [new THREE.CylinderGeometry(1.15, 1.25, 0.45, 10).translate(0, 0.22, 0), mat4(0, 0, 0)],

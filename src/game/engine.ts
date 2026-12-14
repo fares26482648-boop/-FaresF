@@ -45,6 +45,7 @@ import {
   setSharedCarTextureAnisotropy,
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
+import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
@@ -1914,6 +1915,7 @@ export class FaresRacingEngine {
 
     this.scene.environmentIntensity = 0.92 * db + 0.76 * gb + 0.36 * nb;
     this.renderer.toneMappingExposure = 0.94 * db + 1.08 * gb + 1.18 * nb;
+    setPalmDaylight(db + 0.85 * gb + 0.3 * nb);
     // التوهج للأنوار ليلاً؛ نهاراً يكاد يختفي حتى لا تحترق لمعة الدهان
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;

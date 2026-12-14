@@ -1,5 +1,6 @@
 // تفاصيل إضافية رخيصة الأداء: بيئة انعكاس خارجية، زلط وحشائش، جبال الأفق، وتنويع لون الأرض.
 import * as THREE from 'three';
+import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
 import {
   getEgyptTerrainHeight,
   getMinRoadDistance,
@@ -145,70 +146,6 @@ const PALM_CELL = 12;
 const PALM_RADIUS = 210;
 const PALM_MAX = 260;
 
-/** نخلة قليلة المضلعات: جذع مائل وتسعة أفرع سعف. */
-function palmGeometry(): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const col: number[] = [];
-  const c = new THREE.Color();
-  const tri = (pts: number[][], normals: number[][], hex: number) => {
-    c.setHex(hex);
-    pts.forEach((p, i) => {
-      pos.push(p[0], p[1], p[2]);
-      nrm.push(normals[i][0], normals[i][1], normals[i][2]);
-      col.push(c.r, c.g, c.b);
-    });
-  };
-  const SIDES = 6;
-  const RINGS = 6;
-  const ring = (k: number, i: number) => {
-    const a = (i / SIDES) * Math.PI * 2;
-    const t = k / RINGS;
-    const r = 0.3 - t * 0.12 + (k % 2) * 0.035;
-    return {
-      p: [Math.cos(a) * r + t * t * 0.55, t * 6.2, Math.sin(a) * r],
-      n: [Math.cos(a), 0, Math.sin(a)],
-    };
-  };
-  for (let k = 0; k < RINGS; k++) {
-    for (let i = 0; i < SIDES; i++) {
-      const a = ring(k, i);
-      const b = ring(k, i + 1);
-      const d = ring(k + 1, i);
-      const e = ring(k + 1, i + 1);
-      const hex = k % 2 ? 0x7a5a34 : 0x8d6b40;
-      tri([a.p, d.p, b.p], [a.n, d.n, b.n], hex);
-      tri([b.p, d.p, e.p], [b.n, d.n, e.n], hex);
-    }
-  }
-  const up = [0, 1, 0];
-  for (let f = 0; f < 9; f++) {
-    const a = (f / 9) * Math.PI * 2 + (f % 2) * 0.2;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    const point = (t: number, side: number) => {
-      const len = 3.1 * t;
-      const w = Math.sin(Math.PI * Math.min(0.94, t * 0.9 + 0.06)) * 0.48 * side;
-      const y = 6.2 + Math.sin(t * Math.PI * 0.85) * (f % 2 ? 1.15 : 0.6) - t * t * 0.9 - Math.abs(side) * 0.18;
-      return [0.55 + dx * len - dz * w, y, dz * len + dx * w];
-    };
-    const hex = f % 3 === 0 ? 0x2f6b22 : f % 3 === 1 ? 0x3f8a2b : 0x5a8f2a;
-    for (let s = 0; s < 4; s++) {
-      const t0 = s / 4;
-      const t1 = (s + 1) / 4;
-      for (const side of [-1, 1]) {
-        tri([point(t0, 0), point(t1, 0), point(t0, side)], [up, up, up], hex);
-        tri([point(t1, 0), point(t1, side), point(t0, side)], [up, up, up], hex);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
-
 /** نخيل على جانبي الطرق خارج المدن: يملأ المشهد ويُظهر السرعة. */
 export class RoadsidePalms {
   private mesh: THREE.InstancedMesh;
@@ -218,11 +155,7 @@ export class RoadsidePalms {
   private dummy = new THREE.Object3D();
 
   constructor(private scene: THREE.Scene) {
-    this.mesh = new THREE.InstancedMesh(
-      palmGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
-      PALM_MAX
-    );
+    this.mesh = new THREE.InstancedMesh(palmBillboardGeometry(), palmBillboardMaterial(), PALM_MAX);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     scene.add(this.mesh);
@@ -281,9 +214,8 @@ export class RoadsidePalms {
   }
 
   dispose() {
+    // Geometry and material are shared with the town palms
     this.scene.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
   }
 }
