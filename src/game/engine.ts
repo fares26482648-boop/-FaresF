@@ -1672,9 +1672,9 @@ export class FaresRacingEngine {
       composer.addPass(new RenderPass(this.scene, this.cam));
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(viewW, viewH),
-        q === 'ultra' ? 0.34 : 0.24,
-        0.42,
-        1.04
+        q === 'ultra' ? 0.24 : 0.16,
+        0.35,
+        1.75
       );
       bloom.enabled = this.settings.lightingQuality !== 'low';
       composer.addPass(bloom);
@@ -1795,7 +1795,7 @@ export class FaresRacingEngine {
       if (this.bloomPass) {
         this.bloomPass.enabled = this.settings.lightingQuality !== 'low';
         this.bloomPass.strength =
-          this.settings.lightingQuality === 'ultra' ? 0.34 : 0.24;
+          this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;
       }
       this.useComposer = true;
     }
@@ -1886,7 +1886,7 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 0.92 * db + 0.76 * gb + 0.36 * nb;
-    this.renderer.toneMappingExposure = 1.14 * db + 1.2 * gb + 1.18 * nb;
+    this.renderer.toneMappingExposure = 0.94 * db + 1.08 * gb + 1.18 * nb;
 
     if (
       this.city &&

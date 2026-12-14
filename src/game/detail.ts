@@ -24,7 +24,7 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         vec3 ground = mix(vec3(0.62, 0.52, 0.38), vec3(0.2, 0.17, 0.13), pow(max(-d.y, 0.0), 0.4));
         vec3 c = d.y > 0.0 ? sky : ground;
         float s = max(dot(d, normalize(vec3(0.5, 0.65, 0.35))), 0.0);
-        c += vec3(1.0, 0.92, 0.75) * (pow(s, 600.0) * 14.0 + pow(s, 12.0) * 0.5);
+        c += vec3(1.0, 0.92, 0.75) * (pow(s, 600.0) * 5.0 + pow(s, 12.0) * 0.3);
         // غيوم خفيفة تعطي لمعاناً متغيراً على الدهان
         float band = smoothstep(0.55, 1.0, sin(d.x * 7.0 + d.z * 3.0) * sin(d.z * 9.0 - d.x * 2.0));
         c += vec3(0.55) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
@@ -76,12 +76,19 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
 }
 
 const CELL = 3.2;
+const LAKES = [
+  [-940, -385, 199],
+  [-4220, -2160, 150],
+];
 const RADIUS = 72;
 
 const hash = (x: number, z: number, k: number) => {
   const v = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
   return v - Math.floor(v);
 };
+
+// بحيرة قارون وبحيرة سيوة (غير مشمولتين في isWaterAt)
+const inLake = (x: number, z: number) => LAKES.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r);
 
 function grassGeometry(): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -145,13 +152,13 @@ export class GroundClutter {
     if (pick < 0.42) {
       const x = (ix + hash(ix, iz, 2)) * CELL;
       const z = (iz + hash(ix, iz, 3)) * CELL;
-      if (getMinRoadDistance(x, z).dist > 2.2 && !isWaterAt(x, z) && getNearestGovernorate(x, z).dist > 150) {
+      if (getMinRoadDistance(x, z).dist > 2.2 && !isWaterAt(x, z) && !inLake(x, z) && getNearestGovernorate(x, z).dist > 150) {
         const fertile = Math.abs(x - getNileCenterX(z)) < 260 || (z < -1500 && z > -2900 && Math.abs(x + 1100) < 900);
         const dune = getDuneFieldAt(x, z) !== null;
         const grass = !dune && pick < (fertile ? 0.36 : 0.13);
         if (!dune || pick < 0.04) {
           const y = Math.max(0, getEgyptTerrainHeight(x, z)) - 0.04;
-          const size = 0.5 + Math.pow(hash(ix, iz, 4), 3) * (grass ? 1.3 : 2.2);
+          const size = 0.5 + Math.pow(hash(ix, iz, 4), 3) * (grass ? 1.3 : 1.1);
           out = [x, y, z, grass ? 1 : 0, size, hash(ix, iz, 5) * 6.283, hash(ix, iz, 6) + (fertile ? 2 : 0)];
         }
       }
@@ -188,11 +195,11 @@ export class GroundClutter {
         mesh.setMatrixAt(i, this.dummy.matrix);
         const v = tint % 1;
         if (kind === 1) {
-          if (tint >= 2) this.color.setHSL(0.24 + v * 0.05, 0.5, 0.26 + v * 0.1);
-          else this.color.setHSL(0.11 + v * 0.05, 0.4, 0.34 + v * 0.12);
+          if (tint >= 2) this.color.setHSL(0.24 + v * 0.05, 0.55, 0.22 + v * 0.1, THREE.SRGBColorSpace);
+          else this.color.setHSL(0.11 + v * 0.05, 0.42, 0.36 + v * 0.12, THREE.SRGBColorSpace);
           ng++;
         } else {
-          this.color.setHSL(0.08 + v * 0.03, 0.2 + v * 0.18, 0.34 + v * 0.22);
+          this.color.setHSL(0.08 + v * 0.03, 0.22 + v * 0.18, 0.38 + v * 0.16, THREE.SRGBColorSpace);
           nr++;
         }
         mesh.setColorAt(i, this.color);
