@@ -54,6 +54,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.42,
     wheelRadius: 0.375,
     tripleExhaust: true,
+    modelUrl: 'cars/ferrari.glb',
   },
   {
     id: 'lambo_svj',
@@ -108,6 +109,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.48,
     wheelRadius: 0.38,
     centerExhaust: true,
+    modelUrl: 'cars/centenario.glb',
   },
   {
     id: 'ferrari_sf90',
@@ -162,6 +164,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.44,
     wheelRadius: 0.375,
     centerExhaust: true,
+    modelUrl: 'cars/ferrari.glb',
   },
   {
     id: 'porsche_gt3rs',
@@ -216,6 +219,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.38,
     wheelRadius: 0.37,
     centerExhaust: true,
+    modelUrl: 'cars/carrera.glb',
   },
   {
     id: 'bmw_m4',
@@ -271,6 +275,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.375,
     kidneyGrille: true,
     quadExhaust: true,
+    modelUrl: 'cars/r34.glb',
   },
   {
     id: 'mercedes_amg_gt',
