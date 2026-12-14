@@ -46,7 +46,7 @@ import {
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
-import { createOutdoorEnvironment, GroundClutter, HorizonRidge } from './detail';
+import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
 import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
@@ -135,7 +135,7 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.42 },
+    uSharpness: { value: 0.52 },
     uContrast: { value: 1.08 },
     uSaturation: { value: 1.13 },
   },
@@ -304,6 +304,7 @@ export class FaresRacingEngine {
   private rainIntensity = 0;
   private clutter: GroundClutter | null = null;
   private horizon: HorizonRidge | null = null;
+  private palms: RoadsidePalms | null = null;
   private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
   private sandGeo: THREE.BufferGeometry | null = null;
@@ -533,6 +534,7 @@ export class FaresRacingEngine {
   private yawRate = 0;
   private reverseHoldTimer = 0;
   private shake = 0;
+  private camLean = 0;
   private lastHitTime = -9;
   private lastImpactSoundTime = -9;
   private lastScrapeTime = -9;
@@ -843,6 +845,7 @@ export class FaresRacingEngine {
     if (!this.isSoftwareGl && this.settings.quality !== 'low') {
       this.clutter = new GroundClutter(this.scene);
       this.horizon = new HorizonRidge(this.scene);
+      this.palms = new RoadsidePalms(this.scene);
     }
     this.city.setDrawDistance(this.settings.drawDistance);
     await yieldFrame();
@@ -1628,7 +1631,7 @@ export class FaresRacingEngine {
     if (this.isSoftwareGl) return 1;
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(2, this.anisotropy);
-    if (tq === 'medium') return Math.min(4, this.anisotropy);
+    if (tq === 'medium') return Math.min(8, this.anisotropy);
     return this.anisotropy;
   }
 
@@ -1717,14 +1720,14 @@ export class FaresRacingEngine {
       ? q === 'low'
         ? 0.9
         : q === 'medium'
-          ? 1.1
-          : 1.25
+          ? 1.25
+          : 1.5
       : q === 'low'
         ? 1.0
         : q === 'medium'
-          ? 1.25
+          ? 1.4
           : q === 'high'
-            ? 1.5
+            ? 1.65
             : 2.0;
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
@@ -5202,6 +5205,7 @@ export class FaresRacingEngine {
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
     this.clutter?.update(px, pz);
     this.horizon?.update(px, pz);
+    this.palms?.update(px, pz);
     const texelWorldStep =
       this.sunLight.castShadow && this.currentShadowMapSize > 0
         ? (this.sunLight.shadow.camera.right * 2) / this.currentShadowMapSize
@@ -5243,14 +5247,14 @@ export class FaresRacingEngine {
 
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 5.0 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
+      const d = 4.3 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.022, -0.48, 0.48);
       const cornerLookAhead = -this.steer * Math.min(2.1, sv * 0.034);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 2.02 + sv * 0.003 - this.pitch * 0.85;
+      targetCamY = this.visualRideY + 1.78 + sv * 0.003 - this.pitch * 0.85;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * 6.5 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.96;
+      lookY = this.visualRideY + 0.88;
       lookZ = pz - ch * 6.5 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
@@ -5311,13 +5315,20 @@ export class FaresRacingEngine {
     } else {
       this.cam.lookAt(lookX, lookY, lookZ);
     }
+    // ميل خفيف للكاميرا مع المنعطفات يعطي إحساساً بقوة الطرد
+    if (this.camMode === 0) {
+      const lean = THREE.MathUtils.clamp(this.steer * sv * 0.0011, -0.035, 0.035);
+      this.camLean += (lean - this.camLean) * (1 - Math.exp(-dt * 6));
+      this.cam.rotateZ(this.camLean);
+    }
     if (this.camMode === 2) {
       this._q1.setFromAxisAngle(this._v3b.set(0, 0, 1), -this.roll * 0.45);
       this.cam.quaternion.multiply(this._q1);
     }
 
-    const baseFov = this.camMode === 2 ? 78 : 62;
-    const targetFov = baseFov + sv * (this.camMode === 2 ? 0.1 : 0.18) + (nt ? (this.camMode === 2 ? 5 : 9) : 0);
+    // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
+    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 60 : 52;
+    const targetFov = baseFov + sv * (this.camMode === 2 ? 0.1 : 0.16) + (nt ? (this.camMode === 2 ? 5 : 9) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
       this.cam.updateProjectionMatrix();
@@ -5556,6 +5567,7 @@ export class FaresRacingEngine {
   public dispose() {
     this.clutter?.dispose();
     this.horizon?.dispose();
+    this.palms?.dispose();
     this.destroyed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);

@@ -111,6 +111,153 @@ function grassGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+const PALM_CELL = 12;
+const PALM_RADIUS = 210;
+const PALM_MAX = 260;
+
+/** نخلة قليلة المضلعات: جذع مائل وتسعة أفرع سعف. */
+function palmGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  const tri = (pts: number[][], normals: number[][], hex: number) => {
+    c.setHex(hex);
+    pts.forEach((p, i) => {
+      pos.push(p[0], p[1], p[2]);
+      nrm.push(normals[i][0], normals[i][1], normals[i][2]);
+      col.push(c.r, c.g, c.b);
+    });
+  };
+  const SIDES = 6;
+  const RINGS = 6;
+  const ring = (k: number, i: number) => {
+    const a = (i / SIDES) * Math.PI * 2;
+    const t = k / RINGS;
+    const r = 0.3 - t * 0.12 + (k % 2) * 0.035;
+    return {
+      p: [Math.cos(a) * r + t * t * 0.55, t * 6.2, Math.sin(a) * r],
+      n: [Math.cos(a), 0, Math.sin(a)],
+    };
+  };
+  for (let k = 0; k < RINGS; k++) {
+    for (let i = 0; i < SIDES; i++) {
+      const a = ring(k, i);
+      const b = ring(k, i + 1);
+      const d = ring(k + 1, i);
+      const e = ring(k + 1, i + 1);
+      const hex = k % 2 ? 0x7a5a34 : 0x8d6b40;
+      tri([a.p, d.p, b.p], [a.n, d.n, b.n], hex);
+      tri([b.p, d.p, e.p], [b.n, d.n, e.n], hex);
+    }
+  }
+  const up = [0, 1, 0];
+  for (let f = 0; f < 9; f++) {
+    const a = (f / 9) * Math.PI * 2 + (f % 2) * 0.2;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const point = (t: number, side: number) => {
+      const len = 3.1 * t;
+      const w = Math.sin(Math.PI * Math.min(0.94, t * 0.9 + 0.06)) * 0.48 * side;
+      const y = 6.2 + Math.sin(t * Math.PI * 0.85) * (f % 2 ? 1.15 : 0.6) - t * t * 0.9 - Math.abs(side) * 0.18;
+      return [0.55 + dx * len - dz * w, y, dz * len + dx * w];
+    };
+    const hex = f % 3 === 0 ? 0x2f6b22 : f % 3 === 1 ? 0x3f8a2b : 0x5a8f2a;
+    for (let s = 0; s < 4; s++) {
+      const t0 = s / 4;
+      const t1 = (s + 1) / 4;
+      for (const side of [-1, 1]) {
+        tri([point(t0, 0), point(t1, 0), point(t0, side)], [up, up, up], hex);
+        tri([point(t1, 0), point(t1, side), point(t0, side)], [up, up, up], hex);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** نخيل على جانبي الطرق خارج المدن: يملأ المشهد ويُظهر السرعة. */
+export class RoadsidePalms {
+  private mesh: THREE.InstancedMesh;
+  private cache = new Map<number, number[] | null>();
+  private lastX = Infinity;
+  private lastZ = Infinity;
+  private dummy = new THREE.Object3D();
+
+  constructor(private scene: THREE.Scene) {
+    this.mesh = new THREE.InstancedMesh(
+      palmGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      PALM_MAX
+    );
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    scene.add(this.mesh);
+  }
+
+  /** [x, y, z, حجم, دوران] أو null */
+  private cell(ix: number, iz: number): number[] | null {
+    const key = (ix + 4096) * 8192 + (iz + 4096);
+    const hit = this.cache.get(key);
+    if (hit !== undefined) return hit;
+    let out: number[] | null = null;
+    const x = (ix + 0.15 + hash(ix, iz, 7) * 0.7) * PALM_CELL;
+    const z = (iz + 0.15 + hash(ix, iz, 8) * 0.7) * PALM_CELL;
+    const road = getMinRoadDistance(x, z).dist;
+    if (
+      road > 4.5 &&
+      road < 15 &&
+      hash(ix, iz, 9) < 0.7 &&
+      !isWaterAt(x, z) &&
+      !inLake(x, z) &&
+      !getDuneFieldAt(x, z) &&
+      getNearestGovernorate(x, z).dist > 180
+    ) {
+      const y = Math.max(0, getEgyptTerrainHeight(x, z)) - 0.1;
+      if (y < 4) out = [x, y, z, 0.8 + hash(ix, iz, 10) * 0.5, hash(ix, iz, 11) * 6.283];
+    }
+    if (this.cache.size > 30000) this.cache.clear();
+    this.cache.set(key, out);
+    return out;
+  }
+
+  update(px: number, pz: number) {
+    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 14) return;
+    this.lastX = px;
+    this.lastZ = pz;
+    let n = 0;
+    const cx = Math.floor(px / PALM_CELL);
+    const cz = Math.floor(pz / PALM_CELL);
+    const span = Math.ceil(PALM_RADIUS / PALM_CELL);
+    for (let ix = cx - span; ix <= cx + span && n < PALM_MAX; ix++) {
+      for (let iz = cz - span; iz <= cz + span && n < PALM_MAX; iz++) {
+        const d = Math.hypot((ix + 0.5) * PALM_CELL - px, (iz + 0.5) * PALM_CELL - pz);
+        if (d > PALM_RADIUS) continue;
+        const c = this.cell(ix, iz);
+        if (!c) continue;
+        const [x, y, z, size, rot] = c;
+        this.dummy.position.set(x, y, z);
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.setScalar(size * THREE.MathUtils.clamp((PALM_RADIUS - d) / 40, 0, 1));
+        this.dummy.updateMatrix();
+        this.mesh.setMatrixAt(n++, this.dummy.matrix);
+      }
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose() {
+    this.scene.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
+  }
+}
+
 /** زلط وحشائش تتبع اللاعب، برسمتين فقط (InstancedMesh). */
 export class GroundClutter {
   private rocks: THREE.InstancedMesh;
@@ -127,12 +274,12 @@ export class GroundClutter {
     this.rocks = new THREE.InstancedMesh(
       rockGeo,
       new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
-      420
+      520
     );
     this.grass = new THREE.InstancedMesh(
       grassGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
-      800
+      1100
     );
     for (const m of [this.rocks, this.grass]) {
       m.frustumCulled = false;
@@ -149,13 +296,13 @@ export class GroundClutter {
     if (hit !== undefined) return hit;
     let out: number[] | null = null;
     const pick = hash(ix, iz, 1);
-    if (pick < 0.42) {
+    if (pick < 0.55) {
       const x = (ix + hash(ix, iz, 2)) * CELL;
       const z = (iz + hash(ix, iz, 3)) * CELL;
       if (getMinRoadDistance(x, z).dist > 2.2 && !isWaterAt(x, z) && !inLake(x, z) && getNearestGovernorate(x, z).dist > 150) {
         const fertile = Math.abs(x - getNileCenterX(z)) < 260 || (z < -1500 && z > -2900 && Math.abs(x + 1100) < 900);
         const dune = getDuneFieldAt(x, z) !== null;
-        const grass = !dune && pick < (fertile ? 0.36 : 0.13);
+        const grass = !dune && pick < (fertile ? 0.48 : 0.17);
         if (!dune || pick < 0.04) {
           const y = Math.max(0, getEgyptTerrainHeight(x, z)) - 0.04;
           const size = 0.5 + Math.pow(hash(ix, iz, 4), 3) * (grass ? 1.3 : 1.1);
@@ -186,7 +333,7 @@ export class GroundClutter {
         const [x, y, z, kind, size, rot, tint] = c;
         const mesh = kind === 1 ? this.grass : this.rocks;
         const i = kind === 1 ? ng : nr;
-        if (i >= (kind === 1 ? 800 : 420)) continue;
+        if (i >= (kind === 1 ? 1100 : 520)) continue;
         const fade = THREE.MathUtils.clamp((RADIUS - d) / 18, 0, 1);
         this.dummy.position.set(x, y, z);
         this.dummy.rotation.set(0, rot, 0);

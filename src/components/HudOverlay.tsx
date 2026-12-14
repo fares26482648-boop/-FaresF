@@ -1261,7 +1261,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="game-btn game-btn--steer w-13 h-13 sm:w-16 sm:h-16 md:w-22 md:h-22"
+                className="game-btn game-btn--steer w-15 h-15 sm:w-18 sm:h-18 md:w-24 md:h-24"
                 aria-label="يسار"
               >
                 <ChevronLeft className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
@@ -1269,7 +1269,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="game-btn game-btn--steer w-13 h-13 sm:w-16 sm:h-16 md:w-22 md:h-22"
+                className="game-btn game-btn--steer w-15 h-15 sm:w-18 sm:h-18 md:w-24 md:h-24"
                 aria-label="يمين"
               >
                 <ChevronRight className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
@@ -1318,7 +1318,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="game-btn game-btn--nitro w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[8px] sm:text-[9px] md:text-[11px]"
+              className="game-btn game-btn--nitro w-13 h-13 sm:w-16 sm:h-16 md:w-20 md:h-20 text-[8px] sm:text-[9px] md:text-[11px]"
             >
               <Zap className="w-4 h-4 md:w-6 md:h-6" fill="currentColor" />
               <span>NITRO</span>
@@ -1326,7 +1326,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('hb')}
-              className="game-btn game-btn--drift w-12 h-12 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[8px] sm:text-[9px] md:text-[11px]"
+              className="game-btn game-btn--drift w-13 h-13 sm:w-16 sm:h-16 md:w-20 md:h-20 text-[8px] sm:text-[9px] md:text-[11px]"
             >
               <Wind className="w-4 h-4 md:w-6 md:h-6" />
               <span>DRIFT</span>
@@ -1355,7 +1355,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="game-btn game-btn--brake w-13 h-16 sm:w-16 sm:h-20 md:w-20 md:h-28"
+              className="game-btn game-btn--brake w-14 h-18 sm:w-18 sm:h-22 md:w-22 md:h-30"
             >
               <Octagon className="w-5 h-5 md:w-7 md:h-7" strokeWidth={2.5} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">فرامل</span>
@@ -1363,7 +1363,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('gas')}
-              className="game-btn game-btn--gas w-14 h-20 sm:w-18 sm:h-26 md:w-23 md:h-34"
+              className="game-btn game-btn--gas w-16 h-22 sm:w-20 sm:h-28 md:w-25 md:h-36"
             >
               <ChevronsUp className="w-7 h-7 md:w-10 md:h-10" strokeWidth={3} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">بنزين</span>
