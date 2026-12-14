@@ -48,6 +48,7 @@ import { SkyCloudSystem } from './skySystem';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
 import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
+import { buildMicrobus } from './worldModels';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
   CONGESTION_ZONES,
@@ -1376,8 +1377,10 @@ export class FaresRacingEngine {
     const isPolice = i % 10 === 0;
     const isHeavyTruck = !isPolice && i % 9 === 1 && this.trafficHeavyCount < 4;
     const isMediumTruck = !isPolice && !isHeavyTruck && i % 7 === 2 && this.trafficMediumCount < 6;
-    const isTaxi = !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && this.trafficTaxiCount < 10;
+    const isMicrobus = !isPolice && !isHeavyTruck && !isMediumTruck && i % 6 === 3;
+    const isTaxi = !isMicrobus && !isPolice && !isHeavyTruck && !isMediumTruck && i % 4 === 3 && this.trafficTaxiCount < 10;
     const isBedouin =
+      !isMicrobus &&
       !isPolice &&
       !isHeavyTruck &&
       !isMediumTruck &&
@@ -1401,6 +1404,8 @@ export class FaresRacingEngine {
       ? buildHeavyTruck(this.carAssets, this.trafficHeavyCount++, initAniso)
       : isMediumTruck
       ? buildMediumCargoTruck(this.carAssets, this.trafficMediumCount++, initAniso)
+      : isMicrobus
+      ? buildMicrobus(this.carAssets, i)
       : buildDetailedCar(tSpec, this.carAssets, {
           colorHex: isPolice
             ? '#f4f7fb'
@@ -1422,6 +1427,7 @@ export class FaresRacingEngine {
     let lodGroup: THREE.Group | undefined;
     if (
       !isTruck &&
+      !isMicrobus &&
       this.trafficLodBodyGeo &&
       this.trafficLodCabinGeo &&
       this.trafficLodTailGeo &&
@@ -1478,8 +1484,8 @@ export class FaresRacingEngine {
       laneTrack: isTruck ? 1 : ((i % 2) as 0 | 1),
       isPolice,
       isTruck,
-      halfW: isHeavyTruck ? 1.27 : isMediumTruck ? 1.09 : undefined,
-      halfL: isHeavyTruck ? 7.45 : isMediumTruck ? 3.45 : undefined,
+      halfW: isHeavyTruck ? 1.27 : isMediumTruck ? 1.09 : isMicrobus ? 1.12 : undefined,
+      halfL: isHeavyTruck ? 7.45 : isMediumTruck ? 3.45 : isMicrobus ? 2.58 : undefined,
       wheelR: isHeavyTruck ? 0.52 : isMediumTruck ? 0.41 : undefined,
       pursuing: false,
       heading: 0,

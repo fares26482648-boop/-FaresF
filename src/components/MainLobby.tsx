@@ -1112,6 +1112,18 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                   </div>
                 )}
               </div>
+              <p dir="ltr" className="mt-2 text-center text-[9px] leading-relaxed text-slate-400/80">
+                3D models (CC BY 4.0): ilhanseyfeddin · Wagner · almehmadi_sa · navago · Abdelrahman Elbaqsawi ·
+                Andrea Marziano —{' '}
+                <a
+                  className="underline"
+                  href={`${import.meta.env.BASE_URL}models/CREDITS.md`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  details
+                </a>
+              </p>
             </aside>
           </div>
         )}
