@@ -164,8 +164,8 @@ const CLARITY_GRADE_SHADER = {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uSharpness: { value: 0.48 },
-    uContrast: { value: 1.06 },
-    uSaturation: { value: 1.14 },
+    uContrast: { value: 1.10 },
+    uSaturation: { value: 1.08 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -742,7 +742,7 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
@@ -1950,7 +1950,7 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 0.98 * db + 0.82 * gb + 0.38 * nb;
-    this.renderer.toneMappingExposure = 1.0 * db + 1.12 * gb + 1.2 * nb;
+    this.renderer.toneMappingExposure = 0.96 * db + 1.06 * gb + 1.12 * nb;
     setPalmDaylight(db + 0.85 * gb + 0.3 * nb);
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
