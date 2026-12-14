@@ -1887,6 +1887,11 @@ export class FaresRacingEngine {
 
     this.scene.environmentIntensity = 0.92 * db + 0.76 * gb + 0.36 * nb;
     this.renderer.toneMappingExposure = 0.94 * db + 1.08 * gb + 1.18 * nb;
+    // التوهج للأنوار ليلاً؛ نهاراً يكاد يختفي حتى لا تحترق لمعة الدهان
+    if (this.bloomPass) {
+      const base = this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;
+      this.bloomPass.strength = base * (0.15 * db + 0.8 * gb + nb);
+    }
 
     if (
       this.city &&
