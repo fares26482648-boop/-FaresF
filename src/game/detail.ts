@@ -10,10 +10,10 @@ import {
 } from './egyptData';
 import { getDuneFieldAt } from './dunes';
 
-/** سماء وأرض وشمس تنعكس على دهان السيارات والزجاج (تُحسب مرة واحدة). */
+/** سماء وأرض وشمس نقية تنعكس بوضوح على دهان السيارات والزجاج (تُحسب مرة واحدة). */
 export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const scene = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(50, 48, 32);
+  const geo = new THREE.SphereGeometry(50, 64, 48);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     vertexShader: `varying vec3 vDir;
@@ -21,27 +21,26 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
     fragmentShader: `varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
-        vec3 sky = mix(vec3(1.15, 1.12, 1.08), vec3(0.28, 0.48, 0.95), pow(max(d.y, 0.0), 0.5));
-        vec3 ground = mix(vec3(0.62, 0.52, 0.38), vec3(0.2, 0.17, 0.13), pow(max(-d.y, 0.0), 0.4));
+        vec3 sky = mix(vec3(1.12, 1.14, 1.16), vec3(0.18, 0.45, 0.98), pow(max(d.y, 0.0), 0.52));
+        vec3 ground = mix(vec3(0.58, 0.50, 0.38), vec3(0.16, 0.14, 0.11), pow(max(-d.y, 0.0), 0.45));
         vec3 c = d.y > 0.0 ? sky : ground;
         float s = max(dot(d, normalize(vec3(0.5, 0.65, 0.35))), 0.0);
-        c += vec3(1.0, 0.92, 0.75) * (pow(s, 600.0) * 5.0 + pow(s, 12.0) * 0.3);
-        // غيوم خفيفة تعطي لمعاناً متغيراً على الدهان
-        float band = smoothstep(0.55, 1.0, sin(d.x * 7.0 + d.z * 3.0) * sin(d.z * 9.0 - d.x * 2.0));
-        c += vec3(0.55) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
+        c += vec3(1.0, 0.94, 0.80) * (pow(s, 720.0) * 5.8 + pow(s, 16.0) * 0.28);
+        float band = smoothstep(0.58, 0.98, sin(d.x * 7.0 + d.z * 3.0) * sin(d.z * 9.0 - d.x * 2.0));
+        c += vec3(0.58) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
   scene.add(new THREE.Mesh(geo, mat));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(scene, 0.015).texture;
+  const tex = pmrem.fromScene(scene, 0.008).texture;
   pmrem.dispose();
   geo.dispose();
   mat.dispose();
   return tex;
 }
 
-/** تنويع لون الأرض + تموجات رمل الصحراء الحادة وبريق الكوارتز في إحداثيات العالم (تظل حادة على بُعد متر من الكاميرا). */
+/** تنويع ناعم ونقي للرمال والأرض بدون تشويش بكسلي أو بريق متقطع. */
 export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: number) {
   const isTerrainShader = strength > 0.2;
   mat.onBeforeCompile = (shader) => {
@@ -88,37 +87,36 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
         float gRipCos = 0.0;
         float gRipDetailCos = 0.0;
         {
-          float broad = gNoise(vGroundXZ / 46.0) - 0.5;
-          float patchy = gNoise(vGroundXZ / 7.0) - 0.5;
-          float grain = gNoise(vGroundXZ * 1.7) - 0.5;
-          float near = 1.0 - smoothstep(25.0, 90.0, gCamDist);
-          diffuseColor.rgb *= 1.0 + (broad * 1.1 + patchy * 0.7 + grain * 0.8 * near) * ${strength.toFixed(3)};
-          // تهدئة التشبّع الكرتوني مع إبراز دفء الرمال الطبيعي
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${isTerrainShader ? '0.80' : '1.0'});
+          float broad = gNoise(vGroundXZ / 52.0) - 0.5;
+          float patchy = gNoise(vGroundXZ / 9.5) - 0.5;
+          float grain = gNoise(vGroundXZ * 0.55) - 0.5;
+          float near = 1.0 - smoothstep(22.0, 80.0, gCamDist);
+          diffuseColor.rgb *= 1.0 + (broad * 0.85 + patchy * 0.45 + grain * 0.35 * near) * ${strength.toFixed(3)};
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${isTerrainShader ? '0.96' : '1.0'});
 
           ${isTerrainShader ? `
           gSandMask = clamp((diffuseColor.r - diffuseColor.g * 0.96) * 5.2, 0.0, 1.0) * smoothstep(-0.35, 0.55, vGroundWPos.y + 0.6);
           if (gSandMask > 0.01) {
             gNearFade = 1.0 - smoothstep(14.0, 68.0, gCamDist);
-            gMicroFade = 1.0 - smoothstep(4.0, 26.0, gCamDist);
+            gMicroFade = 1.0 - smoothstep(4.0, 24.0, gCamDist);
             vec2 windCoord = vec2(dot(vGroundXZ, vec2(-0.94, 0.34)), dot(vGroundXZ, vec2(-0.34, -0.94)));
             float wWarp = gNoise(vGroundXZ * 0.085) * 3.8 + gNoise(vGroundXZ * 0.28) * 1.3;
-            float ripPhase = windCoord.x * 8.8 + wWarp;
+            float ripPhase = windCoord.x * 7.2 + wWarp;
             gRipWave = pow(0.5 + 0.5 * sin(ripPhase), 1.45) * 2.0 - 1.0;
             gRipCos = cos(ripPhase);
-            gRipDetailCos = cos(windCoord.x * 22.0 + wWarp * 2.1);
+            gRipDetailCos = cos(windCoord.x * 14.0 + wWarp * 1.6);
 
-            // تباين واقعي بين الوجه المظلل للكثيب والوجه المشمس
+            // تباين واقعي نقي بين الوجه المظلل للكثيب والوجه المشمس
             float sandSlope = clamp(1.0 - max(vGroundWNorm.y, 0.0), 0.0, 1.0);
             vec2 horizN = normalize(vGroundWNorm.xz + vec2(0.0001));
             float leeward = smoothstep(-0.15, 0.55, dot(horizN, vec2(0.94, -0.34))) * sandSlope;
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.58, 0.38), gSandMask * leeward * 0.64);
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.10, 1.04, 0.92), gSandMask * clamp(vGroundWPos.y / 14.0, 0.0, 0.38));
 
-            // تموجات الريح القريبة + حبيبات الرمل الدقيقة
-            diffuseColor.rgb *= 1.0 + gSandMask * gNearFade * (gRipWave * 0.115 + gRipDetailCos * 0.035);
-            float fineSand = gHash(floor(vGroundXZ * 18.0)) - 0.5;
-            diffuseColor.rgb *= 1.0 + gSandMask * gMicroFade * fineSand * 0.14;
+            // تموجات الريح القريبة الناعمة بدون مربعات تشويش
+            diffuseColor.rgb *= 1.0 + gSandMask * gNearFade * (gRipWave * 0.095 + gRipDetailCos * 0.02);
+            float fineSand = gNoise(vGroundXZ * 3.6) - 0.5;
+            diffuseColor.rgb *= 1.0 + gSandMask * gMicroFade * fineSand * 0.045;
           }` : ''}
         }`
       )
@@ -127,7 +125,7 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
         `#include <normal_fragment_maps>
         ${isTerrainShader ? `
         if (gSandMask > 0.01 && gNearFade > 0.01) {
-          float ripTilt = (gRipCos * 0.34 + gRipDetailCos * 0.12) * gNearFade * gSandMask;
+          float ripTilt = (gRipCos * 0.26 + gRipDetailCos * 0.08) * gNearFade * gSandMask;
           normal = normalize(normal + vViewWindDir * ripTilt);
         }` : ''}`
       )
@@ -136,27 +134,16 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
         `#include <roughnessmap_fragment>
         ${isTerrainShader ? `
         if (gSandMask > 0.01) {
-          roughnessFactor = mix(roughnessFactor, clamp(0.87 - gMicroFade * 0.15 - gRipWave * 0.07, 0.60, 0.96), gSandMask);
+          roughnessFactor = mix(roughnessFactor, clamp(0.88 - gMicroFade * 0.12 - gRipWave * 0.05, 0.65, 0.96), gSandMask);
         }` : ''}`
-      )
-      .replace(
-        '#include <opaque_fragment>',
-        `${isTerrainShader ? `
-        if (gSandMask > 0.01 && gMicroFade > 0.01) {
-          float qHash = gHash(floor(vGroundXZ * 28.0));
-          float glint = pow(max(qHash - 0.91, 0.0) / 0.09, 2.0) * gMicroFade * gSandMask;
-          float litMask = smoothstep(0.05, 0.42, dot(outgoingLight, vec3(0.3, 0.59, 0.11)));
-          outgoingLight += vec3(1.0, 0.90, 0.64) * glint * litMask * 0.85;
-        }` : ''}
-        #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => `ground-var-v2-${strength}`;
+  mat.customProgramCacheKey = () => `ground-var-v3-${strength}`;
 }
 
-/** حبيبات أسفلت حقيقية بإحداثيات العالم: تظل حادة قرب الكاميرا مهما تمددت الخامة. */
+/** ملمس أسفلت نقي وواضح بإحداثيات العالم بدون تشويش أو ضوضاء عالية التردد. */
 export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
-  addGroundVariation(mat, 0.12);
+  addGroundVariation(mat, 0.06);
   const base = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
@@ -165,21 +152,21 @@ export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
         '#include <color_fragment>',
         `#include <color_fragment>
         float rDist = length(vViewPosition);
-        float rFine = gNoise(vGroundXZ * 26.0);
-        float rStone = gNoise(vGroundXZ * 9.0 + 17.0);
+        float rFine = gNoise(vGroundXZ * 7.5);
+        float rStone = gNoise(vGroundXZ * 2.8 + 17.0);
         {
-          float a = (1.0 - smoothstep(8.0, 26.0, rDist));
-          float b = (1.0 - smoothstep(22.0, 70.0, rDist));
-          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.42 * a + (rStone - 0.5) * 0.16 * b;
+          float a = (1.0 - smoothstep(5.0, 20.0, rDist));
+          float b = (1.0 - smoothstep(18.0, 58.0, rDist));
+          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.11 * a + (rStone - 0.5) * 0.09 * b;
         }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (rStone - 0.5) * 0.25, 0.55, 1.0);`
+        roughnessFactor = clamp(roughnessFactor + (rStone - 0.5) * 0.14, 0.58, 0.98);`
       );
   };
-  mat.customProgramCacheKey = () => 'road-grain';
+  mat.customProgramCacheKey = () => 'road-grain-clean-v2';
 }
 
 const CELL = 3.2;

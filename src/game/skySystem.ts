@@ -379,7 +379,7 @@ const SKY_DOME_FRAG = `
     if (uPhotoMix > 0.001) {
       vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5 + uTime * 0.0006, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
       vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
-      cloudSky = clamp((cloudSky - 0.62) * 1.07 + 0.62, 0.0, 1.0);
+      cloudSky = clamp((cloudSky - 0.54) * 1.12 + 0.54, 0.0, 1.0);
       sky = mix(sky, cloudSky, uPhotoMix);
     }
 
@@ -683,8 +683,9 @@ export class SkyCloudSystem {
     new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}sky/day.jpg`, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
       this.photo = tex;
       this.skyMat.uniforms.uPhoto.value = tex;
     });

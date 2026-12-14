@@ -187,7 +187,7 @@ function getModelRotationY(url: string): number {
   if (url.includes('low_poly_autorickshaw_aka_tuktuk')) return Math.PI;
   if (url.includes('auto_rickshawtuk-tuk_model_lookdepth')) return Math.PI / 2;
   if (url.includes('brisbane_metro_lhd')) return Math.PI / 2;
-  return 0; // camaro natively faces -Z
+  return 0; // camaro and hiace natively face -Z
 }
 
 function findModelWheels(carScene: THREE.Object3D): {
@@ -888,7 +888,9 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
 
   const isCamaro = spec.id === 'chevrolet_camaro_1le' && Boolean(carScene.getObjectByName('body'));
   const isSingleMeshBakedWheels =
-    url.includes('2009_renault_megane_grand_tour') || url.includes('2003_ford_e-450_ambulance');
+    url.includes('2009_renault_megane_grand_tour') ||
+    url.includes('2003_ford_e-450_ambulance') ||
+    url.includes('hiace');
   const isLowPolyTukTuk = url.includes('low_poly_autorickshaw_aka_tuktuk');
   const isTripoTukTuk = url.includes('auto_rickshawtuk-tuk_model_lookdepth');
   const isBrisbaneBus = url.includes('brisbane_metro_lhd');
@@ -1358,7 +1360,7 @@ function buildHighDetailWheelUpgrade(
   singleCenterFront = false
 ) {
   const R = slot.radius;
-  const isCommercial = spec.id.includes('ambulance');
+  const isCommercial = spec.id.includes('ambulance') || spec.id.includes('hiace');
   const W = singleCenterFront
     ? THREE.MathUtils.clamp(slot.width, 0.14, 0.2)
     : THREE.MathUtils.clamp(slot.width, 0.18, 0.44);
@@ -1909,6 +1911,72 @@ function attachCairoTaxiAccessories(
   }
 }
 
+function attachHiaceLightsAndDetails(
+  bodyTiltGroup: THREE.Group,
+  disposableGeos: THREE.BufferGeometry[],
+  disposableMats: THREE.Material[],
+  tailMaterials: THREE.MeshStandardMaterial[],
+  assets?: SharedCarAssets
+) {
+  const trackG = <T extends THREE.BufferGeometry>(g: T): T => {
+    disposableGeos.push(g);
+    return g;
+  };
+  const trackM = <T extends THREE.Material>(m: T): T => {
+    disposableMats.push(m);
+    return m;
+  };
+
+  const headMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff8e6,
+      emissiveIntensity: 0.95,
+      roughness: 0.12,
+      metalness: 0.1,
+    })
+  );
+  const tailMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x6b0b0e,
+      emissive: 0xff1818,
+      emissiveIntensity: 0.28,
+      roughness: 0.18,
+      metalness: 0.12,
+    })
+  );
+  tailMaterials.push(tailMat);
+
+  const headGeo = trackG(new THREE.BoxGeometry(0.32, 0.16, 0.04));
+  const tailGeo = trackG(new THREE.BoxGeometry(0.14, 0.42, 0.04));
+  for (const s of [-1, 1] as const) {
+    const hl = new THREE.Mesh(headGeo, headMat);
+    hl.position.set(s * 0.72, 0.74, -2.535);
+    hl.rotation.y = s * -0.06;
+    const tl = new THREE.Mesh(tailGeo, tailMat);
+    tl.position.set(s * 0.92, 0.92, 2.545);
+    bodyTiltGroup.add(hl, tl);
+  }
+
+  if (assets?.plateTex) {
+    const plateMat = trackM(
+      new THREE.MeshStandardMaterial({
+        map: assets.plateTex,
+        color: 0xffffff,
+        roughness: 0.35,
+        metalness: 0.15,
+      })
+    );
+    const plateGeo = trackG(new THREE.PlaneGeometry(0.42, 0.14));
+    const frontPlate = new THREE.Mesh(plateGeo, plateMat);
+    frontPlate.rotation.y = Math.PI;
+    frontPlate.position.set(0, 0.44, -2.555);
+    const rearPlate = new THREE.Mesh(plateGeo, plateMat);
+    rearPlate.position.set(0, 0.56, 2.555);
+    bodyTiltGroup.add(frontPlate, rearPlate);
+  }
+}
+
 function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', assets?: SharedCarAssets) {
   if (!fallbackWheelGeoCache) {
     const tireGeo = new THREE.CylinderGeometry(1, 1, 1, 24);
@@ -2387,7 +2455,7 @@ function buildProceduralFallbackCar(
   const bodyW = spec.width * 0.96;
 
   const isPickup = spec.bedouinStyle === 'pickup' || spec.id.includes('jeep');
-  const isBus = spec.id.includes('bus') || (spec.wheelCount ?? 4) >= 6;
+  const isBus = spec.id === 'brisbane_metro_bus_25' || (spec.wheelCount ?? 4) >= 6;
   const isThreeWheeler = spec.wheelCount === 3 || spec.id.includes('tuktuk');
 
   const hullGroup = new THREE.Group();
@@ -2732,6 +2800,39 @@ export function attachCarModel(
             return;
           }
 
+          if (spec.id === 'toyota_hiace_microbus' || targetUrl.includes('hiace')) {
+            const source = (Array.isArray(mesh.material)
+              ? mesh.material[0]
+              : mesh.material) as THREE.MeshStandardMaterial | undefined;
+            if (source) {
+              for (const tex of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap]) {
+                if (tex && tex.anisotropy !== targetAniso) {
+                  tex.anisotropy = targetAniso;
+                  tex.needsUpdate = true;
+                }
+              }
+              const hiaceMat = new THREE.MeshPhysicalMaterial({
+                map: source.map,
+                normalMap: source.normalMap,
+                roughnessMap: source.roughnessMap,
+                metalnessMap: source.metalnessMap,
+                color: paint.value.clone(),
+                roughness: 0.24,
+                metalness: 0.14,
+                clearcoat: 0.78,
+                clearcoatRoughness: 0.08,
+                envMapIntensity: envEnabled ? 1.85 : 0,
+                side: THREE.DoubleSide,
+              });
+              disposableMats.push(hiaceMat);
+              paintMaterials.push(hiaceMat as unknown as THREE.MeshStandardMaterial);
+              mesh.material = hiaceMat;
+              mesh.castShadow = !lightweight;
+              mesh.receiveShadow = true;
+            }
+            return;
+          }
+
           const inWheel = Boolean(mesh.userData.__isWheelPart);
           const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           let hasOverlay = false;
@@ -2816,6 +2917,8 @@ export function attachCarModel(
 
         if (spec.id === 'tuktuk_taxi') {
           attachCairoTaxiAccessories(bodyTiltGroup, disposableGeos, disposableMats);
+        } else if (spec.id === 'toyota_hiace_microbus') {
+          attachHiaceLightsAndDetails(bodyTiltGroup, disposableGeos, disposableMats, tailMaterials, assets);
         }
 
         if (template.extractedSlots.length >= 3) {
@@ -2890,12 +2993,12 @@ export function attachCarModel(
     setPaintColor: (hex: string) => {
       paint.value.set(hex);
       paintMaterials.forEach((m) => {
-        if (!spec.preserveOriginalMaterials && m instanceof THREE.MeshStandardMaterial) {
+        if ((!spec.preserveOriginalMaterials || spec.id === 'toyota_hiace_microbus') && m instanceof THREE.MeshStandardMaterial) {
           m.color.copy(paint.value);
         }
       });
       proxyPaintMats.forEach((m) => {
-        if (!spec.preserveOriginalMaterials) {
+        if (!spec.preserveOriginalMaterials || spec.id === 'toyota_hiace_microbus') {
           m.color.copy(paint.value);
         }
       });

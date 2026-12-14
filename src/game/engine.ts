@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { buildMicrobus } from './worldModels';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -164,9 +163,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.52 },
-    uContrast: { value: 1.08 },
-    uSaturation: { value: 1.13 },
+    uSharpness: { value: 0.48 },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.14 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -185,17 +184,24 @@ const CLARITY_GRADE_SHADER = {
     void main() {
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
       vec4 base = texture2D(tDiffuse, vUv);
-      vec3 cN = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
-      vec3 cS = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
-      vec3 cE = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
-      vec3 cW = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
-      vec3 blur = (cN + cS + cE + cW) * 0.25;
-      // Edge-aware gentle unsharp mask: sharpens building mullions & distant cars without harsh halos
-      vec3 detail = base.rgb - blur;
-      float lumDetail = dot(detail, vec3(0.299, 0.587, 0.114));
-      float haloGuard = 1.0 - smoothstep(0.08, 0.28, abs(lumDetail));
-      vec3 col = base.rgb + detail * (uSharpness * haloGuard);
-      // Subtle filmic contrast around mid-gray + clean vibrance boost
+      vec3 c = base.rgb;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
+      vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
+      vec3 w = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+
+      vec3 mn = min(c, min(min(n, s), min(e, w)));
+      vec3 mx = max(c, max(max(n, s), max(e, w)));
+      vec3 span = mx - mn;
+      float maxSpan = max(span.r, max(span.g, span.b));
+
+      // RCAS-style bounded sharpening: crisp mid-contrast details, zero noise amplification, zero halo overshoot
+      float noiseFloor = smoothstep(0.015, 0.075, maxSpan);
+      float edgeGuard = 1.0 - smoothstep(0.22, 0.62, maxSpan);
+      vec3 avg4 = (n + s + e + w) * 0.25;
+      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.45 + 0.55 * edgeGuard));
+      vec3 col = clamp(sharpened, mn, mx);
+
       col = (col - 0.5) * uContrast + 0.5;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(lum), col, uSaturation);
@@ -839,24 +845,22 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, tq === 'low' ? 512 : 1024)
-        : Math.min(maxGpuTex, tq === 'low' ? 512 : tq === 'medium' ? 1024 : qInit === 'ultra' ? 2048 : 1536)
+        ? Math.min(maxGpuTex, tq === 'low' ? 768 : 1536)
+        : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
     const texScale =
       this.isSoftwareGl
-        ? 0.48
+        ? 0.55
         : tq === 'low'
-          ? 0.65
-          : mobile || tq === 'medium'
-            ? 0.9
-            : 1.0;
+          ? 0.72
+          : 1.0;
     setTextureDetailScale(texScale);
 
     const foundSpec = CARS_CATALOG.find((c) => c.id === initialCarId) || CARS_CATALOG[0];
     const softGlow = createSoftGlowTexture();
     const initAniso = this.getEffectiveAnisotropy();
 
-    // Prioritize the player's active car + compact starter traffic + Tuk-Tuk GLBs; drain heavier GLBs cleanly in background.
+    // Prioritize the player's active car + compact starter traffic + Tuk-Tuk & Microbus GLBs; drain heavier GLBs cleanly in background.
     const immediateUrls = Array.from(
       new Set(
         [
@@ -864,6 +868,7 @@ export class FaresRacingEngine {
           'cars/2009_renault_megane_grand_tour.glb',
           'cars/2003_ford_e-450_ambulance.glb',
           'cars/low_poly_autorickshaw_aka_tuktuk.glb',
+          'models/hiace.glb',
         ].filter(Boolean)
       )
     );
@@ -1458,46 +1463,50 @@ export class FaresRacingEngine {
     const isTukTuk = !isPolice && !isTaxi && !isEmergency && i % 7 === 3;
     const isMicrobus = !isPolice && !isTaxi && !isEmergency && !isTukTuk && i % 6 === 1;
 
+    const microbusColors = ['#ffffff', '#fff8e1', '#dce9ff', '#e8eef5'];
     const fastSedan = findCar('renault_megane_grand_tour_2009');
     const rawSpec = isPolice
       ? readyOrFast(policeSpecs[Math.floor(i / 9) % policeSpecs.length], findCar('chevrolet_camaro_1le'))
       : isEmergency
         ? findCar('ford_e450_ambulance_2003')
-        : isTaxi
-          ? fastSedan
-          : isTukTuk
-            ? readyOrFast(findCar('tuktuk_classic'), fastSedan)
-            : readyOrFast(allTrafficSpecs[i % allTrafficSpecs.length], fastSedan);
+        : isMicrobus
+          ? readyOrFast(findCar('toyota_hiace_microbus'), fastSedan)
+          : isTaxi
+            ? fastSedan
+            : isTukTuk
+              ? readyOrFast(findCar('tuktuk_classic'), fastSedan)
+              : readyOrFast(allTrafficSpecs[i % allTrafficSpecs.length], fastSedan);
 
     const tSpec = rawSpec;
 
     if (isTaxi) this.trafficTaxiCount++;
     if (isEmergency) this.trafficBedouinCount++;
 
-    const car = isMicrobus
-      ? buildMicrobus(this.carAssets, i)
-      : buildDetailedCar(tSpec, this.carAssets, {
-          colorHex: isPolice
-            ? '#111827'
-            : isTaxi
-              ? '#f8fafc'
-              : trafficPalette[i % trafficPalette.length],
-          detailedInterior: false,
-          withLights: false,
-          lightweightPaint: true,
-          rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
-          policeLivery: isPolice,
-          taxiLivery: isTaxi,
-          onReady: this.compileObjectShadersAsync,
-        });
+    const car = buildDetailedCar(tSpec, this.carAssets, {
+      colorHex: isPolice
+        ? '#111827'
+        : isTaxi
+          ? '#f8fafc'
+          : tSpec.id === 'toyota_hiace_microbus'
+            ? microbusColors[i % microbusColors.length]
+            : trafficPalette[i % trafficPalette.length],
+      detailedInterior: false,
+      withLights: false,
+      lightweightPaint: true,
+      rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
+      policeLivery: isPolice,
+      taxiLivery: isTaxi,
+      onReady: this.compileObjectShadersAsync,
+    });
     car.group.visible = false;
     this.scene.add(car.group);
 
     const isAmbulance = tSpec.id === 'ford_e450_ambulance_2003';
+    const isMicrobusTraffic = tSpec.id === 'toyota_hiace_microbus';
     const isTukTukTraffic = tSpec.id === 'tuktuk_classic';
     const baseSpd = isTukTukTraffic
       ? 11 + Math.random() * 5
-      : isAmbulance
+      : isAmbulance || isMicrobusTraffic
         ? 14 + Math.random() * 6
         : isPolice
           ? 14 + Math.random() * 6
@@ -1514,9 +1523,9 @@ export class FaresRacingEngine {
       laneTrack: isAmbulance ? 1 : ((i % 2) as 0 | 1),
       isPolice,
       isTruck: false,
-      halfW: isMicrobus ? 1.12 : isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
-      halfL: isMicrobus ? 2.58 : isAmbulance ? 3.15 : isTukTukTraffic ? 1.5 : undefined,
-      wheelR: isAmbulance ? 0.46 : isTukTukTraffic ? 0.27 : undefined,
+      halfW: isMicrobusTraffic ? 1.12 : isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
+      halfL: isMicrobusTraffic ? 2.58 : isAmbulance ? 3.15 : isTukTukTraffic ? 1.5 : undefined,
+      wheelR: isMicrobusTraffic ? 0.365 : isAmbulance ? 0.46 : isTukTukTraffic ? 0.27 : undefined,
       pursuing: false,
       heading: 0,
       targetHeading: 0,
@@ -1686,8 +1695,8 @@ export class FaresRacingEngine {
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
     const tq = this.settings.textureQuality;
-    if (tq === 'low') return Math.min(2, this.anisotropy);
-    if (tq === 'medium') return Math.min(8, this.anisotropy);
+    if (tq === 'low') return Math.min(4, this.anisotropy);
+    if (tq === 'medium') return Math.min(12, this.anisotropy);
     return this.anisotropy;
   }
 
@@ -1709,7 +1718,7 @@ export class FaresRacingEngine {
     }
     this.useComposer = false;
     const q = this.settings.quality;
-    if (this.isSoftwareGl || this.isMobileViewport() || (q !== 'high' && q !== 'ultra')) {
+    if (this.isSoftwareGl || this.isMobileViewport() || q === 'low') {
       return;
     }
     try {
@@ -1720,7 +1729,7 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      const targetSamples = maxSamples >= 2 ? 2 : 0;
+      const targetSamples = maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1731,11 +1740,11 @@ export class FaresRacingEngine {
       composer.addPass(new RenderPass(this.scene, this.cam));
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(viewW, viewH),
-        q === 'ultra' ? 0.24 : 0.16,
-        0.35,
-        1.75
+        q === 'ultra' ? 0.16 : 0.11,
+        0.14,
+        2.65
       );
-      bloom.enabled = this.settings.lightingQuality !== 'low';
+      bloom.enabled = false;
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
       const clarity = new ShaderPass(CLARITY_GRADE_SHADER);
@@ -1774,22 +1783,22 @@ export class FaresRacingEngine {
     const mobileViewport = this.isMobileViewport();
     let maxPr = mobileViewport
       ? q === 'low'
-        ? 1.15
+        ? 1.2
         : q === 'medium'
-          ? 1.45
-          : 1.75
-      : q === 'low'
-        ? 1.0
-        : q === 'medium'
-          ? 1.4
+          ? 1.6
           : q === 'high'
-            ? 1.65
-            : 2.0;
+            ? 1.9
+            : 2.0
+      : q === 'low'
+        ? 1.1
+        : q === 'medium'
+          ? 1.75
+          : 2.0;
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.15);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.2 : 1.25);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.0);
+    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.1 : 1.35);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.35 : 1.45);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.1);
 
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
@@ -1817,7 +1826,7 @@ export class FaresRacingEngine {
       if (wantShadows) {
         const targetMapSize =
           this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 ? 2048 : 1024;
-        const ortho = targetMapSize >= 2048 ? 64 : 48;
+        const ortho = targetMapSize >= 2048 ? 50 : 38;
         const sc = this.sunLight.shadow.camera;
         sc.left = -ortho;
         sc.right = ortho;
@@ -1826,8 +1835,8 @@ export class FaresRacingEngine {
         sc.near = 40;
         sc.far = 780;
         sc.updateProjectionMatrix();
-        this.sunLight.shadow.bias = -0.0005;
-        this.sunLight.shadow.normalBias = 0.035;
+        this.sunLight.shadow.bias = -0.00035;
+        this.sunLight.shadow.normalBias = 0.025;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -1839,11 +1848,12 @@ export class FaresRacingEngine {
       }
     }
 
-    // Direct hardware MSAA on Low & Medium; EffectComposer (HDR Bloom + Clarity) on High (adaptive 0) & Ultra
+    // Direct hardware MSAA on Low; 4x MSAA + Anti-Ringing RCAS Clarity Pass on Medium/High/Ultra
     const shouldCompose =
       !this.isSoftwareGl &&
       !mobileViewport &&
-      (q === 'ultra' || (q === 'high' && this.adaptiveLevel === 0));
+      q !== 'low' &&
+      (q === 'ultra' || this.adaptiveLevel === 0);
     if (shouldCompose && !this.composer) {
       this.setupComposer(viewWidth, viewHeight);
     } else if (!shouldCompose) {
@@ -1851,11 +1861,6 @@ export class FaresRacingEngine {
     } else if (this.composer) {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
-      if (this.bloomPass) {
-        this.bloomPass.enabled = this.settings.lightingQuality !== 'low';
-        this.bloomPass.strength =
-          this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;
-      }
       this.useComposer = true;
     }
 
@@ -1922,37 +1927,36 @@ export class FaresRacingEngine {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const drawFogMult = effDraw === 'short' ? 0.72 : effDraw === 'medium' ? 1.0 : 1.35;
+      const drawFogMult = effDraw === 'short' ? 0.78 : effDraw === 'medium' ? 1.08 : 1.42;
       this.scene.fog.near =
-        (2150 * db + 1750 * gb + 1250 * nb) *
+        (3600 * db + 2900 * gb + 2100 * nb) *
         drawFogMult *
         (1 - this.sandIntensity * 0.62);
       this.scene.fog.far =
-        (7800 * db + 6800 * gb + 5000 * nb) *
+        (10500 * db + 8600 * gb + 6400 * nb) *
         drawFogMult *
-        (1 - this.rainIntensity * 0.22 - this.sandIntensity * 0.56);
+        (1 - this.rainIntensity * 0.12 - this.sandIntensity * 0.56);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.38 * db + 1.28 * gb + 0.92 * nb;
+    this.hemiLight.intensity = 1.44 * db + 1.3 * gb + 0.94 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.6 * db + 3.45 * gb + 1.6 * nb) * (1 - this.rainIntensity * 0.25);
+    this.sunLight.intensity = (3.85 * db + 3.55 * gb + 1.65 * nb) * (1 - this.rainIntensity * 0.2);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.95 * db + 0.78 * gb + 0.55 * nb;
+      this.rimLight.intensity = 1.05 * db + 0.85 * gb + 0.58 * nb;
     }
 
-    this.scene.environmentIntensity = 0.92 * db + 0.76 * gb + 0.36 * nb;
-    this.renderer.toneMappingExposure = 0.94 * db + 1.08 * gb + 1.18 * nb;
+    this.scene.environmentIntensity = 0.98 * db + 0.82 * gb + 0.38 * nb;
+    this.renderer.toneMappingExposure = 1.0 * db + 1.12 * gb + 1.2 * nb;
     setPalmDaylight(db + 0.85 * gb + 0.3 * nb);
-    // التوهج للأنوار ليلاً؛ نهاراً يكاد يختفي حتى لا تحترق لمعة الدهان
+    // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;
-      this.bloomPass.strength = base * (0.8 * gb + nb);
-      // نهاراً يُطفأ تماماً: لمعة الشمس على الدهان كانت تصنع بقعة بيضاء
-      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && gb + nb > 0.15;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.11;
+      this.bloomPass.strength = base * Math.max(0, (nb - 0.65) / 0.35);
+      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && nb > 0.65;
     }
 
     if (
