@@ -75,6 +75,35 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
   mat.customProgramCacheKey = () => `ground-var-${strength}`;
 }
 
+/** حبيبات أسفلت حقيقية بإحداثيات العالم: تظل حادة قرب الكاميرا مهما تمددت الخامة. */
+export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
+  addGroundVariation(mat, 0.12);
+  const base = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    base.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float rDist = length(vViewPosition);
+        float rFine = gNoise(vGroundXZ * 26.0);
+        float rStone = gNoise(vGroundXZ * 9.0 + 17.0);
+        {
+          float a = (1.0 - smoothstep(8.0, 26.0, rDist));
+          float b = (1.0 - smoothstep(22.0, 70.0, rDist));
+          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.75 * a + (rStone - 0.5) * 0.45 * b;
+          diffuseColor.rgb += vec3(0.11) * smoothstep(0.78, 0.95, rStone) * a;
+        }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + (rStone - 0.5) * 0.25, 0.55, 1.0);`
+      );
+  };
+  mat.customProgramCacheKey = () => 'road-grain';
+}
+
 const CELL = 3.2;
 const LAKES = [
   [-940, -385, 199],

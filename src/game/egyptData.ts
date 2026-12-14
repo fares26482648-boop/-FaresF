@@ -154,6 +154,19 @@ export const EGYPT_GOVERNORATES: GovernorateDef[] = [
     paletteIndices: [0, 1, 2, 3],
   },
   {
+    id: 'zefta',
+    country: 'egypt',
+    nameAr: 'مركز زفتى',
+    cityAr: 'مدينة زفتى',
+    x: 420,
+    z: -2050,
+    radius: 125,
+    hubKind: 'nile',
+    blocks: 9,
+    maxHeight: 30,
+    paletteIndices: [0, 1, 3, 6],
+  },
+  {
     id: 'monufia',
     country: 'egypt',
     nameAr: 'محافظة المنوفية',
@@ -616,6 +629,13 @@ export const EGYPT_ROADS: RoadDef[] = [
   { id: 'agri_east_1', nameAr: 'محور المنصورة (طنطا - المنصورة)', kind: 'agri', x1: 160, z1: -2380, x2: 620, z2: -2800, width: 28 },
   { id: 'agri_east_2', nameAr: 'محور دمياط (المنصورة - دمياط)', kind: 'agri', x1: 620, z1: -2800, x2: 920, z2: -3500, width: 28 },
 
+  // مركز زفتى: الطريق إلى المدينة وطرق القرى
+  { id: 'zefta_road', nameAr: 'طريق زفتى', kind: 'urban', x1: 160, z1: -2050, x2: 420, z2: -2050, width: 24 },
+  { id: 'zefta_nahtay', nameAr: 'طريق زفتى - نهطاي', kind: 'urban', x1: 420, z1: -2050, x2: 285, z2: -1890, width: 14 },
+  { id: 'zefta_kafr_dib', nameAr: 'طريق زفتى - كفر الديب', kind: 'urban', x1: 420, z1: -2050, x2: 462, z2: -1858, width: 14 },
+  { id: 'zefta_kafr_shahin', nameAr: 'طريق زفتى - كفر شاهين', kind: 'urban', x1: 420, z1: -2050, x2: 272, z2: -2196, width: 14 },
+  { id: 'zefta_aysha', nameAr: 'طريق زفتى - العايشة', kind: 'urban', x1: 420, z1: -2050, x2: 458, z2: -2236, width: 14 },
+
   // 5. Cairo - Suez Canal Corridor
   { id: 'cairo_suez', nameAr: 'طريق القاهرة - السويس الصحراوي', kind: 'desert', x1: 160, z1: -1000, x2: 1820, z2: -1340, width: 44 },
   { id: 'cairo_ismailia_1', nameAr: 'طريق الزقازيق - القاهرة', kind: 'agri', x1: 160, z1: -1000, x2: 960, z2: -2000, width: 30 },
@@ -929,6 +949,9 @@ export function getLocationLabelAr(x: number, z: number, y = 0): string {
   for (const h of HARAS) {
     if (Math.hypot(x - h.x, z - h.z) < 80) return h.nameAr + jamTag;
   }
+  for (const v of ZEFTA_VILLAGES) {
+    if (Math.hypot(x - v.x, z - v.z) < 85) return `${v.nameAr} · مركز زفتى${jamTag}`;
+  }
   if (Math.hypot(x + 1540, z + 20) < 840) return 'هضبة أهرامات الجيزة وأبو الهول' + jamTag;
   if (Math.hypot(x - 320, z - 3160) < 340) return 'الأقصر — معبد الكرنك وطريق الكباش' + jamTag;
   if (Math.hypot(x - 240, z - 4320) < 350) return 'أسوان — السد العالي وبحيرة ناصر' + jamTag;
@@ -1032,6 +1055,14 @@ export function getEgyptTerrainHeight(x: number, z: number): number {
   const mask = getDuneMask(field, x, z);
   return baseH + (duneH - baseH) * mask;
 }
+
+/** قرى مركز زفتى (أماكنها داخل اللعبة تقريبية). */
+export const ZEFTA_VILLAGES: { id: string; nameAr: string; x: number; z: number }[] = [
+  { id: 'nahtay', nameAr: 'قرية نهطاي', x: 285, z: -1890 },
+  { id: 'kafr_el_dib', nameAr: 'قرية كفر الديب', x: 462, z: -1858 },
+  { id: 'kafr_shahin', nameAr: 'قرية كفر شاهين', x: 272, z: -2196 },
+  { id: 'el_aysha', nameAr: 'قرية العايشة', x: 458, z: -2236 },
+];
 
 /** Popular Egyptian quarters (حارات شعبية) — each spot is clear of highways and water. */
 export const HARAS: { id: string; nameAr: string; x: number; z: number }[] = [

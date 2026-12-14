@@ -716,9 +716,9 @@ export function createAsphaltTextures(anisotropy: number) {
     1024,
     (g, actualW, actualH) => {
       // Rich crisp dark asphalt base
-      g.fillStyle = '#1c2028';
+      g.fillStyle = '#2b2b2d';
       g.fillRect(0, 0, actualW, actualH);
-      addMicroNoise(g, actualW, actualH, 42000, 0.11, 1);
+      addMicroNoise(g, actualW, actualH, 60000, 0.12, 1);
 
       // Sharp quartz, calcite & basalt mineral flecks embedded across surface
       for (let i = 0; i < 2600; i++) {
@@ -756,7 +756,7 @@ export function createAsphaltTextures(anisotropy: number) {
       }
 
       // Subtle longitudinal paving machine seam & bitumen expansion joints
-      g.fillStyle = 'rgba(8,9,12,0.48)';
+      g.fillStyle = 'rgba(8,9,12,0.22)';
       g.fillRect(0, 1021, w, 6);
       g.fillRect(w * 0.5 - 3, 0, 6, h);
       g.fillStyle = 'rgba(64,67,72,0.22)';
@@ -767,8 +767,8 @@ export function createAsphaltTextures(anisotropy: number) {
         let cx = 180 + ((ci * 239) % (w - 360));
         let cy = (ci * 197) % h;
         // Soft weathered crack shoulder darkening
-        g.strokeStyle = 'rgba(15,16,20,0.34)';
-        g.lineWidth = 10;
+        g.strokeStyle = 'rgba(15,16,20,0.14)';
+        g.lineWidth = 6;
         g.beginPath();
         g.moveTo(cx, cy);
         const pts: [number, number][] = [[cx, cy]];
@@ -781,16 +781,16 @@ export function createAsphaltTextures(anisotropy: number) {
         g.stroke();
 
         // Glossy black poured-bitumen tar seal core
-        g.strokeStyle = 'rgba(7,8,10,0.88)';
-        g.lineWidth = 3.8;
+        g.strokeStyle = 'rgba(7,8,10,0.45)';
+        g.lineWidth = 2;
         g.beginPath();
         g.moveTo(pts[0][0], pts[0][1]);
         for (let p = 1; p < pts.length; p++) g.lineTo(pts[p][0], pts[p][1]);
         g.stroke();
 
         // Fine hairline secondary branch cracks
-        g.strokeStyle = 'rgba(10,11,14,0.62)';
-        g.lineWidth = 1.6;
+        g.strokeStyle = 'rgba(10,11,14,0.3)';
+        g.lineWidth = 1.2;
         for (let p = 1; p < pts.length - 1; p += 2) {
           const [px, py] = pts[p];
           g.beginPath();
@@ -865,11 +865,11 @@ export function createAsphaltTextures(anisotropy: number) {
       }
 
       // Thermoplastic painted lines (sharp pure white & vivid amber)
-      g.fillStyle = 'rgba(255,255,255,0.96)';
-      g.fillRect(52, 0, 26, h);
-      g.fillRect(w - 78, 0, 26, h);
+      g.fillStyle = 'rgba(206,204,195,0.82)';
+      g.fillRect(52, 0, 22, h);
+      g.fillRect(w - 74, 0, 22, h);
 
-      g.fillStyle = 'rgba(255,255,255,0.96)';
+      g.fillStyle = 'rgba(206,204,195,0.82)';
       for (let dy = 60; dy < h; dy += 512) {
         g.fillRect(344, dy, 22, 270);
         g.fillRect(574, dy, 22, 270);
@@ -880,7 +880,7 @@ export function createAsphaltTextures(anisotropy: number) {
       }
 
       // Vivid double amber/yellow median lines
-      g.fillStyle = 'rgba(255,196,0,0.98)';
+      g.fillStyle = 'rgba(198,152,42,0.86)';
       g.fillRect(w / 2 - 24, 0, 15, h);
       g.fillRect(w / 2 + 9, 0, 15, h);
 
@@ -930,8 +930,8 @@ export function createAsphaltTextures(anisotropy: number) {
       }
 
       // Realistic asphalt stone grit chipping through thermoplastic line edges
-      g.fillStyle = 'rgba(38,41,47,0.40)';
-      for (let wi = 0; wi < 820; wi++) {
+      g.fillStyle = 'rgba(43,43,45,0.55)';
+      for (let wi = 0; wi < 3200; wi++) {
         const wy = (wi * 53) % h;
         const wx = laneXs[wi % laneXs.length] + ((wi * 11) % 14) - 2;
         g.fillRect(wx, wy, 3 + (wi % 5), 5 + (wi % 10));
@@ -967,7 +967,7 @@ export function createAsphaltTextures(anisotropy: number) {
       for (const tx of [92, 145, 207, 260, 322, 375, 437, 487, 537, 587, 650, 702, 765, 817, 880, 932]) {
         const wg = g.createLinearGradient(tx - 22, 0, tx + 22, 0);
         wg.addColorStop(0, 'rgba(84,84,84,0)');
-        wg.addColorStop(0.5, 'rgba(72,72,72,0.72)');
+        wg.addColorStop(0.5, 'rgba(160,160,160,0.55)');
         wg.addColorStop(1, 'rgba(84,84,84,0)');
         g.fillStyle = wg;
         g.fillRect(tx - 22, 0, 44, h);
@@ -2471,6 +2471,25 @@ export function createBuildingMaterial(
               g.fillRect(x, y + hh * 0.42, ww, 5);
               g.fillStyle = isHeritage ? 'rgba(255,244,224,0.42)' : 'rgba(255,255,255,0.36)';
               g.fillRect(x - 8, y + hh + 4, ww + 16, 7);
+
+              if (!isGlassTower) {
+                // شيش خشب مفتوح على الجانبين
+                const wood = ['#1f6b4a', '#6b3f1f', '#2d6478'][(idx + style) % 3];
+                const sw = ww * (paneTone[idx] < 0.3 ? 0.5 : 0.2);
+                for (const sx of [x, x + ww - sw]) {
+                  g.fillStyle = wood;
+                  g.fillRect(sx, y, sw, hh);
+                  g.fillStyle = 'rgba(0,0,0,0.35)';
+                  for (let ly = y + 6; ly < y + hh - 4; ly += 11) g.fillRect(sx + 3, ly, sw - 6, 3);
+                }
+                if ((r + q) % 2 === 0) {
+                  // درابزين حديد مشغول
+                  g.fillStyle = 'rgba(30,26,24,0.92)';
+                  g.fillRect(x - 16, y + hh * 0.66, ww + 32, 6);
+                  g.fillRect(x - 16, y + hh + 2, ww + 32, 8);
+                  for (let bx = x - 14; bx <= x + ww + 12; bx += 13) g.fillRect(bx, y + hh * 0.66, 3, hh * 0.34 + 4);
+                }
+              }
 
               if (!isGlassTower && acUnit[idx]) {
                 // Subtle exterior AC louver grille beneath select apartment windows
