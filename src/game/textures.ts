@@ -1761,6 +1761,32 @@ export function createSandTexture(anisotropy: number): THREE.CanvasTexture {
   );
 }
 
+export function createMetallicFlakeNormalMap(anisotropy: number): THREE.DataTexture {
+  return makeNormalMapFromHeight(
+    256,
+    256,
+    (g, w, h) => {
+      const img = g.createImageData(w, h);
+      const d = img.data;
+      let seed = 0x51a7c93d;
+      for (let i = 0; i < w * h; i++) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const n = (seed >>> 24) & 0xff;
+        // Subtle crisp metallic crystal micro-facets centered near mid-gray
+        const val = 120 + ((n % 17) - 8);
+        const idx = i * 4;
+        d[idx] = val;
+        d[idx + 1] = val;
+        d[idx + 2] = val;
+        d[idx + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    },
+    0.42,
+    { repeatX: 14, repeatY: 14, anisotropy }
+  );
+}
+
 export function createBrakeRotorTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
     512,
@@ -1769,58 +1795,80 @@ export function createBrakeRotorTexture(anisotropy: number): THREE.CanvasTexture
       const cx = w / 2;
       const cy = h / 2;
       const rad = g.createRadialGradient(cx, cy, 76, cx, cy, 248);
-      rad.addColorStop(0, '#585e68');
-      rad.addColorStop(0.32, '#9aa2ad');
-      rad.addColorStop(0.75, '#868d98');
-      rad.addColorStop(1, '#5e646e');
+      rad.addColorStop(0, '#464d58');
+      rad.addColorStop(0.28, '#a6aeb8');
+      rad.addColorStop(0.56, '#c2cad4');
+      rad.addColorStop(0.84, '#929aa6');
+      rad.addColorStop(1, '#585e68');
       g.fillStyle = rad;
       g.fillRect(0, 0, w, h);
 
-      for (let r = 88; r < 244; r += 4) {
-        g.strokeStyle = r % 8 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(18,20,24,0.16)';
-        g.lineWidth = 1.5;
+      // Brushed lathe concentric steel rings
+      for (let r = 88; r < 246; r += 3) {
+        g.strokeStyle = r % 6 === 0 ? 'rgba(255,255,255,0.24)' : 'rgba(14,17,22,0.18)';
+        g.lineWidth = 1.4;
         g.beginPath();
         g.arc(cx, cy, r, 0, Math.PI * 2);
         g.stroke();
       }
 
-      g.strokeStyle = '#181b20';
-      g.lineWidth = 4.5;
-      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+      // Swept J-hook & curved Brembo/carbon-ceramic cooling slots
+      g.strokeStyle = '#12151a';
+      g.lineWidth = 5;
+      g.lineCap = 'round';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
         g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 104, cy + Math.sin(a) * 104);
-        g.lineTo(cx + Math.cos(a + 0.24) * 232, cy + Math.sin(a + 0.24) * 232);
+        g.moveTo(cx + Math.cos(a) * 102, cy + Math.sin(a) * 102);
+        g.quadraticCurveTo(
+          cx + Math.cos(a + 0.14) * 172,
+          cy + Math.sin(a + 0.14) * 172,
+          cx + Math.cos(a + 0.28) * 234,
+          cy + Math.sin(a + 0.28) * 234
+        );
         g.stroke();
       }
 
-      g.fillStyle = '#14171c';
+      // Chamfered cross-drilled cooling holes with bright metallic rim bevels
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
         for (let k = 0; k < 4; k++) {
-          const r = 112 + k * 30;
-          const ang = a + k * 0.13 + 0.08;
+          const r = 112 + k * 31;
+          const ang = a + k * 0.11 + 0.08;
+          const hx = cx + Math.cos(ang) * r;
+          const hy = cy + Math.sin(ang) * r;
+          g.fillStyle = 'rgba(226,232,240,0.45)';
           g.beginPath();
-          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 5.5, 0, Math.PI * 2);
+          g.arc(hx, hy, 7.2, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#0e1116';
+          g.beginPath();
+          g.arc(hx, hy, 5.2, 0, Math.PI * 2);
           g.fill();
         }
       }
 
-      g.fillStyle = '#1a1e24';
+      // Anodized gunmetal-bronze 2-piece floating rotor hat bell
+      const hatGrad = g.createRadialGradient(cx, cy, 18, cx, cy, 88);
+      hatGrad.addColorStop(0, '#181c22');
+      hatGrad.addColorStop(0.68, '#282e38');
+      hatGrad.addColorStop(1, '#1a1e24');
+      g.fillStyle = hatGrad;
       g.beginPath();
-      g.arc(cx, cy, 86, 0, Math.PI * 2);
+      g.arc(cx, cy, 88, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = '#3f4754';
+      g.strokeStyle = '#626b7a';
       g.lineWidth = 4;
       g.stroke();
+
       // 10 stainless 2-piece floating rotor bobbin bolts around anodized aluminum hat
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
-        const bx = cx + Math.cos(a) * 94;
-        const by = cy + Math.sin(a) * 94;
-        g.fillStyle = '#dce4ee';
+        const bx = cx + Math.cos(a) * 95;
+        const by = cy + Math.sin(a) * 95;
+        g.fillStyle = '#e6edf6';
         g.beginPath();
-        g.arc(bx, by, 5, 0, Math.PI * 2);
+        g.arc(bx, by, 5.5, 0, Math.PI * 2);
         g.fill();
         g.strokeStyle = '#12151a';
-        g.lineWidth = 1.5;
+        g.lineWidth = 1.6;
         g.stroke();
       }
     },
@@ -1837,33 +1885,39 @@ export function createBrakeRotorNormalMap(anisotropy: number): THREE.DataTexture
       const cy = h / 2;
       g.fillStyle = '#d4d4d4';
       g.fillRect(0, 0, w, h);
-      for (let r = 44; r < 122; r += 3) {
-        g.strokeStyle = r % 6 === 0 ? '#e6e6e6' : '#bcbcbc';
+      for (let r = 44; r < 123; r += 3) {
+        g.strokeStyle = r % 6 === 0 ? '#e8e8e8' : '#b8b8b8';
         g.lineWidth = 1.2;
         g.beginPath();
         g.arc(cx, cy, r, 0, Math.PI * 2);
         g.stroke();
       }
-      g.strokeStyle = '#303030';
-      g.lineWidth = 2.6;
-      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+      g.strokeStyle = '#242424';
+      g.lineWidth = 2.8;
+      g.lineCap = 'round';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
         g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
-        g.lineTo(cx + Math.cos(a + 0.24) * 116, cy + Math.sin(a + 0.24) * 116);
+        g.moveTo(cx + Math.cos(a) * 51, cy + Math.sin(a) * 51);
+        g.quadraticCurveTo(
+          cx + Math.cos(a + 0.14) * 86,
+          cy + Math.sin(a + 0.14) * 86,
+          cx + Math.cos(a + 0.28) * 117,
+          cy + Math.sin(a + 0.28) * 117
+        );
         g.stroke();
       }
-      g.fillStyle = '#202020';
+      g.fillStyle = '#1c1c1c';
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
         for (let k = 0; k < 4; k++) {
-          const r = 56 + k * 15;
-          const ang = a + k * 0.13 + 0.08;
+          const r = 56 + k * 15.5;
+          const ang = a + k * 0.11 + 0.08;
           g.beginPath();
-          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 3.0, 0, Math.PI * 2);
+          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 3.1, 0, Math.PI * 2);
           g.fill();
         }
       }
     },
-    2.2,
+    2.4,
     { anisotropy }
   );
 }
@@ -1873,10 +1927,8 @@ export function createHoneycombGrilleTexture(anisotropy: number): THREE.CanvasTe
     128,
     128,
     (g, w, h) => {
-      g.fillStyle = '#06080b';
+      g.fillStyle = '#040608';
       g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#363e4c';
-      g.lineWidth = 2.4;
       const step = 16;
       for (let y = 0; y <= h + step; y += step * 0.75) {
         const row = Math.round(y / (step * 0.75));
@@ -1891,11 +1943,16 @@ export function createHoneycombGrilleTexture(anisotropy: number): THREE.CanvasTe
             else g.lineTo(px, py);
           }
           g.closePath();
+          g.strokeStyle = '#485264';
+          g.lineWidth = 3.0;
+          g.stroke();
+          g.strokeStyle = '#1c222b';
+          g.lineWidth = 1.2;
           g.stroke();
         }
       }
     },
-    { srgb: true, repeatX: 4, repeatY: 2, anisotropy }
+    { srgb: true, repeatX: 5, repeatY: 2.5, anisotropy }
   );
 }
 
@@ -1942,45 +1999,45 @@ export function createTireSidewallTexture(anisotropy: number): THREE.CanvasTextu
       g.fill();
 
       // Fine molded radial sidewall velvet ridges (high-performance Michelin/Pirelli grain)
-      for (let i = 0; i < 180; i++) {
-        const a = (i / 180) * Math.PI * 2;
-        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.22)';
-        g.lineWidth = 1.6;
+      for (let i = 0; i < 200; i++) {
+        const a = (i / 200) * Math.PI * 2;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.24)';
+        g.lineWidth = 1.5;
         g.beginPath();
         g.moveTo(cx + Math.cos(a) * 198, cy + Math.sin(a) * 198);
-        g.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
+        g.lineTo(cx + Math.cos(a) * 239, cy + Math.sin(a) * 239);
         g.stroke();
       }
 
       // Concentric rim-saver ridge & shoulder rib lines
-      g.strokeStyle = 'rgba(255,255,255,0.12)';
-      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,255,255,0.14)';
+      g.lineWidth = 2.2;
       g.beginPath();
-      g.arc(cx, cy, 196, 0, Math.PI * 2);
+      g.arc(cx, cy, 195, 0, Math.PI * 2);
       g.stroke();
       g.beginPath();
-      g.arc(cx, cy, 240, 0, Math.PI * 2);
+      g.arc(cx, cy, 241, 0, Math.PI * 2);
       g.stroke();
 
-      // Bold silver-white sidewall brand & tire specification arcs (readable while rolling!)
-      g.fillStyle = 'rgba(232,238,248,0.82)';
-      g.font = 'bold 17px monospace';
+      // Bold silver-white sidewall brand & tire specification arcs
+      g.fillStyle = 'rgba(244,247,252,0.90)';
+      g.font = 'bold 18px monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, -Math.PI / 2, 0.068);
       drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, Math.PI / 2, 0.068);
 
-      g.fillStyle = 'rgba(195,204,218,0.68)';
+      g.fillStyle = 'rgba(205,215,230,0.74)';
       g.font = 'bold 14px monospace';
       drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, 0, 0.056);
       drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, Math.PI, 0.056);
 
-      // Subtle motorsport red/silver accent hash marks
+      // Motorsport red & gold sidewall accent ticks
       for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
-        g.strokeStyle = ang < Math.PI ? 'rgba(230,52,52,0.58)' : 'rgba(232,238,248,0.45)';
-        g.lineWidth = 3.5;
+        g.strokeStyle = ang < Math.PI ? 'rgba(235,44,44,0.72)' : 'rgba(242,245,250,0.60)';
+        g.lineWidth = 4;
         g.beginPath();
-        g.arc(cx, cy, 206, ang - 0.14, ang + 0.14);
+        g.arc(cx, cy, 205, ang - 0.16, ang + 0.16);
         g.stroke();
       }
     },

@@ -82,11 +82,11 @@ export function attachCarModel(
         normalScale: source.normalScale ? source.normalScale.clone() : new THREE.Vector2(1, 1),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.19,
-        metalness: 0.58,
+        roughness: 0.14,
+        metalness: 0.64,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.45,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.95,
       });
       // Repaint only the blue bodywork and illuminate pure crimson taillight clusters (leaving gold bowtie intact).
       bodyMat.onBeforeCompile = (shader) => {
@@ -110,15 +110,17 @@ export function attachCarModel(
             );
       };
 
-      const wheelMat = new THREE.MeshStandardMaterial({
+      const wheelMat = new THREE.MeshPhysicalMaterial({
         map: source.map,
         normalMap: source.normalMap,
         normalScale: source.normalScale ? source.normalScale.clone() : new THREE.Vector2(1, 1),
         roughnessMap: source.roughnessMap,
         metalnessMap: source.metalnessMap,
-        roughness: 0.42,
-        metalness: 0.92,
-        envMapIntensity: 1.45,
+        roughness: 0.24,
+        metalness: 0.94,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 2.05,
       });
       materials.push(bodyMat, wheelMat);
 
