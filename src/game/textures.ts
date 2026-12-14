@@ -576,7 +576,7 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
       g.fillStyle = '#808080';
       g.fillRect(0, 0, w, h);
 
-      // Directional wind-sculpted Saharan sand ripples (dual-frequency organic ridges)
+      // Multi-octave directional wind-sculpted Saharan sand ripples & asymmetric ridges
       const cw = g.canvas.width;
       const ch = g.canvas.height;
       const img = g.getImageData(0, 0, cw, ch);
@@ -585,14 +585,18 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
         for (let x = 0; x < cw; x++) {
           const u = (x / cw) * Math.PI * 2;
           const v = (y / ch) * Math.PI * 2;
-          const warp = Math.sin(u * 2 + v * 3) * 0.45 + Math.cos(u * 5 - v * 2) * 0.22;
-          const ripple1 = Math.sin(v * 22 + u * 4 + warp * 2.4);
-          const ripple2 = Math.sin(v * 46 - u * 6 + warp * 1.5) * 0.42;
+          const warp =
+            Math.sin(u * 2 + v * 3) * 0.55 +
+            Math.cos(u * 5 - v * 2) * 0.28 +
+            Math.sin(u * 9 + v * 7) * 0.12;
+          const ripple1 = Math.sin(v * 20 + u * 4 + warp * 2.5);
+          const ripple2 = Math.sin(v * 42 - u * 5 + warp * 1.6) * 0.48;
+          const ripple3 = Math.sin(v * 84 + u * 8 + warp * 0.9) * 0.22;
           const grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
           const gNorm = grain - Math.floor(grain) - 0.5;
-          // Asymmetric windward/leeward dune slope
-          const asym = Math.pow(ripple1 * 0.5 + 0.5, 1.35) * 2 - 1;
-          const val = 128 + asym * 36 + ripple2 * 18 + gNorm * 28;
+          // Sharp asymmetric windward slope + steeper leeward slip-face
+          const asym = Math.pow(ripple1 * 0.5 + 0.5, 1.5) * 2 - 1;
+          const val = 128 + asym * 44 + ripple2 * 22 + ripple3 * 12 + gNorm * 24;
           const c = Math.max(0, Math.min(255, val | 0));
           const idx = (y * cw + x) * 4;
           d[idx] = c;
@@ -603,21 +607,21 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
       }
       g.putImageData(img, 0, 0);
 
-      // Subtle wind-eroded pebble hollows & dune crests
-      for (let i = 0; i < 90; i++) {
+      // Wind-eroded hollows & crisp crest ridges
+      for (let i = 0; i < 110; i++) {
         const x = Math.random() * w;
         const y = Math.random() * h;
-        const r = 6 + Math.random() * 18;
+        const r = 8 + Math.random() * 22;
         const gr = g.createRadialGradient(x, y, 1, x, y, r);
-        const shade = Math.random() < 0.5 ? 'rgba(218,218,218,0.18)' : 'rgba(42,42,42,0.18)';
+        const shade = Math.random() < 0.5 ? 'rgba(226,226,226,0.22)' : 'rgba(36,36,36,0.22)';
         gr.addColorStop(0, shade);
         gr.addColorStop(1, 'rgba(128,128,128,0)');
         g.fillStyle = gr;
         g.fillRect(x - r, y - r, r * 2, r * 2);
       }
     },
-    2.9,
-    { repeatX: 220, repeatY: 220, anisotropy }
+    3.2,
+    { repeatX: 280, repeatY: 280, anisotropy }
   );
 }
 
@@ -626,28 +630,28 @@ export function createDesertTerrainTexture(anisotropy: number): THREE.CanvasText
     512,
     512,
     (g, w, h) => {
-      g.fillStyle = '#f2cf88';
+      g.fillStyle = '#efc880';
       g.fillRect(0, 0, w, h);
 
-      // Wind-swept sand ripple shading matching normal map frequency
-      for (let y = 0; y < h; y += 18) {
-        g.strokeStyle = 'rgba(214,155,58,0.24)';
-        g.lineWidth = 5;
+      // Rich wind-swept Saharan ripple shading (warm ochre troughs + sunlit cream-gold crests)
+      for (let y = 0; y < h; y += 16) {
+        g.strokeStyle = 'rgba(196,134,46,0.28)';
+        g.lineWidth = 6;
         g.beginPath();
-        for (let x = 0; x <= w; x += 24) {
+        for (let x = 0; x <= w; x += 20) {
           const u = (x / w) * Math.PI * 2;
-          const wy = y + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2;
+          const wy = y + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2.2;
           if (x === 0) g.moveTo(x, wy);
           else g.lineTo(x, wy);
         }
         g.stroke();
 
-        g.strokeStyle = 'rgba(255,248,232,0.18)';
-        g.lineWidth = 2;
+        g.strokeStyle = 'rgba(255,244,214,0.26)';
+        g.lineWidth = 2.5;
         g.beginPath();
-        for (let x = 0; x <= w; x += 24) {
+        for (let x = 0; x <= w; x += 20) {
           const u = (x / w) * Math.PI * 2;
-          const wy = y - 3 + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2;
+          const wy = y - 3.2 + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2.2;
           if (x === 0) g.moveTo(x, wy);
           else g.lineTo(x, wy);
         }
@@ -655,21 +659,21 @@ export function createDesertTerrainTexture(anisotropy: number): THREE.CanvasText
       }
 
       // Fine silica & desert quartz sparkle + scattered mineral gravel specks
-      addMicroNoise(g, w, h, 36000, 0.12, 1);
-      for (let i = 0; i < 1400; i++) {
+      addMicroNoise(g, w, h, 42000, 0.13, 1);
+      for (let i = 0; i < 1800; i++) {
         const x = Math.random() * w;
         const y = Math.random() * h;
-        const sz = 1.0 + Math.random() * 2.0;
+        const sz = 1.0 + Math.random() * 2.1;
         g.fillStyle =
-          Math.random() < 0.35
-            ? 'rgba(255,246,220,0.28)'
-            : Math.random() < 0.7
-            ? 'rgba(128,96,56,0.24)'
-            : 'rgba(82,62,40,0.20)';
+          Math.random() < 0.36
+            ? 'rgba(255,248,224,0.32)'
+            : Math.random() < 0.72
+            ? 'rgba(146,98,46,0.26)'
+            : 'rgba(92,62,32,0.22)';
         g.fillRect(x, y, sz, sz);
       }
     },
-    { srgb: true, repeatX: 240, repeatY: 240, anisotropy, willReadFrequently: true }
+    { srgb: true, repeatX: 280, repeatY: 280, anisotropy, willReadFrequently: true }
   );
 }
 
@@ -3312,6 +3316,51 @@ export function createSkidMarkTexture(anisotropy: number): THREE.CanvasTexture {
       vertFade.addColorStop(0.0, 'rgba(255,255,255,0)');
       vertFade.addColorStop(0.12, 'rgba(255,255,255,1)');
       vertFade.addColorStop(0.88, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = vertFade;
+      g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+}
+
+/** Pressed desert tire rut texture with diagonal chevron lugs and bright displaced sand berm edges */
+export function createSandTrackTexture(anisotropy: number): THREE.CanvasTexture {
+  return makeCanvasTex(
+    128,
+    128,
+    (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      // Warm compressed rut trough + lighter pushed-sand outer berms
+      const horiz = g.createLinearGradient(0, 0, w, 0);
+      horiz.addColorStop(0.0, 'rgba(255, 224, 162, 0)');
+      horiz.addColorStop(0.12, 'rgba(255, 224, 162, 0.48)');
+      horiz.addColorStop(0.24, 'rgba(128, 78, 28, 0.72)');
+      horiz.addColorStop(0.5, 'rgba(102, 60, 20, 0.84)');
+      horiz.addColorStop(0.76, 'rgba(128, 78, 28, 0.72)');
+      horiz.addColorStop(0.88, 'rgba(255, 224, 162, 0.48)');
+      horiz.addColorStop(1.0, 'rgba(255, 224, 162, 0)');
+      g.fillStyle = horiz;
+      g.fillRect(0, 0, w, h);
+
+      // Diagonal off-road tread chevrons pressed into the sand
+      g.strokeStyle = 'rgba(72, 40, 12, 0.56)';
+      g.lineWidth = 5;
+      for (let y = -16; y < h + 16; y += 18) {
+        g.beginPath();
+        g.moveTo(w * 0.24, y);
+        g.lineTo(w * 0.5, y + 8);
+        g.lineTo(w * 0.76, y);
+        g.stroke();
+      }
+
+      // Soft longitudinal feathering
+      g.globalCompositeOperation = 'destination-in';
+      const vertFade = g.createLinearGradient(0, 0, 0, h);
+      vertFade.addColorStop(0.0, 'rgba(255,255,255,0)');
+      vertFade.addColorStop(0.14, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(0.86, 'rgba(255,255,255,1)');
       vertFade.addColorStop(1.0, 'rgba(255,255,255,0)');
       g.fillStyle = vertFade;
       g.fillRect(0, 0, w, h);

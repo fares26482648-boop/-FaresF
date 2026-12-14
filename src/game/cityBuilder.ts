@@ -311,12 +311,12 @@ export function buildCityWorld(
 
   // 1. Sculpted multi-biome Egypt terrain (deserts, Sinai, Nile Delta)
   const terrainNormal = trackAniso(createTerrainNormalMap(anisotropy));
-  terrainNormal.repeat.set(230, 230);
+  terrainNormal.repeat.set(280, 280);
   const terrainDetailTex = trackAniso(createDesertTerrainTexture(anisotropy));
 
   {
-    const segsX = 96;
-    const segsZ = 96;
+    const segsX = 140;
+    const segsZ = 140;
     const tGeo = new THREE.PlaneGeometry(11600, 11600, segsX, segsZ);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(100, 0, 100);
@@ -325,8 +325,8 @@ export function buildCityWorld(
 
     const colDelta = new THREE.Color('#249e38');
     const colDeltaCrop = new THREE.Color('#3ec44e');
-    const colWestSand = new THREE.Color('#ebb054');
-    const colWestDuneCrest = new THREE.Color('#ffd478');
+    const colWestSand = new THREE.Color('#e6a84c');
+    const colWestDuneCrest = new THREE.Color('#ffe091');
     const colCoastSand = new THREE.Color('#f5d896');
     const colSinaiRock = new THREE.Color('#cc6438');
     const colRedRock = new THREE.Color('#b86c3e');
@@ -420,26 +420,26 @@ export function buildCityWorld(
       new THREE.MeshStandardMaterial({
         map: terrainDetailTex,
         normalMap: terrainNormal,
-        normalScale: new THREE.Vector2(1.2, 1.2),
+        normalScale: new THREE.Vector2(1.45, 1.45),
         vertexColors: true,
-        roughness: 0.86,
+        roughness: 0.85,
         metalness: 0.02,
       })
     );
-    addGroundVariation(terrainMat, 0.22);
+    addGroundVariation(terrainMat, 0.24);
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(freezeStatic(terrainMesh));
 
-    // 1B. شبكة كثبان رملية خفيفة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
+    // 1B. شبكة كثبان رملية عالية الدقة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
     const duneMat = terrainMat;
 
-    const duneCell = 8.5;
-    const colDuneDeep = new THREE.Color('#d99438');
-    const colDuneRidge = new THREE.Color('#ffe08a');
+    const duneCell = 6.0;
+    const colDuneDeep = new THREE.Color('#cf8832');
+    const colDuneRidge = new THREE.Color('#ffe8a6');
     for (const f of DUNE_FIELDS) {
       const half = f.radius + 70;
-      const tiles = 6;
+      const tiles = 8;
       const tileSize = (half * 2) / tiles;
       const segs = Math.ceil(tileSize / duneCell);
       for (let tx = 0; tx < tiles; tx++) {
@@ -460,8 +460,8 @@ export function buildCityWorld(
             paintTerrain(x, z, h);
             const mask = getDuneMask(f, x, z);
             const crest = getDuneProfile(x, z);
-            tmp.lerp(colDuneDeep, mask * (1 - crest) * 0.55);
-            tmp.lerp(colDuneRidge, mask * crest * crest * 0.8);
+            tmp.lerp(colDuneDeep, mask * (1 - crest) * 0.62);
+            tmp.lerp(colDuneRidge, mask * crest * crest * 0.88);
             c[i * 3] = tmp.r;
             c[i * 3 + 1] = tmp.g;
             c[i * 3 + 2] = tmp.b;

@@ -334,6 +334,17 @@ export class FaresRacingEngine {
   private sandSeeds: Float32Array | null = null;
   private readonly sandCount = 260;
   private sandIntensity = 0;
+  private sandClumpMesh: THREE.InstancedMesh | null = null;
+  private sandClumpGeo: THREE.BufferGeometry | null = null;
+  private sandClumpMat: THREE.MeshStandardMaterial | null = null;
+  private readonly sandClumpCount = 160;
+  private sandClumpPos = new Float32Array(160 * 3);
+  private sandClumpVel = new Float32Array(160 * 3);
+  private sandClumpLife = new Float32Array(160);
+  private sandClumpScale = new Float32Array(160);
+  private sandClumpCursor = 0;
+  private sandClumpDummy = new THREE.Object3D();
+  private sandSprayTimer = 0;
   private weatherLabelAr = 'صحو';
   private smokeTimer = 0;
   private exhaustSmokeTimer = 0;
@@ -999,6 +1010,23 @@ export class FaresRacingEngine {
     this.sandPoints.frustumCulled = false;
     this.sandPoints.visible = false;
     this.scene.add(this.sandPoints);
+
+    // Pooled 3D Ballistic Desert Sand Clumps & Rooster-Tail Spray (Zero-GC InstancedMesh)
+    this.sandClumpGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    this.sandClumpMat = new THREE.MeshStandardMaterial({
+      color: 0xe3b56b,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    this.sandClumpMesh = new THREE.InstancedMesh(this.sandClumpGeo, this.sandClumpMat, this.sandClumpCount);
+    this.sandClumpMesh.frustumCulled = false;
+    this.sandClumpDummy.scale.set(0, 0, 0);
+    this.sandClumpDummy.updateMatrix();
+    for (let i = 0; i < this.sandClumpCount; i++) {
+      this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+    }
+    this.sandClumpMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.sandClumpMesh);
 
     // 3D Police Chase Helicopter (spawns overhead at Wanted Level >= 2)
     const heliGrp = new THREE.Group();
@@ -2661,6 +2689,39 @@ export class FaresRacingEngine {
     }
   }
 
+  private emitSandClumps(
+    x: number,
+    y: number,
+    z: number,
+    wakeVx: number,
+    wakeVz: number,
+    latDirX: number,
+    latDirZ: number,
+    fwdX: number,
+    fwdZ: number,
+    count: number,
+    power: number
+  ) {
+    if (!this.sandClumpMesh) return;
+    for (let k = 0; k < count; k++) {
+      const idx = this.sandClumpCursor;
+      this.sandClumpCursor = (this.sandClumpCursor + 1) % this.sandClumpCount;
+      const p3 = idx * 3;
+      this.sandClumpPos[p3] = x + (Math.random() - 0.5) * 0.28;
+      this.sandClumpPos[p3 + 1] = y + 0.14 + Math.random() * 0.14;
+      this.sandClumpPos[p3 + 2] = z + (Math.random() - 0.5) * 0.28;
+
+      const backSpd = 3.2 + power * 6.5 + Math.random() * 3.4;
+      const latSpread = (Math.random() * 1.4 - 0.25) * (1.2 + power * 1.8);
+      this.sandClumpVel[p3] = wakeVx * 0.32 - fwdX * backSpd + latDirX * latSpread;
+      this.sandClumpVel[p3 + 1] = 2.4 + power * 4.2 + Math.random() * 2.2;
+      this.sandClumpVel[p3 + 2] = wakeVz * 0.32 - fwdZ * backSpd + latDirZ * latSpread;
+
+      this.sandClumpLife[idx] = 0.42 + Math.random() * 0.34;
+      this.sandClumpScale[idx] = 0.55 + Math.random() * 0.95;
+    }
+  }
+
   private emitTireSmoke(
     x: number,
     y: number,
@@ -2675,24 +2736,24 @@ export class FaresRacingEngine {
     for (let i = 0; i < this.fxSmoke.length; i++) {
       const sm = this.fxSmoke[i];
       if (sm.userData.life <= 0) {
-        sm.position.set(x + (Math.random() - 0.5) * 0.24, y + 0.16, z + (Math.random() - 0.5) * 0.24);
-        sm.userData.baseScale = (onDirt ? 1.05 : 0.78) + intensity * 0.58 + Math.random() * 0.44;
+        sm.position.set(x + (Math.random() - 0.5) * 0.28, y + 0.18, z + (Math.random() - 0.5) * 0.28);
+        sm.userData.baseScale = (onDirt ? 1.38 : 0.78) + intensity * (onDirt ? 0.88 : 0.58) + Math.random() * 0.52;
         sm.userData.rotSpeed = (Math.random() - 0.5) * 2.2;
-        sm.userData.maxOpacity = (onDirt ? 0.34 : 0.26) + intensity * 0.24;
+        sm.userData.maxOpacity = (onDirt ? 0.38 : 0.26) + intensity * 0.24;
         const smMat = sm.material as THREE.SpriteMaterial;
         smMat.rotation = Math.random() * Math.PI * 2;
         if (onDirt) {
-          smMat.color.setHex(intensity > 0.65 ? 0xd4bc94 : 0xb89d74);
+          smMat.color.setHex(intensity > 0.65 ? 0xe6c48a : 0xd2a866);
         } else {
           smMat.color.setHex(intensity > 0.72 ? 0xe4e9f0 : 0xc8d0da);
         }
         sm.scale.setScalar(sm.userData.baseScale);
-        sm.userData.life = 0.84 + Math.random() * 0.46;
-        const outPush = 1.1 + intensity * 1.45;
+        sm.userData.life = onDirt ? 0.95 + Math.random() * 0.55 : 0.84 + Math.random() * 0.46;
+        const outPush = 1.15 + intensity * (onDirt ? 1.9 : 1.45);
         sm.userData.vel.set(
-          wakeVx * 0.24 + latDirX * outPush + (Math.random() - 0.5) * 1.9,
-          1.35 + intensity * 1.25 + Math.random() * 0.9,
-          wakeVz * 0.24 + latDirZ * outPush + (Math.random() - 0.5) * 1.9
+          wakeVx * 0.24 + latDirX * outPush + (Math.random() - 0.5) * 2.1,
+          (onDirt ? 1.55 : 1.35) + intensity * 1.35 + Math.random() * 1.0,
+          wakeVz * 0.24 + latDirZ * outPush + (Math.random() - 0.5) * 2.1
         );
         sm.visible = true;
         return;
@@ -2735,17 +2796,17 @@ export class FaresRacingEngine {
     for (let i = 0; i < this.fxWake.length; i++) {
       const wk = this.fxWake[i];
       if (wk.userData.life <= 0) {
-        wk.position.set(x + (Math.random() - 0.5) * 0.2, y + 0.11, z + (Math.random() - 0.5) * 0.2);
-        wk.userData.baseScale = onDirt ? 0.72 : wetSpray ? 0.62 : 0.48;
+        wk.position.set(x + (Math.random() - 0.5) * 0.24, y + 0.14, z + (Math.random() - 0.5) * 0.24);
+        wk.userData.baseScale = onDirt ? 0.96 : wetSpray ? 0.62 : 0.48;
         wk.scale.setScalar(wk.userData.baseScale);
-        wk.userData.life = wetSpray ? 0.42 + Math.random() * 0.18 : 0.34 + Math.random() * 0.16;
+        wk.userData.life = onDirt ? 0.48 + Math.random() * 0.24 : wetSpray ? 0.42 + Math.random() * 0.18 : 0.34 + Math.random() * 0.16;
         wk.userData.vel.set(
-          (Math.random() - 0.5) * 1.5,
-          (wetSpray ? 1.25 : 0.8) + Math.random() * 0.9,
-          (Math.random() - 0.5) * 1.5
+          (Math.random() - 0.5) * (onDirt ? 2.2 : 1.5),
+          (onDirt ? 1.15 : wetSpray ? 1.25 : 0.8) + Math.random() * 1.0,
+          (Math.random() - 0.5) * (onDirt ? 2.2 : 1.5)
         );
         (wk.material as THREE.SpriteMaterial).color.setHex(
-          onDirt ? 0x9b8c74 : wetSpray ? 0xd9ecff : 0xaebbc9
+          onDirt ? 0xdec086 : wetSpray ? 0xd9ecff : 0xaebbc9
         );
         wk.visible = true;
         return;
@@ -3657,8 +3718,11 @@ export class FaresRacingEngine {
     // Smooth Egypt Terrain + Elevated Ring Road Flyover Height & Second-Order Spring-Damper Suspension
     const flyoverY = getRoadElevationAt(px, pz, this.visualRideY);
     const rideBaseY = flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
-    const inDunes = !onPavedRoad && flyoverY <= 0.05 && getDuneFieldAt(px, pz) !== null;
-    if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
+    const onSand = !onPavedRoad && flyoverY <= 0.05;
+    const inDunes = onSand && getDuneFieldAt(px, pz) !== null;
+    if (inDunes && sv > 22 && this.prevRideBaseY - rideBaseY > 0.12) {
+      this.heaveVel += Math.min(0.85, (this.prevRideBaseY - rideBaseY) * 2.4);
+    } else if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
       const stepDelta = rideBaseY - this.prevRideBaseY;
       this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -1.1 : 0.9, -1.6, 1.6);
     }
@@ -3691,7 +3755,7 @@ export class FaresRacingEngine {
       sv > 4
         ? (Math.sin(now * 26 + px * 0.55 + pz * 0.55) * 0.65 + Math.sin(now * 43 + pz * 0.8) * 0.35) *
           Math.min(1, sv / 25) *
-          (!onPavedRoad ? 0.022 : 0.0065)
+          (onSand ? (inDunes ? 0.032 : 0.026) : 0.0065)
         : 0;
 
     // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & curb bounce
@@ -3828,15 +3892,15 @@ export class FaresRacingEngine {
       ugBaseOp + (ugEnabled && nt ? 0.22 : 0)
     );
 
-    // Drift / Burnout / ABS Lockup / Offroad Desert Dust, Skid Marks & Billowing Tire Plumes
+    // Drift / Burnout / ABS Lockup / Offroad Desert Dust, Carved Sand Tracks & Ballistic Sand Rooster-Tails
     const slipSpeed = Math.abs(vl);
     const isFrontLockup = brk && sv > 26 && Math.abs(this.steer) > 0.28;
     const isDrifting = (slipSpeed > 2.6 && sv > 7) || (hb && sv > 8) || (isLaunchBurnout && sv > 1.2);
-    const isOffroadDust = !onPavedRoad && sv > 9 && (slipSpeed > 1.2 || sv > 18);
+    const isOffroadDust = onSand && (sv > 3.2 || (gas && !locked && sv < 16));
 
     // Accumulate desert dust when driving off-road or in a sandstorm
-    if (!onPavedRoad && sv > 6) {
-      this.carDust = Math.min(100, this.carDust + dt * (2.6 + sv * 0.09));
+    if (onSand && sv > 5) {
+      this.carDust = Math.min(100, this.carDust + dt * (3.2 + sv * 0.11));
     } else if (this.sandIntensity > 0.25) {
       this.carDust = Math.min(100, this.carDust + dt * 2.2 * this.sandIntensity);
     }
@@ -3887,12 +3951,36 @@ export class FaresRacingEngine {
     const lz = pz - rz * hwRear - fz * rearDist;
     const rxp = px + rx * hwRear - fx * rearDist;
     const rzp = pz + rz * hwRear - fz * rearDist;
+    const flx = px - rx * hwRear + fx * frontDist;
+    const flz = pz - rz * hwRear + fz * frontDist;
+    const frx = px + rx * hwRear + fx * frontDist;
+    const frz = pz + rz * hwRear + fz * frontDist;
+
+    // 3D Carved Tire Tracks directly on desert dunes & sand terrain
+    if (onSand && sv > 0.6) {
+      const groundH = (tx: number, tz: number) => Math.max(0, getEgyptTerrainHeight(tx, tz));
+      const trackInten = Math.min(1, 0.35 + slipSpeed * 0.08 + (inDunes ? 0.25 : 0));
+      this.skidMarks.emitSand(0, lx, groundH(lx, lz), lz, this.duneRoll, this.heading, trackInten);
+      this.skidMarks.emitSand(1, rxp, groundH(rxp, rzp), rzp, this.duneRoll, this.heading, trackInten);
+      if (Math.abs(this.steer) > 0.14 || slipSpeed > 1.2 || brk || inDunes) {
+        this.skidMarks.emitSand(2, flx, groundH(flx, flz), flz, this.duneRoll, this.heading, trackInten * 0.78);
+        this.skidMarks.emitSand(3, frx, groundH(frx, frz), frz, this.duneRoll, this.heading, trackInten * 0.78);
+      } else {
+        this.skidMarks.resetSandTrail(2);
+        this.skidMarks.resetSandTrail(3);
+      }
+    } else {
+      this.skidMarks.resetSandTrail(0);
+      this.skidMarks.resetSandTrail(1);
+      this.skidMarks.resetSandTrail(2);
+      this.skidMarks.resetSandTrail(3);
+    }
 
     if (isDrifting || isFrontLockup || isOffroadDust) {
       const inten = Math.min(
         1,
-        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (isOffroadDust ? 3.5 : 0)) /
-          16
+        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8) : 0)) /
+          15
       );
       if (isDrifting && onPavedRoad) {
         this.skidMarks.emit(0, lx, lz, this.heading, inten);
@@ -3903,18 +3991,24 @@ export class FaresRacingEngine {
       }
       this.smokeTimer -= dt;
       if (this.smokeTimer <= 0) {
-        this.smokeTimer = isOffroadDust ? 0.032 : 0.026;
+        this.smokeTimer = onSand ? (inDunes ? 0.022 : 0.028) : 0.026;
         if (isDrifting || isOffroadDust) {
-          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, !onPavedRoad);
-          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, !onPavedRoad);
+          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, onSand);
+          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, onSand);
         }
         if (isFrontLockup) {
-          const flx = px - rx * hwRear - fx * frontDist;
-          const flz = pz - rz * hwRear - fz * frontDist;
-          const frx = px + rx * hwRear - fx * frontDist;
-          const frz = pz + rz * hwRear - fz * frontDist;
-          this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, 0.38, !onPavedRoad);
-          this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, 0.38, !onPavedRoad);
+          this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, 0.38, onSand);
+          this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, 0.38, onSand);
+        }
+      }
+      if (onSand && (sv > 4.2 || isLaunchBurnout)) {
+        this.sandSprayTimer -= dt;
+        if (this.sandSprayTimer <= 0) {
+          this.sandSprayTimer = inDunes ? 0.024 : 0.032;
+          const sprayPower = Math.min(1, 0.25 + sv / 38 + (isLaunchBurnout ? 0.5 : 0) + slipSpeed * 0.08);
+          const count = sprayPower > 0.65 ? 3 : 2;
+          this.emitSandClumps(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, fx, fz, count, sprayPower);
+          this.emitSandClumps(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, fx, fz, count, sprayPower);
         }
       }
     } else {
@@ -4019,13 +4113,13 @@ export class FaresRacingEngine {
       }
     }
 
-    if (sv > 20 || (!onPavedRoad && sv > 8) || (this.roadWetness > 0.25 && sv > 14)) {
+    if (sv > 20 || (onSand && sv > 4.5) || (this.roadWetness > 0.25 && sv > 14)) {
       this.wakeTimer -= dt;
       if (this.wakeTimer <= 0) {
         const wetSpray = onPavedRoad && this.roadWetness > 0.25;
-        this.wakeTimer = !onPavedRoad ? 0.045 : wetSpray ? 0.038 : 0.065;
-        this.emitWheelWake(lx, this.visualRideY, lz, !onPavedRoad, wetSpray);
-        this.emitWheelWake(rxp, this.visualRideY, rzp, !onPavedRoad, wetSpray);
+        this.wakeTimer = onSand ? 0.034 : wetSpray ? 0.038 : 0.065;
+        this.emitWheelWake(lx, this.visualRideY, lz, onSand, wetSpray);
+        this.emitWheelWake(rxp, this.visualRideY, rzp, onSand, wetSpray);
       }
     }
 
@@ -4086,6 +4180,47 @@ export class FaresRacingEngine {
         wk.scale.setScalar(wk.userData.baseScale * (1 + age * 1.6));
         (wk.material as THREE.SpriteMaterial).opacity = Math.max(0, wk.userData.life * 0.34);
         if (wk.userData.life <= 0) wk.visible = false;
+      }
+    }
+
+    // Update 3D Ballistic Desert Sand Clumps & Rooster-Tail Spray
+    if (this.sandClumpMesh) {
+      let anySandAlive = false;
+      const drag = Math.exp(-dt * 1.8);
+      for (let i = 0; i < this.sandClumpCount; i++) {
+        const life = this.sandClumpLife[i];
+        if (life > 0) {
+          anySandAlive = true;
+          const nextLife = life - dt * 1.35;
+          this.sandClumpLife[i] = nextLife;
+          const p3 = i * 3;
+          this.sandClumpVel[p3] *= drag;
+          this.sandClumpVel[p3 + 1] -= 23.0 * dt;
+          this.sandClumpVel[p3 + 2] *= drag;
+
+          const nx = this.sandClumpPos[p3] + this.sandClumpVel[p3] * dt;
+          const ny = this.sandClumpPos[p3 + 1] + this.sandClumpVel[p3 + 1] * dt;
+          const nz = this.sandClumpPos[p3 + 2] + this.sandClumpVel[p3 + 2] * dt;
+          this.sandClumpPos[p3] = nx;
+          this.sandClumpPos[p3 + 1] = ny;
+          this.sandClumpPos[p3 + 2] = nz;
+
+          const floorY = Math.max(0, getEgyptTerrainHeight(nx, nz));
+          if (nextLife <= 0 || ny < floorY - 0.1) {
+            this.sandClumpLife[i] = 0;
+            this.sandClumpDummy.scale.set(0, 0, 0);
+          } else {
+            const fade = Math.min(1, nextLife * 2.6);
+            this.sandClumpDummy.position.set(nx, ny, nz);
+            this.sandClumpDummy.rotation.set(nx * 2.1, nz * 1.7, ny * 2.4);
+            this.sandClumpDummy.scale.setScalar(this.sandClumpScale[i] * fade);
+          }
+          this.sandClumpDummy.updateMatrix();
+          this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+        }
+      }
+      if (anySandAlive) {
+        this.sandClumpMesh.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -5409,12 +5544,14 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update 3D Desert Sandstorm Blowing Particle Cloud (Zero-GC)
+    // Update 3D Desert Sandstorm & Dune Wind-Blown Sand Wisps (Zero-GC)
     if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
-      const showSand = this.sandIntensity > 0.04;
+      const inDunesCam = getDuneFieldAt(this.cam.position.x, this.cam.position.z) !== null;
+      const effectiveSand = Math.max(this.sandIntensity, inDunesCam ? 0.32 : 0);
+      const showSand = effectiveSand > 0.04;
       this.sandPoints.visible = showSand;
       if (showSand) {
-        this.sandMat.opacity = this.sandIntensity * 0.42;
+        this.sandMat.opacity = effectiveSand * 0.42;
         const sArr = this.sandPosAttr.array as Float32Array;
         const cx = this.cam.position.x;
         const cy = this.cam.position.y;
@@ -5664,6 +5801,9 @@ export class FaresRacingEngine {
     this.rainMat?.dispose();
     this.sandGeo?.dispose();
     this.sandMat?.dispose();
+    this.sandClumpGeo?.dispose();
+    this.sandClumpMat?.dispose();
+    this.sandClumpMesh?.dispose();
     this.windGeo?.dispose();
     this.windMat?.dispose();
     this.raceArchMat?.dispose();
