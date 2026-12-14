@@ -1,7 +1,8 @@
 const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const run = async (tag, opts, places) => {
+  const page = await browser.newPage(opts);
   // لا نلمس قاعدة بيانات اللعبة الحقيقية أثناء الاختبار
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
@@ -26,16 +27,22 @@ const { chromium } = require('playwright');
   });
   await page.goto('http://localhost:4173/', { waitUntil: 'load' });
   await page.waitForFunction(() => window.__dbg, null, { timeout: 600000 });
-  await page.waitForTimeout(20000);
+  await page.waitForTimeout(18000);
   await page.locator('text=ابدأ القيادة الحرة').first().click({ timeout: 120000 }).catch(() => console.log('NO START BUTTON'));
-  const places = [['city'], ['dunes', -3480, -900, 0.95], ['desert', -2000, 300, 1.57], ['giza', -1750, -1000, -1.57], ['delta', 0, -2600, 3.14]];
-  for (const [name, x, z, h] of places) {
+  for (const [name, x, z, h, drive] of places) {
     try {
       if (x !== undefined) await page.evaluate(([x, z, h]) => window.__dbg.teleportTo(x, z, 'test', h), [x, z, h]);
-      await page.waitForTimeout(14000);
-      await page.screenshot({ path: `/tmp/out/${name}.jpg`, type: 'jpeg', quality: 85, timeout: 180000 });
-      console.log('STATS', name, JSON.stringify(await page.evaluate(() => window.__stats.frames.splice(0).slice(-3))));
+      await page.waitForTimeout(9000);
+      if (drive) { await page.keyboard.down('ArrowUp'); await page.waitForTimeout(12000); }
+      await page.screenshot({ path: `/tmp/out/${tag}-${name}.jpg`, type: 'jpeg', quality: 85, timeout: 180000 });
+      if (drive) await page.keyboard.up('ArrowUp');
+      console.log('STATS', tag, name, JSON.stringify(await page.evaluate(() => window.__stats.frames.splice(0).slice(-2))));
     } catch (e) { console.log('FAILED', name, e.message.split('\n')[0]); }
   }
+  await page.close();
+  };
+  await run('pc', { viewport: { width: 1280, height: 720 } }, [['city'], ['road', -1630, -990, 0.93, true], ['delta', -20, -1810, 0.76], ['dunes', -3480, -900, 0.95]]);
+  await run('phone', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, [['city']]);
+  await run('tall', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, [['city']]);
   await browser.close();
 })();
