@@ -131,6 +131,25 @@ function wrapAngle(a: number): number {
   return a;
 }
 
+// توقيت اليوم بثواني اللعب: ٣ دقائق نهار، ثم غروب تدريجي، ليل، فجر، صباح
+// [المدة بالثواني، وقت البداية، وقت النهاية] والوقت جزء من اليوم (0.5 = الظهر)
+const DAY_SCHEDULE: [number, number, number][] = [
+  [180, 0.52, 0.66],
+  [100, 0.66, 0.855],
+  [120, 0.855, 1.19],
+  [60, 1.19, 1.33],
+  [50, 1.33, 1.52],
+];
+const DAY_LOOP_SECONDS = DAY_SCHEDULE.reduce((sum, [sec]) => sum + sec, 0);
+function dayPhaseAt(seconds: number): number {
+  let t = seconds;
+  for (const [sec, from, to] of DAY_SCHEDULE) {
+    if (t < sec) return (from + (to - from) * (t / sec)) % 1;
+    t -= sec;
+  }
+  return 0.52;
+}
+
 const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
@@ -504,7 +523,8 @@ export class FaresRacingEngine {
   private radarSpeedKmh = 0;
   private radarFlash = 0;
   private lastCrashPursuitAt = -20;
-  private dayPhase = 0.66; // Late afternoon sunlit sky matching 15:58 صحو
+  private dayPhase = 0.52; // بداية اللعب: نهار صافٍ
+  private dayClock = 0;
   private dayCycleNightBlend = 0;
   private dayCycleGoldenBlend = 0;
   private cruiseActive = false;
@@ -3289,7 +3309,8 @@ export class FaresRacingEngine {
     this.playerCar?.setRainWetness(this.roadWetness);
     this.playerCar?.setDust(this.carDust / 100);
 
-    this.dayPhase = (this.dayPhase + dt / 220) % 1;
+    this.dayClock = (this.dayClock + dt) % DAY_LOOP_SECONDS;
+    this.dayPhase = dayPhaseAt(this.dayClock);
     this.updateDayNightCycle(this.dayPhase);
     const locked = this.raceStatus === 'cd';
 
