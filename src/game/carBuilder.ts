@@ -326,6 +326,7 @@ export function buildDetailedCar(
     taxiLivery?: boolean;
     lightweightPaint?: boolean;
     upgrades?: CarUpgrades;
+    onReady?: (group: THREE.Group) => void;
   } = {}
 ): BuiltCar {
   const disposables: { dispose: () => void }[] = [];
@@ -680,7 +681,8 @@ export function buildDetailedCar(
     assets.tireTex.anisotropy || 8,
     Boolean(opts.lightweightPaint),
     assets,
-    opts.rimFinish ?? 'silver'
+    opts.rimFinish ?? 'silver',
+    opts.onReady
   );
   disposables.push(model);
 

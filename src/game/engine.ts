@@ -50,7 +50,13 @@ import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
-import { getCarTargetLength, preloadCarModels } from './carModel';
+import {
+  getCarTargetLength,
+  isCarModelReady,
+  preloadCarModels,
+  prioritizeCarModel,
+  waitForCarModelReady,
+} from './carModel';
 import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
 import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
@@ -403,6 +409,8 @@ export class FaresRacingEngine {
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
   private lobbyPreviewKey = '';
+  private lobbyPreviewCarSpecId = '';
+  private lobbyPreviewRim: 'silver' | 'black' | 'gold' = 'silver';
 
   private settings: GraphicsSettings;
   private inputs: ControlInputs = {
@@ -843,26 +851,29 @@ export class FaresRacingEngine {
             : 1.0;
     setTextureDetailScale(texScale);
 
+    const foundSpec = CARS_CATALOG.find((c) => c.id === initialCarId) || CARS_CATALOG[0];
     const softGlow = createSoftGlowTexture();
     const initAniso = this.getEffectiveAnisotropy();
-    const heavyDeferredIds = new Set([
-      'jeep_gladiator_2020',
-      'tuktuk_taxi',
-      'brisbane_metro_bus_25',
-    ]);
+
+    // Prioritize ONLY the player's active car + compact starter traffic GLBs; drain heavier GLBs sequentially in idle frames.
     const immediateUrls = Array.from(
-      new Set([
-        ...CARS_CATALOG.filter((c) => c.id === initialCarId || !heavyDeferredIds.has(c.id))
-          .map((c) => c.modelUrl || '')
-          .filter(Boolean),
-        'cars/airplane_jet_lowpoly.glb',
-      ])
+      new Set(
+        [
+          foundSpec.modelUrl || '',
+          'cars/2009_renault_megane_grand_tour.glb',
+          'cars/2003_ford_e-450_ambulance.glb',
+        ].filter(Boolean)
+      )
     );
-    const deferredUrls = CARS_CATALOG.filter(
-      (c) => c.id !== initialCarId && heavyDeferredIds.has(c.id)
-    )
-      .map((c) => c.modelUrl || '')
-      .filter(Boolean);
+    const immediateSet = new Set(immediateUrls);
+    const deferredUrls = Array.from(
+      new Set(
+        [
+          ...CARS_CATALOG.map((c) => c.modelUrl || ''),
+          'cars/airplane_jet_lowpoly.glb',
+        ].filter((u) => Boolean(u) && !immediateSet.has(u))
+      )
+    );
     preloadCarModels(immediateUrls, deferredUrls);
 
     this.carAssets = createSharedCarAssets(initAniso);
@@ -1275,11 +1286,12 @@ export class FaresRacingEngine {
 
     this.buildMinimapBase();
 
-    onProgress?.(68, 'جاري تجهيز سيارتك وحركة المرور...');
-    await yieldFrame();
+    onProgress?.(68, 'جاري تجهيز سيارتك...');
+    if (foundSpec.modelUrl) {
+      await waitForCarModelReady(foundSpec.modelUrl, 4500);
+    }
     if (this.destroyed || isAborted?.()) return;
 
-    const foundSpec = CARS_CATALOG.find((c) => c.id === initialCarId) || CARS_CATALOG[0];
     this.playerSpec = foundSpec;
     this.playerEffectiveSpec = applyCarUpgrades(foundSpec, this.playerUpgrades);
     this.playerRearTipDist =
@@ -1292,6 +1304,7 @@ export class FaresRacingEngine {
       dashboardCluster: this.dashCluster,
       rimFinish: this.playerRimFinish,
       upgrades: this.playerUpgrades,
+      onReady: this.compileObjectShadersAsync,
     });
     this.playerCar.group.position.set(152, 0, -880);
     this.updateDayNightCycle(this.dayPhase);
@@ -1300,29 +1313,26 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Spawn an immediate starter wave of 10 diverse GLB vehicles for instant boot;
-    // remaining traffic and AI rivals stream cleanly in the background at 2 per frame!
+    // Spawn an immediate starter wave of cached/lightweight vehicles;
+    // remaining traffic streams cleanly in staggered frames when frame time allows.
     this.trafficTotalTarget = this.isSoftwareGl
-      ? 24
+      ? 16
       : this.settings.trafficDensity === 'low'
-        ? 30
+        ? 20
         : this.settings.trafficDensity === 'medium'
-          ? 42
-          : 54;
+          ? 28
+          : 36;
     this.trafficNextSpawnIdx = 0;
     this.trafficTaxiCount = 0;
     this.trafficBedouinCount = 0;
     this.pendingRivalIdx = 0;
 
-    const initialWave = Math.min(this.trafficTotalTarget, 10);
+    const initialWave = Math.min(this.trafficTotalTarget, 8);
     while (this.trafficNextSpawnIdx < initialWave) {
       this.spawnTrafficActor(this.trafficNextSpawnIdx++);
     }
 
-    onProgress?.(94, 'جاري تشغيل المشهد...');
-    await yieldFrame();
-    if (this.destroyed || isAborted?.()) return;
-
+    onProgress?.(94, 'جاري تجهيز الرسوميات والمؤثرات...');
     this.cam.position.set(152, 2.28, -874.15);
     this.cam.lookAt(152, 0.96, -886.5);
     this.skySystem.update(0, this.cam.position);
@@ -1330,10 +1340,35 @@ export class FaresRacingEngine {
     this.sunLight.position.set(152 + this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), -880 + this._sunDir.z * 420);
     this.sunLight.target.position.set(152, 0, -880);
 
+    const rendererAny = this.renderer as unknown as {
+      compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
+    };
+    if (typeof rendererAny.compileAsync === 'function' && !this.destroyed) {
+      try {
+        await Promise.race([
+          rendererAny.compileAsync(this.scene, this.cam),
+          new Promise<void>((res) => setTimeout(res, 1800)),
+        ]);
+      } catch {
+        // Fallback smoothly if compileAsync is unsupported
+      }
+    }
+    if (this.destroyed || isAborted?.()) return;
+
     onProgress?.(100, 'جاهز للانطلاق!');
     this.lastFrameMs = performance.now();
     this.frameId = requestAnimationFrame(this.tick);
   }
+
+  private compileObjectShadersAsync = (obj: THREE.Object3D) => {
+    if (this.destroyed || this.contextLost) return;
+    const rendererAny = this.renderer as unknown as {
+      compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
+    };
+    if (typeof rendererAny.compileAsync === 'function') {
+      void rendererAny.compileAsync(obj, this.cam, this.scene).catch(() => undefined);
+    }
+  };
 
   private buildSingleRival(idx: number) {
     const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
@@ -1349,7 +1384,9 @@ export class FaresRacingEngine {
       colorHex: spec.defaultColor,
       detailedInterior: false,
       withLights: false,
+      lightweightPaint: true,
       rimFinish: rivalRims[idx] || 'silver',
+      onReady: this.compileObjectShadersAsync,
     });
     car.group.visible = false;
     this.scene.add(car.group);
@@ -1382,19 +1419,23 @@ export class FaresRacingEngine {
 
   private spawnTrafficActor(i: number) {
     const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
-    const trafficSpecs = [
+    const allTrafficSpecs = [
       findCar('renault_megane_grand_tour_2009'),
       findCar('chevrolet_camaro_1le'),
       findCar('lotus_exige_cup_380_2017'),
       findCar('aston_martin_vantage_gte_2018'),
       findCar('renault_megane_grand_tour_2009'),
       findCar('ford_e450_ambulance_2003'),
+      findCar('jeep_gladiator_2020'),
     ];
     const policeSpecs = [
       findCar('chevrolet_camaro_1le'),
       findCar('lotus_exige_cup_380_2017'),
       findCar('aston_martin_vantage_gte_2018'),
     ];
+    const readyOrFast = (spec: CarSpec, fallback: CarSpec): CarSpec =>
+      !spec.modelUrl || isCarModelReady(spec.modelUrl) ? spec : fallback;
+
     const trafficPalette = [
       '#eef2f6',
       '#1c355e',
@@ -1410,38 +1451,43 @@ export class FaresRacingEngine {
     const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
 
     const isPolice = i % 9 === 0;
-    const isTaxi = !isPolice && i % 5 === 2 && this.trafficTaxiCount < 10;
-    const isEmergency = !isPolice && !isTaxi && i % 8 === 4 && this.trafficBedouinCount < 8;
+    const isTaxi = !isPolice && i % 5 === 2 && this.trafficTaxiCount < 8;
+    const isEmergency = !isPolice && !isTaxi && i % 8 === 4 && this.trafficBedouinCount < 6;
     const isTukTuk = !isPolice && !isTaxi && !isEmergency && i % 7 === 3;
-
     const isMicrobus = !isPolice && !isTaxi && !isEmergency && !isTukTuk && i % 6 === 1;
 
-    const tSpec = isPolice
-      ? policeSpecs[Math.floor(i / 9) % policeSpecs.length]
+    const fastSedan = findCar('renault_megane_grand_tour_2009');
+    const rawSpec = isPolice
+      ? readyOrFast(policeSpecs[Math.floor(i / 9) % policeSpecs.length], findCar('chevrolet_camaro_1le'))
       : isEmergency
         ? findCar('ford_e450_ambulance_2003')
         : isTaxi
-          ? findCar('renault_megane_grand_tour_2009')
+          ? fastSedan
           : isTukTuk
-            ? findCar('tuktuk_classic')
-            : trafficSpecs[i % trafficSpecs.length];
+            ? readyOrFast(findCar('tuktuk_classic'), fastSedan)
+            : readyOrFast(allTrafficSpecs[i % allTrafficSpecs.length], fastSedan);
+
+    const tSpec = rawSpec;
 
     if (isTaxi) this.trafficTaxiCount++;
     if (isEmergency) this.trafficBedouinCount++;
 
-    const car = isMicrobus ? buildMicrobus(this.carAssets, i) : buildDetailedCar(tSpec, this.carAssets, {
-      colorHex: isPolice
-        ? '#111827'
-        : isTaxi
-          ? '#f8fafc'
-          : trafficPalette[i % trafficPalette.length],
-      detailedInterior: false,
-      withLights: false,
-      lightweightPaint: true,
-      rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
-      policeLivery: isPolice,
-      taxiLivery: isTaxi,
-    });
+    const car = isMicrobus
+      ? buildMicrobus(this.carAssets, i)
+      : buildDetailedCar(tSpec, this.carAssets, {
+          colorHex: isPolice
+            ? '#111827'
+            : isTaxi
+              ? '#f8fafc'
+              : trafficPalette[i % trafficPalette.length],
+          detailedInterior: false,
+          withLights: false,
+          lightweightPaint: true,
+          rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
+          policeLivery: isPolice,
+          taxiLivery: isTaxi,
+          onReady: this.compileObjectShadersAsync,
+        });
     car.group.visible = false;
     this.scene.add(car.group);
 
@@ -1485,15 +1531,15 @@ export class FaresRacingEngine {
     });
   }
 
-  private processBackgroundBuildQueue() {
-    let budget = 2;
-    while (budget > 0 && this.pendingRivalIdx < 4) {
-      this.buildSingleRival(this.pendingRivalIdx++);
-      budget--;
-    }
-    while (budget > 0 && this.trafficNextSpawnIdx < this.trafficTotalTarget) {
+  private processBackgroundBuildQueue(rawDt: number) {
+    // Skip background instantiation during frame spikes; trickle at most 1 actor every 3 frames
+    if (rawDt > 0.028 || this.frameCounter % 3 !== 0) return;
+    if (this.trafficNextSpawnIdx < this.trafficTotalTarget) {
       this.spawnTrafficActor(this.trafficNextSpawnIdx++);
-      budget--;
+      return;
+    }
+    if (this.pendingRivalIdx < 4) {
+      this.buildSingleRival(this.pendingRivalIdx++);
     }
   }
 
@@ -1672,7 +1718,7 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      const targetSamples = q === 'ultra' ? (maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0) : maxSamples >= 2 ? 2 : 0;
+      const targetSamples = maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1954,6 +2000,33 @@ export class FaresRacingEngine {
     upgrades: CarUpgrades = this.playerUpgrades
   ) {
     const spec = CARS_CATALOG.find((c) => c.id === carId) || CARS_CATALOG[0];
+    const wasPreviewing = Boolean(this.lobbyPreviewKey);
+    this.lobbyPreviewKey = '';
+    this.lobbyPreviewCarSpecId = '';
+
+    if (spec.modelUrl) {
+      prioritizeCarModel(spec.modelUrl);
+    }
+
+    const upgradesEqual =
+      this.playerUpgrades.engineStage === upgrades.engineStage &&
+      this.playerUpgrades.handlingStage === upgrades.handlingStage &&
+      this.playerUpgrades.nitroStage === upgrades.nitroStage &&
+      this.playerUpgrades.aeroKit === upgrades.aeroKit &&
+      this.playerUpgrades.underglowColor === upgrades.underglowColor &&
+      this.playerUpgrades.headlightTint === upgrades.headlightTint;
+
+    // Fast paint-only swap without rebuilding the 3D GLB car
+    if (!wasPreviewing && this.playerSpec.id === spec.id && this.playerRimFinish === rimFinish && upgradesEqual && this.playerCar) {
+      const nextColor = colorHex || spec.defaultColor;
+      if (this.playerColor !== nextColor) {
+        this.playerColor = nextColor;
+        this.playerCar.setPaintColor(nextColor);
+      }
+      this.say(`تم تجهيز ${spec.arLabel}`, 1400);
+      return;
+    }
+
     const pos = this.playerCar.group.position.clone();
     const rotY = this.heading;
 
@@ -1991,6 +2064,7 @@ export class FaresRacingEngine {
       dashboardCluster: this.dashCluster,
       rimFinish,
       upgrades: this.playerUpgrades,
+      onReady: this.compileObjectShadersAsync,
     });
     this.playerCar.group.position.copy(pos);
     this.dunePitch = 0;
@@ -2179,19 +2253,11 @@ export class FaresRacingEngine {
       this.showroomYaw = this.heading + 0.65;
       this.showroomPitch = 0.16;
       this.showroomDist = 4.6;
-      if (!this.isSoftwareGl) {
-        this.renderer.setPixelRatio(
-          Math.min(window.devicePixelRatio || 1, this.isMobileViewport() ? 1.15 : 1.35)
-        );
-        this.onResize();
-      }
     } else {
       this.cam.fov = 62;
       this.cam.clearViewOffset();
       this.cam.updateProjectionMatrix();
       this.snapCam = true;
-      this.applyRuntimeQualityState();
-      this.onResize();
     }
   }
 
@@ -2341,8 +2407,21 @@ export class FaresRacingEngine {
   public previewLobbyCar(carId: string, colorHex?: string, rimFinish: 'silver' | 'black' | 'gold' = 'silver') {
     const key = `${carId}|${colorHex || ''}|${rimFinish}`;
     if (this.lobbyPreviewKey === key) return;
-    this.lobbyPreviewKey = key;
     const spec = CARS_CATALOG.find((c) => c.id === carId) || CARS_CATALOG[0];
+    if (spec.modelUrl) {
+      prioritizeCarModel(spec.modelUrl);
+    }
+
+    // Fast color-only update when previewing another color on the same car model
+    if (this.lobbyPreviewKey && this.lobbyPreviewCarSpecId === spec.id && this.lobbyPreviewRim === rimFinish && this.playerCar) {
+      this.lobbyPreviewKey = key;
+      this.playerCar.setPaintColor(colorHex || spec.defaultColor);
+      return;
+    }
+
+    this.lobbyPreviewKey = key;
+    this.lobbyPreviewCarSpecId = spec.id;
+    this.lobbyPreviewRim = rimFinish;
     const pos = this.playerCar.group.position.clone();
     const rotY = this.playerCar.group.rotation.y;
 
@@ -2355,6 +2434,7 @@ export class FaresRacingEngine {
       withLights: true,
       dashboardCluster: this.dashCluster,
       rimFinish,
+      onReady: this.compileObjectShadersAsync,
     });
     this.playerCar.group.position.copy(pos);
     this.playerCar.group.rotation.set(0, rotY, 0);
@@ -2370,7 +2450,6 @@ export class FaresRacingEngine {
     upgrades: CarUpgrades = this.playerUpgrades
   ) {
     if (!this.lobbyPreviewKey) return;
-    this.lobbyPreviewKey = '';
     this.selectCar(carId, colorHex, rimFinish, upgrades);
   }
 
@@ -2488,6 +2567,7 @@ export class FaresRacingEngine {
         detailedInterior: false,
         withLights: false,
         lightweightPaint: true,
+        onReady: this.compileObjectShadersAsync,
       });
       const { sprite, tex } = makeNameTagSprite(pose.name || 'صديق');
       car.group.add(sprite);
@@ -3132,7 +3212,7 @@ export class FaresRacingEngine {
     const now = this.elapsedSec;
 
     if (this.pendingRivalIdx < 4 || this.trafficNextSpawnIdx < this.trafficTotalTarget) {
-      this.processBackgroundBuildQueue();
+      this.processBackgroundBuildQueue(rawDt);
     }
 
     // Adaptive Graphics Monitor (keeps Android / lower-spec GPUs silky smooth)
@@ -4760,11 +4840,11 @@ export class FaresRacingEngine {
     let civilianShown = 0;
     const baseCivLimit =
       this.settings.trafficDensity === 'low'
-        ? 26
+        ? 18
         : this.settings.trafficDensity === 'medium'
-          ? 38
-          : 50;
-    const civilianLimit = this.adaptiveLevel >= 2 ? 20 : baseCivLimit;
+          ? 26
+          : 34;
+    const civilianLimit = this.adaptiveLevel >= 2 ? 16 : baseCivLimit;
     const activeSimSq =
       this.adaptiveLevel >= 2
         ? 175 * 175

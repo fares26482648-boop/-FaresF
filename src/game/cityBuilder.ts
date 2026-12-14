@@ -4413,6 +4413,8 @@ export function buildCityWorld(
     });
   }
 
+  let spotFrameCheck = 0;
+
   return {
     solids,
     fuelStations,
@@ -4451,7 +4453,9 @@ export function buildCityWorld(
         }
       }
       seaWaves.update(now, camX, camZ);
-      updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+      if ((spotFrameCheck = (spotFrameCheck + 1) & 7) === 0) {
+        updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+      }
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
       beaconMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(now * 2.2));

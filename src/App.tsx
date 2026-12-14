@@ -2352,7 +2352,6 @@ export default function App() {
           setPreviewCarId(carId);
           setPreviewColor(colorHex);
           const upg = equippedUpgradesByCar[carId] || DEFAULT_CAR_UPGRADES;
-          engineRef.current?.restoreOwnedPlayerCar(carId, colorHex, selectedRim, upg);
           engineRef.current?.selectCar(carId, colorHex, selectedRim, upg);
         }}
         onBuyCar={handleBuyCar}

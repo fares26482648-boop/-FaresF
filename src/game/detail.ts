@@ -187,7 +187,7 @@ const LAKES = [
   [-940, -385, 199],
   [-4220, -2160, 150],
 ];
-const RADIUS = 72;
+const RADIUS = 56;
 
 const hash = (x: number, z: number, k: number) => {
   const v = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -220,7 +220,7 @@ function grassGeometry(): THREE.BufferGeometry {
 
 const PALM_CELL = 12;
 const PALM_RADIUS = 210;
-const PALM_MAX = 260;
+const PALM_MAX = 180;
 
 /** نخيل على جانبي الطرق خارج المدن: يملأ المشهد ويُظهر السرعة. */
 export class RoadsidePalms {
@@ -264,7 +264,7 @@ export class RoadsidePalms {
   }
 
   update(px: number, pz: number) {
-    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 14) return;
+    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 20) return;
     this.lastX = px;
     this.lastZ = pz;
     let n = 0;
@@ -312,17 +312,17 @@ export class GroundClutter {
     this.rocks = new THREE.InstancedMesh(
       rockGeo,
       new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
-      520
+      300
     );
     this.grass = new THREE.InstancedMesh(
       grassGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
-      1100
+      650
     );
     for (const m of [this.rocks, this.grass]) {
       m.frustumCulled = false;
       m.count = 0;
-      m.receiveShadow = true;
+      m.receiveShadow = false;
       scene.add(m);
     }
   }
@@ -354,7 +354,7 @@ export class GroundClutter {
   }
 
   update(px: number, pz: number) {
-    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 6) return;
+    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 8) return;
     this.lastX = px;
     this.lastZ = pz;
     let nr = 0;
@@ -371,7 +371,7 @@ export class GroundClutter {
         const [x, y, z, kind, size, rot, tint] = c;
         const mesh = kind === 1 ? this.grass : this.rocks;
         const i = kind === 1 ? ng : nr;
-        if (i >= (kind === 1 ? 1100 : 520)) continue;
+        if (i >= (kind === 1 ? 650 : 300)) continue;
         const fade = THREE.MathUtils.clamp((RADIUS - d) / 18, 0, 1);
         this.dummy.position.set(x, y, z);
         this.dummy.rotation.set(0, rot, 0);

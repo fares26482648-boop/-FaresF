@@ -355,8 +355,8 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.26,
     targetLengthM: 2.95,
     wheelCount: 3,
-    preserveOriginalMaterials: true,
-    modelUrl: 'cars/auto_rickshawtuk-tuk_model_lookdepth..glb',
+    preserveOriginalMaterials: false,
+    modelUrl: 'cars/low_poly_autorickshaw_aka_tuktuk.glb',
   },
   {
     id: 'jeep_gladiator_2020',
@@ -414,7 +414,6 @@ export const CARS_CATALOG: CarSpec[] = [
     isBedouin4x4: true,
     bedouinStyle: 'pickup',
     desertGripBonus: 0.35,
-    modelUrl: 'cars/2020_jeep_gladiator.glb',
   },
   {
     id: 'brisbane_metro_bus_25',
@@ -465,7 +464,6 @@ export const CARS_CATALOG: CarSpec[] = [
     targetLengthM: 14.2,
     wheelCount: 6,
     preserveOriginalMaterials: true,
-    modelUrl: 'cars/brisbane_metro_lhd_-_hess_lightram_25_bus.glb',
   },
 ];
 
