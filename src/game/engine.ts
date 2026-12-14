@@ -1893,7 +1893,9 @@ export class FaresRacingEngine {
     // التوهج للأنوار ليلاً؛ نهاراً يكاد يختفي حتى لا تحترق لمعة الدهان
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.24 : 0.16;
-      this.bloomPass.strength = base * (0.15 * db + 0.8 * gb + nb);
+      this.bloomPass.strength = base * (0.8 * gb + nb);
+      // نهاراً يُطفأ تماماً: لمعة الشمس على الدهان كانت تصنع بقعة بيضاء
+      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && gb + nb > 0.15;
     }
 
     if (
@@ -5247,14 +5249,14 @@ export class FaresRacingEngine {
 
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 4.3 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
+      const d = 5.0 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.022, -0.48, 0.48);
       const cornerLookAhead = -this.steer * Math.min(2.1, sv * 0.034);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 1.78 + sv * 0.003 - this.pitch * 0.85;
+      targetCamY = this.visualRideY + 1.9 + sv * 0.003 - this.pitch * 0.85;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * 6.5 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.88;
+      lookY = this.visualRideY + 0.6;
       lookZ = pz - ch * 6.5 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
