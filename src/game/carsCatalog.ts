@@ -275,7 +275,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.375,
     kidneyGrille: true,
     quadExhaust: true,
-    modelUrl: 'cars/r34.glb',
+    modelUrl: 'cars/sedan.glb',
   },
   {
     id: 'mercedes_amg_gt',
@@ -331,6 +331,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.38,
     panamericanaGrille: true,
     quadExhaust: true,
+    modelUrl: 'cars/concept.glb',
   },
   {
     id: 'audi_r8',
@@ -386,6 +387,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.375,
     sideBlades: true,
     quadExhaust: true,
+    modelUrl: 'cars/concept.glb',
   },
   {
     id: 'nissan_gtr',
@@ -440,6 +442,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.44,
     wheelRadius: 0.375,
     quadExhaust: true,
+    modelUrl: 'cars/camaro.glb',
   },
   {
     id: 'toyota_supra',
@@ -494,6 +497,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.38,
     wheelRadius: 0.365,
     quadExhaust: false,
+    modelUrl: 'cars/concept.glb',
   },
   {
     id: 'dodge_hellcat',
@@ -550,6 +554,7 @@ export const CARS_CATALOG: CarSpec[] = [
     hoodScoop: true,
     racingStripe: true,
     quadExhaust: true,
+    modelUrl: 'cars/camaro.glb',
   },
   {
     id: 'mclaren_765lt',
@@ -604,6 +609,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelBaseRear: 1.44,
     wheelRadius: 0.37,
     centerExhaust: true,
+    modelUrl: 'cars/concept.glb',
   },
   {
     id: 'bedouin_shas_pickup',
@@ -660,6 +666,7 @@ export const CARS_CATALOG: CarSpec[] = [
     isBedouin4x4: true,
     bedouinStyle: 'pickup',
     desertGripBonus: 1.24,
+    modelUrl: 'cars/offroad.glb',
   },
   {
     id: 'bedouin_patrol_safari',
@@ -717,6 +724,7 @@ export const CARS_CATALOG: CarSpec[] = [
     bedouinStyle: 'suv',
     desertGripBonus: 1.22,
     quadExhaust: false,
+    modelUrl: 'cars/offroad.glb',
   },
 ];
 
@@ -768,6 +776,7 @@ CARS_CATALOG.push(
     ],
     cabinProfile: [[-1.20, 0.88], [-0.55, 1.29], [0.75, 1.29], [1.42, 0.88]],
     quadExhaust: true,
+    modelUrl: 'cars/sedan.glb',
   }),
   cloneCatalogCar('bedouin_patrol_safari', {
     id: 'mercedes_g63',
@@ -802,6 +811,7 @@ CARS_CATALOG.push(
       [1.52, 1.22], [0.45, 1.22], [-1.48, 1.20], [-2.40, 1.16], [-2.50, 0.68],
     ],
     cabinProfile: [[-1.50, 1.18], [-1.42, 1.88], [1.40, 1.88], [1.52, 1.18]],
+    modelUrl: 'cars/g63.glb',
   }),
   cloneCatalogCar('toyota_supra', {
     id: 'toyota_gr_yaris',
@@ -837,6 +847,7 @@ CARS_CATALOG.push(
     ],
     cabinProfile: [[-0.92, 0.98], [-0.48, 1.43], [0.72, 1.43], [1.34, 0.98]],
     wingStyle: 'gt_swan',
+    modelUrl: 'cars/suv.glb',
   }),
   cloneCatalogCar('bedouin_patrol_safari', {
     id: 'porsche_cayenne_gt',
@@ -871,6 +882,7 @@ CARS_CATALOG.push(
       [1.48, 1.12], [0.50, 1.14], [-1.46, 1.08], [-2.34, 0.98], [-2.46, 0.60],
     ],
     cabinProfile: [[-1.30, 1.08], [-0.82, 1.62], [0.86, 1.62], [1.50, 1.08]],
+    modelUrl: 'cars/suv.glb',
   })
 );
 

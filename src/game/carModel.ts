@@ -29,9 +29,78 @@ function load(url: string): Promise<GLTF> {
   return p;
 }
 
+function getModelRotationY(url: string): number {
+  if (url.includes('centenario')) return Math.PI / 2; // front along -X -> rotate 90 deg to -Z
+  if (url.includes('carrera')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('concept')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('g63')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('sedan')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('offroad')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  if (url.includes('suv')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
+  return 0; // camaro and ferrari natively face -Z
+}
+
+function findModelWheels(carScene: THREE.Object3D): {
+  fl?: THREE.Object3D;
+  fr?: THREE.Object3D;
+  rl?: THREE.Object3D;
+  rr?: THREE.Object3D;
+} {
+  // Ferrari 458:
+  let fl = carScene.getObjectByName('wheel_fl');
+  let fr = carScene.getObjectByName('wheel_fr');
+  let rl = carScene.getObjectByName('wheel_rl');
+  let rr = carScene.getObjectByName('wheel_rr');
+
+  // Centenario / Aventador:
+  if (!fl) {
+    fl = carScene.getObjectByName('Obj_Rim_T0A_FL') || carScene.getObjectByName('Obj_WheelHub_FL');
+    fr = carScene.getObjectByName('Obj_Rim_T0A_FR') || carScene.getObjectByName('Obj_WheelHub_FR');
+    rl = carScene.getObjectByName('Obj_Rim_T0A_RL') || carScene.getObjectByName('Obj_WheelHub_RL');
+    rr = carScene.getObjectByName('Obj_Rim_T0A_RR') || carScene.getObjectByName('Obj_WheelHub_RR');
+  }
+
+  // Concept / Hypercar:
+  if (!fl) {
+    fl = carScene.getObjectByName('WheelFrontL');
+    fr = carScene.getObjectByName('WheelFrontR');
+    rl = carScene.getObjectByName('WheelRearL');
+    rr = carScene.getObjectByName('WheelRearR');
+  }
+
+  // G63 / Mercedes SUV:
+  if (!fl) {
+    fl = carScene.getObjectByName('3DWheel Front L') || carScene.getObjectByName('3DWheel_Front_L');
+    fr = carScene.getObjectByName('3DWheel Front R') || carScene.getObjectByName('3DWheel_Front_R');
+    rl = carScene.getObjectByName('3DWheel Rear L') || carScene.getObjectByName('3DWheel_Rear_L');
+    rr = carScene.getObjectByName('3DWheel Rear R') || carScene.getObjectByName('3DWheel_Rear_R');
+  }
+
+  // Camaro:
+  if (!fl) {
+    fl = carScene.getObjectByName('wheel_0');
+    fr = carScene.getObjectByName('wheel_2');
+    rl = carScene.getObjectByName('wheel_1');
+    rr = carScene.getObjectByName('wheel_3');
+  }
+
+  // BMW Sedan / M-Power:
+  if (!fl) {
+    carScene.traverse((child) => {
+      const name = child.name;
+      if (/3DWheel Front L/i.test(name) && !fl) fl = child;
+      if (/3DWheel Front R/i.test(name) && !fr) fr = child;
+      if (/3DWheel Rear L/i.test(name) && !rl) rl = child;
+      if (/3DWheel Rear R/i.test(name) && !rr) rr = child;
+    });
+  }
+
+  return { fl: fl || undefined, fr: fr || undefined, rl: rl || undefined, rr: rr || undefined };
+}
+
 /**
  * Swaps procedural body and wheels for a realistic production 3D car model once loaded.
- * Seamlessly handles multi-part rigs (Ferrari, Porsche, Lamborghini, Nissan, Camaro)
+ * Seamlessly handles multi-part rigs (Ferrari, Porsche, Lamborghini, Nissan, Camaro, BMW, Mercedes)
  * with animated rotating & steering wheels and real-time PBR clearcoat paint recoloring.
  */
 export function attachCarModel(
@@ -84,15 +153,33 @@ export function attachCarModel(
       bodyTiltGroup.add(carScene);
       added.push(carScene);
 
-      // Auto-scale model if original size is out of bounds
-      const rawBox = new THREE.Box3().setFromObject(carScene);
-      const rawSize = new THREE.Vector3();
-      rawBox.getSize(rawSize);
-      if (rawSize.z > 5.8 || rawSize.z < 3.0) {
-        const targetLen = Math.abs(spec.wheelBaseRear - spec.wheelBaseFront) + 1.8;
-        const scale = targetLen / (rawSize.z || 4.7);
-        carScene.scale.setScalar(scale);
-      }
+      // 1. Orient model so front faces forward (-Z)
+      const rotY = getModelRotationY(spec.modelUrl || '');
+      carScene.rotation.y = rotY;
+      carScene.updateMatrixWorld(true);
+
+      // 2. Measure oriented bounding box and scale to realistic automotive proportions
+      const orientedBox = new THREE.Box3().setFromObject(carScene);
+      const orientedSize = new THREE.Vector3();
+      orientedBox.getSize(orientedSize);
+
+      const targetLen = Math.abs(spec.wheelBaseRear - spec.wheelBaseFront) + 1.8;
+      const currentLen = orientedSize.z > 0.001 ? orientedSize.z : 4.6;
+      const scale = targetLen / currentLen;
+      carScene.scale.setScalar(scale);
+
+      carScene.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(carScene);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+
+      // 3. Center horizontally and longitudinally
+      carScene.position.x = -scaledCenter.x;
+      carScene.position.z = -scaledCenter.z;
+
+      // 4. Ground alignment (align tire bottom flush with ground)
+      carScene.position.y = -scaledBox.min.y;
+      carScene.updateMatrixWorld(true);
       root.updateMatrixWorld(true);
 
       const isCamaro = spec.id === 'chevrolet_camaro_1le' && carScene.getObjectByName('body');
@@ -175,44 +262,37 @@ export function attachCarModel(
         }
       } else {
         // Universal multi-part realistic 3D production models
-        let fl = carScene.getObjectByName('wheel-fl-lr') || carScene.getObjectByName('wheel_fl');
-        let fr = carScene.getObjectByName('wheel-fr-lr') || carScene.getObjectByName('wheel_fr');
-        let rl = carScene.getObjectByName('wheel-rl-lr') || carScene.getObjectByName('wheel_rl');
-        let rr = carScene.getObjectByName('wheel-rr-lr') || carScene.getObjectByName('wheel_rr');
+        const foundWheels = findModelWheels(carScene);
+        let wheelsRigged = false;
 
-        if (!fl) {
-          fl = carScene.getObjectByName('wheel_0');
-          fr = carScene.getObjectByName('wheel_2');
-          rl = carScene.getObjectByName('wheel_1');
-          rr = carScene.getObjectByName('wheel_3');
-        }
+        if (foundWheels.fl && foundWheels.fr && foundWheels.rl && foundWheels.rr) {
+          const wheelPairs = [
+            { node: foundWheels.fl, side: -1 as const, isFront: true },
+            { node: foundWheels.fr, side: 1 as const, isFront: true },
+            { node: foundWheels.rl, side: -1 as const, isFront: false },
+            { node: foundWheels.rr, side: 1 as const, isFront: false },
+          ];
 
-        const wheelPairs = [
-          { node: fl, side: -1 as const, isFront: true },
-          { node: fr, side: 1 as const, isFront: true },
-          { node: rl, side: -1 as const, isFront: false },
-          { node: rr, side: 1 as const, isFront: false },
-        ];
+          // Attach each wheel node to physical steering & spin assembly
+          for (const { node, side, isFront } of wheelPairs) {
+            const targetWheel = wheels.find((w) => w.side === side && w.isFront === isFront);
+            if (!targetWheel) continue;
 
-        // Attach each wheel node to its respective physical steering & spin assembly
-        for (const { node, side, isFront } of wheelPairs) {
-          if (!node) continue;
-          const targetWheel = wheels.find((w) => w.side === side && w.isFront === isFront);
-          if (!targetWheel) continue;
+            const wBox = new THREE.Box3().setFromObject(node);
+            const hub = new THREE.Vector3();
+            wBox.getCenter(hub);
+            root.worldToLocal(hub);
 
-          const wBox = new THREE.Box3().setFromObject(node);
-          const hub = new THREE.Vector3();
-          wBox.getCenter(hub);
-          root.worldToLocal(hub);
+            targetWheel.xLocal = hub.x;
+            targetWheel.zLocal = hub.z;
+            targetWheel.baseY = hub.y;
+            targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
+            root.updateMatrixWorld(true);
 
-          targetWheel.xLocal = hub.x;
-          targetWheel.zLocal = hub.z;
-          targetWheel.baseY = hub.y;
-          targetWheel.steerPivot.position.set(hub.x, hub.y, hub.z);
-          root.updateMatrixWorld(true);
-
-          targetWheel.spinGroup.attach(node);
-          added.push(node);
+            targetWheel.spinGroup.attach(node);
+            added.push(node);
+          }
+          wheelsRigged = true;
         }
 
         // Upgrade materials across the body shell with realistic PBR clearcoat
@@ -233,7 +313,7 @@ export function attachCarModel(
                 tex.needsUpdate = true;
               }
             }
-            if (/paint|carosserie|body_color|body|exterior|color/i.test(name)) {
+            if (/paint|carosserie|body_color|body|exterior|color|coat|main|coloured/i.test(name) && !/interior|seat|carpet|dash|leather/i.test(name)) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 m.color.copy(paint.value);
                 m.roughness = 0.12;
@@ -251,14 +331,26 @@ export function attachCarModel(
                 m.opacity = 0.45;
                 m.roughness = 0.04;
                 if ('clearcoat' in m) (m as any).clearcoat = 1.0;
+                (m as any).envMapIntensity = 2.2;
               }
-            } else if (/taillight|light_red|redlight|rear_light/i.test(name)) {
+            } else if (/taillight|light_red|redlight|rear_light|emiss/i.test(name)) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 tailMaterials.push(m);
               }
             }
           });
         });
+
+        // If the model did not supply separate wheel nodes, keep the game's high-poly procedural wheels
+        if (!wheelsRigged) {
+          wheels.forEach((w) => {
+            w.steerPivot.traverse((child) => {
+              if ((child as THREE.Mesh).isMesh) {
+                added.push(child);
+              }
+            });
+          });
+        }
       }
 
       // Hide procedural body meshes while keeping lights, beams, and flame cones
@@ -290,6 +382,7 @@ export function attachCarModel(
       paint.value.set(hex);
       paintMaterials.forEach((m) => {
         m.color.copy(paint.value);
+        m.needsUpdate = true;
       });
     },
     setTailGlow: (glow: number) => {
