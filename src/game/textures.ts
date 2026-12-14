@@ -759,6 +759,39 @@ export function createAsphaltTextures(anisotropy: number) {
         g.fillRect(bx - br, by - br, br * 2, br * 2);
       }
 
+      // Weathered asphalt resurfacing patches: shallow irregular overlays with tar-sealed edges.
+      // Kept subtle so lane paint and existing road markings remain fully readable.
+      for (let pi = 0; pi < 11; pi++) {
+        const px = 190 + ((pi * 379) % 1660);
+        const py = 150 + ((pi * 557) % 1720);
+        const pw = 54 + ((pi * 47) % 86);
+        const ph = 72 + ((pi * 61) % 118);
+        const rot = ((pi % 5) - 2) * 0.035;
+        g.save();
+        g.translate(px, py);
+        g.rotate(rot);
+        const patch = new Path2D();
+        patch.moveTo(-pw * 0.48, -ph * 0.36);
+        patch.lineTo(-pw * 0.30, -ph * 0.51);
+        patch.lineTo(pw * 0.28, -ph * 0.47);
+        patch.lineTo(pw * 0.49, -ph * 0.22);
+        patch.lineTo(pw * 0.45, ph * 0.31);
+        patch.lineTo(pw * 0.19, ph * 0.49);
+        patch.lineTo(-pw * 0.34, ph * 0.43);
+        patch.lineTo(-pw * 0.50, ph * 0.12);
+        patch.closePath();
+        g.fillStyle = 'rgba(7,9,13,0.24)';
+        g.lineWidth = 5;
+        g.strokeStyle = 'rgba(8,9,12,0.34)';
+        g.stroke(patch);
+        g.fillStyle = pi % 3 === 0 ? 'rgba(66,69,73,0.20)' : 'rgba(13,16,20,0.19)';
+        g.fill(patch);
+        g.strokeStyle = 'rgba(132,126,111,0.10)';
+        g.lineWidth = 1.4;
+        g.stroke(patch);
+        g.restore();
+      }
+
       // Subtle longitudinal paving machine seam & bitumen expansion joints
       g.fillStyle = 'rgba(8,9,12,0.22)';
       g.fillRect(0, 1021, w, 6);
