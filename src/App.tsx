@@ -2580,7 +2580,14 @@ export default function App() {
           setEquippedUpgradesByCar((prev) => ({ ...prev, [carId]: upgrades }));
           engineRef.current?.selectCar(carId, colorHex, rimFinish, upgrades);
         }}
-        onClose={() => setGarageOpen(false)}
+        onPreviewCar={(carId, colorHex, rimFinish) => {
+          engineRef.current?.previewLobbyCar(carId, colorHex, rimFinish);
+        }}
+        onClose={() => {
+          const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
+          engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, upg);
+          setGarageOpen(false);
+        }}
         onOrbitShowroom={(dyaw, dpitch) => engineRef.current?.orbitShowroom(dyaw, dpitch, 0)}
       />
 

@@ -411,6 +411,7 @@ export class FaresRacingEngine {
   private lobbyPreviewKey = '';
   private lobbyPreviewCarSpecId = '';
   private lobbyPreviewRim: 'silver' | 'black' | 'gold' = 'silver';
+  private showroomPreviewSpec: CarSpec | null = null;
 
   private settings: GraphicsSettings;
   private inputs: ControlInputs = {
@@ -855,13 +856,14 @@ export class FaresRacingEngine {
     const softGlow = createSoftGlowTexture();
     const initAniso = this.getEffectiveAnisotropy();
 
-    // Prioritize ONLY the player's active car + compact starter traffic GLBs; drain heavier GLBs sequentially in idle frames.
+    // Prioritize the player's active car + compact starter traffic + Tuk-Tuk GLBs; drain heavier GLBs cleanly in background.
     const immediateUrls = Array.from(
       new Set(
         [
           foundSpec.modelUrl || '',
           'cars/2009_renault_megane_grand_tour.glb',
           'cars/2003_ford_e-450_ambulance.glb',
+          'cars/low_poly_autorickshaw_aka_tuktuk.glb',
         ].filter(Boolean)
       )
     );
@@ -2422,6 +2424,9 @@ export class FaresRacingEngine {
     this.lobbyPreviewKey = key;
     this.lobbyPreviewCarSpecId = spec.id;
     this.lobbyPreviewRim = rimFinish;
+    this.showroomPreviewSpec = spec;
+    this.showroomViewCache.viewW = -1;
+    this.showroomViewCache.lastDomCheckFrame = -999;
     const pos = this.playerCar.group.position.clone();
     const rotY = this.playerCar.group.rotation.y;
 
@@ -2439,6 +2444,7 @@ export class FaresRacingEngine {
     this.playerCar.group.position.copy(pos);
     this.playerCar.group.rotation.set(0, rotY, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
+    this.playerCar.setEnvMap(this.scene.environment);
     this.playerCar.setNightBeamIntensity(this.getEffectiveLightsOn() ? 0.9 : 0);
     this.scene.add(this.playerCar.group);
   }
@@ -3253,6 +3259,9 @@ export class FaresRacingEngine {
       const viewW = Math.max(1, this.container.clientWidth || window.innerWidth);
       const viewH = Math.max(1, this.container.clientHeight || window.innerHeight);
       const cache = this.showroomViewCache;
+      const activeShowroomSpec = this.showroomPreviewSpec || this.playerSpec;
+      const isBusShowroom = activeShowroomSpec.id === 'brisbane_metro_bus_25';
+      const targetLen = getCarTargetLength(activeShowroomSpec);
       if (
         this.frameCounter - cache.lastDomCheckFrame >= 15 ||
         cache.viewW !== viewW ||
@@ -3278,14 +3287,19 @@ export class FaresRacingEngine {
           this.cam.fov = 40;
           this.cam.setViewOffset(viewW, viewH, -coverW / 2, coverH / 2, viewW, viewH);
           this.cam.updateProjectionMatrix();
-          const fitLen = Math.max(3.6, getCarTargetLength(this.playerSpec) * 0.94);
-          const fitHVal = this.playerSpec.id === 'brisbane_metro_bus_25' ? 3.5 : 2.4;
+          const fitLen = Math.max(3.6, targetLen * 0.96);
+          const fitHVal = isBusShowroom ? 3.8 : 2.4;
           const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(20)));
-          cache.fitDist = THREE.MathUtils.clamp(focal * Math.max(fitLen / fitW, fitHVal / fitH), 3.3, 24);
+          const minSafeDist = Math.max(3.3, targetLen * 0.68);
+          cache.fitDist = THREE.MathUtils.clamp(
+            Math.max(minSafeDist, focal * Math.max(fitLen / fitW, fitHVal / fitH)),
+            3.3,
+            28
+          );
         }
       }
       const dist = cache.fitDist * (this.showroomDist / 4.6);
-      const focusY = this.playerSpec.id === 'brisbane_metro_bus_25' ? 1.15 : 0.6;
+      const focusY = isBusShowroom ? 1.25 : 0.6;
       const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       const cy = target.y + focusY + Math.sin(this.showroomPitch) * dist;
       const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;

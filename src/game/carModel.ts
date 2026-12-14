@@ -15,26 +15,36 @@ const templateCache = new Map<string, PreprocessedCarTemplate>();
 const sharedTrafficMatCache = new Map<string, THREE.Material>();
 const sharedWheelGeoCache = new Map<string, CachedWheelGeoBundle>();
 const wheelMatCacheByAssets = new WeakMap<SharedCarAssets, Map<string, THREE.Material>>();
-let fallbackWheelGeoCache: {
-  tireGeo: THREE.BufferGeometry;
-  rimGeo: THREE.BufferGeometry;
-  rotorGeo: THREE.BufferGeometry;
-} | null = null;
-let fallbackSharedMats: {
+interface FallbackSharedMatsBundle {
   tireMat: THREE.MeshStandardMaterial;
   rimSilver: THREE.MeshPhysicalMaterial;
   rimBlack: THREE.MeshPhysicalMaterial;
   rimGold: THREE.MeshPhysicalMaterial;
   glassMat: THREE.MeshPhysicalMaterial;
   darkTrimMat: THREE.MeshStandardMaterial;
+  matteBlackMat: THREE.MeshStandardMaterial;
+  chromeMat: THREE.MeshStandardMaterial;
   headMat: THREE.MeshStandardMaterial;
+  amberMat: THREE.MeshStandardMaterial;
+  cyanLedMat: THREE.MeshStandardMaterial;
   tailBaseMat: THREE.MeshStandardMaterial;
+}
+
+let fallbackWheelGeoCache: {
+  tireGeo: THREE.BufferGeometry;
+  rimGeo: THREE.BufferGeometry;
+  rotorGeo: THREE.BufferGeometry;
 } | null = null;
+const fallbackSharedMatsByAssets = new WeakMap<SharedCarAssets, FallbackSharedMatsBundle>();
+let defaultFallbackSharedMats: FallbackSharedMatsBundle | null = null;
+let cachedMetroSignTex: THREE.CanvasTexture | null = null;
+let cachedTaxiSignTex: THREE.CanvasTexture | null = null;
+let cachedTaxiCheckerTex: THREE.CanvasTexture | null = null;
 
 let sharedLoader: GLTFLoader | null = null;
 const preloadQueue: string[] = [];
 const preloadQueuedSet = new Set<string>();
-let backgroundPreloadActive = false;
+let activePreloadCount = 0;
 
 function getLoader(): GLTFLoader {
   if (!sharedLoader) {
@@ -112,54 +122,55 @@ export function waitForCarModelReady(url: string, timeoutMs = 4500): Promise<boo
 
 /** Immediately bumps a car model URL to load now (e.g. when user opens Garage/Lobby preview). */
 export function prioritizeCarModel(url: string): void {
-  if (!url || resolvedGltfCache.has(url) || failedUrls.has(url)) return;
+  if (!url || resolvedGltfCache.has(url)) return;
+  failedUrls.delete(url);
   void loadGlbModel(url).catch(() => undefined);
 }
 
-function scheduleIdleStep(fn: () => void, delayMs = 220) {
+function scheduleIdleStep(fn: () => void, delayMs = 120) {
   if (typeof window === 'undefined') return;
   const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
     .requestIdleCallback;
   if (typeof ric === 'function') {
-    window.setTimeout(() => ric(fn, { timeout: 600 }), delayMs);
+    window.setTimeout(() => ric(fn, { timeout: 450 }), delayMs);
   } else {
     window.setTimeout(fn, delayMs);
   }
 }
 
 function drainPreloadQueue() {
-  if (backgroundPreloadActive) return;
-  while (preloadQueue.length > 0) {
+  while (activePreloadCount < 2 && preloadQueue.length > 0) {
     const next = preloadQueue.shift()!;
     preloadQueuedSet.delete(next);
-    if (!next || resolvedGltfCache.has(next) || failedUrls.has(next)) continue;
-    backgroundPreloadActive = true;
+    if (!next || resolvedGltfCache.has(next)) continue;
+    failedUrls.delete(next);
+    activePreloadCount++;
     loadGlbModel(next)
       .catch(() => undefined)
       .finally(() => {
-        backgroundPreloadActive = false;
+        activePreloadCount = Math.max(0, activePreloadCount - 1);
         if (preloadQueue.length > 0) {
-          scheduleIdleStep(drainPreloadQueue, 180);
+          scheduleIdleStep(drainPreloadQueue, 80);
         }
       });
-    return;
   }
 }
 
 /** Preloads essential URLs now and drains remaining optional car GLBs sequentially in idle frames. */
 export function preloadCarModels(urls: string[], deferredUrls: string[] = []): void {
   for (const url of urls) {
-    if (url && !failedUrls.has(url)) {
+    if (url) {
+      failedUrls.delete(url);
       void loadGlbModel(url).catch(() => undefined);
     }
   }
   for (const url of deferredUrls) {
-    if (!url || resolvedGltfCache.has(url) || failedUrls.has(url) || preloadQueuedSet.has(url)) continue;
+    if (!url || resolvedGltfCache.has(url) || preloadQueuedSet.has(url)) continue;
     preloadQueuedSet.add(url);
     preloadQueue.push(url);
   }
-  if (preloadQueue.length > 0 && !backgroundPreloadActive) {
-    scheduleIdleStep(drainPreloadQueue, 900);
+  if (preloadQueue.length > 0 && activePreloadCount < 2) {
+    scheduleIdleStep(drainPreloadQueue, 240);
   }
 }
 
@@ -934,9 +945,15 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
     rawPlans.push(
       ...planMultiPartWheelPartsByQuadrant(
         carScene,
-        (node) => /^(?:vantage_gte:)?LOD_A_(TYRE|WHEEL|ROTOR)_mm_(?:tyre|wheel|rotor)\d*$/i.test(node.name),
-        (node) => /LOD_A_(TYRE|WHEEL)/i.test(node.name),
-        (node) => /LOD_A_BRAKE_CALIPER_.*_mm_misc$/i.test(node.name)
+        (node) =>
+          (node as THREE.Mesh).isMesh &&
+          /^(?:vantage_gte:?)?LOD_A_(TYRE|WHEEL|ROTOR)_mm_(?:tyre|wheel|rotor)\d*_(?:tire|rim|rotor)_\d+$/i.test(
+            node.name
+          ),
+        (node) => /LOD_A_(?:TYRE|WHEEL)/i.test(node.name),
+        (node) =>
+          (node as THREE.Mesh).isMesh &&
+          /^(?:vantage_gte:?)?LOD_A_BRAKE_CALIPER_.*_mm_misc_Misc_\d+$/i.test(node.name)
       )
     );
   } else if (url.includes('2020_jeep_gladiator')) {
@@ -1710,20 +1727,186 @@ function hardenAndCloneGlbMaterial(
     !/interior|seat|carpet|dash|leather|coloured/i.test(name)
   ) {
     isPaint = true;
-    mat.color.copy(paint.value);
-    mat.roughness = 0.14;
-    mat.metalness = 0.62;
+    if (isTukTukTrim && mat.map) {
+      // Preserve dark plastic/chrome details in the tuk-tuk diffuse texture while recoloring painted body panels cleanly
+      mat.color.setHex(0xffffff);
+      mat.customProgramCacheKey = () => 'tuktuk-taxi-paint-v1';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uPaint = paint;
+        shader.fragmentShader =
+          'uniform vec3 uPaint;\n' +
+          shader.fragmentShader.replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+             float ttMaxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+             float ttMinC = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+             float ttSat = ttMaxC - ttMinC;
+             float ttLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+             float ttPaintMask = smoothstep(0.06, 0.22, ttSat);
+             diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(ttLum * 1.65 + 0.18, 0.48, 1.24), ttPaintMask);`
+          );
+      };
+    } else {
+      mat.color.copy(paint.value);
+    }
+    mat.roughness = 0.16;
+    mat.metalness = isTukTukTrim ? 0.42 : 0.62;
     if ('clearcoat' in phys) {
       phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = 0.04;
+      phys.clearcoatRoughness = 0.05;
       phys.envMapIntensity = 2.0;
     }
-    paintMaterials.push(mat);
+    if (!(isTukTukTrim && mat.map)) {
+      paintMaterials.push(mat);
+    }
   }
 
   mat.needsUpdate = true;
   saveSharedIfAllowed(isTailLight || isPaint || ((isTireMat || isMixedWheelMat) && !lightweight));
   return { mat, isTransparentOverlay: false };
+}
+
+function getMetroDestinationTexture(): THREE.CanvasTexture | null {
+  if (cachedMetroSignTex) return cachedMetroSignTex;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#050b14';
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(10, 10, 86, 76);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('M2', 53, 50);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('METRO · المعادي', 114, 50);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedMetroSignTex = tex;
+  return tex;
+}
+
+function getCairoTaxiSignTexture(): THREE.CanvasTexture | null {
+  if (cachedTaxiSignTex) return cachedTaxiSignTex;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 248, 88);
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TAXI تاكسي', 128, 50);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedTaxiSignTex = tex;
+  return tex;
+}
+
+function getTaxiCheckerTexture(): THREE.CanvasTexture | null {
+  if (cachedTaxiCheckerTex) return cachedTaxiCheckerTex;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cols = 16;
+    const cellW = canvas.width / cols;
+    const cellH = canvas.height / 2;
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#111827' : '#ffffff';
+        ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedTaxiCheckerTex = tex;
+  return tex;
+}
+
+function attachCairoTaxiAccessories(
+  bodyTiltGroup: THREE.Group,
+  disposableGeos: THREE.BufferGeometry[],
+  disposableMats: THREE.Material[]
+) {
+  const trackG = <T extends THREE.BufferGeometry>(g: T): T => {
+    disposableGeos.push(g);
+    return g;
+  };
+  const trackM = <T extends THREE.Material>(m: T): T => {
+    disposableMats.push(m);
+    return m;
+  };
+
+  const signTex = getCairoTaxiSignTexture();
+  const signMat = trackM(
+    new THREE.MeshStandardMaterial({
+      map: signTex,
+      color: 0xfef08a,
+      emissive: 0xfacc15,
+      emissiveMap: signTex,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+      side: THREE.DoubleSide,
+    })
+  );
+  const frameMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x181c24,
+      roughness: 0.45,
+      metalness: 0.5,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const taxiBox = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.46, 0.14, 0.16)), signMat);
+  taxiBox.position.set(0, 1.97, -0.18);
+  const taxiCap = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.49, 0.03, 0.18)), frameMat);
+  taxiCap.position.set(0, 1.89, -0.18);
+  bodyTiltGroup.add(taxiBox, taxiCap);
+
+  const checkerTex = getTaxiCheckerTexture();
+  const checkerMat = trackM(
+    new THREE.MeshStandardMaterial({
+      map: checkerTex,
+      color: 0xffffff,
+      roughness: 0.3,
+      metalness: 0.15,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      side: THREE.DoubleSide,
+    })
+  );
+  const stripeGeo = trackG(new THREE.PlaneGeometry(1.18, 0.11));
+  for (const side of [-1, 1] as const) {
+    const stripe = new THREE.Mesh(stripeGeo, checkerMat);
+    stripe.rotation.y = side * (Math.PI / 2);
+    stripe.position.set(side * 0.675, 0.68, 0.22);
+    bodyTiltGroup.add(stripe);
+  }
 }
 
 function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', assets?: SharedCarAssets) {
@@ -1742,73 +1925,419 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
 
     fallbackWheelGeoCache = { tireGeo, rimGeo, rotorGeo };
   }
-  if (!fallbackSharedMats) {
-    fallbackSharedMats = {
+
+  let mats = assets ? fallbackSharedMatsByAssets.get(assets) : defaultFallbackSharedMats;
+  if (!mats) {
+    mats = {
       tireMat: new THREE.MeshStandardMaterial({
         map: assets?.tireTex ?? null,
         normalMap: assets?.tireNormal ?? null,
         color: 0xffffff,
         roughness: 0.88,
         metalness: 0.06,
+        side: THREE.DoubleSide,
       }),
       rimSilver: new THREE.MeshPhysicalMaterial({
         color: 0xd8dfe8,
         metalness: 0.9,
         roughness: 0.18,
         clearcoat: 0.8,
+        side: THREE.DoubleSide,
       }),
       rimBlack: new THREE.MeshPhysicalMaterial({
         color: 0x1e222a,
         metalness: 0.88,
         roughness: 0.24,
         clearcoat: 0.8,
+        side: THREE.DoubleSide,
       }),
       rimGold: new THREE.MeshPhysicalMaterial({
         color: 0xd9a84e,
         metalness: 0.9,
         roughness: 0.18,
         clearcoat: 0.8,
+        side: THREE.DoubleSide,
       }),
       glassMat: new THREE.MeshPhysicalMaterial({
-        color: 0x101c2c,
-        metalness: 0.1,
+        color: 0x0f1b2a,
+        metalness: 0.12,
         roughness: 0.06,
         clearcoat: 1.0,
         transparent: true,
-        opacity: 0.54,
+        opacity: 0.62,
         envMapIntensity: 2.0,
+        side: THREE.DoubleSide,
       }),
       darkTrimMat: new THREE.MeshStandardMaterial({
-        color: 0x14171d,
-        roughness: 0.45,
-        metalness: 0.45,
+        color: 0x181c24,
+        roughness: 0.48,
+        metalness: 0.38,
+        side: THREE.DoubleSide,
+      }),
+      matteBlackMat: new THREE.MeshStandardMaterial({
+        color: 0x12151a,
+        roughness: 0.78,
+        metalness: 0.12,
+        side: THREE.DoubleSide,
+      }),
+      chromeMat: new THREE.MeshPhysicalMaterial({
+        color: 0xe5e9f0,
+        metalness: 0.94,
+        roughness: 0.14,
+        clearcoat: 0.8,
+        side: THREE.DoubleSide,
       }),
       headMat: new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: 0xeaf4ff,
-        emissiveIntensity: 1.1,
-        roughness: 0.15,
+        emissiveIntensity: 1.25,
+        roughness: 0.14,
+        side: THREE.DoubleSide,
+      }),
+      amberMat: new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xff8c00,
+        emissiveIntensity: 0.9,
+        roughness: 0.2,
+        side: THREE.DoubleSide,
+      }),
+      cyanLedMat: new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.55,
+        roughness: 0.25,
+        metalness: 0.3,
+        side: THREE.DoubleSide,
       }),
       tailBaseMat: new THREE.MeshStandardMaterial({
         color: 0x550808,
         emissive: 0xff1c1c,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.55,
         roughness: 0.2,
+        side: THREE.DoubleSide,
       }),
     };
+    if (assets) {
+      fallbackSharedMatsByAssets.set(assets, mats);
+    } else {
+      defaultFallbackSharedMats = mats;
+    }
   }
   const rimMat =
-    rimFinish === 'black'
-      ? fallbackSharedMats.rimBlack
-      : rimFinish === 'gold'
-        ? fallbackSharedMats.rimGold
-        : fallbackSharedMats.rimSilver;
-  return { geos: fallbackWheelGeoCache, mats: fallbackSharedMats, rimMat };
+    rimFinish === 'black' ? mats.rimBlack : rimFinish === 'gold' ? mats.rimGold : mats.rimSilver;
+  return { geos: fallbackWheelGeoCache, mats, rimMat };
+}
+
+function buildJeepGladiatorHull(
+  hullGroup: THREE.Group,
+  spec: CarSpec,
+  paintMat: THREE.MeshPhysicalMaterial,
+  tailMat: THREE.MeshStandardMaterial,
+  mats: FallbackSharedMatsBundle,
+  geos: { tireGeo: THREE.BufferGeometry; rimGeo: THREE.BufferGeometry; rotorGeo: THREE.BufferGeometry },
+  rimMat: THREE.Material,
+  lightweight: boolean,
+  trackG: <T extends THREE.BufferGeometry>(g: T) => T
+) {
+  const w = spec.width * 0.94; // ~1.80m tub
+  const cabW = spec.cabinWidth; // ~1.58m
+
+  // Main chassis tub & engine hood
+  const mainTub = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.94, 0.58, 4.92)), paintMat);
+  mainTub.position.set(0, 0.78, 0.02);
+  mainTub.castShadow = !lightweight;
+  mainTub.receiveShadow = true;
+  hullGroup.add(mainTub);
+
+  // Underbody skid chassis rails
+  const frameUnder = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.72, 0.22, 4.86)), mats.matteBlackMat);
+  frameUnder.position.set(0, 0.44, 0.02);
+  hullGroup.add(frameUnder);
+
+  // Sculpted hood + Rubicon power bulge + hood vents
+  const hood = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.92, 0.16, 1.56)), paintMat);
+  hood.position.set(0, 1.12, -1.72);
+  hood.rotation.x = 0.04;
+  hood.castShadow = !lightweight;
+  hullGroup.add(hood);
+
+  const hoodBulge = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.68, 0.07, 1.05)), paintMat);
+  hoodBulge.position.set(0, 1.22, -1.68);
+  hullGroup.add(hoodBulge);
+  for (const s of [-1, 1] as const) {
+    const vent = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.18, 0.04, 0.34)), mats.matteBlackMat);
+    vent.position.set(s * 0.24, 1.25, -1.52);
+    hullGroup.add(vent);
+  }
+
+  // Iconic Jeep 7-slot front grille surround & 7 vertical slots
+  const grilleFrame = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.94, 0.54, 0.14)), paintMat);
+  grilleFrame.position.set(0, 0.86, -2.52);
+  hullGroup.add(grilleFrame);
+  const grilleBack = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.84, 0.44, 0.16)), mats.matteBlackMat);
+  grilleBack.position.set(0, 0.86, -2.53);
+  hullGroup.add(grilleBack);
+  for (let i = -3; i <= 3; i++) {
+    const slat = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.06, 0.34, 0.06)), paintMat);
+    slat.position.set(i * 0.115, 0.86, -2.59);
+    hullGroup.add(slat);
+  }
+
+  // Round LED halo headlights flanking the 7-slot grille
+  for (const s of [-1, 1] as const) {
+    const hlBezel = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 18)), mats.chromeMat);
+    hlBezel.rotation.x = Math.PI / 2;
+    hlBezel.position.set(s * (cabW * 0.38), 0.9, -2.57);
+    const hlLens = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.11, 0.11, 0.09, 18)), mats.headMat);
+    hlLens.rotation.x = Math.PI / 2;
+    hlLens.position.set(s * (cabW * 0.38), 0.9, -2.58);
+    hullGroup.add(hlBezel, hlLens);
+  }
+
+  // Heavy-duty off-road front & rear steel bumpers + bull bar + red tow hooks
+  const bumperF = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 1.02, 0.24, 0.28)), mats.matteBlackMat);
+  bumperF.position.set(0, 0.46, -2.58);
+  const bullBar = new THREE.Mesh(trackG(new THREE.TorusGeometry(0.32, 0.032, 8, 18, Math.PI)), mats.matteBlackMat);
+  bullBar.position.set(0, 0.6, -2.66);
+  const bumperR = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 1.02, 0.24, 0.24)), mats.matteBlackMat);
+  bumperR.position.set(0, 0.48, 2.54);
+  hullGroup.add(bumperF, bullBar, bumperR);
+
+  for (const s of [-1, 1] as const) {
+    const hook = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.06, 0.07, 0.16)), tailMat);
+    hook.position.set(s * 0.38, 0.5, -2.72);
+    const fog = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 12)), mats.headMat);
+    fog.rotation.x = Math.PI / 2;
+    fog.position.set(s * 0.56, 0.47, -2.71);
+    hullGroup.add(hook, fog);
+  }
+
+  // 4 high-clearance Rubicon trapezoidal wheel-arch fenders + rock sliders + amber DRL strips
+  for (const axleZ of [spec.wheelBaseFront, spec.wheelBaseRear]) {
+    for (const s of [-1, 1] as const) {
+      const archTop = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.24, 0.1, 0.98)), mats.matteBlackMat);
+      archTop.position.set(s * (w * 0.51), 1.04, axleZ);
+      const archF = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.22, 0.09, 0.34)), mats.matteBlackMat);
+      archF.position.set(s * (w * 0.5), 0.91, axleZ - 0.54);
+      archF.rotation.x = 0.65;
+      const archR = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.22, 0.09, 0.34)), mats.matteBlackMat);
+      archR.position.set(s * (w * 0.5), 0.91, axleZ + 0.54);
+      archR.rotation.x = -0.65;
+      hullGroup.add(archTop, archF, archR);
+
+      if (axleZ < 0) {
+        const drl = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.05, 0.05, 0.36)), mats.amberMat);
+        drl.position.set(s * (w * 0.56), 1.02, axleZ - 0.32);
+        hullGroup.add(drl);
+      }
+    }
+  }
+  for (const s of [-1, 1] as const) {
+    const slider = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.14, 0.08, 2.05)), mats.matteBlackMat);
+    slider.position.set(s * (w * 0.5), 0.42, -0.02);
+    hullGroup.add(slider);
+  }
+
+  // Crew-cab 4-door greenhouse + sloped windshield + hardtop roof + side mirrors
+  const cabCore = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.98, 0.64, 1.88)), paintMat);
+  cabCore.position.set(0, 1.44, -0.08);
+  cabCore.castShadow = !lightweight;
+  hullGroup.add(cabCore);
+
+  const roof = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.96, 0.08, 1.82)), mats.matteBlackMat);
+  roof.position.set(0, 1.78, -0.06);
+  hullGroup.add(roof);
+
+  const sideWindows = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 1.01, 0.46, 1.56)), mats.glassMat);
+  sideWindows.position.set(0, 1.46, -0.08);
+  hullGroup.add(sideWindows);
+
+  const windshield = new THREE.Mesh(trackG(new THREE.BoxGeometry(cabW * 0.88, 0.56, 0.08)), mats.glassMat);
+  windshield.position.set(0, 1.43, -1.03);
+  windshield.rotation.x = -0.42;
+  hullGroup.add(windshield);
+
+  for (const s of [-1, 1] as const) {
+    const mirrorArm = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.16, 0.05, 0.07)), mats.matteBlackMat);
+    mirrorArm.position.set(s * (cabW * 0.55), 1.24, -0.82);
+    const mirrorCap = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.1, 0.14, 0.14)), mats.matteBlackMat);
+    mirrorCap.position.set(s * (cabW * 0.62), 1.25, -0.8);
+    hullGroup.add(mirrorArm, mirrorCap);
+  }
+
+  // Open pickup cargo bed with bedliner + sport roll bar + roof LED light pods
+  const bedFloor = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.8, 0.08, 1.58)), mats.matteBlackMat);
+  bedFloor.position.set(0, 1.08, 1.66);
+  hullGroup.add(bedFloor);
+
+  for (const s of [-1, 1] as const) {
+    const bedRail = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.09, 0.06, 1.62)), mats.matteBlackMat);
+    bedRail.position.set(s * (w * 0.44), 1.13, 1.66);
+    const barUp = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.045, 0.045, 0.64, 10)), mats.matteBlackMat);
+    barUp.position.set(s * (cabW * 0.42), 1.44, 0.96);
+    const barBrace = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.036, 0.036, 0.72, 10)), mats.matteBlackMat);
+    barBrace.position.set(s * (cabW * 0.42), 1.38, 1.28);
+    barBrace.rotation.x = 0.72;
+    hullGroup.add(bedRail, barUp, barBrace);
+  }
+  const barTop = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.045, 0.045, cabW * 0.88, 10)), mats.matteBlackMat);
+  barTop.rotation.z = Math.PI / 2;
+  barTop.position.set(0, 1.74, 0.96);
+  hullGroup.add(barTop);
+
+  for (let i = -1.5; i <= 1.5; i += 1) {
+    const podHousing = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.16, 0.11, 0.1)), mats.matteBlackMat);
+    podHousing.position.set(i * 0.28, 1.83, 0.94);
+    const podLens = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.13, 0.08, 0.04)), mats.headMat);
+    podLens.position.set(i * 0.28, 1.83, 0.88);
+    hullGroup.add(podHousing, podLens);
+  }
+
+  // Tailgate Rubicon badge bar + vertical taillights + rear bed-mounted full spare wheel
+  for (const s of [-1, 1] as const) {
+    const tlHousing = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.14, 0.34, 0.1)), mats.matteBlackMat);
+    tlHousing.position.set(s * (w * 0.43), 0.84, 2.48);
+    const tlLens = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.1, 0.28, 0.06)), tailMat);
+    tlLens.position.set(s * (w * 0.43), 0.84, 2.52);
+    hullGroup.add(tlHousing, tlLens);
+  }
+
+  const spareCarrier = new THREE.Group();
+  spareCarrier.position.set(0, 1.15, 2.26);
+  spareCarrier.rotation.y = Math.PI / 2;
+  spareCarrier.rotation.z = -0.35;
+  const spareTire = new THREE.Mesh(geos.tireGeo, mats.tireMat);
+  spareTire.scale.set(0.28, 0.38, 0.38);
+  const spareRim = new THREE.Mesh(geos.rimGeo, rimMat);
+  spareRim.scale.set(0.29, 0.38, 0.38);
+  spareCarrier.add(spareTire, spareRim);
+  hullGroup.add(spareCarrier);
+}
+
+function buildBrisbaneMetroBusHull(
+  hullGroup: THREE.Group,
+  spec: CarSpec,
+  paintMat: THREE.MeshPhysicalMaterial,
+  tailMat: THREE.MeshStandardMaterial,
+  mats: FallbackSharedMatsBundle,
+  lightweight: boolean,
+  trackG: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackM: <T extends THREE.Material>(m: T) => T
+) {
+  const w = spec.width; // ~2.02m
+  const h = 2.02;
+  const baseY = 1.24;
+
+  // Front module (-7.05 to +0.05) + Rear module (+1.25 to +7.05)
+  const frontModule = new THREE.Mesh(trackG(new THREE.BoxGeometry(w, h, 7.1)), paintMat);
+  frontModule.position.set(0, baseY, -3.5);
+  frontModule.castShadow = !lightweight;
+  frontModule.receiveShadow = true;
+
+  const rearModule = new THREE.Mesh(trackG(new THREE.BoxGeometry(w, h, 5.8)), paintMat);
+  rearModule.position.set(0, baseY, 4.15);
+  rearModule.castShadow = !lightweight;
+  rearModule.receiveShadow = true;
+  hullGroup.add(frontModule, rearModule);
+
+  // Dark lower chassis skirt & wrap-around bumpers
+  for (const [len, cz] of [
+    [7.14, -3.5],
+    [5.84, 4.15],
+  ] as const) {
+    const skirt = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.03, 0.32, len)), mats.darkTrimMat);
+    skirt.position.set(0, 0.4, cz);
+    const cyanStripe = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.04, 0.14, len)), mats.cyanLedMat);
+    cyanStripe.position.set(0, 0.92, cz);
+    hullGroup.add(skirt, cyanStripe);
+  }
+
+  // Ribbed accordion articulation bellows linking the two bus sections
+  for (let i = 0; i < 6; i++) {
+    const ribZ = 0.18 + i * 0.18;
+    const rib = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.94, h * 0.94, 0.12)), mats.matteBlackMat);
+    rib.position.set(0, baseY + 0.01, ribZ);
+    hullGroup.add(rib);
+  }
+
+  // Panoramic flush glass window bands along both sections
+  const frontGlass = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.03, 0.86, 6.72)), mats.glassMat);
+  frontGlass.position.set(0, 1.62, -3.52);
+  const rearGlass = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.03, 0.86, 5.44)), mats.glassMat);
+  rearGlass.position.set(0, 1.62, 4.15);
+  hullGroup.add(frontGlass, rearGlass);
+
+  // Vertical black structural mullions & 3 wide Metro sliding passenger doors
+  for (const mz of [-6.0, -4.2, -2.4, -0.7, 1.8, 3.5, 5.2, 6.6]) {
+    const mullion = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.045, 0.88, 0.11)), mats.matteBlackMat);
+    mullion.position.set(0, 1.62, mz);
+    hullGroup.add(mullion);
+  }
+  for (const dz of [-5.2, -1.6, 4.35]) {
+    const doorFrame = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.055, 1.62, 1.04)), mats.cyanLedMat);
+    doorFrame.position.set(0, 1.18, dz);
+    const doorGlass = new THREE.Mesh(trackG(new THREE.BoxGeometry(w + 0.065, 1.48, 0.92)), mats.glassMat);
+    doorGlass.position.set(0, 1.2, dz);
+    hullGroup.add(doorFrame, doorGlass);
+  }
+
+  // Aerodynamic sloped tram front nose + panoramic windshield + LED destination header
+  const frontSlope = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.96, 1.05, 0.42)), mats.glassMat);
+  frontSlope.position.set(0, 1.56, -7.02);
+  frontSlope.rotation.x = -0.18;
+  const frontNose = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.98, 0.72, 0.34)), paintMat);
+  frontNose.position.set(0, 0.68, -7.08);
+  const frontCyanTrim = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.9, 0.09, 0.1)), mats.cyanLedMat);
+  frontCyanTrim.position.set(0, 0.98, -7.24);
+  hullGroup.add(frontSlope, frontNose, frontCyanTrim);
+
+  const signTex = getMetroDestinationTexture();
+  const signMat = trackM(mats.headMat.clone());
+  signMat.map = signTex;
+  signMat.emissiveMap = signTex;
+  signMat.emissiveIntensity = 1.15;
+  const destSign = new THREE.Mesh(trackG(new THREE.PlaneGeometry(w * 0.78, 0.24)), signMat);
+  destSign.rotation.y = Math.PI;
+  destSign.position.set(0, 2.06, -7.06);
+  hullGroup.add(destSign);
+
+  // Twin sleek LED blade headlights + side transit mirrors
+  for (const s of [-1, 1] as const) {
+    const blade = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.36, 0.09, 0.1)), mats.headMat);
+    blade.position.set(s * (w * 0.34), 0.68, -7.22);
+    const mirror = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.14, 0.26, 0.14)), mats.matteBlackMat);
+    mirror.position.set(s * (w * 0.57), 1.48, -6.96);
+    hullGroup.add(blade, mirror);
+  }
+
+  // Rooftop HVAC & high-capacity electric battery aerodynamic pods
+  for (const [pz, plen] of [
+    [-4.9, 2.8],
+    [-1.4, 2.1],
+    [4.1, 3.6],
+  ] as const) {
+    const pod = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.74, 0.22, plen)), mats.darkTrimMat);
+    pod.position.set(0, 2.34, pz);
+    const podTop = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.68, 0.08, plen * 0.92)), paintMat);
+    podTop.position.set(0, 2.46, pz);
+    hullGroup.add(pod, podTop);
+  }
+
+  // Full-width rear LED taillight strip + vertical metro brake blades
+  const rearBar = new THREE.Mesh(trackG(new THREE.BoxGeometry(w * 0.88, 0.1, 0.08)), tailMat);
+  rearBar.position.set(0, 1.04, 7.06);
+  hullGroup.add(rearBar);
+  for (const s of [-1, 1] as const) {
+    const vTail = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.12, 0.56, 0.08)), tailMat);
+    vTail.position.set(s * (w * 0.42), 0.82, 7.06);
+    hullGroup.add(vTail);
+  }
 }
 
 /**
- * Crisp lightweight procedural 3D hull used immediately for catalog entries without external GLBs
- * (e.g. Jeep Gladiator 4x4 pickup, Brisbane articulated Metro bus) or as a safety fallback if a GLB fails.
+ * Crisp procedural 3D vehicle builder used immediately for catalog entries without external GLBs
+ * (Jeep Gladiator 4x4 pickup, Brisbane articulated Metro bus), as an instant visual proxy while GLBs stream,
+ * or as a safety fallback if a GLB fails.
  */
 function buildProceduralFallbackCar(
   spec: CarSpec,
@@ -1822,7 +2351,8 @@ function buildProceduralFallbackCar(
   paintMaterials: THREE.MeshStandardMaterial[],
   tailMaterials: THREE.MeshStandardMaterial[],
   disposableGeos: THREE.BufferGeometry[],
-  disposableMats: THREE.Material[]
+  disposableMats: THREE.Material[],
+  proxyTargetGroup?: THREE.Group
 ) {
   const trackG = <T extends THREE.BufferGeometry>(g: T): T => {
     disposableGeos.push(g);
@@ -1837,6 +2367,7 @@ function buildProceduralFallbackCar(
     clearcoat: 0.95,
     clearcoatRoughness: 0.06,
     envMapIntensity: 1.85,
+    side: THREE.DoubleSide,
   });
   disposableMats.push(paintMat);
   paintMaterials.push(paintMat);
@@ -1857,56 +2388,46 @@ function buildProceduralFallbackCar(
 
   const isPickup = spec.bedouinStyle === 'pickup' || spec.id.includes('jeep');
   const isBus = spec.id.includes('bus') || (spec.wheelCount ?? 4) >= 6;
+  const isThreeWheeler = spec.wheelCount === 3 || spec.id.includes('tuktuk');
 
   const hullGroup = new THREE.Group();
 
   if (isBus) {
-    // Articulated 2-section metro tram bus
-    const frontLen = bodyLen * 0.52;
-    const rearLen = bodyLen * 0.42;
-    const bodyBaseY = minY + bodyH * 0.48;
-
-    const frontMesh = new THREE.Mesh(trackG(new THREE.BoxGeometry(bodyW, bodyH, frontLen)), paintMat);
-    frontMesh.position.set(0, bodyBaseY, minZ + frontLen * 0.5);
-    frontMesh.castShadow = !lightweight;
-    frontMesh.receiveShadow = true;
-
-    const rearMesh = new THREE.Mesh(trackG(new THREE.BoxGeometry(bodyW, bodyH, rearLen)), paintMat);
-    rearMesh.position.set(0, bodyBaseY, maxZ - rearLen * 0.5);
-    rearMesh.castShadow = !lightweight;
-    rearMesh.receiveShadow = true;
-
-    const bellows = new THREE.Mesh(
-      trackG(new THREE.BoxGeometry(bodyW * 0.94, bodyH * 0.92, bodyLen * 0.12)),
-      mats.darkTrimMat
+    buildBrisbaneMetroBusHull(
+      hullGroup,
+      spec,
+      paintMat,
+      tailMat,
+      mats,
+      lightweight,
+      trackG,
+      (m) => {
+        disposableMats.push(m);
+        return m;
+      }
     );
-    bellows.position.set(0, bodyBaseY, (minZ + maxZ) * 0.5 + bodyLen * 0.04);
-
-    const glassBand = new THREE.Mesh(
-      trackG(new THREE.BoxGeometry(bodyW + 0.03, bodyH * 0.46, bodyLen * 0.92)),
-      mats.glassMat
-    );
-    glassBand.position.set(0, bodyBaseY + bodyH * 0.16, (minZ + maxZ) * 0.5);
-
-    const roofPod = new THREE.Mesh(
-      trackG(new THREE.BoxGeometry(bodyW * 0.72, 0.24, bodyLen * 0.74)),
-      mats.darkTrimMat
-    );
-    roofPod.position.set(0, minY + bodyH + 0.12, (minZ + maxZ) * 0.5);
-
-    hullGroup.add(frontMesh, rearMesh, bellows, glassBand, roofPod);
-
-    // Add extra middle axle wheel assemblies if needed
-    while (wheels.length < 6) {
-      const side: -1 | 1 = wheels.length % 2 === 0 ? -1 : 1;
-      const extra = createExtraWheelAssembly(bodyTiltGroup, false, side, spec.wheelRadius, assets, disposableGeos, disposableMats);
-      extra.zLocal = 0.9;
-      extra.xLocal = side * (bodyW * 0.46);
-      extra.steerPivot.position.set(extra.xLocal, spec.wheelRadius, extra.zLocal);
-      wheels.push(extra);
+    if (!proxyTargetGroup) {
+      while (wheels.length < 6) {
+        const side: -1 | 1 = wheels.length % 2 === 0 ? -1 : 1;
+        const extra = createExtraWheelAssembly(
+          bodyTiltGroup,
+          false,
+          side,
+          spec.wheelRadius,
+          assets,
+          disposableGeos,
+          disposableMats
+        );
+        extra.zLocal = 0.9;
+        extra.xLocal = side * (bodyW * 0.46);
+        extra.steerPivot.position.set(extra.xLocal, spec.wheelRadius, extra.zLocal);
+        wheels.push(extra);
+      }
     }
+  } else if (isPickup) {
+    buildJeepGladiatorHull(hullGroup, spec, paintMat, tailMat, mats, geos, rimMat, lightweight, trackG);
   } else {
-    // Sculpted lower body hull
+    // Sculpted lower body hull & greenhouse (including 3-wheeler tuk-tuk silhouette)
     const lowerGeo = trackG(new THREE.BoxGeometry(bodyW, bodyH * 0.78, bodyLen));
     const lowerMesh = new THREE.Mesh(lowerGeo, paintMat);
     lowerMesh.position.set(0, minY + bodyH * 0.39, (minZ + maxZ) * 0.5);
@@ -1915,18 +2436,17 @@ function buildProceduralFallbackCar(
     hullGroup.add(lowerMesh);
 
     const bumperF = new THREE.Mesh(
-      trackG(new THREE.BoxGeometry(bodyW * 1.02, bodyH * 0.3, 0.22)),
+      trackG(new THREE.BoxGeometry(bodyW * 1.02, bodyH * 0.28, 0.22)),
       mats.darkTrimMat
     );
     bumperF.position.set(0, minY + bodyH * 0.2, minZ + 0.05);
     const bumperR = new THREE.Mesh(
-      trackG(new THREE.BoxGeometry(bodyW * 1.02, bodyH * 0.3, 0.22)),
+      trackG(new THREE.BoxGeometry(bodyW * 1.02, bodyH * 0.28, 0.22)),
       mats.darkTrimMat
     );
     bumperR.position.set(0, minY + bodyH * 0.2, maxZ - 0.05);
     hullGroup.add(bumperF, bumperR);
 
-    // Greenhouse cabin
     const cZs = spec.cabinProfile.map((p) => p[0]);
     const cYs = spec.cabinProfile.map((p) => p[1]);
     const cMinZ = Math.min(...cZs);
@@ -1949,46 +2469,72 @@ function buildProceduralFallbackCar(
     glassInset.position.set(0, cMinY + cH * 0.48, (cMinZ + cMaxZ) * 0.5);
     hullGroup.add(glassInset);
 
-    if (isPickup) {
-      const bedFloor = new THREE.Mesh(
-        trackG(new THREE.BoxGeometry(bodyW * 0.84, 0.08, Math.max(0.9, maxZ - cMaxZ - 0.15))),
-        mats.darkTrimMat
-      );
-      bedFloor.position.set(0, minY + bodyH * 0.76, (cMaxZ + maxZ) * 0.5);
-      hullGroup.add(bedFloor);
+    for (const s of [-1, 1] as const) {
+      const hl = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.28, 0.14, 0.08)), mats.headMat);
+      hl.position.set(s * (bodyW * 0.34), minY + bodyH * 0.55, minZ - 0.01);
+      const tl = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.32, 0.14, 0.08)), tailMat);
+      tl.position.set(s * (bodyW * 0.34), minY + bodyH * 0.58, maxZ + 0.01);
+      hullGroup.add(hl, tl);
     }
   }
 
-  // Headlights & Taillights
-  for (const s of [-1, 1] as const) {
-    const hl = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.28, 0.14, 0.08)), mats.headMat);
-    hl.position.set(s * (bodyW * 0.34), minY + bodyH * 0.55, minZ - 0.01);
-    const tl = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.32, 0.14, 0.08)), tailMat);
-    tl.position.set(s * (bodyW * 0.34), minY + bodyH * 0.58, maxZ + 0.01);
-    hullGroup.add(hl, tl);
-  }
+  const wheelTargetParent = proxyTargetGroup ?? bodyTiltGroup;
+  wheelTargetParent.add(hullGroup);
 
-  bodyTiltGroup.add(hullGroup);
-
-  // Attach shared 3D wheels cleanly to wheel assemblies
   const wRadius = spec.wheelRadius;
-  const wWidth = THREE.MathUtils.clamp(bodyW * 0.16, 0.22, 0.36);
-  for (const w of wheels) {
-    w.actualRadius = wRadius;
-    w.baseY = wRadius;
-    w.xLocal = w.side * (bodyW * 0.46);
-    w.steerPivot.position.set(w.xLocal, wRadius, w.zLocal);
-    w.blurDisc.position.set(w.side * (wWidth * 0.52), 0, 0);
-    w.blurDisc.scale.setScalar(wRadius * 0.72);
+  const wWidth = THREE.MathUtils.clamp(bodyW * 0.16, isThreeWheeler ? 0.16 : 0.22, 0.36);
 
-    const tire = new THREE.Mesh(geos.tireGeo, mats.tireMat);
-    tire.scale.set(wWidth, wRadius, wRadius);
-    tire.castShadow = !lightweight;
-    const rim = new THREE.Mesh(geos.rimGeo, rimMat);
-    rim.scale.set(wWidth, wRadius, wRadius);
-    const rotor = new THREE.Mesh(geos.rotorGeo, assets?.sharedMats.rotorMat ?? mats.darkTrimMat);
-    rotor.scale.set(wWidth, wRadius, wRadius);
-    w.spinGroup.add(tire, rim, rotor);
+  if (proxyTargetGroup) {
+    // Non-destructive static proxy wheels while GLB downloads
+    const proxyWheelCoords: { x: number; y: number; z: number }[] = isThreeWheeler
+      ? [
+          { x: 0, y: wRadius, z: spec.wheelBaseFront },
+          { x: -bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+          { x: bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+        ]
+      : isBus
+        ? [
+            { x: -bodyW * 0.46, y: wRadius, z: spec.wheelBaseFront },
+            { x: bodyW * 0.46, y: wRadius, z: spec.wheelBaseFront },
+            { x: -bodyW * 0.46, y: wRadius, z: 0.9 },
+            { x: bodyW * 0.46, y: wRadius, z: 0.9 },
+            { x: -bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+            { x: bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+          ]
+        : [
+            { x: -bodyW * 0.46, y: wRadius, z: spec.wheelBaseFront },
+            { x: bodyW * 0.46, y: wRadius, z: spec.wheelBaseFront },
+            { x: -bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+            { x: bodyW * 0.46, y: wRadius, z: spec.wheelBaseRear },
+          ];
+    for (const wc of proxyWheelCoords) {
+      const wg = new THREE.Group();
+      wg.position.set(wc.x, wc.y, wc.z);
+      const tire = new THREE.Mesh(geos.tireGeo, mats.tireMat);
+      tire.scale.set(wWidth, wRadius, wRadius);
+      const rim = new THREE.Mesh(geos.rimGeo, rimMat);
+      rim.scale.set(wWidth, wRadius, wRadius);
+      wg.add(tire, rim);
+      proxyTargetGroup.add(wg);
+    }
+  } else {
+    for (const w of wheels) {
+      w.actualRadius = wRadius;
+      w.baseY = wRadius;
+      w.xLocal = isThreeWheeler && w.isFront ? 0 : w.side * (bodyW * 0.46);
+      w.steerPivot.position.set(w.xLocal, wRadius, w.zLocal);
+      w.blurDisc.position.set(w.side * (wWidth * 0.52), 0, 0);
+      w.blurDisc.scale.setScalar(wRadius * 0.72);
+
+      const tire = new THREE.Mesh(geos.tireGeo, mats.tireMat);
+      tire.scale.set(wWidth, wRadius, wRadius);
+      tire.castShadow = !lightweight;
+      const rim = new THREE.Mesh(geos.rimGeo, rimMat);
+      rim.scale.set(wWidth, wRadius, wRadius);
+      const rotor = new THREE.Mesh(geos.rotorGeo, assets?.sharedMats.rotorMat ?? mats.darkTrimMat);
+      rotor.scale.set(wWidth, wRadius, wRadius);
+      w.spinGroup.add(tire, rim, rotor);
+    }
   }
 
   root.updateMatrixWorld(true);
@@ -2041,8 +2587,28 @@ export function attachCarModel(
     }
   };
 
+  const proxyGeos: THREE.BufferGeometry[] = [];
+  const proxyMats: THREE.Material[] = [];
+  const proxyPaintMats: THREE.MeshStandardMaterial[] = [];
+  const proxyTailMats: THREE.MeshStandardMaterial[] = [];
+  let proxyGroup: THREE.Group | null = null;
+
+  const cleanupProxy = () => {
+    if (proxyGroup) {
+      proxyGroup.parent?.remove(proxyGroup);
+      proxyGroup = null;
+    }
+    for (const g of proxyGeos) g.dispose();
+    proxyGeos.length = 0;
+    for (const m of proxyMats) m.dispose();
+    proxyMats.length = 0;
+    proxyPaintMats.length = 0;
+    proxyTailMats.length = 0;
+  };
+
   const attachFallback = () => {
     if (disposed) return;
+    cleanupProxy();
     buildProceduralFallbackCar(
       spec,
       bodyTiltGroup,
@@ -2065,9 +2631,32 @@ export function attachCarModel(
     attachFallback();
   } else {
     const targetUrl = spec.modelUrl;
+    if (!isCarModelReady(targetUrl)) {
+      proxyGroup = new THREE.Group();
+      proxyGroup.name = '__car_loading_proxy';
+      buildProceduralFallbackCar(
+        spec,
+        bodyTiltGroup,
+        root,
+        wheels,
+        paint.value,
+        lightweight,
+        assets,
+        rimFinish,
+        proxyPaintMats,
+        proxyTailMats,
+        proxyGeos,
+        proxyMats,
+        proxyGroup
+      );
+      bodyTiltGroup.add(proxyGroup);
+      root.updateMatrixWorld(true);
+    }
+
     loadGlbModel(targetUrl)
       .then((gltf) => {
         if (disposed) return;
+        cleanupProxy();
         const targetAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
         const template = getPreprocessedCarTemplate(targetUrl, gltf, spec);
         const carScene = template.scene.clone(true);
@@ -2225,6 +2814,10 @@ export function attachCarModel(
         bodyTiltGroup.rotation.set(0, 0, 0);
         bodyTiltGroup.add(carScene);
 
+        if (spec.id === 'tuktuk_taxi') {
+          attachCairoTaxiAccessories(bodyTiltGroup, disposableGeos, disposableMats);
+        }
+
         if (template.extractedSlots.length >= 3) {
           const isThreeWheeler = spec.wheelCount === 3 || template.extractedSlots.length === 3;
           for (const slot of template.extractedSlots) {
@@ -2301,6 +2894,11 @@ export function attachCarModel(
           m.color.copy(paint.value);
         }
       });
+      proxyPaintMats.forEach((m) => {
+        if (!spec.preserveOriginalMaterials) {
+          m.color.copy(paint.value);
+        }
+      });
     },
     setTailGlow: (glow: number) => {
       tailGlow.value = glow;
@@ -2323,6 +2921,7 @@ export function attachCarModel(
     },
     dispose: () => {
       disposed = true;
+      cleanupProxy();
       for (const g of disposableGeos) g.dispose();
       disposableGeos.length = 0;
       for (const m of disposableMats) m.dispose();
