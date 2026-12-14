@@ -265,6 +265,31 @@ export function buildHeavyTruck(
     }
   }
 
+  // Grab handles, door seams, sun visor, air horns and fog lamps
+  cabPaintItems.push([new THREE.BoxGeometry(2.34, 0.07, 0.42), composeMat(0, 3.02, -5.88, 0.18)]);
+  for (const sx of [-1, 1]) {
+    darkItems.push([new THREE.BoxGeometry(0.02, 1.9, 0.035), composeMat(sx * 1.25, 1.95, -5.62)]);
+    darkItems.push([new THREE.BoxGeometry(0.02, 1.9, 0.035), composeMat(sx * 1.25, 1.95, -4.42)]);
+    chromeItems.push([new THREE.BoxGeometry(0.06, 0.05, 0.3), composeMat(sx * 1.27, 1.78, -4.62)]);
+    chromeItems.push([new THREE.CylinderGeometry(0.03, 0.03, 1.3, 8), composeMat(sx * 1.24, 2.0, -4.2)]);
+    chromeItems.push([new THREE.CylinderGeometry(0.05, 0.13, 0.75, 10), composeMat(sx * 0.42, 3.56, -5.2, -Math.PI / 2)]);
+    headItems.push([new THREE.CylinderGeometry(0.09, 0.09, 0.05, 12), composeMat(sx * 0.62, 0.45, -7.53, Math.PI / 2)]);
+    // Chromed front wheel arch, air tank, side under-run rails and rear bumper lamps
+    chromeItems.push([new THREE.TorusGeometry(0.66, 0.05, 6, 16, Math.PI), composeMat(sx * 1.24, 0.52, -6.25, 0, Math.PI / 2)]);
+    darkItems.push([new THREE.CylinderGeometry(0.2, 0.2, 1.1, 12), composeMat(sx * 0.74, 0.62, -0.9, Math.PI / 2)]);
+    for (const y of [0.55, 0.82]) chromeItems.push([new THREE.BoxGeometry(0.05, 0.08, 6.4), composeMat(sx * 1.2, y, 1.4)]);
+    for (let z = -1.6; z <= 4.4; z += 1.5) chromeItems.push([new THREE.BoxGeometry(0.05, 0.36, 0.08), composeMat(sx * 1.19, 0.68, z)]);
+    // Container corner posts, top rail and red/amber reflective strip
+    chromeItems.push([new THREE.BoxGeometry(0.1, 2.8, 0.1), composeMat(sx * 1.27, 2.42, -2.98)]);
+    chromeItems.push([new THREE.BoxGeometry(0.1, 2.8, 0.1), composeMat(sx * 1.27, 2.42, 7.6)]);
+    darkItems.push([new THREE.BoxGeometry(0.08, 0.12, 10.6), composeMat(sx * 1.28, 3.8, 2.3)]);
+    for (let z = -2.6; z < 7.4; z += 1.1) amberItems.push([new THREE.BoxGeometry(0.02, 0.09, 0.5), composeMat(sx * 1.285, 1.16, z)]);
+    // Windscreen wipers
+    darkItems.push([new THREE.BoxGeometry(0.72, 0.03, 0.03), composeMat(sx * 0.52, 2.2, -5.9, 0, 0, sx * 0.5)]);
+  }
+  // Spare wheel slung under the trailer
+  darkItems.push([new THREE.TorusGeometry(0.36, 0.14, 8, 18), composeMat(0, 0.4, 3.3, Math.PI / 2)]);
+
   // Merge batched static truck meshes (ultra-low draw calls!)
   const pushBatch = (items: [THREE.BufferGeometry, THREE.Matrix4][], mat: THREE.Material, _cast: boolean) => {
     if (!items.length) return;
@@ -587,6 +612,25 @@ export function buildMediumCargoTruck(
     m.receiveShadow = false;
     bodyTiltGroup.add(m);
   };
+  // Jumbo details: painted roof visor, load-side ribs, chrome bull bar and mirrors
+  const box3 = new THREE.Box3();
+  const cabBounds = new THREE.Box3();
+  for (const [g, m] of cabItems) {
+    g.computeBoundingBox();
+    cabBounds.union(box3.copy(g.boundingBox!).applyMatrix4(m));
+  }
+  const { min, max } = cabBounds;
+  cabItems.push([new THREE.BoxGeometry(max.x - min.x, 0.07, 0.34), composeMat(0, max.y - 0.04, min.z - 0.1, 0.16)]);
+  for (const y of [min.y + 0.08, min.y + 0.36]) {
+    chromeItems.push([new THREE.BoxGeometry((max.x - min.x) * 0.92, 0.07, 0.08), composeMat(0, y, min.z - 0.12)]);
+  }
+  for (const sx of [-1, 1]) {
+    chromeItems.push([new THREE.CylinderGeometry(0.04, 0.04, 0.55, 8), composeMat(sx * max.x * 0.55, min.y + 0.22, min.z - 0.12)]);
+    chromeItems.push([new THREE.BoxGeometry(0.3, 0.03, 0.03), composeMat(sx * (max.x + 0.13), max.y - 0.55, min.z + 0.3)]);
+    darkItems.push([new THREE.BoxGeometry(0.09, 0.44, 0.18), composeMat(sx * (max.x + 0.28), max.y - 0.7, min.z + 0.3)]);
+    amberItems.push([new THREE.BoxGeometry(0.1, 0.06, 0.1), composeMat(sx * max.x * 0.7, max.y + 0.05, min.z + 0.2)]);
+  }
+
   pushBatch(cabItems, cabPaintMat, true);
   pushBatch(bedItems, bedFrameMat, true);
   pushBatch(darkItems, darkTrimMat, true);

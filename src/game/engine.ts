@@ -45,6 +45,7 @@ import {
   setSharedCarTextureAnisotropy,
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
+import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
 import { buildHeavyTruck, buildMediumCargoTruck } from './truckBuilder';
@@ -559,6 +560,7 @@ export class FaresRacingEngine {
   private lastImpactSoundTime = -9;
   private lastScrapeTime = -9;
   private camMode: CameraMode = 0;
+  private coins: ReturnType<typeof createCoinTrail> | null = null;
   private snapCam = true;
   private toastText = '';
   private toastUntil = 0;
@@ -5226,6 +5228,15 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.coins ||= createCoinTrail(this.scene);
+    const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
+    if (coinsGot > 0) {
+      const amount = coinsGot * COIN_VALUE_EGP;
+      this.onEarnEgp?.(amount, 'عملة ذهب');
+      this.nitro = Math.min(100, this.nitro + 6 * coinsGot);
+      this.audio.playCheckpointChime();
+      this.say(`🪙 +${amount} ج.م`, 900);
+    }
     this.clutter?.update(px, pz);
     this.horizon?.update(px, pz);
     this.palms?.update(px, pz);
@@ -5588,6 +5599,7 @@ export class FaresRacingEngine {
   };
 
   public dispose() {
+    this.coins?.dispose();
     this.clutter?.dispose();
     this.horizon?.dispose();
     this.palms?.dispose();

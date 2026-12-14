@@ -512,6 +512,11 @@ export const EGYPT_GOVERNORATES: GovernorateDef[] = [
   },
 ];
 
+// Every town is drawn bigger than its base size: wider footprint and longer built-up streets
+for (const gov of EGYPT_GOVERNORATES) {
+  gov.radius = Math.round(gov.radius * 1.3);
+}
+
 export interface RingFlyoverDef {
   id: string;
   nameAr: string;
@@ -594,6 +599,10 @@ export function getRoadElevationAt(
  * Egyptian coastal, Nile, desert and city highways
  */
 export const EGYPT_ROADS: RoadDef[] = [
+  // New cross-country links
+  { id: 'minya_farafra', nameAr: 'طريق المنيا - الواحات', kind: 'desert', x1: 160, z1: 460, x2: -2750, z2: -150, width: 34 },
+  { id: 'dakhla_toshka', nameAr: 'درب الداخلة - توشكى', kind: 'desert', x1: -3600, z1: 2900, x2: -900, z2: 3900, width: 34 },
+  { id: 'suez_nakhl_taba', nameAr: 'طريق السويس - نخل - طابا', kind: 'desert', x1: 1820, z1: -1340, x2: 3300, z2: -2000, width: 34 },
   // 1. Mediterranean International Coastal Highway (Egypt)
   { id: 'coast_west', nameAr: 'الطريق الساحلي الدولي (مطروح - السلوم)', kind: 'coastal', x1: -4400, z1: -3460, x2: -3580, z2: -3460, width: 38 },
   { id: 'coast_alamein', nameAr: 'الساحل الشمالي - العلمين', kind: 'coastal', x1: -3580, z1: -3460, x2: -1420, z2: -3580, width: 42 },

@@ -58,6 +58,7 @@ import {
   distToSegment,
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
+import { RACE_TRACKS } from './racesAndMissions';
 import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
@@ -1434,7 +1435,20 @@ export function buildCityWorld(
     [75, 400, 36],
     [-1180, -3560, 36],
     [140, 2680, 36],
+    // Town centres stay open so map teleports never land inside a building
+    ...EGYPT_GOVERNORATES.map((g): [number, number, number] => [g.x, g.z, 9]),
   ];
+  // No buildings across a race route
+  for (const { waypoints } of RACE_TRACKS) {
+    waypoints.forEach((a, i) => {
+      const b = waypoints[i + 1];
+      if (!b) return;
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 8);
+      for (let k = 0; k <= steps; k++) {
+        keepClear.push([a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, 4]);
+      }
+    });
+  }
   const fuelStations: FuelStationZone[] = [];
   // Rails and median barriers are solid: cars hit them instead of passing through
   for (const [gx, gz, ga, sgn] of guardrailTransforms) {

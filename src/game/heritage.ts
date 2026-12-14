@@ -530,7 +530,7 @@ export function buildHeritageCities(
   let mosqueCount = 0;
   for (const gov of EGYPT_GOVERNORATES) {
     const capital = gov.hubKind === 'capital';
-    const budget = Math.round((ctx.lightweight ? 20 : 30) * (capital ? 1.5 : 1));
+    const budget = Math.round((ctx.lightweight ? 28 : 42) * (capital ? 1.5 : 1));
     let placed = 0;
     const style0 = Math.floor(rand() * STYLES.length);
 
