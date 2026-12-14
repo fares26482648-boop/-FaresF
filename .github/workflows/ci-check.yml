@@ -1,0 +1,28 @@
+# اختبار مؤقت: يشغّل اللعبة في متصفح ويلتقط صوراً ويقيس الأداء. لا ينشر شيئاً.
+name: Game check
+on:
+  push:
+    branches: [ci-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: mkdir -p /tmp/out && bun install --frozen-lockfile
+      - run: sed -i 's/engineRef.current = engine;/engineRef.current = engine; (window as any).__dbg = engine;/' src/App.tsx && bunx vite build
+      - run: |
+          mkdir -p /tmp/h && cd /tmp/h && npm init -y >/dev/null && npm i playwright@1.55.0 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          bunx vite preview --port 4173 --strictPort &
+          sleep 5
+          mkdir -p /tmp/out && cp ci/check.cjs /tmp/h/ && cd /tmp/h && node check.cjs 2>&1 | tee /tmp/out/log.txt
+      - if: always()
+        run: |
+          cd /tmp/out && git init -q && git checkout -q -b ci-results && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "results for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" ci-results
