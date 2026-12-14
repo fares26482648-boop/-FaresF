@@ -1,5 +1,6 @@
 // تفاصيل إضافية رخيصة الأداء: بيئة انعكاس خارجية، زلط وحشائش، جبال الأفق، وتنويع لون الأرض.
 import * as THREE from 'three';
+import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
 import {
   getEgyptTerrainHeight,
   getMinRoadDistance,
@@ -40,20 +41,36 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
   return tex;
 }
 
-/** تنويع لون الأرض على مقاسين لإخفاء تكرار الخامة وكسر اللون المسطح. */
+/** تنويع لون الأرض + تموجات رمل الصحراء الحادة وبريق الكوارتز في إحداثيات العالم (تظل حادة على بُعد متر من الكاميرا). */
 export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: number) {
+  const isTerrainShader = strength > 0.2;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vGroundXZ;
+        varying vec3 vGroundWPos;
+        varying vec3 vGroundWNorm;
+        varying vec3 vViewWindDir;`
+      )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(transformed, 1.0)).xz;'
+        `#include <begin_vertex>
+        vec4 gWp = modelMatrix * vec4(transformed, 1.0);
+        vGroundXZ = gWp.xz;
+        vGroundWPos = gWp.xyz;
+        vGroundWNorm = normalize(mat3(modelMatrix) * objectNormal);
+        vViewWindDir = normalize((viewMatrix * modelMatrix * vec4(-0.94, 0.0, 0.34, 0.0)).xyz);`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         varying vec2 vGroundXZ;
+        varying vec3 vGroundWPos;
+        varying vec3 vGroundWNorm;
+        varying vec3 vViewWindDir;
         float gHash(vec2 p) { p = fract(p * vec2(0.3183099, 0.3678794)); p *= 17.0; return fract(p.x * p.y * (p.x + p.y)); }
         float gNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -63,18 +80,78 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        float gCamDist = length(vViewPosition);
+        float gSandMask = 0.0;
+        float gNearFade = 0.0;
+        float gMicroFade = 0.0;
+        float gRipWave = 0.0;
+        float gRipCos = 0.0;
+        float gRipDetailCos = 0.0;
         {
           float broad = gNoise(vGroundXZ / 46.0) - 0.5;
           float patchy = gNoise(vGroundXZ / 7.0) - 0.5;
           float grain = gNoise(vGroundXZ * 1.7) - 0.5;
-          float near = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition));
+          float near = 1.0 - smoothstep(25.0, 90.0, gCamDist);
           diffuseColor.rgb *= 1.0 + (broad * 1.1 + patchy * 0.7 + grain * 0.8 * near) * ${strength.toFixed(3)};
-          // تهدئة تشبّع الأخضر والأصفر حتى لا تبدو الأرض كرتونية
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${strength > 0.2 ? '0.74' : '1.0'});
+          // تهدئة التشبّع الكرتوني مع إبراز دفء الرمال الطبيعي
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${isTerrainShader ? '0.80' : '1.0'});
+
+          ${isTerrainShader ? `
+          gSandMask = clamp((diffuseColor.r - diffuseColor.g * 0.96) * 5.2, 0.0, 1.0) * smoothstep(-0.35, 0.55, vGroundWPos.y + 0.6);
+          if (gSandMask > 0.01) {
+            gNearFade = 1.0 - smoothstep(14.0, 68.0, gCamDist);
+            gMicroFade = 1.0 - smoothstep(4.0, 26.0, gCamDist);
+            vec2 windCoord = vec2(dot(vGroundXZ, vec2(-0.94, 0.34)), dot(vGroundXZ, vec2(-0.34, -0.94)));
+            float wWarp = gNoise(vGroundXZ * 0.085) * 3.8 + gNoise(vGroundXZ * 0.28) * 1.3;
+            float ripPhase = windCoord.x * 8.8 + wWarp;
+            gRipWave = pow(0.5 + 0.5 * sin(ripPhase), 1.45) * 2.0 - 1.0;
+            gRipCos = cos(ripPhase);
+            gRipDetailCos = cos(windCoord.x * 22.0 + wWarp * 2.1);
+
+            // تباين واقعي بين الوجه المظلل للكثيب والوجه المشمس
+            float sandSlope = clamp(1.0 - max(vGroundWNorm.y, 0.0), 0.0, 1.0);
+            vec2 horizN = normalize(vGroundWNorm.xz + vec2(0.0001));
+            float leeward = smoothstep(-0.15, 0.55, dot(horizN, vec2(0.94, -0.34))) * sandSlope;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.58, 0.38), gSandMask * leeward * 0.64);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.10, 1.04, 0.92), gSandMask * clamp(vGroundWPos.y / 14.0, 0.0, 0.38));
+
+            // تموجات الريح القريبة + حبيبات الرمل الدقيقة
+            diffuseColor.rgb *= 1.0 + gSandMask * gNearFade * (gRipWave * 0.115 + gRipDetailCos * 0.035);
+            float fineSand = gHash(floor(vGroundXZ * 18.0)) - 0.5;
+            diffuseColor.rgb *= 1.0 + gSandMask * gMicroFade * fineSand * 0.14;
+          }` : ''}
         }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        ${isTerrainShader ? `
+        if (gSandMask > 0.01 && gNearFade > 0.01) {
+          float ripTilt = (gRipCos * 0.34 + gRipDetailCos * 0.12) * gNearFade * gSandMask;
+          normal = normalize(normal + vViewWindDir * ripTilt);
+        }` : ''}`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        ${isTerrainShader ? `
+        if (gSandMask > 0.01) {
+          roughnessFactor = mix(roughnessFactor, clamp(0.87 - gMicroFade * 0.15 - gRipWave * 0.07, 0.60, 0.96), gSandMask);
+        }` : ''}`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `${isTerrainShader ? `
+        if (gSandMask > 0.01 && gMicroFade > 0.01) {
+          float qHash = gHash(floor(vGroundXZ * 28.0));
+          float glint = pow(max(qHash - 0.91, 0.0) / 0.09, 2.0) * gMicroFade * gSandMask;
+          float litMask = smoothstep(0.05, 0.42, dot(outgoingLight, vec3(0.3, 0.59, 0.11)));
+          outgoingLight += vec3(1.0, 0.90, 0.64) * glint * litMask * 0.85;
+        }` : ''}
+        #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => `ground-var-${strength}`;
+  mat.customProgramCacheKey = () => `ground-var-v2-${strength}`;
 }
 
 /** حبيبات أسفلت حقيقية بإحداثيات العالم: تظل حادة قرب الكاميرا مهما تمددت الخامة. */
@@ -145,70 +222,6 @@ const PALM_CELL = 12;
 const PALM_RADIUS = 210;
 const PALM_MAX = 260;
 
-/** نخلة قليلة المضلعات: جذع مائل وتسعة أفرع سعف. */
-function palmGeometry(): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const col: number[] = [];
-  const c = new THREE.Color();
-  const tri = (pts: number[][], normals: number[][], hex: number) => {
-    c.setHex(hex);
-    pts.forEach((p, i) => {
-      pos.push(p[0], p[1], p[2]);
-      nrm.push(normals[i][0], normals[i][1], normals[i][2]);
-      col.push(c.r, c.g, c.b);
-    });
-  };
-  const SIDES = 6;
-  const RINGS = 6;
-  const ring = (k: number, i: number) => {
-    const a = (i / SIDES) * Math.PI * 2;
-    const t = k / RINGS;
-    const r = 0.3 - t * 0.12 + (k % 2) * 0.035;
-    return {
-      p: [Math.cos(a) * r + t * t * 0.55, t * 6.2, Math.sin(a) * r],
-      n: [Math.cos(a), 0, Math.sin(a)],
-    };
-  };
-  for (let k = 0; k < RINGS; k++) {
-    for (let i = 0; i < SIDES; i++) {
-      const a = ring(k, i);
-      const b = ring(k, i + 1);
-      const d = ring(k + 1, i);
-      const e = ring(k + 1, i + 1);
-      const hex = k % 2 ? 0x7a5a34 : 0x8d6b40;
-      tri([a.p, d.p, b.p], [a.n, d.n, b.n], hex);
-      tri([b.p, d.p, e.p], [b.n, d.n, e.n], hex);
-    }
-  }
-  const up = [0, 1, 0];
-  for (let f = 0; f < 9; f++) {
-    const a = (f / 9) * Math.PI * 2 + (f % 2) * 0.2;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    const point = (t: number, side: number) => {
-      const len = 3.1 * t;
-      const w = Math.sin(Math.PI * Math.min(0.94, t * 0.9 + 0.06)) * 0.48 * side;
-      const y = 6.2 + Math.sin(t * Math.PI * 0.85) * (f % 2 ? 1.15 : 0.6) - t * t * 0.9 - Math.abs(side) * 0.18;
-      return [0.55 + dx * len - dz * w, y, dz * len + dx * w];
-    };
-    const hex = f % 3 === 0 ? 0x2f6b22 : f % 3 === 1 ? 0x3f8a2b : 0x5a8f2a;
-    for (let s = 0; s < 4; s++) {
-      const t0 = s / 4;
-      const t1 = (s + 1) / 4;
-      for (const side of [-1, 1]) {
-        tri([point(t0, 0), point(t1, 0), point(t0, side)], [up, up, up], hex);
-        tri([point(t1, 0), point(t1, side), point(t0, side)], [up, up, up], hex);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
-}
-
 /** نخيل على جانبي الطرق خارج المدن: يملأ المشهد ويُظهر السرعة. */
 export class RoadsidePalms {
   private mesh: THREE.InstancedMesh;
@@ -218,11 +231,7 @@ export class RoadsidePalms {
   private dummy = new THREE.Object3D();
 
   constructor(private scene: THREE.Scene) {
-    this.mesh = new THREE.InstancedMesh(
-      palmGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
-      PALM_MAX
-    );
+    this.mesh = new THREE.InstancedMesh(palmBillboardGeometry(), palmBillboardMaterial(), PALM_MAX);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     scene.add(this.mesh);
@@ -281,9 +290,8 @@ export class RoadsidePalms {
   }
 
   dispose() {
+    // Geometry and material are shared with the town palms
     this.scene.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
   }
 }
@@ -326,16 +334,16 @@ export class GroundClutter {
     if (hit !== undefined) return hit;
     let out: number[] | null = null;
     const pick = hash(ix, iz, 1);
-    if (pick < 0.55) {
+    if (pick < 0.62) {
       const x = (ix + hash(ix, iz, 2)) * CELL;
       const z = (iz + hash(ix, iz, 3)) * CELL;
       if (getMinRoadDistance(x, z).dist > 2.2 && !isWaterAt(x, z) && !inLake(x, z) && getNearestGovernorate(x, z).dist > 150) {
         const fertile = Math.abs(x - getNileCenterX(z)) < 260 || (z < -1500 && z > -2900 && Math.abs(x + 1100) < 900);
         const dune = getDuneFieldAt(x, z) !== null;
-        const grass = !dune && pick < (fertile ? 0.48 : 0.17);
-        if (!dune || pick < 0.04) {
-          const y = Math.max(0, getEgyptTerrainHeight(x, z)) - 0.04;
-          const size = 0.5 + Math.pow(hash(ix, iz, 4), 3) * (grass ? 1.3 : 1.1);
+        const grass = !dune && pick < (fertile ? 0.48 : 0.14);
+        if (!dune || pick < 0.055) {
+          const y = Math.max(0, getEgyptTerrainHeight(x, z)) - 0.05;
+          const size = (dune ? 0.65 : 0.52) + Math.pow(hash(ix, iz, 4), 2.7) * (grass ? 1.3 : 1.45);
           out = [x, y, z, grass ? 1 : 0, size, hash(ix, iz, 5) * 6.283, hash(ix, iz, 6) + (fertile ? 2 : 0)];
         }
       }

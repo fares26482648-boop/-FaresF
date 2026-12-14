@@ -576,7 +576,7 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
       g.fillStyle = '#808080';
       g.fillRect(0, 0, w, h);
 
-      // Directional wind-sculpted Saharan sand ripples (dual-frequency organic ridges)
+      // Multi-octave directional wind-sculpted Saharan sand ripples & asymmetric ridges
       const cw = g.canvas.width;
       const ch = g.canvas.height;
       const img = g.getImageData(0, 0, cw, ch);
@@ -585,14 +585,18 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
         for (let x = 0; x < cw; x++) {
           const u = (x / cw) * Math.PI * 2;
           const v = (y / ch) * Math.PI * 2;
-          const warp = Math.sin(u * 2 + v * 3) * 0.45 + Math.cos(u * 5 - v * 2) * 0.22;
-          const ripple1 = Math.sin(v * 22 + u * 4 + warp * 2.4);
-          const ripple2 = Math.sin(v * 46 - u * 6 + warp * 1.5) * 0.42;
+          const warp =
+            Math.sin(u * 2 + v * 3) * 0.55 +
+            Math.cos(u * 5 - v * 2) * 0.28 +
+            Math.sin(u * 9 + v * 7) * 0.12;
+          const ripple1 = Math.sin(v * 20 + u * 4 + warp * 2.5);
+          const ripple2 = Math.sin(v * 42 - u * 5 + warp * 1.6) * 0.48;
+          const ripple3 = Math.sin(v * 84 + u * 8 + warp * 0.9) * 0.22;
           const grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
           const gNorm = grain - Math.floor(grain) - 0.5;
-          // Asymmetric windward/leeward dune slope
-          const asym = Math.pow(ripple1 * 0.5 + 0.5, 1.35) * 2 - 1;
-          const val = 128 + asym * 36 + ripple2 * 18 + gNorm * 28;
+          // Sharp asymmetric windward slope + steeper leeward slip-face
+          const asym = Math.pow(ripple1 * 0.5 + 0.5, 1.5) * 2 - 1;
+          const val = 128 + asym * 44 + ripple2 * 22 + ripple3 * 12 + gNorm * 24;
           const c = Math.max(0, Math.min(255, val | 0));
           const idx = (y * cw + x) * 4;
           d[idx] = c;
@@ -603,21 +607,21 @@ export function createTerrainNormalMap(anisotropy: number): THREE.DataTexture {
       }
       g.putImageData(img, 0, 0);
 
-      // Subtle wind-eroded pebble hollows & dune crests
-      for (let i = 0; i < 90; i++) {
+      // Wind-eroded hollows & crisp crest ridges
+      for (let i = 0; i < 110; i++) {
         const x = Math.random() * w;
         const y = Math.random() * h;
-        const r = 6 + Math.random() * 18;
+        const r = 8 + Math.random() * 22;
         const gr = g.createRadialGradient(x, y, 1, x, y, r);
-        const shade = Math.random() < 0.5 ? 'rgba(218,218,218,0.18)' : 'rgba(42,42,42,0.18)';
+        const shade = Math.random() < 0.5 ? 'rgba(226,226,226,0.22)' : 'rgba(36,36,36,0.22)';
         gr.addColorStop(0, shade);
         gr.addColorStop(1, 'rgba(128,128,128,0)');
         g.fillStyle = gr;
         g.fillRect(x - r, y - r, r * 2, r * 2);
       }
     },
-    2.9,
-    { repeatX: 220, repeatY: 220, anisotropy }
+    3.2,
+    { repeatX: 280, repeatY: 280, anisotropy }
   );
 }
 
@@ -626,28 +630,28 @@ export function createDesertTerrainTexture(anisotropy: number): THREE.CanvasText
     512,
     512,
     (g, w, h) => {
-      g.fillStyle = '#f2cf88';
+      g.fillStyle = '#efc880';
       g.fillRect(0, 0, w, h);
 
-      // Wind-swept sand ripple shading matching normal map frequency
-      for (let y = 0; y < h; y += 18) {
-        g.strokeStyle = 'rgba(214,155,58,0.24)';
-        g.lineWidth = 5;
+      // Rich wind-swept Saharan ripple shading (warm ochre troughs + sunlit cream-gold crests)
+      for (let y = 0; y < h; y += 16) {
+        g.strokeStyle = 'rgba(196,134,46,0.28)';
+        g.lineWidth = 6;
         g.beginPath();
-        for (let x = 0; x <= w; x += 24) {
+        for (let x = 0; x <= w; x += 20) {
           const u = (x / w) * Math.PI * 2;
-          const wy = y + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2;
+          const wy = y + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2.2;
           if (x === 0) g.moveTo(x, wy);
           else g.lineTo(x, wy);
         }
         g.stroke();
 
-        g.strokeStyle = 'rgba(255,248,232,0.18)';
-        g.lineWidth = 2;
+        g.strokeStyle = 'rgba(255,244,214,0.26)';
+        g.lineWidth = 2.5;
         g.beginPath();
-        for (let x = 0; x <= w; x += 24) {
+        for (let x = 0; x <= w; x += 20) {
           const u = (x / w) * Math.PI * 2;
-          const wy = y - 3 + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2;
+          const wy = y - 3.2 + Math.sin(u * 2 + y * 0.05) * 4.5 + Math.cos(u * 5) * 2.2;
           if (x === 0) g.moveTo(x, wy);
           else g.lineTo(x, wy);
         }
@@ -655,21 +659,21 @@ export function createDesertTerrainTexture(anisotropy: number): THREE.CanvasText
       }
 
       // Fine silica & desert quartz sparkle + scattered mineral gravel specks
-      addMicroNoise(g, w, h, 36000, 0.12, 1);
-      for (let i = 0; i < 1400; i++) {
+      addMicroNoise(g, w, h, 42000, 0.13, 1);
+      for (let i = 0; i < 1800; i++) {
         const x = Math.random() * w;
         const y = Math.random() * h;
-        const sz = 1.0 + Math.random() * 2.0;
+        const sz = 1.0 + Math.random() * 2.1;
         g.fillStyle =
-          Math.random() < 0.35
-            ? 'rgba(255,246,220,0.28)'
-            : Math.random() < 0.7
-            ? 'rgba(128,96,56,0.24)'
-            : 'rgba(82,62,40,0.20)';
+          Math.random() < 0.36
+            ? 'rgba(255,248,224,0.32)'
+            : Math.random() < 0.72
+            ? 'rgba(146,98,46,0.26)'
+            : 'rgba(92,62,32,0.22)';
         g.fillRect(x, y, sz, sz);
       }
     },
-    { srgb: true, repeatX: 240, repeatY: 240, anisotropy, willReadFrequently: true }
+    { srgb: true, repeatX: 280, repeatY: 280, anisotropy, willReadFrequently: true }
   );
 }
 
@@ -1496,77 +1500,80 @@ export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture 
     512,
     1024,
     (g, w, h) => {
-      // Deep vulcanized carbon-black sidewall rubber vs matte dark-slate contact tread
-      g.fillStyle = '#1b1e24';
+      // Deep vulcanized carbon-black sidewall rubber vs matte dark-charcoal contact tread
+      g.fillStyle = '#181b21';
       g.fillRect(0, 0, w, h);
-      addMicroNoise(g, w, h, 7500, 0.032, 1);
+      addMicroNoise(g, w, h, 9500, 0.04, 1);
 
-      const swTop = Math.round(h * 0.25);
-      const swBot = Math.round(h * 0.75);
+      const swTop = Math.round(h * 0.23);
+      const swBot = Math.round(h * 0.77);
       g.fillStyle = '#14171d';
       g.fillRect(0, swTop, w, swBot - swTop);
 
-      // Subtle contact-patch silica dust sheen across the crown center so tire profile pops off dark tarmac
+      // Realistic road-dust silica sheen across the contact crown so tread blocks pop off tarmac
       const crownGrad = g.createLinearGradient(0, swTop, 0, swBot);
       crownGrad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
-      crownGrad.addColorStop(0.2, 'rgba(185,195,208,0.09)');
-      crownGrad.addColorStop(0.5, 'rgba(210,220,234,0.13)');
-      crownGrad.addColorStop(0.8, 'rgba(185,195,208,0.09)');
+      crownGrad.addColorStop(0.18, 'rgba(180,190,204,0.12)');
+      crownGrad.addColorStop(0.5, 'rgba(208,218,232,0.16)');
+      crownGrad.addColorStop(0.82, 'rgba(180,190,204,0.12)');
       crownGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
       g.fillStyle = crownGrad;
       g.fillRect(0, swTop, w, swBot - swTop);
 
-      // Fine radial molded sidewall striations (characteristic Michelin / Pirelli velvet sidewall grain!)
-      for (let x = 0; x < w; x += 6) {
-        g.fillStyle = x % 12 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.14)';
-        g.fillRect(x, h * 0.08, 2, h * 0.14);
-        g.fillRect(x, h * 0.78, 2, h * 0.14);
+      // Fine radial molded sidewall striations (Michelin / Pirelli velvet sidewall grain)
+      for (let x = 0; x < w; x += 5) {
+        g.fillStyle = x % 10 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.18)';
+        g.fillRect(x, h * 0.06, 2, h * 0.15);
+        g.fillRect(x, h * 0.79, 2, h * 0.15);
       }
 
-      // Molded concentric sidewall rim-protector bevels & rings (clean radial sidewall overlay adds crisp lettering)
-      for (const sy of [h * 0.045, h * 0.085, h * 0.145, h * 0.205, h * 0.795, h * 0.855, h * 0.915, h * 0.955]) {
-        g.fillStyle = 'rgba(255,255,255,0.095)';
+      // Molded concentric sidewall rim-protector bevels & ribs
+      for (const sy of [h * 0.04, h * 0.085, h * 0.145, h * 0.2, h * 0.8, h * 0.855, h * 0.915, h * 0.96]) {
+        g.fillStyle = 'rgba(255,255,255,0.11)';
         g.fillRect(0, sy, w, 4);
-        g.fillStyle = 'rgba(0,0,0,0.54)';
+        g.fillStyle = 'rgba(0,0,0,0.58)';
         g.fillRect(0, sy + 4, w, 5);
       }
 
-      // Sculpted staggered outer shoulder blocks with chamfered cutouts
-      g.fillStyle = '#07080b';
-      for (let x = 0; x < w; x += 48) {
-        g.fillRect(x + 4, swTop + 2, 18, 56);
-        g.fillRect(x + 26, swBot - 58, 18, 56);
-        // Micro shoulder siping notches
-        g.fillRect(x + 28, swTop + 14, 12, 8);
-        g.fillRect(x + 8, swBot - 22, 12, 8);
+      // Sculpted staggered outer shoulder blocks with crisp chamfered cutouts
+      g.fillStyle = '#06070a';
+      for (let x = 0; x < w; x += 44) {
+        g.fillRect(x + 3, swTop + 2, 18, 60);
+        g.fillRect(x + 25, swBot - 62, 18, 60);
+        g.fillRect(x + 25, swTop + 14, 12, 10);
+        g.fillRect(x + 7, swBot - 24, 12, 10);
       }
 
       // 4 deep circumferential drainage channels
-      g.fillStyle = '#050608';
-      for (const gy of [0.33, 0.435, 0.565, 0.67]) {
-        g.fillRect(0, h * gy - 11, w, 22);
+      g.fillStyle = '#040507';
+      for (const gy of [0.325, 0.435, 0.565, 0.675]) {
+        g.fillRect(0, h * gy - 12, w, 24);
       }
 
+      // Crisp center twin-rib + chamfered drainage sipes
+      g.fillStyle = 'rgba(220,228,240,0.08)';
+      g.fillRect(0, h * 0.46, w, h * 0.08);
+
       // Asymmetric directional V-tread drainage grooves & center-rib notches
-      g.strokeStyle = '#050608';
-      g.lineWidth = 14;
-      for (let x = -w; x < w * 2; x += 96) {
+      g.strokeStyle = '#040507';
+      g.lineWidth = 15;
+      for (let x = -w; x < w * 2; x += 88) {
         g.beginPath();
-        g.moveTo(x, swTop + 14);
-        g.lineTo(x + 56, h * 0.465);
-        g.moveTo(x + 24, swBot - 14);
-        g.lineTo(x + 80, h * 0.535);
+        g.moveTo(x, swTop + 12);
+        g.lineTo(x + 54, h * 0.462);
+        g.moveTo(x + 22, swBot - 12);
+        g.lineTo(x + 76, h * 0.538);
         g.stroke();
       }
       // Fine diagonal performance sipes
-      g.strokeStyle = 'rgba(4,5,7,0.88)';
-      g.lineWidth = 5;
-      for (let x = -w; x < w * 2; x += 48) {
+      g.strokeStyle = 'rgba(4,5,7,0.9)';
+      g.lineWidth = 5.5;
+      for (let x = -w; x < w * 2; x += 44) {
         g.beginPath();
-        g.moveTo(x + 12, h * 0.34);
-        g.lineTo(x + 38, h * 0.43);
-        g.moveTo(x + 18, h * 0.66);
-        g.lineTo(x + 44, h * 0.57);
+        g.moveTo(x + 10, h * 0.335);
+        g.lineTo(x + 36, h * 0.43);
+        g.moveTo(x + 16, h * 0.665);
+        g.lineTo(x + 42, h * 0.57);
         g.stroke();
       }
     },
@@ -1579,57 +1586,86 @@ export function createTireTreadNormalMap(anisotropy: number): THREE.DataTexture 
     512,
     1024,
     (g, w, h) => {
-      g.fillStyle = '#d4d4d4';
+      g.fillStyle = '#dcdcdc';
       g.fillRect(0, 0, w, h);
-      const swTop = Math.round(h * 0.25);
-      const swBot = Math.round(h * 0.75);
+      const swTop = Math.round(h * 0.23);
+      const swBot = Math.round(h * 0.77);
 
       // Molded radial sidewall striations
-      for (let x = 0; x < w; x += 6) {
-        g.fillStyle = x % 12 === 0 ? '#dedede' : '#b8b8b8';
-        g.fillRect(x, h * 0.08, 2, h * 0.14);
-        g.fillRect(x, h * 0.78, 2, h * 0.14);
+      for (let x = 0; x < w; x += 5) {
+        g.fillStyle = x % 10 === 0 ? '#e6e6e6' : '#b2b2b2';
+        g.fillRect(x, h * 0.06, 2, h * 0.15);
+        g.fillRect(x, h * 0.79, 2, h * 0.15);
       }
 
-      for (const sy of [h * 0.05, h * 0.09, h * 0.15, h * 0.21, h * 0.79, h * 0.85, h * 0.91, h * 0.95]) {
-        g.fillStyle = '#929292';
+      for (const sy of [h * 0.045, h * 0.088, h * 0.15, h * 0.205, h * 0.795, h * 0.85, h * 0.912, h * 0.955]) {
+        g.fillStyle = '#8a8a8a';
         g.fillRect(0, sy, w, 7);
       }
 
-      g.fillStyle = '#1d1d1d';
-      for (let x = 0; x < w; x += 48) {
-        g.fillRect(x + 4, swTop + 2, 18, 56);
-        g.fillRect(x + 26, swBot - 58, 18, 56);
-        g.fillRect(x + 28, swTop + 14, 12, 8);
-        g.fillRect(x + 8, swBot - 22, 12, 8);
+      g.fillStyle = '#181818';
+      for (let x = 0; x < w; x += 44) {
+        g.fillRect(x + 3, swTop + 2, 18, 60);
+        g.fillRect(x + 25, swBot - 62, 18, 60);
+        g.fillRect(x + 25, swTop + 14, 12, 10);
+        g.fillRect(x + 7, swBot - 24, 12, 10);
       }
-      for (const gy of [0.33, 0.435, 0.565, 0.67]) {
-        g.fillRect(0, h * gy - 11, w, 22);
+      for (const gy of [0.325, 0.435, 0.565, 0.675]) {
+        g.fillRect(0, h * gy - 12, w, 24);
       }
 
-      g.strokeStyle = '#181818';
-      g.lineWidth = 14;
-      for (let x = -w; x < w * 2; x += 96) {
+      g.strokeStyle = '#141414';
+      g.lineWidth = 15;
+      for (let x = -w; x < w * 2; x += 88) {
         g.beginPath();
-        g.moveTo(x, swTop + 14);
-        g.lineTo(x + 56, h * 0.465);
-        g.moveTo(x + 24, swBot - 14);
-        g.lineTo(x + 80, h * 0.535);
+        g.moveTo(x, swTop + 12);
+        g.lineTo(x + 54, h * 0.462);
+        g.moveTo(x + 22, swBot - 12);
+        g.lineTo(x + 76, h * 0.538);
         g.stroke();
       }
-      g.strokeStyle = '#383838';
-      g.lineWidth = 5;
-      for (let x = -w; x < w * 2; x += 48) {
+      g.strokeStyle = '#323232';
+      g.lineWidth = 5.5;
+      for (let x = -w; x < w * 2; x += 44) {
         g.beginPath();
-        g.moveTo(x + 12, h * 0.34);
-        g.lineTo(x + 38, h * 0.43);
-        g.moveTo(x + 18, h * 0.66);
-        g.lineTo(x + 44, h * 0.57);
+        g.moveTo(x + 10, h * 0.335);
+        g.lineTo(x + 36, h * 0.43);
+        g.moveTo(x + 16, h * 0.665);
+        g.lineTo(x + 42, h * 0.57);
         g.stroke();
       }
     },
-    3.1,
+    3.8,
     { repeatX: 16, repeatY: 1, anisotropy }
+  );
+}
+
+/** Isotropic molded rubber micro-grain normal map safe for GLB UV-atlased tires. */
+export function createTireRubberGrainNormalMap(anisotropy: number): THREE.DataTexture {
+  return makeNormalMapFromHeight(
+    256,
+    256,
+    (g, w, h) => {
+      const img = g.createImageData(w, h);
+      const d = img.data;
+      let seed = 0x3b91f427;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const micro = ((seed >>> 24) & 0x3f) - 32;
+          const band = Math.round(Math.sin((y / h) * Math.PI * 16) * 14);
+          const val = Math.max(0, Math.min(255, 128 + micro + band));
+          const idx = (y * w + x) * 4;
+          d[idx] = val;
+          d[idx + 1] = val;
+          d[idx + 2] = val;
+          d[idx + 3] = 255;
+        }
+      }
+      g.putImageData(img, 0, 0);
+    },
+    1.15,
+    { repeatX: 6, repeatY: 6, anisotropy }
   );
 }
 
@@ -1638,22 +1674,22 @@ export function createTireRoughnessMap(anisotropy: number): THREE.CanvasTexture 
     256,
     512,
     (g, w, h) => {
-      // Satin-sheen molded rubber sidewall (0.50 roughness) vs grippy matte tread crown (0.86)
-      g.fillStyle = '#848484';
+      // Satin-sheen molded rubber sidewall (0.56 roughness) vs grippy matte tread crown (0.86)
+      g.fillStyle = '#909090';
       g.fillRect(0, 0, w, h);
-      const swTop = Math.round(h * 0.25);
-      const swBot = Math.round(h * 0.75);
+      const swTop = Math.round(h * 0.23);
+      const swBot = Math.round(h * 0.77);
       g.fillStyle = '#dcdcdc';
       g.fillRect(0, swTop, w, swBot - swTop);
       // Matte dark recessed sipes
-      g.fillStyle = '#f2f2f2';
-      for (const gy of [0.33, 0.435, 0.565, 0.67]) {
-        g.fillRect(0, h * gy - 5, w, 10);
+      g.fillStyle = '#f4f4f4';
+      for (const gy of [0.325, 0.435, 0.565, 0.675]) {
+        g.fillRect(0, h * gy - 6, w, 12);
       }
-      // Glossy rim-protector rib & lettering highlight
-      g.fillStyle = '#5c5c5c';
-      g.fillRect(0, h * 0.04, w, 8);
-      g.fillRect(0, h * 0.94, w, 8);
+      // Glossy rim-protector rib & sidewall shine highlight
+      g.fillStyle = '#686868';
+      g.fillRect(0, h * 0.04, w, 9);
+      g.fillRect(0, h * 0.94, w, 9);
     },
     { srgb: false, repeatX: 16, repeatY: 1, anisotropy }
   );
@@ -1667,30 +1703,30 @@ export function createWheelBlurTexture(): THREE.CanvasTexture {
       const cx = w / 2;
       const cy = h / 2;
       g.clearRect(0, 0, w, h);
-      const rad = g.createRadialGradient(cx, cy, 46, cx, cy, 244);
+      const rad = g.createRadialGradient(cx, cy, 42, cx, cy, 246);
       rad.addColorStop(0.0, 'rgba(255,255,255,0)');
-      rad.addColorStop(0.22, 'rgba(235,240,248,0.38)');
-      rad.addColorStop(0.68, 'rgba(222,230,240,0.46)');
-      rad.addColorStop(0.92, 'rgba(210,220,232,0.22)');
+      rad.addColorStop(0.24, 'rgba(232,238,248,0.28)');
+      rad.addColorStop(0.68, 'rgba(218,226,238,0.34)');
+      rad.addColorStop(0.92, 'rgba(205,215,228,0.18)');
       rad.addColorStop(1.0, 'rgba(255,255,255,0)');
       g.fillStyle = rad;
       g.beginPath();
-      g.arc(cx, cy, 244, 0, Math.PI * 2);
+      g.arc(cx, cy, 246, 0, Math.PI * 2);
       g.fill();
 
       // Machined spun-metal concentric motion-blur streaks
-      for (let r = 64; r < 232; r += 6) {
-        g.strokeStyle = r % 12 === 0 ? 'rgba(255,255,255,0.34)' : 'rgba(18,22,28,0.22)';
-        g.lineWidth = 2.5;
+      for (let r = 64; r < 236; r += 6) {
+        g.strokeStyle = r % 12 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(18,22,28,0.18)';
+        g.lineWidth = 2.2;
         g.beginPath();
         g.arc(cx, cy, r, 0, Math.PI * 2);
         g.stroke();
       }
       // Crisp outer machined lip streak
-      g.strokeStyle = 'rgba(255,255,255,0.52)';
-      g.lineWidth = 5;
+      g.strokeStyle = 'rgba(255,255,255,0.44)';
+      g.lineWidth = 4.5;
       g.beginPath();
-      g.arc(cx, cy, 236, 0, Math.PI * 2);
+      g.arc(cx, cy, 238, 0, Math.PI * 2);
       g.stroke();
     },
     { srgb: true, clamp: true }
@@ -1757,6 +1793,32 @@ export function createSandTexture(anisotropy: number): THREE.CanvasTexture {
   );
 }
 
+export function createMetallicFlakeNormalMap(anisotropy: number): THREE.DataTexture {
+  return makeNormalMapFromHeight(
+    256,
+    256,
+    (g, w, h) => {
+      const img = g.createImageData(w, h);
+      const d = img.data;
+      let seed = 0x51a7c93d;
+      for (let i = 0; i < w * h; i++) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const n = (seed >>> 24) & 0xff;
+        // Subtle crisp metallic crystal micro-facets centered near mid-gray
+        const val = 120 + ((n % 17) - 8);
+        const idx = i * 4;
+        d[idx] = val;
+        d[idx + 1] = val;
+        d[idx + 2] = val;
+        d[idx + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    },
+    0.42,
+    { repeatX: 14, repeatY: 14, anisotropy }
+  );
+}
+
 export function createBrakeRotorTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
     512,
@@ -1765,58 +1827,80 @@ export function createBrakeRotorTexture(anisotropy: number): THREE.CanvasTexture
       const cx = w / 2;
       const cy = h / 2;
       const rad = g.createRadialGradient(cx, cy, 76, cx, cy, 248);
-      rad.addColorStop(0, '#585e68');
-      rad.addColorStop(0.32, '#9aa2ad');
-      rad.addColorStop(0.75, '#868d98');
-      rad.addColorStop(1, '#5e646e');
+      rad.addColorStop(0, '#464d58');
+      rad.addColorStop(0.28, '#a6aeb8');
+      rad.addColorStop(0.56, '#c2cad4');
+      rad.addColorStop(0.84, '#929aa6');
+      rad.addColorStop(1, '#585e68');
       g.fillStyle = rad;
       g.fillRect(0, 0, w, h);
 
-      for (let r = 88; r < 244; r += 4) {
-        g.strokeStyle = r % 8 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(18,20,24,0.16)';
-        g.lineWidth = 1.5;
+      // Brushed lathe concentric steel rings
+      for (let r = 88; r < 246; r += 3) {
+        g.strokeStyle = r % 6 === 0 ? 'rgba(255,255,255,0.24)' : 'rgba(14,17,22,0.18)';
+        g.lineWidth = 1.4;
         g.beginPath();
         g.arc(cx, cy, r, 0, Math.PI * 2);
         g.stroke();
       }
 
-      g.strokeStyle = '#181b20';
-      g.lineWidth = 4.5;
-      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+      // Swept J-hook & curved Brembo/carbon-ceramic cooling slots
+      g.strokeStyle = '#12151a';
+      g.lineWidth = 5;
+      g.lineCap = 'round';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
         g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 104, cy + Math.sin(a) * 104);
-        g.lineTo(cx + Math.cos(a + 0.24) * 232, cy + Math.sin(a + 0.24) * 232);
+        g.moveTo(cx + Math.cos(a) * 102, cy + Math.sin(a) * 102);
+        g.quadraticCurveTo(
+          cx + Math.cos(a + 0.14) * 172,
+          cy + Math.sin(a + 0.14) * 172,
+          cx + Math.cos(a + 0.28) * 234,
+          cy + Math.sin(a + 0.28) * 234
+        );
         g.stroke();
       }
 
-      g.fillStyle = '#14171c';
+      // Chamfered cross-drilled cooling holes with bright metallic rim bevels
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
         for (let k = 0; k < 4; k++) {
-          const r = 112 + k * 30;
-          const ang = a + k * 0.13 + 0.08;
+          const r = 112 + k * 31;
+          const ang = a + k * 0.11 + 0.08;
+          const hx = cx + Math.cos(ang) * r;
+          const hy = cy + Math.sin(ang) * r;
+          g.fillStyle = 'rgba(226,232,240,0.45)';
           g.beginPath();
-          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 5.5, 0, Math.PI * 2);
+          g.arc(hx, hy, 7.2, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = '#0e1116';
+          g.beginPath();
+          g.arc(hx, hy, 5.2, 0, Math.PI * 2);
           g.fill();
         }
       }
 
-      g.fillStyle = '#1a1e24';
+      // Anodized gunmetal-bronze 2-piece floating rotor hat bell
+      const hatGrad = g.createRadialGradient(cx, cy, 18, cx, cy, 88);
+      hatGrad.addColorStop(0, '#181c22');
+      hatGrad.addColorStop(0.68, '#282e38');
+      hatGrad.addColorStop(1, '#1a1e24');
+      g.fillStyle = hatGrad;
       g.beginPath();
-      g.arc(cx, cy, 86, 0, Math.PI * 2);
+      g.arc(cx, cy, 88, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = '#3f4754';
+      g.strokeStyle = '#626b7a';
       g.lineWidth = 4;
       g.stroke();
+
       // 10 stainless 2-piece floating rotor bobbin bolts around anodized aluminum hat
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
-        const bx = cx + Math.cos(a) * 94;
-        const by = cy + Math.sin(a) * 94;
-        g.fillStyle = '#dce4ee';
+        const bx = cx + Math.cos(a) * 95;
+        const by = cy + Math.sin(a) * 95;
+        g.fillStyle = '#e6edf6';
         g.beginPath();
-        g.arc(bx, by, 5, 0, Math.PI * 2);
+        g.arc(bx, by, 5.5, 0, Math.PI * 2);
         g.fill();
         g.strokeStyle = '#12151a';
-        g.lineWidth = 1.5;
+        g.lineWidth = 1.6;
         g.stroke();
       }
     },
@@ -1833,33 +1917,39 @@ export function createBrakeRotorNormalMap(anisotropy: number): THREE.DataTexture
       const cy = h / 2;
       g.fillStyle = '#d4d4d4';
       g.fillRect(0, 0, w, h);
-      for (let r = 44; r < 122; r += 3) {
-        g.strokeStyle = r % 6 === 0 ? '#e6e6e6' : '#bcbcbc';
+      for (let r = 44; r < 123; r += 3) {
+        g.strokeStyle = r % 6 === 0 ? '#e8e8e8' : '#b8b8b8';
         g.lineWidth = 1.2;
         g.beginPath();
         g.arc(cx, cy, r, 0, Math.PI * 2);
         g.stroke();
       }
-      g.strokeStyle = '#303030';
-      g.lineWidth = 2.6;
-      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+      g.strokeStyle = '#242424';
+      g.lineWidth = 2.8;
+      g.lineCap = 'round';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
         g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
-        g.lineTo(cx + Math.cos(a + 0.24) * 116, cy + Math.sin(a + 0.24) * 116);
+        g.moveTo(cx + Math.cos(a) * 51, cy + Math.sin(a) * 51);
+        g.quadraticCurveTo(
+          cx + Math.cos(a + 0.14) * 86,
+          cy + Math.sin(a + 0.14) * 86,
+          cx + Math.cos(a + 0.28) * 117,
+          cy + Math.sin(a + 0.28) * 117
+        );
         g.stroke();
       }
-      g.fillStyle = '#202020';
+      g.fillStyle = '#1c1c1c';
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
         for (let k = 0; k < 4; k++) {
-          const r = 56 + k * 15;
-          const ang = a + k * 0.13 + 0.08;
+          const r = 56 + k * 15.5;
+          const ang = a + k * 0.11 + 0.08;
           g.beginPath();
-          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 3.0, 0, Math.PI * 2);
+          g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 3.1, 0, Math.PI * 2);
           g.fill();
         }
       }
     },
-    2.2,
+    2.4,
     { anisotropy }
   );
 }
@@ -1869,10 +1959,8 @@ export function createHoneycombGrilleTexture(anisotropy: number): THREE.CanvasTe
     128,
     128,
     (g, w, h) => {
-      g.fillStyle = '#06080b';
+      g.fillStyle = '#040608';
       g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#363e4c';
-      g.lineWidth = 2.4;
       const step = 16;
       for (let y = 0; y <= h + step; y += step * 0.75) {
         const row = Math.round(y / (step * 0.75));
@@ -1887,11 +1975,16 @@ export function createHoneycombGrilleTexture(anisotropy: number): THREE.CanvasTe
             else g.lineTo(px, py);
           }
           g.closePath();
+          g.strokeStyle = '#485264';
+          g.lineWidth = 3.0;
+          g.stroke();
+          g.strokeStyle = '#1c222b';
+          g.lineWidth = 1.2;
           g.stroke();
         }
       }
     },
-    { srgb: true, repeatX: 4, repeatY: 2, anisotropy }
+    { srgb: true, repeatX: 5, repeatY: 2.5, anisotropy }
   );
 }
 
@@ -1938,45 +2031,45 @@ export function createTireSidewallTexture(anisotropy: number): THREE.CanvasTextu
       g.fill();
 
       // Fine molded radial sidewall velvet ridges (high-performance Michelin/Pirelli grain)
-      for (let i = 0; i < 180; i++) {
-        const a = (i / 180) * Math.PI * 2;
-        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.22)';
-        g.lineWidth = 1.6;
+      for (let i = 0; i < 200; i++) {
+        const a = (i / 200) * Math.PI * 2;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.24)';
+        g.lineWidth = 1.5;
         g.beginPath();
         g.moveTo(cx + Math.cos(a) * 198, cy + Math.sin(a) * 198);
-        g.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
+        g.lineTo(cx + Math.cos(a) * 239, cy + Math.sin(a) * 239);
         g.stroke();
       }
 
       // Concentric rim-saver ridge & shoulder rib lines
-      g.strokeStyle = 'rgba(255,255,255,0.12)';
-      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,255,255,0.14)';
+      g.lineWidth = 2.2;
       g.beginPath();
-      g.arc(cx, cy, 196, 0, Math.PI * 2);
+      g.arc(cx, cy, 195, 0, Math.PI * 2);
       g.stroke();
       g.beginPath();
-      g.arc(cx, cy, 240, 0, Math.PI * 2);
+      g.arc(cx, cy, 241, 0, Math.PI * 2);
       g.stroke();
 
-      // Bold silver-white sidewall brand & tire specification arcs (readable while rolling!)
-      g.fillStyle = 'rgba(232,238,248,0.82)';
-      g.font = 'bold 17px monospace';
+      // Bold silver-white sidewall brand & tire specification arcs
+      g.fillStyle = 'rgba(244,247,252,0.90)';
+      g.font = 'bold 18px monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, -Math.PI / 2, 0.068);
       drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, Math.PI / 2, 0.068);
 
-      g.fillStyle = 'rgba(195,204,218,0.68)';
+      g.fillStyle = 'rgba(205,215,230,0.74)';
       g.font = 'bold 14px monospace';
       drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, 0, 0.056);
       drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, Math.PI, 0.056);
 
-      // Subtle motorsport red/silver accent hash marks
+      // Motorsport red & gold sidewall accent ticks
       for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
-        g.strokeStyle = ang < Math.PI ? 'rgba(230,52,52,0.58)' : 'rgba(232,238,248,0.45)';
-        g.lineWidth = 3.5;
+        g.strokeStyle = ang < Math.PI ? 'rgba(235,44,44,0.72)' : 'rgba(242,245,250,0.60)';
+        g.lineWidth = 4;
         g.beginPath();
-        g.arc(cx, cy, 206, ang - 0.14, ang + 0.14);
+        g.arc(cx, cy, 205, ang - 0.16, ang + 0.16);
         g.stroke();
       }
     },
@@ -3321,6 +3414,51 @@ export function createSkidMarkTexture(anisotropy: number): THREE.CanvasTexture {
   );
 }
 
+/** Pressed desert tire rut texture with diagonal chevron lugs and bright displaced sand berm edges */
+export function createSandTrackTexture(anisotropy: number): THREE.CanvasTexture {
+  return makeCanvasTex(
+    128,
+    128,
+    (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      // Warm compressed rut trough + lighter pushed-sand outer berms
+      const horiz = g.createLinearGradient(0, 0, w, 0);
+      horiz.addColorStop(0.0, 'rgba(255, 224, 162, 0)');
+      horiz.addColorStop(0.12, 'rgba(255, 224, 162, 0.48)');
+      horiz.addColorStop(0.24, 'rgba(128, 78, 28, 0.72)');
+      horiz.addColorStop(0.5, 'rgba(102, 60, 20, 0.84)');
+      horiz.addColorStop(0.76, 'rgba(128, 78, 28, 0.72)');
+      horiz.addColorStop(0.88, 'rgba(255, 224, 162, 0.48)');
+      horiz.addColorStop(1.0, 'rgba(255, 224, 162, 0)');
+      g.fillStyle = horiz;
+      g.fillRect(0, 0, w, h);
+
+      // Diagonal off-road tread chevrons pressed into the sand
+      g.strokeStyle = 'rgba(72, 40, 12, 0.56)';
+      g.lineWidth = 5;
+      for (let y = -16; y < h + 16; y += 18) {
+        g.beginPath();
+        g.moveTo(w * 0.24, y);
+        g.lineTo(w * 0.5, y + 8);
+        g.lineTo(w * 0.76, y);
+        g.stroke();
+      }
+
+      // Soft longitudinal feathering
+      g.globalCompositeOperation = 'destination-in';
+      const vertFade = g.createLinearGradient(0, 0, 0, h);
+      vertFade.addColorStop(0.0, 'rgba(255,255,255,0)');
+      vertFade.addColorStop(0.14, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(0.86, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = vertFade;
+      g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+}
+
 export function createWeatheredConcreteTextures(anisotropy: number) {
   const map = makeCanvasTex(
     1024,
@@ -3899,3 +4037,559 @@ export function createJerseyBarrierTextures(anisotropy: number) {
   );
   return { map, normalMap };
 }
+
+export interface EuroTrailerTextureSet {
+  sideTex: THREE.CanvasTexture;
+  rearTex: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+/**
+ * European Actros-style Curtain-Sider (Tautliner) side & rear door textures with
+ * vertical tension straps, metallic ratchet buckles, reflective safety tape, and company livery.
+ */
+export function createEuroCurtainTrailerTextures(
+  opts: {
+    tarpColor: string;
+    accentColor: string;
+    companyAr: string;
+    subEn: string;
+    badgeText: string;
+  },
+  anisotropy: number
+): EuroTrailerTextureSet {
+  const sideTex = makeCanvasTex(
+    1024,
+    256,
+    (g, w, h) => {
+      // Base satin-matte tarpaulin gradient
+      const bg = g.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0.0, opts.tarpColor);
+      bg.addColorStop(0.55, opts.tarpColor);
+      bg.addColorStop(1.0, '#0a0d12');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle vertical canvas sag/pleats & specular folds
+      const bayCount = 18;
+      const bayW = w / bayCount;
+      for (let i = 0; i < bayCount; i++) {
+        const bx = i * bayW;
+        const pleat = g.createLinearGradient(bx, 0, bx + bayW, 0);
+        pleat.addColorStop(0.0, 'rgba(0,0,0,0.22)');
+        pleat.addColorStop(0.22, 'rgba(255,255,255,0.06)');
+        pleat.addColorStop(0.5, 'rgba(255,255,255,0.11)');
+        pleat.addColorStop(0.8, 'rgba(0,0,0,0.08)');
+        pleat.addColorStop(1.0, 'rgba(0,0,0,0.25)');
+        g.fillStyle = pleat;
+        g.fillRect(bx, 12, bayW, h - 38);
+      }
+
+      // Upper aluminum curtain rail & lower tension rail
+      g.fillStyle = '#94a3b8';
+      g.fillRect(0, 0, w, 9);
+      g.fillStyle = '#475569';
+      g.fillRect(0, 9, w, 4);
+
+      g.fillStyle = '#cbd5e1';
+      g.fillRect(0, h - 22, w, 22);
+      g.fillStyle = '#334155';
+      g.fillRect(0, h - 25, w, 3);
+
+      // Sleek company racing accent stripe & branding panel
+      g.fillStyle = opts.accentColor;
+      g.fillRect(0, 42, w, 7);
+      g.fillRect(0, h - 32, w, 4);
+
+      // Subtle translucent dark backing behind company lettering
+      g.fillStyle = 'rgba(8, 12, 18, 0.42)';
+      g.fillRect(150, 66, w - 300, 122);
+      g.strokeStyle = opts.accentColor;
+      g.lineWidth = 3;
+      g.strokeRect(150, 66, w - 300, 122);
+
+      // Left geometric emblem medallion
+      g.save();
+      g.translate(215, 127);
+      g.strokeStyle = '#e2e8f0';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(0, 0, 32, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = opts.accentColor;
+      g.font = 'bold 24px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(opts.badgeText, 0, 1);
+      g.restore();
+
+      // Company Arabic & English typography
+      g.fillStyle = '#f8fafc';
+      g.font = 'bold 42px sans-serif';
+      g.textAlign = 'center';
+      g.fillText(opts.companyAr, w * 0.54, 118);
+
+      g.fillStyle = '#cbd5e1';
+      g.font = 'bold 22px monospace';
+      g.fillText(opts.subEn, w * 0.54, 162);
+
+      // Vertical webbing straps & stainless tension buckles over the curtain
+      for (let i = 0; i <= bayCount; i++) {
+        const sx = Math.min(w - 6, Math.round(i * bayW));
+        // Subtle vertical strap shadow
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.fillRect(sx - 2, 10, 6, h - 32);
+        // Dark reinforced webbing strap
+        g.fillStyle = 'rgba(22,26,34,0.85)';
+        g.fillRect(sx - 1, 10, 4, h - 32);
+        // Metallic silver ratchet buckle at bottom aluminum rail
+        g.fillStyle = '#e2e8f0';
+        g.fillRect(sx - 4, h - 20, 10, 15);
+        g.fillStyle = '#334155';
+        g.fillRect(sx - 2, h - 16, 6, 7);
+      }
+
+      // ECE-104 amber/silver reflective contour markers along lower aluminum sill
+      for (let x = 24; x < w - 24; x += 64) {
+        g.fillStyle = '#f59e0b';
+        g.fillRect(x, h - 14, 24, 6);
+      }
+      addMicroNoise(g, w, h, 8000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const rearTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = opts.tarpColor;
+      g.fillRect(0, 0, w, h);
+
+      // Aluminum perimeter frame
+      g.strokeStyle = '#94a3b8';
+      g.lineWidth = 18;
+      g.strokeRect(9, 9, w - 18, h - 18);
+
+      // Center double-door rubber gasket seam
+      g.fillStyle = '#090d12';
+      g.fillRect(w * 0.5 - 6, 18, 12, h - 36);
+
+      // Top & vertical high-visibility orange/red ECE-104 contour tape (like reference rear view)
+      g.fillStyle = '#f97316';
+      g.fillRect(14, 14, w - 28, 10);
+      for (let y = 32; y < h - 36; y += 36) {
+        g.fillStyle = (y / 36) % 2 === 0 ? '#f97316' : '#ef4444';
+        g.fillRect(14, y, 10, 26);
+        g.fillRect(w - 24, y, 10, 26);
+      }
+
+      // Subtle company badge on upper rear door
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.font = 'bold 28px monospace';
+      g.textAlign = 'center';
+      g.fillText(opts.badgeText, w * 0.27, 92);
+      g.fillStyle = opts.accentColor;
+      g.fillRect(w * 0.55, 74, 150, 12);
+
+      // Rear lower hazard chevron stripe
+      for (let x = 20; x < w - 20; x += 32) {
+        g.fillStyle = ((x - 20) / 32) % 2 === 0 ? '#facc15' : '#dc2626';
+        g.fillRect(x, h - 22, 24, 10);
+      }
+      addMicroNoise(g, w, h, 4000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const normalMap = makeNormalMapFromHeight(
+    512,
+    128,
+    (g, w, h) => {
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, w, h);
+      const bayCount = 18;
+      const bayW = w / bayCount;
+      for (let i = 0; i < bayCount; i++) {
+        const bx = i * bayW;
+        const p = g.createLinearGradient(bx, 0, bx + bayW, 0);
+        p.addColorStop(0.0, '#585858');
+        p.addColorStop(0.5, '#b8b8b8');
+        p.addColorStop(1.0, '#585858');
+        g.fillStyle = p;
+        g.fillRect(bx, 0, bayW, h);
+        g.fillStyle = '#e8e8e8';
+        g.fillRect(bx, 0, 3, h);
+      }
+    },
+    2.4,
+    { anisotropy }
+  );
+
+  return { sideTex, rearTex, normalMap };
+}
+
+export interface FeluccaTextureSet {
+  hullTex: THREE.CanvasTexture;
+  hullNormal: THREE.DataTexture;
+  sailTex: THREE.CanvasTexture;
+  canopyTex: THREE.CanvasTexture;
+  cushionTex: THREE.CanvasTexture;
+  flagTex: THREE.CanvasTexture;
+}
+
+/**
+ * Draws a crisp stylized Egyptian Eagle of Saladin (نسر صلاح الدين) onto a 2D canvas context.
+ */
+function drawEgyptianEagle(g: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
+  g.save();
+  g.translate(cx, cy);
+  const s = size / 100;
+  g.scale(s, s);
+
+  // Golden wings & tail plumage
+  g.fillStyle = '#c89428';
+  g.strokeStyle = '#6b470c';
+  g.lineWidth = 2.6;
+
+  // Wings outer silhouette
+  g.beginPath();
+  g.moveTo(-48, -28);
+  g.lineTo(-14, -30);
+  g.lineTo(-8, -42);
+  g.lineTo(0, -48);
+  g.lineTo(9, -40);
+  g.lineTo(14, -30);
+  g.lineTo(48, -28);
+  g.lineTo(42, 16);
+  g.lineTo(18, 22);
+  g.lineTo(14, 42);
+  g.lineTo(0, 48);
+  g.lineTo(-14, 42);
+  g.lineTo(-18, 22);
+  g.lineTo(-42, 16);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Feather rib lines on both wings
+  g.strokeStyle = '#785112';
+  g.lineWidth = 1.8;
+  for (const sx of [-1, 1]) {
+    for (let f = 0; f < 4; f++) {
+      g.beginPath();
+      g.moveTo(sx * (19 + f * 6), -24);
+      g.lineTo(sx * (17 + f * 6), 14 - f * 2);
+      g.stroke();
+    }
+  }
+
+  // Eagle head facing left
+  g.fillStyle = '#d4a134';
+  g.beginPath();
+  g.arc(-1, -38, 8, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.moveTo(-8, -40);
+  g.lineTo(-16, -37);
+  g.lineTo(-8, -33);
+  g.closePath();
+  g.fill();
+
+  // Chest shield (Red / White / Black vertical tricolor)
+  g.fillStyle = '#ce1126';
+  g.fillRect(-13, -18, 8.6, 30);
+  g.fillStyle = '#ffffff';
+  g.fillRect(-4.4, -18, 8.8, 30);
+  g.fillStyle = '#111111';
+  g.fillRect(4.4, -18, 8.6, 30);
+  g.strokeStyle = '#785112';
+  g.lineWidth = 2;
+  g.strokeRect(-13, -18, 26, 30);
+
+  // Base pedestal scroll
+  g.fillStyle = '#d4a134';
+  g.fillRect(-24, 40, 48, 9);
+  g.strokeRect(-24, 40, 48, 9);
+
+  g.restore();
+}
+
+/**
+ * Draws the ancient Egyptian Eye of Horus (Wedjat) emblem onto the felucca bow.
+ */
+function drawEyeOfHorus(g: CanvasRenderingContext2D, cx: number, cy: number, scale: number) {
+  g.save();
+  g.translate(cx, cy);
+  g.scale(scale, scale);
+
+  g.strokeStyle = '#111827';
+  g.lineWidth = 3.2;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+
+  // Curved eyebrow
+  g.beginPath();
+  g.moveTo(-22, -12);
+  g.quadraticCurveTo(2, -20, 24, -10);
+  g.stroke();
+
+  // Almond eye outline with gold/cream fill
+  g.fillStyle = '#f8fafc';
+  g.beginPath();
+  g.moveTo(-20, 0);
+  g.quadraticCurveTo(0, -12, 20, 0);
+  g.quadraticCurveTo(0, 11, -20, 0);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Gold iris & dark pupil
+  g.fillStyle = '#d4a134';
+  g.beginPath();
+  g.arc(0, 0, 6.5, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#111827';
+  g.beginPath();
+  g.arc(0, 0, 3.3, 0, Math.PI * 2);
+  g.fill();
+
+  // Winged outer eyeliner tail
+  g.beginPath();
+  g.moveTo(20, 0);
+  g.lineTo(28, -2);
+  g.stroke();
+
+  // Vertical teardrop & spiral flourish below eye
+  g.beginPath();
+  g.moveTo(-2, 7);
+  g.lineTo(-4, 21);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(4, 7);
+  g.quadraticCurveTo(10, 18, 17, 19);
+  g.quadraticCurveTo(22, 18, 20, 13);
+  g.stroke();
+
+  g.restore();
+}
+
+/**
+ * Procedural weathered planked hull, stitched lateen sail with Eagle & red/blue bands,
+ * woven reed sunshade canopy, traditional Egyptian kilim cushions, and national flag.
+ */
+export function createFeluccaTextures(anisotropy: number): FeluccaTextureSet {
+  // U runs stern (0.0) -> bow (1.0), V runs keel (0.0) -> gunwale (1.0)
+  const hullTex = makeCanvasTex(
+    1024,
+    256,
+    (g, w, h) => {
+      // Base weathered cream-white upper hull wood
+      g.fillStyle = '#e7dfd1';
+      g.fillRect(0, 0, w, h);
+
+      // Horizontal wood plank seams + subtle weathered paint patina
+      for (let py = 0; py < h; py += 22) {
+        g.fillStyle = py % 44 === 0 ? 'rgba(92,58,32,0.10)' : 'rgba(255,255,255,0.12)';
+        g.fillRect(0, py, w, 20);
+        g.fillStyle = 'rgba(58,36,18,0.34)';
+        g.fillRect(0, py + 20, w, 2);
+      }
+
+      // Deep terracotta-red anti-fouling lower hull (V: 0 .. 0.28 -> canvas bottom)
+      const lowerH = Math.round(h * 0.28);
+      g.fillStyle = '#991b1b';
+      g.fillRect(0, h - lowerH, w, lowerH);
+      g.fillStyle = '#7f1d1d';
+      g.fillRect(0, h - lowerH, w, 4);
+
+      // Twin crimson horizontal stripes along upper white planking
+      g.fillStyle = '#b91c1c';
+      g.fillRect(0, Math.round(h * 0.44), w, 12);
+      g.fillRect(0, h - lowerH - 18, w, 8);
+
+      // Cobalt blue top gunwale & bow stem stripe (canvas top = gunwale rim)
+      g.fillStyle = '#1d4ed8';
+      g.fillRect(0, 0, w, 24);
+      g.fillStyle = '#1e3a8a';
+      g.fillRect(0, 24, w, 5);
+      // Blue painted bow stem zone near u > 0.93
+      g.fillStyle = '#1d4ed8';
+      g.fillRect(Math.round(w * 0.93), 0, Math.round(w * 0.07), h - lowerH + 10);
+
+      // Authentic weathered wood flecks & paint wear along planks
+      let seed = 7319;
+      for (let i = 0; i < 360; i++) {
+        seed = (seed * 1664525 + 1013904223) | 0;
+        const fx = ((seed >>> 16) & 0x7fff) % w;
+        seed = (seed * 1664525 + 1013904223) | 0;
+        const fy = ((seed >>> 16) & 0x7fff) % h;
+        g.fillStyle = i % 3 === 0 ? 'rgba(102,68,38,0.22)' : 'rgba(65,44,24,0.16)';
+        g.fillRect(fx, fy, 10 + (i % 18), 3);
+      }
+
+      // Eye of Horus painted cleanly near the bow (u ~ 0.855)
+      drawEyeOfHorus(g, w * 0.855, h * 0.26, 0.92);
+
+      addMicroNoise(g, w, h, 8000, 0.08, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const hullNormal = makeNormalMapFromHeight(
+    512,
+    128,
+    (g, w, h) => {
+      g.fillStyle = '#929292';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 11) {
+        g.fillStyle = '#404040';
+        g.fillRect(0, y + 10, w, 1.5);
+      }
+    },
+    2.2,
+    { anisotropy }
+  );
+
+  // Sail UV coordinates: (0,0) = mast tack, (0,1) = mast peak, (1,0) = aft clew
+  // In canvas coordinates (y=0 is top = V=1, y=h is bottom = V=0):
+  // Peak is (0, 0), Tack is (0, h), Clew is (w, h).
+  // Diagonal luff/yard runs from (0, 0) to (w, h)!
+  const sailTex = makeCanvasTex(
+    1024,
+    1024,
+    (g, w, h) => {
+      // Natural warm cream stitched sailcloth
+      const bg = g.createLinearGradient(0, 0, w * 0.7, h);
+      bg.addColorStop(0.0, '#f4ecdc');
+      bg.addColorStop(0.55, '#ebe0cc');
+      bg.addColorStop(1.0, '#d8cab2');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle woven sailcloth panel seams perpendicular/diagonal to yard
+      g.strokeStyle = 'rgba(120, 96, 68, 0.24)';
+      g.lineWidth = 3;
+      for (let i = 1; i < 14; i++) {
+        const t = i / 14;
+        g.beginPath();
+        g.moveTo(0, t * h);
+        g.lineTo(t * w, t * h);
+        g.stroke();
+      }
+      for (let i = 1; i < 12; i++) {
+        const x = (i / 12) * w;
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, h);
+        g.stroke();
+      }
+
+      // Parallel Red & Royal Blue stripes running along the diagonal upper yard edge (0,0 -> w,h)
+      g.save();
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(w, h);
+      g.strokeStyle = '#c81e1e';
+      g.lineWidth = 52;
+      g.stroke();
+
+      g.beginPath();
+      g.moveTo(-26, 36);
+      g.lineTo(w - 26, h + 36);
+      g.strokeStyle = '#1d4ed8';
+      g.lineWidth = 26;
+      g.stroke();
+      g.restore();
+
+      // Golden Eagle of Saladin centered cleanly in the sail triangle (~(0.27*w, 0.63*h))
+      drawEgyptianEagle(g, w * 0.28, h * 0.63, 210);
+
+      addMicroNoise(g, w, h, 12000, 0.06, 1);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  const canopyTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      g.fillStyle = '#c9a675';
+      g.fillRect(0, 0, w, h);
+      // Woven palm/bamboo reed strips
+      for (let y = 0; y < h; y += 12) {
+        g.fillStyle = (y / 12) % 2 === 0 ? 'rgba(92,64,34,0.18)' : 'rgba(255,236,204,0.14)';
+        g.fillRect(0, y, w, 10);
+      }
+      for (let x = 0; x < w; x += 16) {
+        g.fillStyle = 'rgba(84,56,28,0.16)';
+        g.fillRect(x, 0, 3, h);
+      }
+      // Scalloped brown border edge
+      g.fillStyle = '#784e2a';
+      g.fillRect(0, 0, w, 18);
+      g.fillRect(0, h - 18, w, 18);
+      addMicroNoise(g, w, h, 5000, 0.08, 1);
+    },
+    { srgb: true, anisotropy, repeatX: 2, repeatY: 2 }
+  );
+
+  const cushionTex = makeCanvasTex(
+    512,
+    512,
+    (g, w, h) => {
+      // Rich crimson Egyptian kilim base
+      g.fillStyle = '#8b1e24';
+      g.fillRect(0, 0, w, h);
+
+      const cell = 64;
+      for (let y = 0; y < h; y += cell) {
+        for (let x = 0; x < w; x += cell) {
+          const cx = x + cell * 0.5;
+          const cy = y + cell * 0.5;
+          // Black outer diamond
+          g.fillStyle = '#141414';
+          g.beginPath();
+          g.moveTo(cx, y + 6);
+          g.lineTo(x + cell - 6, cy);
+          g.lineTo(cx, y + cell - 6);
+          g.lineTo(x + 6, cy);
+          g.closePath();
+          g.fill();
+          // Gold inner diamond
+          g.fillStyle = '#eab308';
+          g.beginPath();
+          g.moveTo(cx, y + 14);
+          g.lineTo(x + cell - 14, cy);
+          g.lineTo(cx, y + cell - 14);
+          g.lineTo(x + 14, cy);
+          g.closePath();
+          g.fill();
+          // White geometric star center
+          g.fillStyle = '#fef2f2';
+          g.fillRect(cx - 5, cy - 5, 10, 10);
+        }
+      }
+      addMicroNoise(g, w, h, 5000, 0.07, 1);
+    },
+    { srgb: true, anisotropy, repeatX: 3, repeatY: 1 }
+  );
+
+  const flagTex = makeCanvasTex(
+    256,
+    160,
+    (g, w, h) => {
+      g.fillStyle = '#ce1126';
+      g.fillRect(0, 0, w, h / 3);
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, h / 3, w, h / 3);
+      g.fillStyle = '#111111';
+      g.fillRect(0, (h * 2) / 3, w, h / 3);
+      drawEgyptianEagle(g, w * 0.5, h * 0.5, 42);
+    },
+    { srgb: true, anisotropy, clamp: true }
+  );
+
+  return { hullTex, hullNormal, sailTex, canopyTex, cushionTex, flagTex };
+}
+

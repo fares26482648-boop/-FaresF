@@ -24,7 +24,6 @@ import {
   createThatchRoofMaterial,
   createTollSignTexture,
   createVolumetricBeamTexture,
-  createWaterNormalMap,
   createWeatheredConcreteTextures,
   makeCanvasTex,
 } from './textures';
@@ -57,12 +56,15 @@ import {
   distToSegment,
 } from './egyptData';
 import { DUNE_FIELDS, getDuneFieldAt, getDuneMask, getDuneProfile } from './dunes';
-import { buildHeritageCities } from './heritage';
+import { RACE_TRACKS } from './racesAndMissions';
 import { createSeaWaves } from './seaWaves';
 import { createModelSpot, updateModelSpots, MODEL_EXTENT, type ModelName, type ModelSpot } from './worldModels';
+import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
+import { buildHeritageCities } from './heritage';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 import { buildBalloons, buildNewLandmarks } from './landmarks';
+import { createSharedFeluccaAssets, buildEgyptianFelucca } from './feluccaBuilder';
 
 const FUEL_SPECS: { id: string; t: number; side: 1 | -1; nameAr: string }[] = [
   { id: 'ring_north_w', t: 0.48, side: -1, nameAr: 'محطة بنزين الدائري الشمالي' },
@@ -309,12 +311,12 @@ export function buildCityWorld(
 
   // 1. Sculpted multi-biome Egypt terrain (deserts, Sinai, Nile Delta)
   const terrainNormal = trackAniso(createTerrainNormalMap(anisotropy));
-  terrainNormal.repeat.set(230, 230);
+  terrainNormal.repeat.set(280, 280);
   const terrainDetailTex = trackAniso(createDesertTerrainTexture(anisotropy));
 
   {
-    const segsX = 96;
-    const segsZ = 96;
+    const segsX = 140;
+    const segsZ = 140;
     const tGeo = new THREE.PlaneGeometry(11600, 11600, segsX, segsZ);
     tGeo.rotateX(-Math.PI / 2);
     tGeo.translate(100, 0, 100);
@@ -323,8 +325,8 @@ export function buildCityWorld(
 
     const colDelta = new THREE.Color('#249e38');
     const colDeltaCrop = new THREE.Color('#3ec44e');
-    const colWestSand = new THREE.Color('#ebb054');
-    const colWestDuneCrest = new THREE.Color('#ffd478');
+    const colWestSand = new THREE.Color('#e6a84c');
+    const colWestDuneCrest = new THREE.Color('#ffe091');
     const colCoastSand = new THREE.Color('#f5d896');
     const colSinaiRock = new THREE.Color('#cc6438');
     const colRedRock = new THREE.Color('#b86c3e');
@@ -418,26 +420,26 @@ export function buildCityWorld(
       new THREE.MeshStandardMaterial({
         map: terrainDetailTex,
         normalMap: terrainNormal,
-        normalScale: new THREE.Vector2(1.2, 1.2),
+        normalScale: new THREE.Vector2(1.45, 1.45),
         vertexColors: true,
-        roughness: 0.86,
+        roughness: 0.85,
         metalness: 0.02,
       })
     );
-    addGroundVariation(terrainMat, 0.22);
+    addGroundVariation(terrainMat, 0.24);
     const terrainMesh = new THREE.Mesh(track(tGeo), terrainMat);
     terrainMesh.receiveShadow = true;
     scene.add(freezeStatic(terrainMesh));
 
-    // 1B. شبكة كثبان رملية خفيفة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
+    // 1B. شبكة كثبان رملية عالية الدقة (مقسمة لمربعات حتى يُخفى ما خارج الكاميرا)
     const duneMat = terrainMat;
 
-    const duneCell = 8.5;
-    const colDuneDeep = new THREE.Color('#d99438');
-    const colDuneRidge = new THREE.Color('#ffe08a');
+    const duneCell = 6.0;
+    const colDuneDeep = new THREE.Color('#cf8832');
+    const colDuneRidge = new THREE.Color('#ffe8a6');
     for (const f of DUNE_FIELDS) {
       const half = f.radius + 70;
-      const tiles = 6;
+      const tiles = 8;
       const tileSize = (half * 2) / tiles;
       const segs = Math.ceil(tileSize / duneCell);
       for (let tx = 0; tx < tiles; tx++) {
@@ -458,8 +460,8 @@ export function buildCityWorld(
             paintTerrain(x, z, h);
             const mask = getDuneMask(f, x, z);
             const crest = getDuneProfile(x, z);
-            tmp.lerp(colDuneDeep, mask * (1 - crest) * 0.55);
-            tmp.lerp(colDuneRidge, mask * crest * crest * 0.8);
+            tmp.lerp(colDuneDeep, mask * (1 - crest) * 0.62);
+            tmp.lerp(colDuneRidge, mask * crest * crest * 0.88);
             c[i * 3] = tmp.r;
             c[i * 3 + 1] = tmp.g;
             c[i * 3 + 2] = tmp.b;
@@ -476,20 +478,9 @@ export function buildCityWorld(
   }
 
   // 2. Vibrant Mediterranean Sea, Red Sea, Suez Canal & Winding Nile River + Delta Branches
-  const waterNormal = trackAniso(createWaterNormalMap(anisotropy));
-  const createWaterMaterial = (baseHex: number) =>
-    track(
-      new THREE.MeshStandardMaterial({
-        color: baseHex,
-        normalMap: waterNormal,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.18,
-        metalness: 0.25,
-      })
-    );
-
-  const seaMat = createWaterMaterial(0x0099dd);
-  const nileMat = createWaterMaterial(0x0974c4);
+  const createWaterMaterial = () => track(new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0.2 }));
+  const seaMat = createWaterMaterial();
+  const nileMat = createWaterMaterial();
   const seaWaves = createSeaWaves(
     scene,
     track,
@@ -1446,7 +1437,20 @@ export function buildCityWorld(
     [75, 400, 36],
     [-1180, -3560, 36],
     [140, 2680, 36],
+    // Town centres stay open so map teleports never land inside a building
+    ...EGYPT_GOVERNORATES.map((g): [number, number, number] => [g.x, g.z, 9]),
   ];
+  // No buildings across a race route
+  for (const { waypoints } of RACE_TRACKS) {
+    waypoints.forEach((a, i) => {
+      const b = waypoints[i + 1];
+      if (!b) return;
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 8);
+      for (let k = 0; k <= steps; k++) {
+        keepClear.push([a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, 4]);
+      }
+    });
+  }
   const fuelStations: FuelStationZone[] = [];
   // Rails and median barriers are solid: cars hit them instead of passing through
   for (const [gx, gz, ga, sgn] of guardrailTransforms) {
@@ -2048,29 +2052,24 @@ export function buildCityWorld(
           grp.add(jBar);
         }
 
-        // Full AAA Sculpted Parked Egyptian Police Interceptor Cruiser (zero boxy primitives!)
+        // Parked Egyptian Police Interceptor Cruiser (GLB model)
         if (createPoliceCruiser) {
           const cruiser = createPoliceCruiser();
           cruiser.group.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
           cruiser.group.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
           grp.add(cruiser.group);
           disposables.push({ dispose: cruiser.dispose });
-        } else {
-          const pCar = new THREE.Group();
-          pCar.position.set(sgn * parkedX, 0.08, sgn > 0 ? -3.5 : 3.5);
-          pCar.rotation.y = sgn > 0 ? 0.12 : Math.PI - 0.12;
-          const lowerBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.90, 0.54, 4.55)), policeWhiteMat);
-          lowerBody.position.y = 0.50;
-          lowerBody.castShadow = false;
-          pCar.add(lowerBody);
-          const cabinGlass = new THREE.Mesh(track(new THREE.BoxGeometry(1.52, 0.42, 2.05)), policeGlassMat);
-          cabinGlass.position.set(0, 1.02, 0.12);
-          pCar.add(cabinGlass);
-          grp.add(pCar);
         }
       }
 
-      scene.add(freezeStatic(grp));
+      if (createPoliceCruiser) {
+        grp.updateMatrix();
+        grp.updateMatrixWorld(true);
+        grp.matrixAutoUpdate = false;
+        scene.add(grp);
+      } else {
+        scene.add(freezeStatic(grp));
+      }
       distanceGroups.push({ obj: grp, x: rp.cx, z: rp.cz });
       checkpoints.push({ x: rp.cx, z: rp.cz, nameAr: cp.nameAr, speedLimit: cp.limit });
       stationBlockedSpots.push([rp.cx, rp.cz]);
@@ -3663,43 +3662,7 @@ export function buildCityWorld(
       }
     };
 
-    const pg = new THREE.CylinderGeometry(0.2, 0.38, 8.6, 9, 6);
-    pg.translate(0, 4.3, 0);
-    bend(pg, 0.65, 8.6);
-    const crownShaft = new THREE.CylinderGeometry(0.26, 0.21, 0.95, 8);
-    crownShaft.translate(0.65, 8.55, 0);
-
-    const palmTrunkParts: GeoList = [
-      [pg, mat4(0, 0, 0)],
-      [crownShaft, mat4(0, 0, 0)],
-    ];
-    for (let db = 0; db < 4; db++) {
-      const a = (db * Math.PI) / 2 + 0.35;
-      palmTrunkParts.push([
-        new THREE.SphereGeometry(0.26, 7, 6),
-        mat4(0.65 + Math.cos(a) * 0.42, 8.15, Math.sin(a) * 0.42, 0, 0, 0, 0.85, 1.4, 0.85),
-      ]);
-    }
-
-    const fl: GeoList = [];
-    for (let i = 0; i < 18; i++) {
-      const tier = i < 6 ? 0 : i < 12 ? 1 : 2;
-      const countInTier = 6;
-      const a = (i * Math.PI * 2) / countInTier + tier * 0.36 + Math.random() * 0.22;
-      const yOff = tier === 0 ? 8.3 : tier === 1 ? 8.7 : 9.05;
-      const tilt = (tier === 0 ? -0.14 : tier === 1 ? 0.14 : 0.42) + Math.random() * 0.14;
-      fl.push([
-        makeFrond(tier === 0 ? 0.19 : tier === 1 ? 0.14 : 0.1),
-        mat4(0.65, yOff, 0, 0, -a, tilt, 0.82 + Math.random() * 0.38),
-      ]);
-    }
-    instantiate(
-      [
-        [mergeGeos(palmTrunkParts), barkMat, true],
-        [mergeGeos(fl), frMat, false, () => new THREE.Color().setHSL(0.26 + Math.random() * 0.04, 0.68, 0.74 + Math.random() * 0.18)],
-      ],
-      palms
-    );
+    instantiate([[palmBillboardGeometry().clone(), palmBillboardMaterial(), false]], palms);
 
     const og: GeoList = [
       [new THREE.CylinderGeometry(1.15, 1.25, 0.45, 10).translate(0, 0.22, 0), mat4(0, 0, 0)],
@@ -3846,6 +3809,9 @@ export function buildCityWorld(
     phase: number;
     range: number;
     speed: number;
+    laneOffset?: number;
+    sailPivot?: THREE.Object3D;
+    flagPivot?: THREE.Object3D;
   }
   const vessels: AnimatedVessel[] = [];
 
@@ -4196,32 +4162,29 @@ export function buildCityWorld(
       scene.add(beaconTop);
       registerBuildingCollider(1760, -3620, 6, 6, 58);
 
-      const hullGeo = track(new THREE.BoxGeometry(3.2, 1.0, 11.4));
-      const mastGeo = track(new THREE.CylinderGeometry(0.08, 0.12, 11.6, 6));
-      const sailGeo = track(new THREE.ConeGeometry(3.8, 10.0, 3));
-      const woodMat = track(new THREE.MeshStandardMaterial({ color: 0x6b4123, roughness: 0.78 }));
-      const sailMat = track(new THREE.MeshStandardMaterial({ color: 0xf9f6ee, roughness: 0.65, side: THREE.DoubleSide }));
+      const feluccaAssets = createSharedFeluccaAssets(anisotropy);
+      disposables.push(feluccaAssets);
 
       for (const cfg of [
-        { x: 358, z: -660, phase: 0, range: 135, speed: 0.12 },
-        { x: 452, z: 750, phase: 1.8, range: 145, speed: 0.1 },
-        { x: 560, z: 3040, phase: 3.2, range: 135, speed: 0.13 },
+        { laneOffset: -11, z: -660, phase: 0, range: 135, speed: 0.12 },
+        { laneOffset: 10, z: 750, phase: 1.8, range: 145, speed: 0.1 },
+        { laneOffset: 12, z: 3040, phase: 3.2, range: 135, speed: 0.13 },
       ]) {
-        const g = new THREE.Group();
-        const hull = new THREE.Mesh(hullGeo, woodMat);
-        hull.position.y = 0.28;
-        g.add(hull);
-        const mast = new THREE.Mesh(mastGeo, woodMat);
-        mast.position.set(0, 5.8, 0.6);
-        g.add(mast);
-        const sail = new THREE.Mesh(sailGeo, sailMat);
-        sail.position.set(0.45, 6.8, -0.5);
-        sail.rotation.set(0.18, Math.PI / 2, 0.12);
-        sail.scale.set(0.22, 1, 1.25);
-        g.add(sail);
-        g.position.set(cfg.x, -0.42, cfg.z);
-        scene.add(g);
-        vessels.push({ group: g, baseX: cfg.x, baseZ: cfg.z, phase: cfg.phase, range: cfg.range, speed: cfg.speed });
+        const built = buildEgyptianFelucca(feluccaAssets);
+        const bx = getNileCenterX(cfg.z) + cfg.laneOffset;
+        built.group.position.set(bx, -0.46, cfg.z);
+        scene.add(built.group);
+        vessels.push({
+          group: built.group,
+          baseX: bx,
+          baseZ: cfg.z,
+          phase: cfg.phase,
+          range: cfg.range,
+          speed: cfg.speed,
+          laneOffset: cfg.laneOffset,
+          sailPivot: built.sailPivot,
+          flagPivot: built.flagPivot,
+        });
       }
 
       // Container Ship sailing down the Suez Canal
@@ -4507,10 +4470,20 @@ export function buildCityWorld(
 
       for (const vs of vessels) {
         const s = now * vs.speed + vs.phase;
-        vs.group.position.z = vs.baseZ + Math.sin(s) * vs.range;
-        vs.group.position.y = -0.44 + Math.sin(now * 1.8 + vs.phase) * 0.08;
+        const nz = vs.baseZ + Math.sin(s) * vs.range;
+        vs.group.position.z = nz;
+        if (vs.laneOffset !== undefined) {
+          vs.group.position.x = getNileCenterX(nz) + vs.laneOffset;
+        }
+        vs.group.position.y = -0.46 + Math.sin(now * 1.8 + vs.phase) * 0.08;
         vs.group.rotation.z = Math.sin(now * 1.4 + vs.phase) * 0.03;
         vs.group.rotation.y = Math.cos(s) >= 0 ? 0 : Math.PI;
+        if (vs.sailPivot) {
+          vs.sailPivot.rotation.y = Math.sin(now * 0.65 + vs.phase) * 0.16 + 0.12;
+        }
+        if (vs.flagPivot) {
+          vs.flagPivot.rotation.y = Math.sin(now * 4.2 + vs.phase) * 0.14;
+        }
       }
 
       for (let k = LF.length - 1; k >= 0; k--) {

@@ -26,6 +26,20 @@ vec3 seaSample(vec2 p, float t) {
 }
 `;
 
+// The coast formulas mirror getMedCoastZ / getRedSeaCoastX
+const SHORE = `
+float seaShore() {
+  float x = vSeaW.x, z = vSeaW.z;
+  float med = -3780.0 + sin(x * 0.00105) * 64.0 + cos(x * 0.0026) * 32.0
+    - ((x > -1620.0 && x < -1120.0) ? 46.0 : 0.0);
+  if (z < -1500.0 && x < 1700.0) return med - z;
+  float red = 2120.0 + clamp((z + 1160.0) / 2080.0, 0.0, 1.0) * 710.0
+    + max(0.0, z - 920.0) * 0.22 + sin(z * 0.0015) * 56.0;
+  if (z > -1160.0) return x - red;
+  return max(med - z, 45.0);
+}
+`;
+
 const PATCH_SIZE = 360;
 const PATCH_SEGMENTS = 96;
 const PATCH_Y = -0.3;
@@ -66,6 +80,7 @@ export function createSeaWaves(
         );
       shader.fragmentShader =
         HEADER +
+        SHORE +
         'uniform vec3 uDeep;\nuniform vec3 uShallow;\n' +
         (patch ? 'varying vec2 vSea;\n' : '') +
         shader.fragmentShader
@@ -84,7 +99,12 @@ export function createSeaWaves(
              float crest = a.r * 0.6 * nearFade + b.r * 0.55;
              vec3 water = mix(uDeep, ${patch ? 'mix(uShallow, vec3(0.03, 0.2, 0.36), vSea.y)' : 'uShallow'}, smoothstep(-0.34, 0.42, crest));
              float foam = smoothstep(0.42, 0.72, crest) * nearFade;
-             diffuseColor.rgb = mix(water, vec3(0.86, 0.95, 0.97), foam * 0.7);`
+             // Surf rolls in toward the beach, driven by the same wave frames
+             float shore = seaShore();
+             float surf = step(0.0, shore) * (1.0 - smoothstep(4.0, 46.0, shore));
+             float band = smoothstep(0.5, 0.95, sin(shore * 0.42 + uSeaTime * 1.7 + a.r * 5.0) * 0.5 + 0.5);
+             foam = clamp(foam * 0.7 + surf * band * 0.85, 0.0, 1.0);
+             diffuseColor.rgb = mix(water, vec3(0.86, 0.95, 0.97), foam);`
           )
           .replace(
             '#include <normal_fragment_maps>',

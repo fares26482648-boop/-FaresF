@@ -177,11 +177,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     const ang =
       (Math.atan2(clientX - (r.left + r.width / 2), -(clientY - (r.top + r.height / 2))) * 180) /
       Math.PI;
-    if (Math.abs(ang) <= 150) {
-      const clamped = Math.max(-110, Math.min(110, ang));
-      setWheelRot(clamped);
-      onInput({ wheelAngle: clamped });
-    }
+    const deadzone = Math.abs(ang) < 4 ? 0 : ang;
+    const clamped = Math.max(-110, Math.min(110, deadzone));
+    setWheelRot(clamped);
+    onInput({ wheelAngle: clamped });
   };
 
   const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro') => ({
