@@ -37,8 +37,8 @@ function getModelRotationY(url: string): number {
   if (url.includes('sedan')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
   if (url.includes('offroad')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
   if (url.includes('suv')) return Math.PI; // front at +Z -> rotate 180 deg to -Z
-  if (url.includes('2009_renault_megane_grand_tour')) return Math.PI; // Renault model faces opposite the game's forward direction
-  if (url.includes('2003_ford_e-450_ambulance')) return Math.PI; // Ford ambulance model faces opposite the game's forward direction
+  if (url.includes('2009_renault_megane_grand_tour')) return 0; // Model front already matches the game's -Z forward direction
+  if (url.includes('2003_ford_e-450_ambulance')) return 0; // Model front already matches the game's -Z forward direction
   return 0; // camaro and ferrari natively face -Z
 }
 
