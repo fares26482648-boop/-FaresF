@@ -930,46 +930,60 @@ export class FaresRacingEngine {
     // Replace the complete Egyptian procedural world with the uploaded London city.
     // The model's street mesh sits at Y=-20, so raise the whole scene by 20m
     // to align its asphalt with the existing vehicle ground plane.
-    const londonLoader = new GLTFLoader();
-    const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
-    if (this.destroyed || isAborted?.()) return;
-    const londonCity = londonGltf.scene;
-    londonCity.position.y = 20;
-    londonCity.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = false;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = true;
-    });
-    this.scene.add(londonCity);
+    try {
+      const londonLoader = new GLTFLoader();
+      const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
+      if (this.destroyed || isAborted?.()) return;
+      const londonCity = londonGltf.scene;
+      londonCity.position.y = 20;
+      londonCity.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = true;
+      });
+      this.scene.add(londonCity);
 
-    // The London model supplies the visible streets/buildings. Keep the
-    // gameplay interface stable while disabling all Egypt-only city props.
-    this.city = {
-      solids: {},
-      fuelStations: [],
-      checkpoints: [],
-      speedBumps: [],
-      challengeGates: [],
-      update: () => {},
-      checkLampHit: (_px, _pz, _sv, vx, vz) => ({ vx, vz, hit: false }),
-      setDayNightState: () => {},
-      setDrawDistance: () => {},
-      setTextureAnisotropy: () => {},
-      dispose: () => {
-        londonCity.traverse((object) => {
-          const mesh = object as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.geometry?.dispose();
-        });
-      },
-    };
-    this.clutter = null;
-    this.horizon = null;
-    this.palms = null;
-    this.city.setDrawDistance(this.settings.drawDistance);
-    onProgress?.(52, 'تم تحميل مدينة لندن وتجهيز الشوارع...');
+      // Keep the gameplay interface stable while the London world is active.
+      this.city = {
+        solids: {},
+        fuelStations: [],
+        checkpoints: [],
+        speedBumps: [],
+        challengeGates: [],
+        update: () => {},
+        checkLampHit: (_px, _pz, _sv, vx, vz) => ({ vx, vz, hit: false }),
+        setDayNightState: () => {},
+        setDrawDistance: () => {},
+        setTextureAnisotropy: () => {},
+        dispose: () => {
+          londonCity.traverse((object) => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.geometry?.dispose();
+          });
+        },
+      };
+      this.clutter = null;
+      this.horizon = null;
+      this.palms = null;
+      this.city.setDrawDistance(this.settings.drawDistance);
+      onProgress?.(52, 'تم تحميل مدينة لندن وتجهيز الشوارع...');
+    } catch (error) {
+      if (this.destroyed || isAborted?.()) return;
+      console.error('تعذر تحميل مدينة لندن؛ سيتم تشغيل المدينة الاحتياطية:', error);
+      onProgress?.(48, 'تعذر تحميل لندن، جاري تجهيز مدينة بديلة...');
+      this.city = buildCityWorld(
+        this.scene,
+        softGlow,
+        initAniso,
+        undefined,
+        mobile || this.isSoftwareGl
+      );
+      this.city.setDrawDistance(this.settings.drawDistance);
+      onProgress?.(52, 'تم تجهيز المدينة الاحتياطية بنجاح...');
+    }
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
