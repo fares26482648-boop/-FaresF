@@ -763,7 +763,7 @@ export class FaresRacingEngine {
     container.appendChild(this.renderer.domElement);
     // A lightweight display-level grade boosts saturation and contrast without
     // adding another WebGL post-processing pass or touching any 3D model.
-    this.renderer.domElement.style.filter = 'saturate(1.75) contrast(1.035)';
+    this.renderer.domElement.style.filter = 'saturate(1.16) contrast(1.015)';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
