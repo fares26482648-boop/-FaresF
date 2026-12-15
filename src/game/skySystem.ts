@@ -379,7 +379,14 @@ const SKY_DOME_FRAG = `
     if (uPhotoMix > 0.001) {
       vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5 + uTime * 0.0006, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
       vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
-      cloudSky = clamp((cloudSky - 0.54) * 1.12 + 0.54, 0.0, 1.0);
+      cloudSky = clamp((cloudSky - 0.52) * 1.16 + 0.52, 0.0, 1.0);
+      float photoLum = dot(cloudSky, vec3(0.299, 0.587, 0.114));
+      cloudSky = mix(vec3(photoLum), cloudSky, 1.28);
+      cloudSky.b = min(1.0, cloudSky.b * 1.045);
+      cloudSky.g = min(1.0, cloudSky.g * 1.018);
+      vec3 horizonTint = mix(vec3(0.12, 0.30, 0.62), vec3(0.62, 0.20, 0.48), 0.5 + 0.5 * sin(uTime * 0.025));
+      float horizonAmount = (1.0 - smoothstep(0.02, 0.58, y)) * 0.075;
+      cloudSky = mix(cloudSky, horizonTint, horizonAmount);
       sky = mix(sky, cloudSky, uPhotoMix);
     }
 
@@ -763,7 +770,9 @@ export class SkyCloudSystem {
 
     // The photo is a daytime sky: fade back to the drawn sky for dawn, dusk and night
     const { nightBlend, goldenBlend } = this.cycleState;
-    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) : 0;
+    // Keep a portion of the procedural atmosphere visible beneath the real sky photo,
+    // giving daytime skies richer blue gradients while retaining photographic clouds.
+    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) * 0.72 : 0;
     this.skyMat.uniforms.uPhotoMix.value = mix;
     this.puffMat.uniforms.uFade.value = 1 - mix;
     this.cloudMesh.visible = this.showClouds && mix < 0.98;
