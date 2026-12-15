@@ -721,7 +721,9 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: !this.isMobileViewport() && this.settings.quality !== 'low',
+        antialias:
+          this.settings.quality !== 'low' &&
+          (!this.isMobileViewport() || this.settings.quality === 'high' || this.settings.quality === 'ultra'),
         powerPreference: 'high-performance',
       });
     } catch {
