@@ -1773,12 +1773,12 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    mat.roughness = 0.16;
-    mat.metalness = isTukTukTrim ? 0.42 : 0.62;
+    mat.roughness = 0.32;
+    mat.metalness = isTukTukTrim ? 0.30 : 0.42;
     if ('clearcoat' in phys) {
-      phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = 0.05;
-      phys.envMapIntensity = 2.0;
+      phys.clearcoat = 0.58;
+      phys.clearcoatRoughness = 0.22;
+      phys.envMapIntensity = 0.72;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
@@ -2662,12 +2662,12 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp(0.14 - w * 0.05 + d * 0.3, 0.06, 0.55);
+      m.roughness = THREE.MathUtils.clamp(0.30 - w * 0.04 + d * 0.22, 0.20, 0.62);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = 1.0 - d * 0.58;
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.04 - w * 0.02 + d * 0.28, 0.02, 0.45);
-        phys.envMapIntensity = envEnabled ? 1.95 : 0;
+        phys.clearcoat = 0.58 - d * 0.18;
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.22 - w * 0.04 + d * 0.20, 0.14, 0.48);
+        phys.envMapIntensity = envEnabled ? 0.72 : 0;
       }
     }
     for (const tMat of tireMaterials) {
@@ -2784,7 +2784,7 @@ export function attachCarModel(
                 metalness: 0.64,
                 clearcoat: 1.0,
                 clearcoatRoughness: 0.04,
-                envMapIntensity: envEnabled ? 1.95 : 0,
+                envMapIntensity: envEnabled ? 0.72 : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
@@ -2843,7 +2843,7 @@ export function attachCarModel(
                 metalness: 0.14,
                 clearcoat: 0.78,
                 clearcoatRoughness: 0.08,
-                envMapIntensity: envEnabled ? 1.85 : 0,
+                envMapIntensity: envEnabled ? 0.72 : 0,
                 side: THREE.DoubleSide,
               });
               disposableMats.push(hiaceMat);
