@@ -5584,7 +5584,7 @@ export class FaresRacingEngine {
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
       const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 5.0 + lenExtra * 0.72 + sv * 0.014 + this.shiftKick * 0.36 + accelPull;
+      const d = 4.05 + lenExtra * 0.58 + sv * 0.0025 + this.shiftKick * 0.12 + accelPull * 0.35;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.012, -0.28, 0.28);
       const cornerLookAhead = -this.steer * Math.min(1.45, sv * 0.024);
       targetCamX = px + csh * d + cch * latOffset;
@@ -5663,8 +5663,8 @@ export class FaresRacingEngine {
     }
 
     // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
-    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 60 : 52;
-    const targetFov = baseFov + sv * (this.camMode === 2 ? 0.1 : 0.16) + (nt ? (this.camMode === 2 ? 5 : 9) : 0);
+    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 55 : 47;
+    const targetFov = baseFov + sv * (this.camMode === 2 ? 0.1 : 0.025) + (nt ? (this.camMode === 2 ? 5 : 2.5) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
       this.cam.updateProjectionMatrix();
