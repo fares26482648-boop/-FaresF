@@ -48,6 +48,7 @@ import { SkyCloudSystem } from './skySystem';
 import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import {
+  ARENA_ROADS,
   buildOpenArenaWorld,
   CityWorld,
   getLocationLabelAr,
@@ -1336,23 +1337,33 @@ export class FaresRacingEngine {
     mb.fillStyle = '#121b26';
     mb.fillRect(0, 0, MM, MM);
 
-    mb.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    mb.strokeStyle = 'rgba(148, 163, 184, 0.1)';
     mb.lineWidth = 1;
-    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 500) {
+    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 1000) {
       mb.beginPath();
       mb.moveTo(toMMX(x), 0);
       mb.lineTo(toMMX(x), MM);
       mb.stroke();
     }
-    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 500) {
+    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 1000) {
       mb.beginPath();
       mb.moveTo(0, toMMZ(z));
       mb.lineTo(MM, toMMZ(z));
       mb.stroke();
     }
 
-    mb.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-    mb.lineWidth = 1.5;
+    // Draw the connected 68 km mega-city road network on the minimap
+    for (const r of ARENA_ROADS) {
+      mb.strokeStyle = r.kind === 'grand' ? '#94a3b8' : r.kind === 'beltway' ? '#64748b' : '#475569';
+      mb.lineWidth = Math.max(2.5, r.width * mmScaleX * 1.35);
+      mb.beginPath();
+      mb.moveTo(toMMX(r.x1), toMMZ(r.z1));
+      mb.lineTo(toMMX(r.x2), toMMZ(r.z2));
+      mb.stroke();
+    }
+
+    mb.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+    mb.lineWidth = 1.6;
     mb.beginPath();
     mb.arc(toMMX(0), toMMZ(0), 6, 0, Math.PI * 2);
     mb.stroke();

@@ -2,11 +2,51 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { BuiltCar, SharedCarAssets } from './carBuilder';
 
-export type ModelName = 'hiace';
+export type ModelName =
+  | 'hiace'
+  | 'mosque-nabawi'
+  | 'mosque-city'
+  | 'mosque-grand'
+  | 'brick-building'
+  | 'brooklyn_street_building_low_poly'
+  | 'building_apartment_13'
+  | 'panelka'
+  | 'realistic_building';
 
 export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   hiace: [0.447, 0.42, 1],
+  'mosque-nabawi': [1, 0.42, 0.92],
+  'mosque-city': [1, 0.56, 0.92],
+  'mosque-grand': [1, 0.48, 0.95],
+  'brick-building': [0.85, 1, 0.85],
+  brooklyn_street_building_low_poly: [0.9, 1, 0.85],
+  building_apartment_13: [0.82, 1, 0.82],
+  panelka: [1, 0.95, 0.55],
+  realistic_building: [0.85, 1, 0.85],
 };
+
+const MODEL_PATHS: Record<ModelName, string> = {
+  hiace: 'models/hiace.glb',
+  'mosque-nabawi': 'models/mosque-nabawi.glb',
+  'mosque-city': 'models/mosque-city.glb',
+  'mosque-grand': 'models/mosque-grand.glb',
+  'brick-building': 'models/brick-building.glb',
+  brooklyn_street_building_low_poly: 'assets/brooklyn_street_building_low_poly.glb',
+  building_apartment_13: 'assets/building_apartment_13.glb',
+  panelka: 'assets/panelka.glb',
+  realistic_building: 'assets/realistic_building.glb',
+};
+
+export interface ModelSpot {
+  name: ModelName;
+  holder: THREE.Group;
+  x: number;
+  z: number;
+  size: number;
+  range: number;
+  loaded: boolean;
+  loading: boolean;
+}
 
 const cache = new Map<ModelName, Promise<GLTF>>();
 let sharedWorldLoader: GLTFLoader | null = null;
@@ -25,22 +65,27 @@ function getWorldLoader(): GLTFLoader {
 export function loadModel(name: ModelName): Promise<GLTF> {
   let p = cache.get(name);
   if (!p) {
-    p = getWorldLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then((gltf) => {
+    const url = `${import.meta.env.BASE_URL}${MODEL_PATHS[name]}`;
+    p = getWorldLoader().loadAsync(url).then((gltf) => {
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         if (mesh.geometry && !mesh.geometry.boundingSphere) {
           mesh.geometry.computeBoundingSphere();
         }
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat.map) {
-          if (mat.map.anisotropy !== 16) {
-            mat.map.anisotropy = 16;
-            mat.map.needsUpdate = true;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const mat = m as THREE.MeshStandardMaterial;
+          if (!mat) continue;
+          if (mat.map) {
+            if (mat.map.anisotropy !== 16) {
+              mat.map.anisotropy = 16;
+              mat.map.needsUpdate = true;
+            }
+            mat.emissiveMap = mat.map;
+            mat.emissive.set(0xffffff);
+            mat.emissiveIntensity = 0.07;
           }
-          mat.emissiveMap = mat.map;
-          mat.emissive.set(0xffffff);
-          mat.emissiveIntensity = 0.07;
         }
       });
       return gltf;
@@ -49,6 +94,82 @@ export function loadModel(name: ModelName): Promise<GLTF> {
     cache.set(name, p);
   }
   return p;
+}
+
+export function createModelSpot(
+  name: ModelName,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  size: number,
+  range: number
+): ModelSpot {
+  const holder = new THREE.Group();
+  holder.position.set(x, y, z);
+  holder.rotation.y = yaw;
+  holder.visible = false;
+  return {
+    name,
+    holder,
+    x,
+    z,
+    size,
+    range,
+    loaded: false,
+    loading: false,
+  };
+}
+
+export function updateModelSpots(
+  spots: ModelSpot[],
+  camX: number,
+  camZ: number,
+  rangeScale = 1
+): void {
+  for (let i = 0; i < spots.length; i++) {
+    const spot = spots[i];
+    const r = spot.range * rangeScale;
+    const dx = spot.x - camX;
+    const dz = spot.z - camZ;
+    const inRange = dx * dx + dz * dz <= r * r;
+    if (!inRange) {
+      if (spot.holder.visible) spot.holder.visible = false;
+      continue;
+    }
+    if (spot.loaded) {
+      if (!spot.holder.visible) spot.holder.visible = true;
+      continue;
+    }
+    if (spot.loading) continue;
+    spot.loading = true;
+    loadModel(spot.name)
+      .then((gltf) => {
+        const clone = gltf.scene.clone(true);
+        clone.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(clone);
+        const dims = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(dims);
+        box.getCenter(center);
+        const maxDim = Math.max(dims.x, dims.y, dims.z, 0.001);
+        const scale = spot.size / maxDim;
+        clone.scale.setScalar(scale);
+        clone.position.set(
+          -center.x * scale,
+          -box.min.y * scale,
+          -center.z * scale
+        );
+        spot.holder.add(clone);
+        spot.loaded = true;
+        spot.loading = false;
+        spot.holder.visible = true;
+      })
+      .catch((error) => {
+        spot.loading = false;
+        console.warn(`World model failed to load: ${spot.name}`, error);
+      });
+  }
 }
 
 const MICROBUS_TINTS = [0xffffff, 0xf4f7fb, 0xd8e6ff, 0xfff1c9];
