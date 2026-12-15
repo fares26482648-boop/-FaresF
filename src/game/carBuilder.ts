@@ -177,23 +177,23 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       emissiveIntensity: 0,
     }),
     flameOuterMat: new THREE.MeshBasicMaterial({
-      color: 0x3ac8ff,
+      color: 0xff6a1a,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     flameInnerMat: new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xfff2c2,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     backfireMat: new THREE.MeshBasicMaterial({
-      color: 0xff7b1c,
+      color: 0xffa52b,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
@@ -523,7 +523,7 @@ export function buildDetailedCar(
   if (isHeroCar) {
     for (const fx of flameOffsets) {
       const outer = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.095, 1.18, 12)),
+        trackGeo(new THREE.ConeGeometry(0.105, 0.96, 18, 3, true)),
         sm.flameOuterMat
       );
       outer.rotation.x = Math.PI / 2;
@@ -533,7 +533,7 @@ export function buildDetailedCar(
       flames.push(outer);
 
       const inner = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.048, 0.78, 10)),
+        trackGeo(new THREE.ConeGeometry(0.052, 0.66, 16, 3, true)),
         sm.flameInnerMat
       );
       inner.rotation.x = Math.PI / 2;
@@ -543,7 +543,7 @@ export function buildDetailedCar(
       flames.push(inner);
 
       const pop = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.078, 0.56, 8)),
+        trackGeo(new THREE.ConeGeometry(0.082, 0.48, 14, 2, true)),
         sm.backfireMat
       );
       pop.rotation.x = Math.PI / 2;
