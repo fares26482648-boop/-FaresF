@@ -935,13 +935,11 @@ export class FaresRacingEngine {
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      // Find the actual top surface of the imported road instead of relying on
-      // a guessed GLB offset. Whole-city bounds are unreliable because basements,
-      // tunnels and decorative meshes can extend far below the street level.
-      londonCity.position.set(0, 0, 0);
+      // The automatic scan selected elevated surfaces in the city model.
+      // The road mesh is authored near Y=-20; place the city lower so the
+      // street is no longer floating above the player car.
+      londonCity.position.set(0, 15, 0);
       londonCity.updateMatrixWorld(true);
-      const namedRoadHeights: number[] = [];
-      const broadFlatHeights: number[] = [];
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh || !mesh.geometry) return;
