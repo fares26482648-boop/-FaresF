@@ -935,10 +935,45 @@ export class FaresRacingEngine {
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      // The GLB road surface is authored at Y=-20. Lower the city by one
-      // world unit so the road sits slightly closer to the vehicle ground plane.
-      // Avoid whole-model bounds because deep decorative meshes distort the offset.
-      londonCity.position.y = 19;
+      // Find the actual top surface of the imported road instead of relying on
+      // a guessed GLB offset. Whole-city bounds are unreliable because basements,
+      // tunnels and decorative meshes can extend far below the street level.
+      londonCity.position.set(0, 0, 0);
+      londonCity.updateMatrixWorld(true);
+      const namedRoadHeights: number[] = [];
+      const broadFlatHeights: number[] = [];
+      londonCity.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        mesh.geometry.computeBoundingBox();
+        const localBounds = mesh.geometry.boundingBox;
+        if (!localBounds) return;
+        const bounds = new THREE.Box3().setFromObject(mesh);
+        const size = bounds.getSize(new THREE.Vector3());
+        const horizontalArea = size.x * size.z;
+        const isBroadFlatSurface =
+          size.x > 8 && size.z > 8 && horizontalArea > 100 && size.y < 2.5;
+        if (!isBroadFlatSurface) return;
+        const topY = bounds.max.y;
+        const label = `${mesh.name} ${object.parent?.name || ''}`.toLowerCase();
+        if (/(road|street|asphalt|pavement|highway|drive|ground)/.test(label)) {
+          namedRoadHeights.push(topY);
+        } else {
+          broadFlatHeights.push(topY);
+        }
+      });
+      const roadHeights = namedRoadHeights.length ? namedRoadHeights : broadFlatHeights;
+      if (roadHeights.length) {
+        roadHeights.sort((a, b) => a - b);
+        const middle = Math.floor(roadHeights.length / 2);
+        const roadLevel = roadHeights.length % 2
+          ? roadHeights[middle]
+          : (roadHeights[middle - 1] + roadHeights[middle]) * 0.5;
+        londonCity.position.y = -roadLevel;
+      } else {
+        // Known source-model fallback: its street plane is authored near Y=-20.
+        londonCity.position.y = 20;
+      }
       londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
