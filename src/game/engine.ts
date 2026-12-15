@@ -5584,13 +5584,13 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Fixed close chase framing: camera distance and height do not grow with speed.
-      const d = 2.75 + lenExtra * 0.34;
+      // Slightly farther rear chase view so the full trunk and rear bumper stay visible.
+      const d = 3.25 + lenExtra * 0.34;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.008, -0.20, 0.20);
       const cornerLookAhead = -this.steer * Math.min(1.1, sv * 0.018);
       targetCamX = px + csh * d + cch * latOffset;
-      // Low rear angle keeps the trunk and rear body prominent in frame.
-      targetCamY = this.visualRideY + 1.38 + lenExtra * 0.08 - this.pitch * 0.45;
+      // A modestly higher rear angle reveals more of the car without losing road view.
+      targetCamY = this.visualRideY + 1.52 + lenExtra * 0.08 - this.pitch * 0.45;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * 6.0 + rx * cornerLookAhead;
       lookY = this.visualRideY + 0.38 + lenExtra * 0.03;
@@ -5666,7 +5666,9 @@ export class FaresRacingEngine {
 
     // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
     const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 47 : 39;
-    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
+    // Gently zoom toward the car as speed rises, only in the external chase view.
+    const speedZoom = this.camMode === 0 ? Math.min(5, Math.max(0, speedKmh) * 0.025) : 0;
+    const targetFov = baseFov - speedZoom + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
       this.cam.updateProjectionMatrix();
