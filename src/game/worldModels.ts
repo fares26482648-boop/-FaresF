@@ -41,6 +41,19 @@ export function loadModel(name: ModelName): Promise<GLTF> {
   if (!p) {
     const folder = ['brooklyn_street_building_low_poly', 'building_apartment_13', 'panelka', 'realistic_building'].includes(name) ? 'assets' : 'models';
     p = getWorldLoader().loadAsync(`${import.meta.env.BASE_URL}${folder}/${name}.glb`).then((gltf) => {
+      // Normalize user-uploaded GLBs so their origin sits at the ground and their largest dimension is 1 unit.
+      if (folder === 'assets') {
+        const bounds = new THREE.Box3().setFromObject(gltf.scene);
+        const dimensions = bounds.getSize(new THREE.Vector3());
+        const center = bounds.getCenter(new THREE.Vector3());
+        const largest = Math.max(dimensions.x, dimensions.y, dimensions.z, 0.001);
+        const factor = 1 / largest;
+        gltf.scene.scale.multiplyScalar(factor);
+        gltf.scene.position.x -= center.x * factor;
+        gltf.scene.position.y -= bounds.min.y * factor;
+        gltf.scene.position.z -= center.z * factor;
+        gltf.scene.updateMatrixWorld(true);
+      }
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
