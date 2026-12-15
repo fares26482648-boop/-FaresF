@@ -6167,8 +6167,12 @@ export class FaresRacingEngine {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
-      const mmScaleX = MM / (WORLD_MAX_X - WORLD_MIN_X);
-      const mmScaleZ = MM / (WORLD_MAX_Z - WORLD_MIN_Z);
+      const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
+      const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
+      const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
+      const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
+      const mmScaleX = MM / (mapMaxX - mapMinX);
+      const mmScaleZ = MM / (mapMaxZ - mapMinZ);
       mg.drawImage(this.minimapBase, 0, 0);
       // Draw glowing active Mission / Race beacon on minimap
       const beaconTarget = missionHud
@@ -6177,8 +6181,8 @@ export class FaresRacingEngine {
         ? { x: raceTargetX, z: raceTargetZ, color: '#38bdf8' }
         : null;
       if (beaconTarget) {
-        const bx = (beaconTarget.x - WORLD_MIN_X) * mmScaleX;
-        const bz = (beaconTarget.z - WORLD_MIN_Z) * mmScaleZ;
+        const bx = (beaconTarget.x - mapMinX) * mmScaleX;
+        const bz = (beaconTarget.z - mapMinZ) * mmScaleZ;
         const rPulse = 5 + Math.sin(now * 6) * 2.5;
         mg.save();
         mg.strokeStyle = beaconTarget.color;
@@ -6199,8 +6203,8 @@ export class FaresRacingEngine {
           mg.fillStyle = rColors[idx];
           mg.beginPath();
           mg.arc(
-            (r.car.group.position.x - WORLD_MIN_X) * mmScaleX,
-            (r.car.group.position.z - WORLD_MIN_Z) * mmScaleZ,
+            (r.car.group.position.x - mapMinX) * mmScaleX,
+            (r.car.group.position.z - mapMinZ) * mmScaleZ,
             4.2,
             0,
             Math.PI * 2
@@ -6209,7 +6213,7 @@ export class FaresRacingEngine {
         }
       }
       mg.save();
-      mg.translate((px - WORLD_MIN_X) * mmScaleX, (pz - WORLD_MIN_Z) * mmScaleZ);
+      mg.translate((px - mapMinX) * mmScaleX, (pz - mapMinZ) * mmScaleZ);
       mg.rotate(-this.heading);
       mg.fillStyle = '#ff2038';
       mg.strokeStyle = '#ffffff';
