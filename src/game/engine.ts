@@ -152,23 +152,6 @@ function buildCarWithoutSceneLighting(
   const car = buildDetailedCar(spec, assets, opts);
   car.group.traverse((object) => object.layers.set(1));
 
-  // The car is rendered on layer 1 to keep city lighting from washing out its paint.
-  // Give that layer its own restrained studio-style key and sky fill so PBR materials,
-  // clear lenses, glass and metallic paint retain real surface shading.
-  const carFill = new THREE.HemisphereLight(0xdcecff, 0x34303a, 1.05);
-  carFill.layers.set(1);
-  car.group.add(carFill);
-
-  const carKey = new THREE.DirectionalLight(0xfff4e4, 2.15);
-  carKey.position.set(-4.5, 7.5, 5.5);
-  carKey.layers.set(1);
-  car.group.add(carKey);
-
-  const carRim = new THREE.DirectionalLight(0xb8d8ff, 0.72);
-  carRim.position.set(3.5, 3.0, -5.0);
-  carRim.layers.set(1);
-  car.group.add(carRim);
-
   return car;
 }
 
