@@ -567,7 +567,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="flex relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
             aria-label="المزيد من الأدوات"
             aria-expanded={mobileMenuOpen}
           >
