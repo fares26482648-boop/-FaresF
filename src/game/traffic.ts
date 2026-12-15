@@ -92,13 +92,14 @@ export class AmbientTrafficSystem {
   }
 
   private nearestRoad(x: number, z: number): CityRoadSegment {
-    let best = CITY_ROADS[0];
-    let bestDist = Infinity;
-    for (const road of CITY_ROADS) {
-      const d = road.orientation === 'ns' ? Math.abs(x - road.coord) : Math.abs(z - road.coord);
-      if (d < bestDist) { bestDist = d; best = road; }
-    }
-    return best;
+    const ranked = CITY_ROADS
+      .map((road) => ({
+        road,
+        distance: road.orientation === 'ns' ? Math.abs(x - road.coord) : Math.abs(z - road.coord),
+      }))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, 6);
+    return ranked[Math.floor(Math.random() * ranked.length)]?.road ?? CITY_ROADS[0];
   }
 
   update(dt: number, playerX: number, playerZ: number) {
@@ -110,7 +111,7 @@ export class AmbientTrafficSystem {
 
       const x = car.road.orientation === 'ns' ? car.road.coord + car.lane : car.along;
       const z = car.road.orientation === 'ns' ? car.along : car.road.coord + car.lane;
-      if (Math.hypot(x - playerX, z - playerZ) > 760) {
+      if (Math.hypot(x - playerX, z - playerZ) > 1120) {
         const road = this.nearestRoad(playerX, playerZ);
         car.road = road;
         car.direction = Math.random() < 0.5 ? 1 : -1;
