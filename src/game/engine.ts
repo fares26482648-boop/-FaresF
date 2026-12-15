@@ -914,17 +914,10 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    let roadTemplate: THREE.Object3D | undefined;
-    try {
-      const roadLoader = new GLTFLoader();
-      const roadUrl = new URL('../../assets/american_road.glb', import.meta.url).href;
-      const roadGltf = await roadLoader.loadAsync(roadUrl);
-      roadTemplate = roadGltf.scene;
-      roadTemplate.updateMatrixWorld(true);
-    } catch (error) {
-      // Keep the existing procedural road renderer as a safe fallback.
-      console.warn('American road model could not be loaded; using procedural roads.', error);
-    }
+    // Restore the original procedural road renderer.
+    // The external GLB road is intentionally disabled because its surface
+    // does not align reliably with the game's ground/collision plane.
+    const roadTemplate: THREE.Object3D | undefined = undefined;
     if (this.destroyed || isAborted?.()) return;
 
     const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
