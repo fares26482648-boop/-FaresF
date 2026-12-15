@@ -553,7 +553,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={onCycleCamera}
-            className="hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold flex items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
             title={hud.cameraLabel}
           >
             <Camera className="w-3 h-3 md:w-4 md:h-4 text-emerald-400" />
@@ -570,7 +570,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             aria-expanded={mobileMenuOpen}
           >
             <Settings className="w-3.5 h-3.5 text-sky-300" />
-            <span>الإعدادات</span>
+            <span>الجرافيك</span>
             {dailyClaimable && (
               <span className="w-2 h-2 rounded-full bg-amber-400" />
             )}
@@ -781,7 +781,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         <div
-          className="hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 flex items-center gap-1.5 md:gap-2 max-w-[46vw] md:max-w-none"
+          className="hidden hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 items-center gap-1.5 md:gap-2 max-w-[46vw] md:max-w-none"
           dir="rtl"
         >
           <span className="truncate">🌆 {hud.districtName}</span>
@@ -804,7 +804,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         {(hud.radioStation ?? 0) > 0 && !layoutEditMode && (
           <div
-            className={`pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold flex items-center gap-2 max-w-[66vw] md:max-w-xs border ${
+            className={`hidden pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold items-center gap-2 max-w-[66vw] md:max-w-xs border ${
               hud.radioStation === 4
                 ? 'border-amber-400/65 text-amber-200'
                 : 'border-fuchsia-400/45 text-fuchsia-100'
@@ -850,7 +850,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           type="button"
           onClick={onOpenGovernorates}
           title="اضغط لفتح خريطة العالم الكاملة"
-          className="hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
+          className="hidden hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
         >
           <canvas
             ref={minimapRef}
