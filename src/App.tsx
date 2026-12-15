@@ -10,7 +10,6 @@ import {
   RACE_TRACKS,
   STARTER_CAR_ID,
 } from './game/racesAndMissions';
-import { LONDON_START_X, LONDON_START_Z } from './game/londonData';
 import {
   AeroKit,
   CarUpgrades,
@@ -431,9 +430,8 @@ function loadPrefs(): SavedPrefs {
   };
 }
 
-// Loading-screen artwork, darkened so the text stays readable.
-const artBackdrop = (name: string) =>
-  `linear-gradient(rgba(5,12,22,0.35), rgba(5,12,22,0.72)), url(${import.meta.env.BASE_URL}art/${name}.jpg)`;
+const arenaBackdrop =
+  'radial-gradient(circle at 50% 25%, rgba(14,165,233,0.22), rgba(7,17,29,0.96) 72%), linear-gradient(180deg, #07111d 0%, #050b14 100%)';
 
 export default function App() {
   const initialPrefs = useRef<SavedPrefs>(loadPrefs());
@@ -448,7 +446,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز مدينتي لندن ومصر والطرق الدولية...'
+    'جاري تجهيز الساحة والسيارات...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -682,7 +680,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'لندن · ساحة ووترلو (مخرج طريق مصر)',
+    districtName: 'الساحة المفتوحة',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -694,8 +692,8 @@ export default function App() {
     cruiseActive: false,
     cruiseTargetKmh: 0,
     dayClockLabel: '15:50',
-    playerX: LONDON_START_X,
-    playerZ: LONDON_START_Z,
+    playerX: 0,
+    playerZ: 0,
     playerHeading: 0,
     rivalsPositions: [],
     fps: 60,
@@ -2092,7 +2090,7 @@ export default function App() {
       {!ready && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-[#07111d] bg-cover bg-center text-center p-6"
-          style={{ backgroundImage: artBackdrop('pyramids') }}
+          style={{ backgroundImage: arenaBackdrop }}
         >
           <div className="max-w-md">
             <h1 className="text-5xl sm:text-6xl font-black text-[#42d9ff] drop-shadow-[0_0_24px_rgba(0,170,255,0.65)]">
@@ -2133,7 +2131,7 @@ export default function App() {
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
             ready ? 'bg-[#060e189e]' : 'bg-[#07111d] bg-cover bg-center'
           }`}
-          style={ready ? undefined : { backgroundImage: artBackdrop('nile') }}
+          style={ready ? undefined : { backgroundImage: arenaBackdrop }}
           dir="rtl"
         >
           <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
@@ -2291,7 +2289,7 @@ export default function App() {
                   />
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  جاري تجهيز المدينة والسيارات في الخلفية... ({loadProgress}%)
+                  جاري تجهيز السيارات والساحة في الخلفية... ({loadProgress}%)
                 </div>
               </div>
             )}

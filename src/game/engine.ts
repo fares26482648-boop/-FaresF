@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -30,7 +29,6 @@ import {
   RaceTrackDef,
 } from './racesAndMissions';
 import {
-  createSoftGlowTexture,
   DynamicDashboardCluster,
   setMaxTextureSize,
   setTextureDetailScale,
@@ -44,49 +42,34 @@ import {
   LONG_STRETCH,
   setSharedCarEnvMap,
   setSharedCarTextureAnisotropy,
+  WheelAssembly,
 } from './carBuilder';
 import { SkyCloudSystem } from './skySystem';
 import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
-import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
-import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import {
-  getCarTargetLength,
-  isCarModelReady,
-  preloadCarModels,
-  prioritizeCarModel,
-  waitForCarModelReady,
-} from './carModel';
-import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
-import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
-import {
-  CONGESTION_ZONES,
-  distToSegment,
-  EGYPT_GOVERNORATES,
-  EGYPT_ROADS,
-  evalFlyoverDeckY,
-  getCongestionAt,
-  getEgyptTerrainHeight,
+  buildOpenArenaWorld,
+  CityWorld,
   getLocationLabelAr,
   getMinRoadDistance,
-  getNileCenterX,
   getRoadElevationAt,
   getRoadSurfaceY,
-  isWaterAt,
   PLAY_MAX_X,
   PLAY_MAX_Z,
   PLAY_MIN_X,
   PLAY_MIN_Z,
-  RING_FLYOVERS,
-  STREET_RACE_END_Z,
-  STREET_RACE_START_Z,
-  STREET_RACE_X,
   WORLD_MAX_X,
   WORLD_MAX_Z,
   WORLD_MIN_X,
   WORLD_MIN_Z,
-} from './egyptData';
-import { getDuneFieldAt } from './dunes';
+} from './openArena';
+import {
+  getCarTargetLength,
+  preloadCarModels,
+  prioritizeCarModel,
+  waitForCarModelReady,
+} from './carModel';
+import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
@@ -244,76 +227,6 @@ interface RivalEntity {
   distAlongTrack: number;
 }
 
-interface TrafficEntity {
-  spec: CarSpec;
-  car: BuiltCar;
-  sp: number;
-  curSpeed: number;
-  d: 1 | -1;
-  roadIdx: number;
-  t: number;
-  laneTrack: 0 | 1;
-  laneBlend: number;
-  laneSwitchCooldown: number;
-  hornCooldown: number;
-  isPolice: boolean;
-  isTruck?: boolean;
-  halfW?: number;
-  halfL?: number;
-  wheelR?: number;
-  pursuing?: boolean;
-  heading: number;
-  targetHeading: number;
-  steer: number;
-  pitch: number;
-  roll: number;
-  braking: boolean;
-  turnCooldown: number;
-  ready: boolean;
-  knockVx: number;
-  knockVz: number;
-  spin: number;
-  spinVel: number;
-  cachedDesiredSpeed?: number;
-  cachedHazard?: boolean;
-  cachedCzMaxSpeed?: number;
-}
-
-interface RoadGraphEntry {
-  length: number;
-  ux: number;
-  uz: number;
-  end0Neighbors: number[];
-  end1Neighbors: number[];
-}
-
-const ROAD_GRAPH: RoadGraphEntry[] = (() => {
-  const entries: RoadGraphEntry[] = EGYPT_ROADS.map((r) => {
-    const dx = r.x2 - r.x1;
-    const dz = r.z2 - r.z1;
-    const length = Math.max(1, Math.hypot(dx, dz));
-    return {
-      length,
-      ux: dx / length,
-      uz: dz / length,
-      end0Neighbors: [],
-      end1Neighbors: [],
-    };
-  });
-  for (let i = 0; i < EGYPT_ROADS.length; i++) {
-    const a = EGYPT_ROADS[i];
-    for (let j = 0; j < EGYPT_ROADS.length; j++) {
-      if (i === j) continue;
-      const b = EGYPT_ROADS[j];
-      const d0 = Math.min(Math.hypot(a.x1 - b.x1, a.z1 - b.z1), Math.hypot(a.x1 - b.x2, a.z1 - b.z2));
-      const d1 = Math.min(Math.hypot(a.x2 - b.x1, a.z2 - b.z1), Math.hypot(a.x2 - b.x2, a.z2 - b.z2));
-      if (d0 < 40) entries[i].end0Neighbors.push(j);
-      if (d1 < 40) entries[i].end1Neighbors.push(j);
-    }
-  }
-  return entries;
-})();
-
 export class FaresRacingEngine {
   private container: HTMLElement;
   private minimapCanvas: HTMLCanvasElement | null = null;
@@ -339,7 +252,6 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: CityWorld;
-  private worldLife: WorldLifeSystem | null = null;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
   private dashCluster!: DynamicDashboardCluster;
@@ -355,9 +267,7 @@ export class FaresRacingEngine {
   private rainSeeds: Float32Array | null = null;
   private readonly rainCount = 340;
   private rainIntensity = 0;
-  private clutter: GroundClutter | null = null;
   private horizon: HorizonRidge | null = null;
-  private palms: RoadsidePalms | null = null;
   private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
   private sandGeo: THREE.BufferGeometry | null = null;
@@ -394,12 +304,6 @@ export class FaresRacingEngine {
 
   private rivals: RivalEntity[] = [];
   private pendingRivalIdx = 0;
-  private traffic: TrafficEntity[] = [];
-  private trafficNextSpawnIdx = 0;
-  private trafficTotalTarget = 0;
-  private trafficTaxiCount = 0;
-  private trafficBedouinCount = 0;
-  private activeTrafficIndices: number[] = [];
   private lastCityLightNight = -1;
   private lastCityLightGold = -1;
   private thunderCooldown = 9;
@@ -647,9 +551,8 @@ export class FaresRacingEngine {
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
-  private safePx = 152;
-  private safePz = -880;
-  private londonWorldActive = false;
+  private safePx = 0;
+  private safePz = 0;
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -889,18 +792,12 @@ export class FaresRacingEngine {
     setTextureDetailScale(texScale);
 
     const foundSpec = CARS_CATALOG.find((c) => c.id === initialCarId) || CARS_CATALOG[0];
-    const softGlow = createSoftGlowTexture();
     const initAniso = this.getEffectiveAnisotropy();
 
-    // Prioritize the player's active car + compact starter traffic + Tuk-Tuk & Microbus GLBs; drain heavier GLBs cleanly in background.
     const immediateUrls = Array.from(
       new Set(
         [
           foundSpec.modelUrl || '',
-          'cars/2009_renault_megane_grand_tour.glb',
-          'cars/2003_ford_e-450_ambulance.glb',
-          'cars/low_poly_autorickshaw_aka_tuktuk.glb',
-          'models/hiace.glb',
         ].filter(Boolean)
       )
     );
@@ -924,25 +821,17 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري تجهيز خريطة مصر...');
+    onProgress?.(38, 'جاري تجهيز الساحة المفتوحة...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Restore the original Egyptian procedural world and disable the imported London GLB.
-    this.londonWorldActive = false;
-    this.city = buildCityWorld(
-      this.scene,
-      softGlow,
-      initAniso,
-      undefined,
-      mobile || this.isSoftwareGl
-    );
+    this.city = buildOpenArenaWorld(this.scene, initAniso);
     this.city.setDrawDistance(this.settings.drawDistance);
-    onProgress?.(52, 'تم تجهيز خريطة مصر بنجاح...');
+    this.horizon = new HorizonRidge(this.scene);
+    onProgress?.(52, 'تم تجهيز الساحة المفتوحة بنجاح...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.worldLife = createWorldLifeSystem(this.scene, []);
     this.skidMarks = new SkidMarkSystem(this.scene, initAniso);
 
     // Pooled 3D Collision Sparks (64) + Turbulent Tire Smoke (96) + Exhaust (44) + Wake (48)
@@ -1332,41 +1221,22 @@ export class FaresRacingEngine {
       upgrades: this.playerUpgrades,
       onReady: this.compileObjectShadersAsync,
     });
-    this.playerCar.group.position.set(152, 0, -880);
+    this.playerCar.group.position.set(0, 0, 0);
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.audio.setEngineType(this.playerSpec.engineType);
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Spawn an immediate starter wave of cached/lightweight vehicles;
-    // remaining traffic streams cleanly in staggered frames when frame time allows.
-    this.trafficTotalTarget = this.isSoftwareGl
-      ? 6
-      : this.isMobileViewport()
-        ? 8
-        : this.settings.trafficDensity === 'low'
-          ? 20
-          : this.settings.trafficDensity === 'medium'
-            ? 28
-            : 36;
-    this.trafficNextSpawnIdx = 0;
-    this.trafficTaxiCount = 0;
-    this.trafficBedouinCount = 0;
     this.pendingRivalIdx = 0;
 
-    const initialWave = Math.min(this.trafficTotalTarget, this.isMobileViewport() ? 2 : 8);
-    while (this.trafficNextSpawnIdx < initialWave) {
-      this.spawnTrafficActor(this.trafficNextSpawnIdx++);
-    }
-
     onProgress?.(94, 'جاري تجهيز الرسوميات والمؤثرات...');
-    this.cam.position.set(152, 2.28, -874.15);
-    this.cam.lookAt(152, 0.96, -886.5);
+    this.cam.position.set(0, 2.28, 5.85);
+    this.cam.lookAt(0, 0.96, -6.5);
     this.skySystem.update(0, this.cam.position);
     this.updateDayNightCycle(this.dayPhase);
-    this.sunLight.position.set(152 + this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), -880 + this._sunDir.z * 420);
-    this.sunLight.target.position.set(152, 0, -880);
+    this.sunLight.position.set(this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), this._sunDir.z * 420);
+    this.sunLight.target.position.set(0, 0, 0);
 
     const rendererAny = this.renderer as unknown as {
       compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
@@ -1446,182 +1316,8 @@ export class FaresRacingEngine {
     }
   }
 
-  private spawnTrafficActor(i: number) {
-    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
-    const allTrafficSpecs = [
-      findCar('renault_megane_grand_tour_2009'),
-      findCar('chevrolet_camaro_1le'),
-      findCar('lotus_exige_cup_380_2017'),
-      findCar('aston_martin_vantage_gte_2018'),
-      findCar('renault_megane_grand_tour_2009'),
-      findCar('ford_e450_ambulance_2003'),
-      findCar('jeep_gladiator_2020'),
-    ];
-    const policeSpecs = [
-      findCar('chevrolet_camaro_1le'),
-      findCar('lotus_exige_cup_380_2017'),
-      findCar('aston_martin_vantage_gte_2018'),
-    ];
-    const readyOrFast = (spec: CarSpec, fallback: CarSpec): CarSpec =>
-      !spec.modelUrl || isCarModelReady(spec.modelUrl) ? spec : fallback;
-
-    const trafficPalette = [
-      '#eef2f6',
-      '#1c355e',
-      '#147a5c',
-      '#c98a2c',
-      '#8a1c2b',
-      '#36414f',
-      '#171a21',
-      '#d6dde6',
-      '#9ca3af',
-      '#0c5ee8',
-    ];
-    const trafficRims: ('silver' | 'black' | 'gold')[] = ['silver', 'black', 'gold'];
-
-    const isPolice = i % 9 === 0;
-    const isTaxi = !isPolice && i % 5 === 2 && this.trafficTaxiCount < 8;
-    const isEmergency = !isPolice && !isTaxi && i % 8 === 4 && this.trafficBedouinCount < 6;
-    const isTukTuk = !isPolice && !isTaxi && !isEmergency && i % 7 === 3;
-    const isMicrobus = !isPolice && !isTaxi && !isEmergency && !isTukTuk && i % 6 === 1;
-
-    const microbusColors = ['#ffffff', '#fff8e1', '#dce9ff', '#e8eef5'];
-    const fastSedan = findCar('renault_megane_grand_tour_2009');
-    const rawSpec = isPolice
-      ? readyOrFast(policeSpecs[Math.floor(i / 9) % policeSpecs.length], findCar('chevrolet_camaro_1le'))
-      : isEmergency
-        ? findCar('ford_e450_ambulance_2003')
-        : isMicrobus
-          ? readyOrFast(findCar('toyota_hiace_microbus'), fastSedan)
-          : isTaxi
-            ? fastSedan
-            : isTukTuk
-              ? readyOrFast(findCar('tuktuk_classic'), fastSedan)
-              : readyOrFast(allTrafficSpecs[i % allTrafficSpecs.length], fastSedan);
-
-    const tSpec = rawSpec;
-
-    if (isTaxi) this.trafficTaxiCount++;
-    if (isEmergency) this.trafficBedouinCount++;
-
-    const car = buildCarWithoutSceneLighting(tSpec, this.carAssets, {
-      colorHex: isPolice
-        ? '#111827'
-        : isTaxi
-          ? '#f8fafc'
-          : tSpec.id === 'toyota_hiace_microbus'
-            ? microbusColors[i % microbusColors.length]
-            : trafficPalette[i % trafficPalette.length],
-      detailedInterior: false,
-      withLights: false,
-      lightweightPaint: true,
-      rimFinish: isPolice || isTaxi ? 'black' : trafficRims[i % trafficRims.length],
-      policeLivery: isPolice,
-      taxiLivery: isTaxi,
-      onReady: this.compileObjectShadersAsync,
-    });
-    car.group.visible = false;
-    this.scene.add(car.group);
-
-    const isAmbulance = tSpec.id === 'ford_e450_ambulance_2003';
-    const isMicrobusTraffic = tSpec.id === 'toyota_hiace_microbus';
-    const isTukTukTraffic = tSpec.id === 'tuktuk_classic';
-    const baseSpd = isTukTukTraffic
-      ? 11 + Math.random() * 5
-      : isAmbulance || isMicrobusTraffic
-        ? 14 + Math.random() * 6
-        : isPolice
-          ? 14 + Math.random() * 6
-          : 16 + Math.random() * 10;
-
-    const initialLane = isAmbulance ? 1 : ((i % 2) as 0 | 1);
-    this.traffic.push({
-      spec: tSpec,
-      car,
-      sp: baseSpd,
-      curSpeed: baseSpd,
-      d: 1,
-      roadIdx: 0,
-      t: 0.5,
-      laneTrack: initialLane,
-      laneBlend: initialLane,
-      laneSwitchCooldown: 2.0 + Math.random() * 4.0,
-      hornCooldown: 0,
-      isPolice,
-      isTruck: false,
-      halfW: isMicrobusTraffic ? 1.12 : isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
-      halfL: isMicrobusTraffic ? 2.58 : isAmbulance ? 3.15 : isTukTukTraffic ? 1.5 : undefined,
-      wheelR: isMicrobusTraffic ? 0.365 : isAmbulance ? 0.46 : isTukTukTraffic ? 0.27 : undefined,
-      pursuing: false,
-      heading: 0,
-      targetHeading: 0,
-      steer: 0,
-      pitch: 0,
-      roll: 0,
-      braking: false,
-      turnCooldown: 0,
-      ready: false,
-      knockVx: 0,
-      knockVz: 0,
-      spin: 0,
-      spinVel: 0,
-    });
-  }
-
-  private roadSurfaceAt(x: number, z: number, y: number) {
-    // Flyover decks are paved 8 cm above their own height
-    if (y > 0.5 && getRoadElevationAt(x, z, y) > 0.5) return 0.08;
-    return getRoadSurfaceY(x, z);
-  }
-
-  /** Eases the car up or down where the pavement starts, and keeps its contact shadow on top of it. */
-  private smoothLift(car: BuiltCar, target: number, dt: number, groundOffset = 0) {
-    const data = car.group.userData;
-    const lift = THREE.MathUtils.damp((data.lift as number | undefined) ?? target, target, 20, dt);
-    data.lift = lift;
-    let shadow = data.shadow as THREE.Object3D | null | undefined;
-    if (shadow === undefined) {
-      shadow = car.group.children.find((o) => o.userData.contactShadow) ?? null;
-      data.shadow = shadow;
-    }
-    if (shadow) shadow.position.y = lift + 0.016 - groundOffset;
-    return lift;
-  }
-
-  /** Corrects models whose tyre bottom does not sit exactly on the model's ground line. */
-  private wheelFit(w: BuiltCar['wheels'][number]) {
-    return w.actualRadius ? THREE.MathUtils.clamp(w.actualRadius * 1.004 - w.baseY, -0.08, 0.12) : 0;
-  }
-
-  /**
-   * How far the body moves the point where this wheel is mounted. Most wheels hang from the car
-   * root and do not move with it; extra axles and three-wheelers may hang from the tilting body.
-   */
-  private bodyShiftAt(car: BuiltCar, w: BuiltCar['wheels'][number]) {
-    if (w.steerPivot.parent !== car.bodyTiltGroup) return 0;
-    const tilt = car.bodyTiltGroup.rotation;
-    return car.bodyTiltGroup.position.y + w.xLocal * Math.sin(tilt.z) - w.zLocal * Math.sin(tilt.x);
-  }
-
-  private seatCar(car: BuiltCar, dt: number) {
-    if (!car.group.visible) return;
-    const p = car.group.position;
-    const lift = this.smoothLift(car, this.roadSurfaceAt(p.x, p.z, p.y), dt);
-    const roadBounce = (car.group.userData.roadBounce as number | undefined) ?? 0;
-    car.bodyTiltGroup.position.y = lift + roadBounce;
-    for (let i = 0; i < car.wheels.length; i++) {
-      const w = car.wheels[i];
-      w.suspPivot.position.y = lift + this.wheelFit(w) - this.bodyShiftAt(car, w);
-    }
-  }
-
   private processBackgroundBuildQueue(rawDt: number) {
-    // Skip background instantiation during frame spikes; trickle at most 1 actor every 3 frames
     if (rawDt > 0.022 || this.frameCounter % (this.isMobileViewport() ? 10 : 3) !== 0) return;
-    if (this.trafficNextSpawnIdx < this.trafficTotalTarget) {
-      this.spawnTrafficActor(this.trafficNextSpawnIdx++);
-      return;
-    }
     if (this.pendingRivalIdx < (this.isMobileViewport() ? 2 : 4)) {
       this.buildSingleRival(this.pendingRivalIdx++);
     }
@@ -1630,164 +1326,36 @@ export class FaresRacingEngine {
   private buildMinimapBase() {
     const MM = 240;
     const mb = this.minimapBase.getContext('2d')!;
-    const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
-    const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
-    const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
-    const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
-    const worldW = mapMaxX - mapMinX;
-    const worldH = mapMaxZ - mapMinZ;
+    const worldW = WORLD_MAX_X - WORLD_MIN_X;
+    const worldH = WORLD_MAX_Z - WORLD_MIN_Z;
     const mmScaleX = MM / worldW;
     const mmScaleZ = MM / worldH;
-    const toMMX = (x: number) => (x - mapMinX) * mmScaleX;
-    const toMMZ = (z: number) => (z - mapMinZ) * mmScaleZ;
+    const toMMX = (x: number) => (x - WORLD_MIN_X) * mmScaleX;
+    const toMMZ = (z: number) => (z - WORLD_MIN_Z) * mmScaleZ;
 
-    if (this.londonWorldActive) {
-      mb.fillStyle = '#24313b';
-      mb.fillRect(0, 0, MM, MM);
-      // Clean London street-grid schematic in the imported model's coordinate frame.
-      mb.strokeStyle = '#84939d';
-      mb.lineWidth = 1.25;
-      for (let x = -700; x <= 700; x += 100) {
-        mb.beginPath(); mb.moveTo(toMMX(x), 0); mb.lineTo(toMMX(x), MM); mb.stroke();
-      }
-      for (let z = -1400; z <= 500; z += 100) {
-        mb.beginPath(); mb.moveTo(0, toMMZ(z)); mb.lineTo(MM, toMMZ(z)); mb.stroke();
-      }
-      mb.strokeStyle = '#e7c66a';
-      mb.lineWidth = 3;
-      mb.beginPath(); mb.moveTo(toMMX(-760), toMMZ(-620)); mb.lineTo(toMMX(760), toMMZ(-620)); mb.stroke();
-      mb.fillStyle = '#f8fafc';
-      mb.font = 'bold 13px sans-serif';
-      mb.fillText('LONDON', 8, 17);
-      return;
-    }
+    mb.fillStyle = '#121b26';
+    mb.fillRect(0, 0, MM, MM);
 
-    // Paint Egypt's physical geography via direct ImageData buffer (zero fillRect stalls)
-    const img = mb.createImageData(MM, MM);
-    const data = img.data;
-    const stepPx = 2;
-    for (let py = 0; py < MM; py += stepPx) {
-      const wz = WORLD_MIN_Z + (py + 1) / mmScaleZ;
-      for (let px = 0; px < MM; px += stepPx) {
-        const wx = WORLD_MIN_X + (px + 1) / mmScaleX;
-        let r = 54;
-        let g = 43;
-        let b = 29; // Sahara Desert
-        if (isWaterAt(wx, wz)) {
-          r = 13;
-          g = 110;
-          b = 158;
-        } else if (wx > 2050 && wz < -480) {
-          r = 86;
-          g = 57;
-          b = 37; // Sinai Mountains
-        } else if (
-          (wz < -1420 && wx > -960 && wx < 1120) ||
-          (wz >= -1420 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 190)
-        ) {
-          r = 30;
-          g = 82;
-          b = 46; // Nile Delta & Valley
-        } else if (wx > 960) {
-          r = 69;
-          g = 51;
-          b = 35; // Eastern Desert & Red Sea Hills
-        }
-        for (let dy = 0; dy < stepPx; dy++) {
-          const row = (py + dy) * MM;
-          for (let dx = 0; dx < stepPx; dx++) {
-            const o = (row + px + dx) * 4;
-            data[o] = r;
-            data[o + 1] = g;
-            data[o + 2] = b;
-            data[o + 3] = 255;
-          }
-        }
-      }
-    }
-    mb.putImageData(img, 0, 0);
-
-    // Draw all highways with crisp casing
-    for (const road of EGYPT_ROADS) {
-      mb.strokeStyle =
-        road.kind === 'coastal'
-          ? '#67e8f9'
-          : road.kind === 'express'
-          ? '#facc15'
-          : road.kind === 'urban'
-          ? '#f8fafc'
-          : '#94a3b8';
-      mb.lineWidth = road.kind === 'express' || road.kind === 'coastal' ? 2.1 : 1.4;
+    mb.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    mb.lineWidth = 1;
+    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 500) {
       mb.beginPath();
-      mb.moveTo(toMMX(road.x1), toMMZ(road.z1));
-      mb.lineTo(toMMX(road.x2), toMMZ(road.z2));
+      mb.moveTo(toMMX(x), 0);
+      mb.lineTo(toMMX(x), MM);
+      mb.stroke();
+    }
+    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 500) {
+      mb.beginPath();
+      mb.moveTo(0, toMMZ(z));
+      mb.lineTo(MM, toMMZ(z));
       mb.stroke();
     }
 
-    // City hub dots
-    for (const gov of EGYPT_GOVERNORATES) {
-      mb.fillStyle = gov.id === 'cairo' || gov.id === 'alexandria' ? '#38bdf8' : '#e2e8f0';
-      mb.beginPath();
-      mb.arc(toMMX(gov.x), toMMZ(gov.z), gov.hubKind === 'capital' ? 3.2 : 2.0, 0, Math.PI * 2);
-      mb.fill();
-    }
-
-    // Giza pyramid markers
-    mb.fillStyle = '#eab308';
-    for (const [px, pz, pr] of [
-      [-1330, -390, 5.5],
-      [-1680, 10, 5.0],
-      [-1990, 310, 4.0],
-    ]) {
-      const mx = toMMX(px);
-      const mz = toMMZ(pz);
-      mb.beginPath();
-      mb.moveTo(mx, mz - pr);
-      mb.lineTo(mx + pr, mz + pr * 0.8);
-      mb.lineTo(mx - pr, mz + pr * 0.8);
-      mb.closePath();
-      mb.fill();
-    }
-
-    // Street Race markers
-    mb.fillStyle = '#ffffff';
-    mb.fillRect(toMMX(STREET_RACE_X) - 8, toMMZ(STREET_RACE_END_Z) - 2, 16, 3.5);
-    mb.fillStyle = '#4ade80';
-    mb.fillRect(toMMX(STREET_RACE_X) - 8, toMMZ(STREET_RACE_START_Z) - 2, 16, 3.5);
-
-    // Fuel Stations (emerald markers) & Police Checkpoints (red/blue markers)
-    for (const fs of this.city.fuelStations) {
-      const fx = toMMX(fs.x);
-      const fz = toMMZ(fs.z);
-      mb.fillStyle = '#10b981';
-      mb.strokeStyle = '#ffffff';
-      mb.lineWidth = 1.0;
-      mb.beginPath();
-      mb.arc(fx, fz, 2.8, 0, Math.PI * 2);
-      mb.fill();
-      mb.stroke();
-    }
-    for (const cp of this.city.checkpoints) {
-      const cx = toMMX(cp.x);
-      const cz = toMMZ(cp.z);
-      mb.fillStyle = '#ef4444';
-      mb.fillRect(cx - 2.6, cz - 1.5, 2.6, 3.0);
-      mb.fillStyle = '#3b82f6';
-      mb.fillRect(cx, cz - 1.5, 2.6, 3.0);
-    }
-    // Traffic Congestion Zones
-    for (const cz of CONGESTION_ZONES) {
-      const zx = toMMX(cz.x);
-      const zz = toMMZ(cz.z);
-      const zr = Math.max(3.5, cz.radius * mmScaleX);
-      mb.fillStyle = 'rgba(245, 158, 11, 0.28)';
-      mb.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-      mb.lineWidth = 1.1;
-      mb.beginPath();
-      mb.arc(zx, zz, zr, 0, Math.PI * 2);
-      mb.fill();
-      mb.stroke();
-    }
+    mb.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    mb.lineWidth = 1.5;
+    mb.beginPath();
+    mb.arc(toMMX(0), toMMZ(0), 6, 0, Math.PI * 2);
+    mb.stroke();
   }
 
   private getEffectiveAnisotropy(): number {
@@ -2045,7 +1613,6 @@ export class FaresRacingEngine {
 
     this.scene.environmentIntensity = 0.98 * db + 0.82 * gb + 0.38 * nb;
     this.renderer.toneMappingExposure = 1.02 * db + 1.06 * gb + 1.12 * nb;
-    setPalmDaylight(db + 0.85 * gb + 0.3 * nb);
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.11;
@@ -2267,7 +1834,7 @@ export class FaresRacingEngine {
     this.shiftCutTimer = 0;
     this.downshiftBlip = 0;
     this.prevNitro = false;
-    const startY = getRoadElevationAt(x, z, 0, undefined, Boolean(labelAr && labelAr.includes('كوبري الدائري')));
+    const startY = getRoadElevationAt(x, z, 0);
     this.visualRideY = startY;
     this.dunePitch = 0;
     this.duneRoll = 0;
@@ -2289,10 +1856,6 @@ export class FaresRacingEngine {
     this.pursuitCount = 0;
     this.radarSpeedKmh = 0;
     this.audio.updateSiren(false, 0);
-    this.traffic.forEach((t) => {
-      t.ready = false;
-      t.pursuing = false;
-    });
     if (labelAr) {
       this.say(`📍 ${labelAr}`, 2200);
     }
@@ -2987,60 +2550,8 @@ export class FaresRacingEngine {
     }
   }
 
-  private dispatchPoliceNearPlayer(countTarget: number) {
-    const px = this.playerCar.group.position.x;
-    const pz = this.playerCar.group.position.z;
-    const fx = -Math.sin(this.heading);
-    const fz = -Math.cos(this.heading);
-
-    // Find closest road near player
-    let bestRoadIdx = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < EGYPT_ROADS.length; i++) {
-      const r = EGYPT_ROADS[i];
-      const d = Math.hypot((r.x1 + r.x2) * 0.5 - px, (r.z1 + r.z2) * 0.5 - pz);
-      if (d < bestD) {
-        bestD = d;
-        bestRoadIdx = i;
-      }
-    }
-
-    let activeNear = 0;
-    for (let i = 0; i < this.traffic.length; i++) {
-      const t = this.traffic[i];
-      if (!t.isPolice) continue;
-      const dist = Math.hypot(t.car.group.position.x - px, t.car.group.position.z - pz);
-      if (dist < 220) activeNear++;
-    }
-
-    for (let i = 0; i < this.traffic.length && activeNear < countTarget; i++) {
-      const t = this.traffic[i];
-      if (!t.isPolice) continue;
-      const dist = Math.hypot(t.car.group.position.x - px, t.car.group.position.z - pz);
-      if (dist >= 220) {
-        const behindOffset = 62 + activeNear * 18;
-        const sideOffset = (activeNear % 2 === 0 ? -1 : 1) * 3.8;
-        let sx = px - fx * behindOffset + Math.cos(this.heading) * sideOffset;
-        let sz = pz - fz * behindOffset - Math.sin(this.heading) * sideOffset;
-        if (isWaterAt(sx, sz) && getMinRoadDistance(sx, sz).dist > 4) {
-          const r = EGYPT_ROADS[bestRoadIdx];
-          sx = (r.x1 + r.x2) * 0.5;
-          sz = (r.z1 + r.z2) * 0.5;
-        }
-        t.car.group.position.set(sx, 0, sz);
-        t.heading = this.heading;
-        t.targetHeading = this.heading;
-        t.car.group.rotation.y = t.heading;
-        t.curSpeed = THREE.MathUtils.clamp(Math.hypot(this.vx, this.vz) * 0.52, 14, 24);
-        t.pursuing = true;
-        t.ready = true;
-        t.knockVx = 0;
-        t.knockVz = 0;
-        t.spin = 0;
-        t.spinVel = 0;
-        activeNear++;
-      }
-    }
+  private dispatchPoliceNearPlayer(_countTarget: number) {
+    // No city traffic patrols active in open arena mode
   }
 
   private triggerPolicePursuit(reason: 'radar' | 'crash', speedKmh: number, sourceName?: string) {
@@ -3153,138 +2664,33 @@ export class FaresRacingEngine {
     return { nx: bestNx, nz: bestNz, pen: minPen };
   }
 
-  private placeTraffic(t: TrafficEntity) {
-    const p = this.playerCar.group.position;
-    const candidates: number[] = [];
-    const ringCandidates: number[] = [];
-    const congestionCandidates: number[] = [];
-    const desertRoadCandidates: number[] = [];
-    for (let i = 0; i < EGYPT_ROADS.length; i++) {
-      const r = EGYPT_ROADS[i];
-      const mx = (r.x1 + r.x2) * 0.5;
-      const mz = (r.z1 + r.z2) * 0.5;
-      const near =
-        Math.hypot(p.x - mx, p.z - mz) < 1200 ||
-        Math.hypot(p.x - r.x1, p.z - r.z1) < 1000 ||
-        Math.hypot(p.x - r.x2, p.z - r.z2) < 1000;
-      if (near) {
-        candidates.push(i);
-        if (
-          r.kind === 'desert' ||
-          r.id.includes('giza') ||
-          r.id.includes('pyramids') ||
-          r.id.includes('siwa') ||
-          r.id.includes('sinai')
-        ) {
-          desertRoadCandidates.push(i);
-        }
-        if (
-          r.id.startsWith('ring_') ||
-          r.id === 'cairo_downtown_e' ||
-          r.id === 'cairo_downtown_w' ||
-          r.id === 'cairo_giza_axis'
-        ) {
-          ringCandidates.push(i);
-        }
-        for (let ci = 0; ci < CONGESTION_ZONES.length; ci++) {
-          const cz = CONGESTION_ZONES[ci];
-          if (distToSegment(cz.x, cz.z, r.x1, r.z1, r.x2, r.z2) <= cz.radius + 90) {
-            congestionCandidates.push(i);
-            break;
-          }
-        }
-      }
-    }
-    let bx = 0;
-    let bz = 0;
-    let chosenIdx = candidates.length
-      ? candidates[Math.floor(Math.random() * candidates.length)]
-      : Math.floor(Math.random() * EGYPT_ROADS.length);
-    let chosenD: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-    let chosenT = 0.5;
-    let chosenFx = 0;
-    let chosenFz = -1;
+  private roadSurfaceAt(_x: number, _z: number, _rideY: number): number {
+    return 0;
+  }
 
-    let chosenRoadId = EGYPT_ROADS[chosenIdx].id;
-    // Most cars go on the streets right around the player so they feel crowded
-    const localPool = candidates.filter((i) => {
-      const r = EGYPT_ROADS[i];
-      return distToSegment(p.x, p.z, r.x1, r.z1, r.x2, r.z2) < 140;
-    });
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const useDesertPool = Boolean(t.spec.isBedouin4x4) && desertRoadCandidates.length > 0 && Math.random() < 0.72;
-      const useCongestionPool = !useDesertPool && !t.isTruck && congestionCandidates.length > 0 && Math.random() < 0.44;
-      const useRingPool = !useDesertPool && !useCongestionPool && ringCandidates.length > 0 && Math.random() < 0.55;
-      const useLocalPool = localPool.length > 0 && Math.random() < 0.8;
-      const pool = useLocalPool
-        ? localPool
-        : useDesertPool
-        ? desertRoadCandidates
-        : useCongestionPool
-        ? congestionCandidates
-        : useRingPool
-        ? ringCandidates
-        : candidates;
-      const roadIdx = pool.length
-        ? pool[Math.floor(Math.random() * pool.length)]
-        : Math.floor(Math.random() * EGYPT_ROADS.length);
-      const road = EGYPT_ROADS[roadIdx];
-      const g = ROAD_GRAPH[roadIdx];
-      const d: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      const rdx = road.x2 - road.x1;
-      const rdz = road.z2 - road.z1;
-      const nearT = ((p.x - road.x1) * rdx + (p.z - road.z1) * rdz) / (g.length * g.length || 1);
-      const along = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 260);
-      const tVal = THREE.MathUtils.clamp(
-        THREE.MathUtils.clamp(nearT, 0, 1) + along / Math.max(1, g.length),
-        0.03,
-        0.97
-      );
-      const fx = g.ux * d;
-      const fz = g.uz * d;
-      const rx = -fz;
-      const rz = fx;
-      const laneOffset = road.width >= 30 ? (t.laneTrack === 0 ? road.width * 0.165 : road.width * 0.31) : (t.laneTrack === 0 ? road.width * 0.175 : road.width * 0.33);
-      const cx = road.x1 + (road.x2 - road.x1) * tVal + rx * laneOffset;
-      const cz = road.z1 + (road.z2 - road.z1) * tVal + rz * laneOffset;
-      chosenIdx = roadIdx;
-      chosenRoadId = road.id;
-      chosenD = d;
-      chosenT = tVal;
-      chosenFx = fx;
-      chosenFz = fz;
-      bx = cx;
-      bz = cz;
-      const distP = Math.hypot(cx - p.x, cz - p.z);
-      const crowded = this.traffic.some(
-        (o) => o !== t && o.ready && Math.abs(o.car.group.position.x - cx) < 9 && Math.abs(o.car.group.position.z - cz) < 9
-      );
-      if (distP > 40 && distP < 1100 && !crowded) break;
-    }
+  private smoothLift(car: BuiltCar, targetLift: number, dt: number, airHeight = 0): number {
+    const prev = (car.group.userData._smoothLift as number | undefined) ?? 0;
+    const next = airHeight > 0.08 ? 0 : THREE.MathUtils.damp(prev, targetLift, 14, dt);
+    car.group.userData._smoothLift = next;
+    return next;
+  }
 
-    t.roadIdx = chosenIdx;
-    t.d = chosenD;
-    t.t = chosenT;
-    const spawnY = getRoadElevationAt(bx, bz, 0, chosenRoadId);
-    t.car.group.position.set(bx, spawnY, bz);
-    t.heading = Math.atan2(-chosenFx, -chosenFz);
-    t.targetHeading = t.heading;
-    t.car.group.rotation.y = t.heading;
-    const spawnZone = getCongestionAt(bx, bz);
-    t.curSpeed = spawnZone ? Math.min(t.sp, spawnZone.maxSpeedMs) : t.sp;
-    t.steer = 0;
-    t.pitch = 0;
-    t.roll = 0;
-    t.braking = false;
-    t.turnCooldown = 1.4;
-    t.laneBlend = t.laneTrack;
-    t.laneSwitchCooldown = 2.0 + Math.random() * 2.5;
-    t.hornCooldown = 0;
-    t.knockVx = 0;
-    t.knockVz = 0;
-    t.spin = 0;
-    t.spinVel = 0;
-    t.ready = true;
+  private wheelFit(w: WheelAssembly): number {
+    return (w.actualRadius ?? w.baseY) - w.baseY;
+  }
+
+  private bodyShiftAt(_car: BuiltCar, _w: WheelAssembly): number {
+    return 0;
+  }
+
+  private seatCar(car: BuiltCar, dt: number) {
+    if (!car.group.visible) return;
+    const surface = this.roadSurfaceAt(car.group.position.x, car.group.position.z, car.group.position.y);
+    car.bodyTiltGroup.position.y = this.smoothLift(car, surface, dt, 0);
+    for (let i = 0; i < car.wheels.length; i++) {
+      const w = car.wheels[i];
+      w.suspPivot.position.y = surface + this.wheelFit(w) - this.bodyShiftAt(car, w);
+    }
   }
 
   public onResize() {
@@ -3354,7 +2760,7 @@ export class FaresRacingEngine {
     const now = this.elapsedSec;
 
     const rivalBuildLimit = this.isMobileViewport() ? 2 : 4;
-    if (this.pendingRivalIdx < rivalBuildLimit || this.trafficNextSpawnIdx < this.trafficTotalTarget) {
+    if (this.pendingRivalIdx < rivalBuildLimit) {
       this.processBackgroundBuildQueue(rawDt);
     }
 
@@ -3511,7 +2917,7 @@ export class FaresRacingEngine {
           xp: this.xp,
           driverLevel: 1 + Math.floor(this.xp / 500),
           driverTitleAr:
-            this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+            this.xp >= 5000 ? 'أسطورة السباقات' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
           weatherLabelAr: this.weatherLabelAr,
           radioStation: this.audio.radioStation,
           helicopterActive: this.heliActive,
@@ -3902,150 +3308,48 @@ export class FaresRacingEngine {
       }
     }
 
-    // Elevated Ring Road Flyover Jersey Parapet Guardrails (keep cars safely inside elevated viaduct deck)
-    if (this.visualRideY > 1.4) {
-      for (let fi = 0; fi < RING_FLYOVERS.length; fi++) {
-        const f = RING_FLYOVERS[fi];
-        const fRes = evalFlyoverDeckY(f, px, pz);
-        if (!fRes.onSpan || fRes.y <= 1.8) continue;
-        const maxPerp = f.width * 0.5 - carHalfW - 0.9;
-        if (fRes.perpDist > maxPerp) {
-          const coord = f.axis === 'x' ? pz : px;
-          const sign = coord >= f.fixedCoord ? 1 : -1;
-          const clamped = f.fixedCoord + sign * maxPerp;
-          if (f.axis === 'x') {
-            pz = clamped;
-            if (sign * this.vz > 0) {
-              if (Math.abs(this.vz) > 5) {
-                this.emitImpactSparks(px, this.visualRideY + 0.7, pz + sign * carHalfW, 5);
-                if (now - this.lastScrapeTime > 0.12) {
-                  this.lastScrapeTime = now;
-                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vz) / 22));
-                }
-              }
-              this.vz *= -0.28;
-            }
-          } else {
-            px = clamped;
-            if (sign * this.vx > 0) {
-              if (Math.abs(this.vx) > 5) {
-                this.emitImpactSparks(px + sign * carHalfW, this.visualRideY + 0.7, pz, 5);
-                if (now - this.lastScrapeTime > 0.12) {
-                  this.lastScrapeTime = now;
-                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vx) / 22));
-                }
-              }
-              this.vx *= -0.28;
-            }
-          }
-        }
-      }
-    }
-
-    // Map perimeter: London uses the imported asset's real horizontal bounds.
-    const worldMinX = this.londonWorldActive ? -790 : PLAY_MIN_X;
-    const worldMaxX = this.londonWorldActive ? 790 : PLAY_MAX_X;
-    const worldMinZ = this.londonWorldActive ? -1460 : PLAY_MIN_Z;
-    const worldMaxZ = this.londonWorldActive ? 560 : PLAY_MAX_Z;
+    // Open arena perimeter bounds
+    const worldMinX = PLAY_MIN_X;
+    const worldMaxX = PLAY_MAX_X;
+    const worldMinZ = PLAY_MIN_Z;
+    const worldMaxZ = PLAY_MAX_Z;
     if (px < worldMinX) {
       px = worldMinX;
       if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say('حدود الساحة المفتوحة', 900);
     } else if (px > worldMaxX) {
       px = worldMaxX;
       if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say('حدود الساحة المفتوحة', 900);
     }
     if (pz < worldMinZ) {
       pz = worldMinZ;
       if (this.vz < 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say('حدود الساحة المفتوحة', 900);
     } else if (pz > worldMaxZ) {
       pz = worldMaxZ;
       if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say('حدود الساحة المفتوحة', 900);
     }
-    // Coastal Sea & Nile River Water Guard (bridges over highways stay seamlessly drivable!)
-    const { dist: currRoadDist } = this.londonWorldActive ? { dist: 0 } : getMinRoadDistance(px, pz);
-    const onPavedRoad = this.londonWorldActive || currRoadDist < 2.5;
-    if (!this.londonWorldActive && !onPavedRoad && isWaterAt(px, pz)) {
-      px = this.safePx;
-      pz = this.safePz;
-      this.vx *= -0.3;
-      this.vz *= -0.3;
-      this.say('🌊 منطقة مياه — اعبر من الكوبري أو الطريق الساحلي!', 1400);
-    } else if (this.londonWorldActive || !isWaterAt(px, pz) || onPavedRoad) {
-      this.safePx = px;
-      this.safePz = pz;
-    }
+    const { dist: currRoadDist } = getMinRoadDistance(px, pz);
+    const onPavedRoad = true;
+    this.safePx = px;
+    this.safePz = pz;
 
-    // Smooth Egypt Terrain + Elevated Ring Road Flyover Height, Dune Airtime & Class-Tuned Suspension
-    const flyoverY = this.londonWorldActive ? 0 : getRoadElevationAt(px, pz, this.visualRideY);
-    const rideBaseY = this.londonWorldActive ? 0 : flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
-    const onSand = !onPavedRoad && flyoverY <= 0.05;
-    const inDunes = onSand && getDuneFieldAt(px, pz) !== null;
-    if (inDunes && sv > 14 && flyoverY <= 0.05 && this.prevRideBaseY - rideBaseY > 0.09 && this.airHeight < 0.08) {
-      const crestLaunch = Math.min(4.8, (this.prevRideBaseY - rideBaseY) * 2.4 + (sv - 14) * 0.14);
-      this.airVelY = Math.max(this.airVelY, crestLaunch);
-    } else if (inDunes && sv > 22 && this.prevRideBaseY - rideBaseY > 0.12) {
-      this.heaveVel += Math.min(0.85, (this.prevRideBaseY - rideBaseY) * 2.4);
-    } else if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
-      const stepDelta = rideBaseY - this.prevRideBaseY;
-      this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -1.1 : 0.9, -1.6, 1.6);
-    }
+    const flyoverY = 0;
+    const rideBaseY = 0;
+    const onSand = false;
+    const inDunes = false;
     this.prevRideBaseY = rideBaseY;
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, flyoverY > 0.05 ? 28 : inDunes ? 60 : 18, dt);
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 18, dt);
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
 
-    if (!inDunes || flyoverY > 0.05) {
-      if (this.airHeight <= 0) {
-        this.airHeight = 0;
-        this.airVelY = 0;
-        this.wasAirborne = false;
-      }
-    }
-    if (this.airHeight > 0 || this.airVelY > 0) {
-      this.airVelY -= 14.4 * dt;
-      this.airHeight += this.airVelY * dt;
-      if (this.airHeight <= 0) {
-        if (this.wasAirborne && this.airVelY < -2.0) {
-          const landForce = Math.min(1.25, Math.abs(this.airVelY) / 5.2);
-          this.heaveVel -= Math.min(2.1, landForce * 1.45);
-          this.pitchVel += landForce * 0.24;
-          this.audio.playSuspensionThump(landForce);
-          if (onSand) {
-            this.emitSandClumps(px - rx * 0.7, this.visualRideY, pz - rz * 0.7, this.vx, this.vz, -rx, -rz, fx, fz, 3, landForce);
-            this.emitSandClumps(px + rx * 0.7, this.visualRideY, pz + rz * 0.7, this.vx, this.vz, rx, rz, fx, fz, 3, landForce);
-          }
-        }
-        this.airHeight = 0;
-        this.airVelY = 0;
-        this.wasAirborne = false;
-      } else if (this.airHeight > 0.14) {
-        this.wasAirborne = true;
-      }
-    }
-
-    // ميل العربية مع انحدار الرمل تحتها
-    let targetDunePitch = 0;
-    let targetDuneRoll = 0;
-    if (inDunes) {
-      const fwdX = -Math.sin(this.heading);
-      const fwdZ = -Math.cos(this.heading);
-      const sideX = Math.cos(this.heading);
-      const sideZ = -Math.sin(this.heading);
-      const halfL = carHalfLen * 0.75;
-      const groundAt = (x: number, z: number) => Math.max(0, getEgyptTerrainHeight(x, z));
-      targetDunePitch = Math.atan2(
-        groundAt(px + fwdX * halfL, pz + fwdZ * halfL) - groundAt(px - fwdX * halfL, pz - fwdZ * halfL),
-        halfL * 2
-      );
-      targetDuneRoll = Math.atan2(
-        groundAt(px + sideX * carHalfW, pz + sideZ * carHalfW) - groundAt(px - sideX * carHalfW, pz - sideZ * carHalfW),
-        carHalfW * 2
-      );
-    }
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, this.airHeight > 0.14 ? 3 : 12, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, this.airHeight > 0.14 ? 3 : 12, dt);
+    const targetDunePitch = 0;
+    const targetDuneRoll = 0;
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 12, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 12, dt);
 
     const roadTexture =
       this.airHeight <= 0.08 && sv > 4
@@ -4167,17 +3471,8 @@ export class FaresRacingEngine {
       let curbDelta = 0;
       if (this.airHeight > 0.08) {
         curbDelta = -Math.min(0.14, this.airHeight * 0.28);
-      } else {
-        let wheelGroundY = 0;
-        if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
-          const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
-          const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
-          wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
-        }
-        const slopeY =
-          this.visualRideY +
-          (-w.zLocal * Math.tan(this.dunePitch) + w.xLocal * Math.tan(this.duneRoll)) * CAR_SCALE;
-        curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
+      } else if (currRoadDist < -999) {
+        curbDelta = 0;
       }
       const cornerBump =
         this.airHeight <= 0.08 && sv > 4
@@ -4309,17 +3604,12 @@ export class FaresRacingEngine {
 
     // 3D Carved Tire Tracks directly on desert dunes & sand terrain
     if (onSand && sv > 0.6) {
-      const groundH = (tx: number, tz: number) => Math.max(0, getEgyptTerrainHeight(tx, tz));
-      const trackInten = Math.min(1, 0.35 + slipSpeed * 0.08 + (inDunes ? 0.25 : 0));
+      const groundH = (_tx: number, _tz: number) => 0;
+      const trackInten = Math.min(1, 0.35 + slipSpeed * 0.08);
       this.skidMarks.emitSand(0, lx, groundH(lx, lz), lz, this.duneRoll, this.heading, trackInten);
       this.skidMarks.emitSand(1, rxp, groundH(rxp, rzp), rzp, this.duneRoll, this.heading, trackInten);
-      if (Math.abs(this.steer) > 0.14 || slipSpeed > 1.2 || brk || inDunes) {
-        this.skidMarks.emitSand(2, flx, groundH(flx, flz), flz, this.duneRoll, this.heading, trackInten * 0.78);
-        this.skidMarks.emitSand(3, frx, groundH(frx, frz), frz, this.duneRoll, this.heading, trackInten * 0.78);
-      } else {
-        this.skidMarks.resetSandTrail(2);
-        this.skidMarks.resetSandTrail(3);
-      }
+      this.skidMarks.resetSandTrail(2);
+      this.skidMarks.resetSandTrail(3);
     } else {
       this.skidMarks.resetSandTrail(0);
       this.skidMarks.resetSandTrail(1);
@@ -4556,7 +3846,7 @@ export class FaresRacingEngine {
           this.sandClumpPos[p3 + 1] = ny;
           this.sandClumpPos[p3 + 2] = nz;
 
-          const floorY = Math.max(0, getEgyptTerrainHeight(nx, nz));
+          const floorY = 0;
           if (nextLife <= 0 || ny < floorY - 0.1) {
             this.sandClumpLife[i] = 0;
             this.sandClumpDummy.scale.set(0, 0, 0);
@@ -4719,24 +4009,7 @@ export class FaresRacingEngine {
         const segRx = -segUz;
         const segRz = segUx;
 
-        // Traffic & player obstacle avoidance offset
-        let avoidShift = 0;
-        const lookX = rxCur - Math.sin(r.heading) * 18;
-        const lookZ = rzCur - Math.cos(r.heading) * 18;
-        if (diffCfg.aiAvoidanceSkill > 0.2) {
-          for (let ai = 0; ai < this.activeTrafficIndices.length; ai++) {
-            const tr = this.traffic[this.activeTrafficIndices[ai]];
-            if (!tr.car.group.visible) continue;
-            const tp = tr.car.group.position;
-            const odx = tp.x - lookX;
-            const odz = tp.z - lookZ;
-            if (odx * odx + odz * odz < 120) {
-              const side = (tp.x - rxCur) * segRx + (tp.z - rzCur) * segRz;
-              avoidShift += (side >= 0 ? -5.5 : 5.5) * diffCfg.aiAvoidanceSkill;
-              break;
-            }
-          }
-        }
+        const avoidShift = 0;
         const desiredLane = THREE.MathUtils.clamp(
           r.laneOffset + Math.sin(this.raceTimer * 0.5 + i * 1.7) * 1.8 + avoidShift,
           -9.5,
@@ -5138,447 +4411,9 @@ export class FaresRacingEngine {
       }
     }
 
-    // Highway Graph Traffic AI, Heavy Semi-Trucks & High-Speed Police Interceptors
-    let policeSlot = 0;
-    let activeChasers = 0;
-    let minPoliceDist = 9999;
-    let civilianShown = 0;
-    const isMobTraffic = this.isMobileViewport();
-    const baseCivLimit =
-      this.settings.trafficDensity === 'low'
-        ? (isMobTraffic ? 12 : 16)
-        : this.settings.trafficDensity === 'medium'
-          ? (isMobTraffic ? 18 : 24)
-          : (isMobTraffic ? 24 : 30);
-    const civilianLimit = this.adaptiveLevel >= 2 ? 12 : baseCivLimit;
-    const activeSimSq =
-      this.adaptiveLevel >= 2 || isMobTraffic
-        ? 175 * 175
-        : this.settings.drawDistance === 'far'
-          ? 245 * 245
-          : 205 * 205;
-    const effDrawForTraffic = this.getEffectiveDrawDistance();
-    const visibleSq =
-      effDrawForTraffic === 'short'
-        ? 210 * 210
-        : effDrawForTraffic === 'medium'
-          ? 290 * 290
-          : 370 * 370;
-    this.activeTrafficIndices.length = 0;
-
-    for (let ti = 0; ti < this.traffic.length; ti++) {
-      const t = this.traffic[ti];
-      if (!t.ready) this.placeTraffic(t);
-      if (!t.isPolice) {
-        civilianShown++;
-        if (civilianShown > civilianLimit) {
-          t.car.group.visible = false;
-          t.car.group.matrixWorldAutoUpdate = false;
-          continue;
-        }
-      }
-      const p = t.car.group.position;
-      const dx = p.x - px;
-      const dz = p.z - pz;
-      const q = dx * dx + dz * dz;
-      let isActivePursuit = false;
-      if (t.isPolice) {
-        policeSlot++;
-        const dP = Math.sqrt(q);
-        if (dP < minPoliceDist) minPoliceDist = dP;
-        isActivePursuit = this.wantedLevel > 0 && policeSlot <= 2 + this.wantedLevel;
-      }
-      t.pursuing = isActivePursuit;
-
-      if (q < activeSimSq || isActivePursuit) {
-        this.activeTrafficIndices.push(ti);
-      } else {
-        // Off-screen distant traffic: 20Hz lightweight road progress & skip expensive AI/matrix updates
-        t.car.group.visible = false;
-        t.car.group.matrixWorldAutoUpdate = false;
-        if ((ti + this.frameCounter) % 3 !== 0) continue;
-        const farDt = dt * 3;
-        if (
-          q > 430 * 430 ||
-          p.x < PLAY_MIN_X ||
-          p.x > PLAY_MAX_X ||
-          p.z < PLAY_MIN_Z ||
-          p.z > PLAY_MAX_Z
-        ) {
-          this.placeTraffic(t);
-        } else {
-          const g = ROAD_GRAPH[t.roadIdx];
-          t.t += (t.sp * farDt * t.d) / g.length;
-          if (t.t >= 0.99 || t.t <= 0.01) {
-            t.t = THREE.MathUtils.clamp(t.t, 0.02, 0.98);
-            t.d = (t.d === 1 ? -1 : 1) as 1 | -1;
-          }
-          const curRoad = EGYPT_ROADS[t.roadIdx];
-          const segFx = g.ux * t.d;
-          const segFz = g.uz * t.d;
-          t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.0, farDt);
-          const laneOffset =
-            curRoad.width >= 30
-              ? curRoad.width * (0.165 + t.laneBlend * 0.145)
-              : curRoad.width * (0.175 + t.laneBlend * 0.155);
-          p.x = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
-          p.z = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
-        }
-      }
-    }
-
-    for (let ai = 0; ai < this.activeTrafficIndices.length; ai++) {
-      const ti = this.activeTrafficIndices[ai];
-      const t = this.traffic[ti];
-      const p = t.car.group.position;
-      t.turnCooldown = Math.max(0, t.turnCooldown - dt);
-
-      const dxToPlayer = px - p.x;
-      const dzToPlayer = pz - p.z;
-      const distSqToPlayer = dxToPlayer * dxToPlayer + dzToPlayer * dzToPlayer;
-      const isActivePursuit = Boolean(t.pursuing);
-
-      let tBaseVx = 0;
-      let tBaseVz = 0;
-
-      if (isActivePursuit) {
-        activeChasers++;
-        const distToPlayer = Math.sqrt(distSqToPlayer);
-        // Reposition far-away cruiser onto road near player at realistic cruiser pace
-        if (distToPlayer > 360) {
-          const behind = 68 + activeChasers * 18;
-          const sx = px - fx * behind + rx * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
-          const sz = pz - fz * behind + rz * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
-          if (!isWaterAt(sx, sz) || getMinRoadDistance(sx, sz).dist < 4) {
-            p.set(sx, this.visualRideY, sz);
-            t.heading = this.heading;
-            t.curSpeed = THREE.MathUtils.clamp(sv * 0.52, 15, 25);
-          }
-        }
-
-        // Aim slightly ahead/flank of player at measured patrol/pursuit pace
-        const flankSign = activeChasers % 2 === 0 ? 1 : -1;
-        const aimLead = Math.min(12, distToPlayer * 0.24);
-        const aimX = px + fx * aimLead + rx * (flankSign * (distToPlayer > 12 ? 1.8 : 0.4));
-        const aimZ = pz + fz * aimLead + rz * (flankSign * (distToPlayer > 12 ? 1.8 : 0.4));
-        t.targetHeading = Math.atan2(-(aimX - p.x), -(aimZ - p.z));
-
-        const hdgErr = wrapAngle(t.targetHeading - t.heading);
-        const pursuitCap = Math.min(27 + this.wantedLevel * 3.0, Math.max(15, sv * 0.65 + 3.0));
-        const targetPursuitSpd =
-          distToPlayer < 6.0 ? Math.max(10, sv * 0.85) : pursuitCap * (Math.abs(hdgErr) > 0.7 ? 0.62 : 1.0);
-
-        const prevSpd = t.curSpeed;
-        t.curSpeed = THREE.MathUtils.damp(t.curSpeed, targetPursuitSpd, 2.2, dt);
-        const tAccel = (t.curSpeed - prevSpd) / Math.max(0.005, dt);
-        t.braking = tAccel < -2.4;
-
-        const turnRate = THREE.MathUtils.clamp(hdgErr * 3.4, -1.85, 1.85) * Math.min(1, t.curSpeed / 4);
-        t.heading = wrapAngle(t.heading + turnRate * dt);
-
-        const pfx = -Math.sin(t.heading);
-        const pfz = -Math.cos(t.heading);
-        tBaseVx = pfx * t.curSpeed;
-        tBaseVz = pfz * t.curSpeed;
-
-        t.knockVx *= Math.exp(-dt * 2.8);
-        t.knockVz *= Math.exp(-dt * 2.8);
-        t.spinVel *= Math.exp(-dt * 4.2);
-        t.spin += t.spinVel * dt;
-        t.spin *= Math.exp(-dt * 1.8);
-
-        p.x += (tBaseVx + t.knockVx) * dt;
-        p.z += (tBaseVz + t.knockVz) * dt;
-        const pFlyY = getRoadElevationAt(p.x, p.z, p.y);
-        p.y = pFlyY > 0.05 ? pFlyY : getMinRoadDistance(p.x, p.z).dist < 3.5 ? 0 : Math.max(0, getEgyptTerrainHeight(p.x, p.z));
-
-        t.steer = THREE.MathUtils.damp(t.steer, THREE.MathUtils.clamp(turnRate * 0.25, -0.45, 0.45), 11, dt);
-        t.pitch = THREE.MathUtils.damp(t.pitch, THREE.MathUtils.clamp(tAccel * 0.0028, -0.048, 0.048), 8, dt);
-        t.roll = THREE.MathUtils.damp(t.roll, THREE.MathUtils.clamp(-turnRate * 0.036, -0.052, 0.052), 8, dt);
-      } else {
-        const tfx = -Math.sin(t.heading);
-        const tfz = -Math.cos(t.heading);
-        t.laneSwitchCooldown = Math.max(0, t.laneSwitchCooldown - dt);
-        t.hornCooldown = Math.max(0, t.hornCooldown - dt);
-
-        // Stagger expensive congestion & neighbor-car braking scans across 3 frames for zero CPU spikes
-        const doAiScan = (ti + this.frameCounter) % 3 === 0 || t.cachedDesiredSpeed === undefined;
-        let desiredSpeed = t.cachedDesiredSpeed ?? t.sp;
-        let hazard = t.cachedHazard ?? false;
-        let czMaxSpeed = t.cachedCzMaxSpeed ?? 0;
-
-        if (doAiScan) {
-          const cz = getCongestionAt(p.x, p.z);
-          czMaxSpeed = cz ? cz.maxSpeedMs : 0;
-          desiredSpeed = t.sp;
-          hazard = false;
-          if (czMaxSpeed > 0) {
-            const wave = THREE.MathUtils.clamp(0.72 + 0.34 * Math.sin(now * 0.65 + ti * 0.45), 0.28, 1.05);
-            desiredSpeed = Math.min(desiredSpeed, czMaxSpeed * (0.74 + (ti % 4) * 0.08) * wave);
-          }
-
-          // Scan ahead for player or slower nearby active traffic in same lane & elevation level
-          if (Math.abs(this.visualRideY - p.y) < 3.2 && distSqToPlayer < 1200) {
-            const playerFwd = dxToPlayer * tfx + dzToPlayer * tfz;
-            const playerLat = Math.abs(dxToPlayer * -tfz + dzToPlayer * tfx);
-            const brakeGap = czMaxSpeed > 0 ? (t.isTruck ? 21 : 15.5) : (t.isTruck ? 30 : 22);
-            if (playerFwd > 0 && playerFwd < brakeGap && playerLat < 2.8) {
-              desiredSpeed = playerFwd < 9.5 ? 0 : Math.min(desiredSpeed, Math.max(0, (playerFwd - 8.5) * 0.68));
-              hazard = true;
-              if (playerFwd < 12.5 && t.curSpeed > 6.5 && t.hornCooldown <= 0 && distSqToPlayer < 46 * 46) {
-                t.hornCooldown = 4.5 + Math.random() * 4.5;
-                const beepKind = t.spec.id.includes('tuktuk')
-                  ? 'tuktuk'
-                  : t.isTruck || t.spec.id === 'ford_e450_ambulance_2003' || t.spec.id === 'brisbane_metro_bus_25'
-                  ? 'heavy'
-                  : 'sedan';
-                this.audio.playTrafficBeep(beepKind);
-              }
-            }
-          }
-          for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
-            const oi = this.activeTrafficIndices[aoi];
-            if (oi === ti) continue;
-            const otherCar = this.traffic[oi];
-            const other = otherCar.car.group.position;
-            if (Math.abs(other.y - p.y) > 3.2) continue;
-            const ox = other.x - p.x;
-            const oz = other.z - p.z;
-            if (ox * ox + oz * oz > 900) continue;
-            const fwd = ox * tfx + oz * tfz;
-            const safeDist = czMaxSpeed > 0
-              ? (t.isTruck || otherCar.isTruck ? 16 : 11.5)
-              : (t.isTruck || otherCar.isTruck ? 24 : 18);
-            if (fwd > 0 && fwd < safeDist && Math.abs(ox * -tfz + oz * tfx) < 2.4) {
-              const minGap = t.isTruck || otherCar.isTruck ? 10.5 : 7.2;
-              desiredSpeed = Math.min(desiredSpeed, fwd < minGap ? 0 : otherCar.curSpeed * 0.9);
-              hazard = true;
-              break;
-            }
-          }
-          t.cachedDesiredSpeed = desiredSpeed;
-          t.cachedHazard = hazard;
-          t.cachedCzMaxSpeed = czMaxSpeed;
-        }
-        const czActive = czMaxSpeed > 0;
-
-        const road = EGYPT_ROADS[t.roadIdx];
-        // Smooth overtaking lane change when catching slower traffic or blocked on multi-lane roads
-        if (hazard && !t.isTruck && t.laneSwitchCooldown <= 0 && !czActive && road.width >= 20) {
-          const otherLane = t.laneTrack === 0 ? 1 : 0;
-          let otherClear = true;
-          const rg = ROAD_GRAPH[t.roadIdx];
-          for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
-            const oi = this.activeTrafficIndices[aoi];
-            if (oi === ti) continue;
-            const oc = this.traffic[oi];
-            if (oc.roadIdx === t.roadIdx && oc.d === t.d && oc.laneTrack === otherLane) {
-              if (Math.abs((oc.t - t.t) * rg.length) < 22) {
-                otherClear = false;
-                break;
-              }
-            }
-          }
-          if (otherClear && distSqToPlayer < 900) {
-            const latShift = (otherLane - t.laneTrack) * (road.width * 0.145);
-            const pShiftLat = (dxToPlayer * -tfz + dzToPlayer * tfx) - latShift;
-            const pShiftFwd = dxToPlayer * tfx + dzToPlayer * tfz;
-            if (Math.abs(pShiftLat) < 3.2 && pShiftFwd > -12 && pShiftFwd < 22) {
-              otherClear = false;
-            }
-          }
-          if (otherClear) {
-            t.laneTrack = otherLane;
-            t.laneSwitchCooldown = 4.5 + Math.random() * 3.5;
-          }
-        }
-
-        const g = ROAD_GRAPH[t.roadIdx];
-        t.t += (t.curSpeed * dt * t.d) / g.length;
-
-        // Junction transition onto connected Egyptian highway
-        if (t.t >= 0.99 || t.t <= 0.01) {
-          const atEnd1 = t.t >= 0.99;
-          const jx = atEnd1 ? road.x2 : road.x1;
-          const jz = atEnd1 ? road.z2 : road.z1;
-          const neighbors = atEnd1 ? g.end1Neighbors : g.end0Neighbors;
-          if (neighbors.length > 0 && t.turnCooldown <= 0) {
-            const nextIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
-            const nr = EGYPT_ROADS[nextIdx];
-            const ng = ROAD_GRAPH[nextIdx];
-            const dEnd0 = Math.hypot(nr.x1 - jx, nr.z1 - jz);
-            const dEnd1 = Math.hypot(nr.x2 - jx, nr.z2 - jz);
-            t.roadIdx = nextIdx;
-            if (dEnd0 <= dEnd1) {
-              t.t = 0.015;
-              t.d = 1;
-            } else {
-              t.t = 0.985;
-              t.d = -1;
-            }
-            t.targetHeading = Math.atan2(-(ng.ux * t.d), -(ng.uz * t.d));
-            t.turnCooldown = 1.6;
-          } else {
-            t.t = THREE.MathUtils.clamp(t.t, 0.02, 0.98);
-            t.d = (t.d === 1 ? -1 : 1) as 1 | -1;
-            t.targetHeading = Math.atan2(-(g.ux * t.d), -(g.uz * t.d));
-            t.turnCooldown = 1.6;
-          }
-        }
-
-        const curRoad = EGYPT_ROADS[t.roadIdx];
-        const curG = ROAD_GRAPH[t.roadIdx];
-        const segFx = curG.ux * t.d;
-        const segFz = curG.uz * t.d;
-        t.targetHeading = Math.atan2(-segFx, -segFz);
-
-        const prevSpd = t.curSpeed;
-        const hdgErr = wrapAngle(t.targetHeading - t.heading);
-        const turnCornerCap = Math.abs(hdgErr) > 0.25 ? Math.min(desiredSpeed, 13.5) : desiredSpeed;
-        t.curSpeed = THREE.MathUtils.damp(t.curSpeed, turnCornerCap, hazard || czActive ? 5.2 : 2.8, dt);
-        const tAccel = (t.curSpeed - prevSpd) / Math.max(0.005, dt);
-        t.braking = tAccel < -1.8 || (hazard && t.curSpeed < 3.5) || (czActive && t.curSpeed < czMaxSpeed * 0.72);
-
-        const turnRate = THREE.MathUtils.clamp(hdgErr * 3.8, -1.75, 1.75) * Math.min(1, t.curSpeed / 5);
-        t.heading = wrapAngle(t.heading + turnRate * dt);
-
-        // Multi-lane target coordinate across wide 44-52m Ring Road & Egyptian expressways
-        t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.2, dt);
-        const laneOffset =
-          curRoad.width >= 30
-            ? curRoad.width * (0.165 + t.laneBlend * 0.145)
-            : curRoad.width * (0.175 + t.laneBlend * 0.155);
-        const laneTargetX = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
-        const laneTargetZ = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
-
-        t.knockVx *= Math.exp(-dt * 2.5);
-        t.knockVz *= Math.exp(-dt * 2.5);
-        t.spinVel *= Math.exp(-dt * 3.8);
-        t.spin += t.spinVel * dt;
-        t.spin *= Math.exp(-dt * 1.5);
-
-        p.x += (laneTargetX - p.x) * Math.min(1, dt * 6.5) + t.knockVx * dt;
-        p.z += (laneTargetZ - p.z) * Math.min(1, dt * 6.5) + t.knockVz * dt;
-        p.y = getRoadElevationAt(p.x, p.z, p.y, curRoad.id);
-        tBaseVx = segFx * t.curSpeed;
-        tBaseVz = segFz * t.curSpeed;
-
-        const laneChangeSteer = THREE.MathUtils.clamp((t.laneTrack - t.laneBlend) * 0.48, -0.28, 0.28);
-        t.steer = THREE.MathUtils.damp(t.steer, THREE.MathUtils.clamp(turnRate * 0.28 + laneChangeSteer, -0.42, 0.42), 10, dt);
-        t.pitch = THREE.MathUtils.damp(t.pitch, THREE.MathUtils.clamp(tAccel * 0.0028, -0.045, 0.045), 8, dt);
-        t.roll = THREE.MathUtils.damp(t.roll, THREE.MathUtils.clamp(-turnRate * 0.036 - laneChangeSteer * 0.11, -0.052, 0.052), 8, dt);
-      }
-
-      const tHeading = t.heading + t.spin;
-      t.car.group.rotation.y = tHeading;
-      t.car.bodyTiltGroup.rotation.x = t.pitch;
-      t.car.bodyTiltGroup.rotation.z = t.roll;
-      t.car.tailMaterial.emissiveIntensity = t.braking ? 5.6 : 1.5;
-      t.car.setTailGlow?.(t.braking ? 4.6 : 0.35);
-
-      const isVis = distSqToPlayer < visibleSq || isActivePursuit;
-      t.car.group.visible = isVis;
-      t.car.group.matrixWorldAutoUpdate = isVis;
-      t.car.group.userData.roadBounce =
-        isVis && t.curSpeed > 4 ? Math.sin(now * 18 + ti * 1.9) * 0.0045 * Math.min(1, t.curSpeed / 20) : 0;
-
-      if (t.car.policeLights && isVis) {
-        const strobeRate = isActivePursuit ? 18 : 11;
-        const strobe = Math.sin(now * strobeRate + ti * 1.3) > 0;
-        t.car.policeLights.red.emissiveIntensity = strobe ? 7.5 : 0.35;
-        t.car.policeLights.blue.emissiveIntensity = strobe ? 0.35 : 7.5;
-        const haloStrength = isActivePursuit ? 0.96 : 0.38;
-        (t.car.policeLights.redHalo.material as THREE.SpriteMaterial).opacity = strobe ? haloStrength : 0.06;
-        (t.car.policeLights.blueHalo.material as THREE.SpriteMaterial).opacity = strobe ? 0.06 : haloStrength;
-        const ww = isActivePursuit ? 0.72 : 0.0;
-        (t.car.policeLights.wigwagL.material as THREE.SpriteMaterial).opacity = strobe ? ww : 0;
-        (t.car.policeLights.wigwagR.material as THREE.SpriteMaterial).opacity = strobe ? 0 : ww;
-      }
-
-      if (Math.abs(this.visualRideY - p.y) < 3.2 && distSqToPlayer < (t.isTruck ? 180 : 64)) {
-        const thw = t.halfW ?? t.spec.width * 0.62 * CAR_SCALE;
-        const thl = t.halfL ?? 2.35 * LONG_STRETCH * CAR_SCALE;
-        const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, p.x, p.z, thw, thl, tHeading);
-        if (hit) {
-          const pPush = t.isTruck ? 0.85 : 0.6;
-          px += hit.nx * hit.pen * pPush;
-          pz += hit.nz * hit.pen * pPush;
-          p.x -= hit.nx * hit.pen * (1 - pPush);
-          p.z -= hit.nz * hit.pen * (1 - pPush);
-
-          const tvx = tBaseVx + t.knockVx;
-          const tvz = tBaseVz + t.knockVz;
-          const relVx = this.vx - tvx;
-          const relVz = this.vz - tvz;
-          const relVn = relVx * hit.nx + relVz * hit.nz;
-
-          if (relVn < 0) {
-            const mPlayer = this.playerSpec.massKg;
-            const mTraffic = t.isTruck ? 14500 : t.spec.massKg;
-            const invMassSum = 1 / mPlayer + 1 / mTraffic;
-            const restitution = 0.34;
-            const impulse = (-(1 + restitution) * relVn) / invMassSum;
-
-            this.vx += (impulse / mPlayer) * hit.nx;
-            this.vz += (impulse / mPlayer) * hit.nz;
-            this.vx *= 0.88;
-            this.vz *= 0.88;
-
-            t.knockVx -= (impulse / mTraffic) * hit.nx;
-            t.knockVz -= (impulse / mTraffic) * hit.nz;
-
-            const impactSpeed = Math.abs(relVn);
-            const crossArm = ((p.x - px) * hit.nz - (p.z - pz) * hit.nx) / Math.max(1, carHalfLen);
-            this.angularVel -= THREE.MathUtils.clamp(crossArm * impactSpeed * 0.08, -2.2, 2.2);
-            t.spinVel += THREE.MathUtils.clamp(crossArm * impactSpeed * (t.isTruck ? 0.04 : 0.14), -4.0, 4.0);
-
-            if (impactSpeed > 3.2) {
-              this.heaveVel -= Math.min(1.4, impactSpeed * 0.05);
-              this.crash(Math.min(1.5, impactSpeed / 32 + 0.25), (px + p.x) * 0.5, (pz + p.z) * 0.5);
-              if (t.isPolice || impactSpeed > 18) {
-                this.triggerPolicePursuit('crash', playerSpeedKmh);
-              }
-            }
-          }
-        } else if (
-          !t.isPolice &&
-          playerSpeedKmh > 95 &&
-          distSqToPlayer > 7.5 &&
-          distSqToPlayer < 36.0 &&
-          now - this.lastNearMissAt > 1.75
-        ) {
-          this.lastNearMissAt = now;
-          this.nearMissStreak = Math.min(8, this.nearMissStreak + 1);
-          const bonusEgp = 250 + this.nearMissStreak * 100;
-          this.xp += 18;
-          this.onEarnEgp?.(bonusEgp, 'تجاوز خطير');
-          this.onXpGain?.(18);
-          this.audio.playNearMissWhoosh(Math.min(1.25, sv / 42));
-          this.say(`⚡ تجاوز خطير ×${this.nearMissStreak} · +${bonusEgp} ج.م`, 1600);
-        }
-      }
-      if (distSqToPlayer <= 80 * 80) {
-        const twr = t.wheelR ?? t.spec.wheelRadius * CAR_SCALE;
-        const tSpd = Math.abs(t.curSpeed);
-        const tWheels = t.car.wheels;
-        for (let wi = 0; wi < tWheels.length; wi++) {
-          const w = tWheels[wi];
-          const effTwr = w.actualRadius ? w.actualRadius * CAR_SCALE : twr;
-          w.spinGroup.rotation.x =
-            (w.spinGroup.rotation.x - (t.curSpeed * dt) / effTwr) % (Math.PI * 2);
-          w.blurDisc.visible = false;
-          w.blurMat.opacity = 0;
-          if (w.isFront) {
-            const isInner = w.side * -t.steer > 0;
-            const ackermann = Math.abs(t.steer) > 0.02 ? (isInner ? 1.12 : 0.88) : 1.0;
-            w.steerPivot.rotation.y = t.steer * ackermann;
-            w.suspPivot.rotation.z = w.side * 0.012 + w.steerPivot.rotation.y * 0.04;
-          } else {
-            w.suspPivot.rotation.z = w.side * 0.014;
-          }
-        }
-      }
-    }
+    // No city traffic loop active when cities are removed
+    const activeChasers = 0;
+    const minPoliceDist = 9999;
 
     this.pursuitCount = activeChasers;
     if (this.wantedLevel > 0) {
@@ -5720,16 +4555,8 @@ export class FaresRacingEngine {
       this.roadWetness
     );
 
-    // Detect driving under an elevated flyover/bridge deck for exhaust reverb echo
-    let overheadDeckY = 0;
-    for (let fi = 0; fi < RING_FLYOVERS.length; fi++) {
-      const res = evalFlyoverDeckY(RING_FLYOVERS[fi], px, pz);
-      if (res.onSpan && res.y > overheadDeckY) {
-        overheadDeckY = res.y;
-      }
-    }
-    this.inTunnel = overheadDeckY > 4.2 && this.visualRideY < overheadDeckY - 2.5;
-    this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
+    this.inTunnel = false;
+    this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
 
     // Urban Speed Bumps (physical suspension heave jolt & deep damper thump)
@@ -5816,9 +4643,6 @@ export class FaresRacingEngine {
 
     // Everyone else: stand on the road surface, wheels planted while the body leans
     for (let i = 0; i < this.rivals.length; i++) this.seatCar(this.rivals[i].car, dt);
-    for (let ai = 0; ai < this.activeTrafficIndices.length; ai++) {
-      this.seatCar(this.traffic[this.activeTrafficIndices[ai]].car, dt);
-    }
     this.remoteRacers.forEach((entry) => this.seatCar(entry.car, dt));
 
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
@@ -5833,9 +4657,7 @@ export class FaresRacingEngine {
       this.audio.playCheckpointChime();
       this.say(`🪙 +${amount} ج.م`, 900);
     }
-    this.clutter?.update(px, pz);
     this.horizon?.update(px, pz);
-    this.palms?.update(px, pz);
     const texelWorldStep =
       this.sunLight.castShadow && this.currentShadowMapSize > 0
         ? (this.sunLight.shadow.camera.right * 2) / this.currentShadowMapSize
@@ -5926,12 +4748,6 @@ export class FaresRacingEngine {
       this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 7.0));
     }
 
-    // الكاميرا الخارجية لا تدخل داخل الكثيب
-    if ((this.camMode === 0 || this.camMode === 3) && getDuneFieldAt(this.cam.position.x, this.cam.position.z)) {
-      const floorY = getEgyptTerrainHeight(this.cam.position.x, this.cam.position.z) + 1.1;
-      if (this.cam.position.y < floorY) this.cam.position.y = floorY;
-    }
-
     // Zero screen shake / zero road-buzz camera jitter for crystal-stable driving view
     this.shake = 0;
 
@@ -5993,10 +4809,9 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update 3D Desert Sandstorm & Dune Wind-Blown Sand Wisps (Zero-GC)
+    // Update 3D Sandstorm Wind-Blown Sand Wisps (Zero-GC)
     if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
-      const inDunesCam = getDuneFieldAt(this.cam.position.x, this.cam.position.z) !== null;
-      const effectiveSand = Math.max(this.sandIntensity, inDunesCam ? 0.32 : 0);
+      const effectiveSand = this.sandIntensity;
       const showSand = effectiveSand > 0.04;
       this.sandPoints.visible = showSand;
       if (showSand) {
@@ -6023,10 +4838,9 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update atmospheric sky dome, drifting volumetric clouds, flying Boeing 747 jet & living world
+    // Update atmospheric sky dome, drifting volumetric clouds & flying jet
     this.skySystem.update(now, this.cam.position);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
-    this.worldLife?.update(dt, now, this.cam.position.x, this.cam.position.z);
 
     // Desktop uses single-pass Clarity + Filmic Color Grading; mobile/software GL stays direct MSAA
     this.renderSceneFrame();
@@ -6038,10 +4852,10 @@ export class FaresRacingEngine {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
-      const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
-      const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
-      const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
-      const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
+      const mapMinX = WORLD_MIN_X;
+      const mapMaxX = WORLD_MAX_X;
+      const mapMinZ = WORLD_MIN_Z;
+      const mapMaxZ = WORLD_MAX_Z;
       const mmScaleX = MM / (mapMaxX - mapMinX);
       const mmScaleZ = MM / (mapMaxZ - mapMinZ);
       mg.drawImage(this.minimapBase, 0, 0);
@@ -6103,15 +4917,7 @@ export class FaresRacingEngine {
     if (perfNow - this.lastHudEmit > 80) {
       this.lastHudEmit = perfNow;
       const distName = getLocationLabelAr(px, pz, this.visualRideY);
-      const czNow = getCongestionAt(px, pz);
-      let speedLimitKmh = czNow ? Math.max(60, Math.round(czNow.maxSpeedMs * 3.6 + 15)) : 120;
-      for (let cpi = 0; cpi < this.city.checkpoints.length; cpi++) {
-        const cp = this.city.checkpoints[cpi];
-        if (Math.abs(px - cp.x) < 220 && Math.abs(pz - cp.z) < 220) {
-          speedLimitKmh = Math.min(speedLimitKmh, cp.speedLimit);
-          break;
-        }
-      }
+      const speedLimitKmh = 120;
       const absActive = (brk && !gas && sv > 6) || isFrontLockup;
       const lightsOn = this.getEffectiveLightsOn();
       const overspeedAlert = speedKmh > speedLimitKmh;
@@ -6175,7 +4981,7 @@ export class FaresRacingEngine {
         xp: this.xp,
         driverLevel: 1 + Math.floor(this.xp / 500),
         driverTitleAr:
-          this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+          this.xp >= 5000 ? 'أسطورة السباقات' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
         weatherLabelAr: this.weatherLabelAr,
         radioStation: this.audio.radioStation,
         helicopterActive: this.heliActive,
@@ -6195,9 +5001,7 @@ export class FaresRacingEngine {
 
   public dispose() {
     this.coins?.dispose();
-    this.clutter?.dispose();
     this.horizon?.dispose();
-    this.palms?.dispose();
     this.destroyed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
@@ -6206,7 +5010,6 @@ export class FaresRacingEngine {
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
-    this.worldLife?.dispose();
     this.city?.dispose();
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
@@ -6218,9 +5021,6 @@ export class FaresRacingEngine {
       entry.labelTex.dispose();
     });
     this.remoteRacers.clear();
-    this.traffic.forEach((t) => {
-      t.car.dispose();
-    });
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;

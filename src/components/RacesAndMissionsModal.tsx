@@ -45,7 +45,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
       dir="rtl"
       role="dialog"
       aria-modal="true"
-      aria-label="سباقات ومهمات لندن ومصر"
+      aria-label="السباقات والمهمات"
     >
       <div className="hud-surface w-full max-w-4xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
@@ -53,9 +53,9 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-[#ffd24a]" />
             <div>
-              <h2 className="text-lg font-bold text-white">سباقات ومهمات لندن ومصر</h2>
+              <h2 className="text-lg font-bold text-white">السباقات والمهمات</h2>
               <p className="text-[11px] text-slate-300">
-                تنافس في شوارع لندن الشهيرة، محافظات مصر، وسباقات العبور الدولية لربح المكافآت
+                اختر مستوى المنافسة وانطلق في الساحة المفتوحة لربح المكافآت
               </p>
             </div>
           </div>
@@ -175,6 +175,14 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                 })}
               </div>
             </>
+          ) : GOVERNORATE_MISSIONS.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
+              <Target className="w-8 h-8 text-amber-400/70 mx-auto" />
+              <div className="text-sm font-bold text-white">لا توجد مهمات مدن حالياً</div>
+              <p className="text-xs text-slate-400">
+                تمت إزالة المدن السابقة نهائياً — ستظهر المهمات هنا عند إضافة مدينتك الجديدة.
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {GOVERNORATE_MISSIONS.map((m) => {

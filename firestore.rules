@@ -257,10 +257,10 @@ service cloud.firestore {
         && data.starterMoneyEgp is number && data.starterMoneyEgp >= 0 && data.starterMoneyEgp <= 1000000
         && data.carsCount is number && data.carsCount >= 1 && data.carsCount <= 100
         && data.tracksCount is number && data.tracksCount >= 1 && data.tracksCount <= 100
-        && data.missionsCount is number && data.missionsCount >= 1 && data.missionsCount <= 100
+        && data.missionsCount is number && data.missionsCount >= 0 && data.missionsCount <= 100
         && data.cars is list && data.cars.size() >= 1 && data.cars.size() <= 60 && data.cars[0] is map
         && data.tracks is list && data.tracks.size() >= 1 && data.tracks.size() <= 60 && data.tracks[0] is map
-        && data.missions is list && data.missions.size() >= 1 && data.missions.size() <= 60 && data.missions[0] is map
+        && data.missions is list && data.missions.size() <= 60 && (data.missions.size() == 0 || data.missions[0] is map)
         && data.updatedByEmail is string && data.updatedByEmail.size() <= 120
         && data.updatedAt is timestamp;
     }

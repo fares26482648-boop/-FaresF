@@ -823,7 +823,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 : hud.radioStation === 1
                   ? '🎵 راديو شرقي · إيقاع حجاز'
                   : hud.radioStation === 2
-                    ? '🎡 راديو لندن الكلاسيكي'
+                    ? '🏜️ راديو الصحراء'
                     : '⚡ راديو الليل سينث'}
             </button>
             {onCustomRadioFile && (

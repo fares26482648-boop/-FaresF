@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { EGYPT_ROADS } from './egyptData';
-import { LONDON_ROADS } from './londonData';
 
 export const COIN_VALUE_EGP = 150;
 
@@ -23,29 +21,21 @@ export function createCoinTrail(
 ): CoinTrailSystem {
   const spots: CoinSpot[] = [];
 
-  // Scatter golden collectibles along both London avenues and Egypt's highways & connector
-  const roadList = [...LONDON_ROADS, ...EGYPT_ROADS];
-  for (let ri = 0; ri < roadList.length; ri++) {
-    const r = roadList[ri];
-    const len = Math.hypot(r.x2 - r.x1, r.z2 - r.z1);
-    if (len < 90) continue;
-    const isLondonSeg = r.id.includes('westminster') || r.id.includes('canary') || r.id.includes('victoria') || r.id.includes('south_bank') || r.id.includes('waterloo') || r.id.includes('mayfair') || r.id.includes('piccadilly') || r.id.includes('bank_') || r.id.includes('tower_') || r.id.includes('lambeth') || r.id.includes('blackfriars') || r.id.includes('borough');
-    const step = isLondonSeg ? 120 : 280;
-    const count = Math.max(1, Math.min(5, Math.floor(len / step)));
-    const hintY = r.id === 'westminster_bridge_span' || r.id === 'canary_wharf_ew' || r.id === 'victoria_embankment_ew' || r.id === 'westminster_north_spine' || r.id === 'mayfair_ns' || r.id === 'piccadilly_ns' || r.id.includes('bank_city') || r.id === 'tower_east_ns' ? -10 : 0;
-    for (let k = 1; k <= count; k++) {
-      const t = k / (count + 1);
-      const x = r.x1 + (r.x2 - r.x1) * t;
-      const z = r.z1 + (r.z2 - r.z1) * t;
-      const y = getGroundY ? getGroundY(x, z, hintY) : 0;
-      spots.push({
-        x,
-        y,
-        z,
-        cooldown: 0,
-        phase: (ri * 0.7 + k * 1.1) % (Math.PI * 2),
-      });
-    }
+  // Scatter golden collectibles along neutral open-arena test loops centered around (0, 0)
+  const ringCount = 24;
+  for (let i = 0; i < ringCount; i++) {
+    const ang = (i / ringCount) * Math.PI * 2;
+    const radius = 140;
+    const x = Math.cos(ang) * radius;
+    const z = Math.sin(ang) * radius;
+    const y = getGroundY ? getGroundY(x, z, 0) : 0;
+    spots.push({
+      x,
+      y,
+      z,
+      cooldown: 0,
+      phase: (i * 0.65) % (Math.PI * 2),
+    });
   }
 
   const geo = new THREE.CylinderGeometry(0.68, 0.68, 0.16, 14);

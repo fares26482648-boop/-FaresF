@@ -866,7 +866,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     </div>
 
                     <div>
-                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">لوحة مصر المخصصة</div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">اللوحة المخصصة</div>
                       <input
                         type="text"
                         maxLength={10}

@@ -890,8 +890,8 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                 : op.status === 'racing'
                                   ? 'في سباق الآن'
                                   : op.status === 'driving'
-                                    ? 'يقود في المدينة'
-                                    : 'في الساحة';
+                                    ? 'يقود في الساحة'
+                                    : 'في اللوبي';
                             const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
                             const canChallenge = !roomBusy && moneyEgp >= betAmount;
                             return (
