@@ -3093,6 +3093,27 @@ export function buildCityWorld(
     placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.62 });
   });
 
+  // مبانٍ ثلاثية الأبعاد مرفوعة من صاحب اللعبة: نوزع النماذج الأربعة على مدن مختلفة.
+  const uploadedBuildingModels: ModelName[] = [
+    'brooklyn_street_building_low_poly',
+    'building_apartment_13',
+    'panelka',
+    'realistic_building',
+  ];
+  const buildingCityIndexes = [1, 4, 8, 12];
+  uploadedBuildingModels.forEach((modelName, modelIndex) => {
+    const gov = EGYPT_GOVERNORATES[buildingCityIndexes[modelIndex]];
+    if (!gov) return;
+    const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.9, 30);
+    if (!spot) return;
+    const { road } = getMinRoadDistance(spot.x, spot.z);
+    const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
+    const yaw = alongX ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0) : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
+    const size = 38;
+    placeModel(modelName, spot.x, spot.z, yaw, size, 1050);
+    placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.7 });
+  });
+
   const quarterNightMats = buildPopularQuarters(quarterCtx);
   quarterNightMats.push(...buildNewLandmarks(quarterCtx));
   buildBalloons(scene, track);
