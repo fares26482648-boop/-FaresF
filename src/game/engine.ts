@@ -923,45 +923,57 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري بناء مدن مصر والحارات الشعبية والطرق...');
+    onProgress?.(38, 'جاري تحميل مدينة لندن ثلاثية الأبعاد...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Restore the original procedural road renderer.
-    // The external GLB road is intentionally disabled because its surface
-    // does not align reliably with the game's ground/collision plane.
-    const roadTemplate: THREE.Object3D | undefined = undefined;
+    // Replace the complete Egyptian procedural world with the uploaded London city.
+    // The model's street mesh sits at Y=-20, so raise the whole scene by 20m
+    // to align its asphalt with the existing vehicle ground plane.
+    const londonLoader = new GLTFLoader();
+    const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
     if (this.destroyed || isAborted?.()) return;
+    const londonCity = londonGltf.scene;
+    londonCity.position.y = 20;
+    londonCity.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+    });
+    this.scene.add(londonCity);
 
-    const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
-    this.city = buildCityWorld(
-      this.scene,
-      softGlow,
-      initAniso,
-      () =>
-        buildCarWithoutSceneLighting(findCar('chevrolet_camaro_1le'), this.carAssets, {
-          policeLivery: true,
-          detailedInterior: false,
-          withLights: false,
-          lightweightPaint: true,
-        }),
-      true,
-      roadTemplate
-    );
-    if (!this.isSoftwareGl && this.settings.quality !== 'low') {
-      this.clutter = new GroundClutter(this.scene);
-      this.horizon = new HorizonRidge(this.scene);
-      this.palms = new RoadsidePalms(this.scene);
-    }
+    // The London model supplies the visible streets/buildings. Keep the
+    // gameplay interface stable while disabling all Egypt-only city props.
+    this.city = {
+      solids: {},
+      fuelStations: [],
+      checkpoints: [],
+      speedBumps: [],
+      challengeGates: [],
+      update: () => {},
+      checkLampHit: (_px, _pz, _sv, vx, vz) => ({ vx, vz, hit: false }),
+      setDayNightState: () => {},
+      setDrawDistance: () => {},
+      setTextureAnisotropy: () => {},
+      dispose: () => {
+        londonCity.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry?.dispose();
+        });
+      },
+    };
+    this.clutter = null;
+    this.horizon = null;
+    this.palms = null;
     this.city.setDrawDistance(this.settings.drawDistance);
+    onProgress?.(52, 'تم تحميل مدينة لندن وتجهيز الشوارع...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    const uniqueColliders = new Set<BuildingCollider>();
-    for (const arr of Object.values(this.city.solids)) {
-      for (const b of arr) uniqueColliders.add(b);
-    }
-    this.worldLife = createWorldLifeSystem(this.scene, Array.from(uniqueColliders));
+    this.worldLife = createWorldLifeSystem(this.scene, []);
     this.skidMarks = new SkidMarkSystem(this.scene, initAniso);
 
     // Pooled 3D Collision Sparks (64) + Turbulent Tire Smoke (96) + Exhaust (44) + Wake (48)
