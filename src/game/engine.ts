@@ -4698,17 +4698,17 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Restored close, enlarged chase camera: keep the Camaro prominent
-      // while retaining enough rear-body visibility; distance stays constant at speed.
-      const d = 5.35 + lenExtra * 0.12;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.0008, -0.02, 0.02);
-      const smoothAirY = this.airHeight * 0.28;
+      // Closer chase framing: enlarge the full vehicle on screen while keeping
+      // the rear bumper and both rear wheels comfortably inside the view.
+      const d = 4.55 + lenExtra * 0.10;
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.00065, -0.018, 0.018);
+      const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + smoothAirY + 2.15 + lenExtra * 0.035;
+      targetCamY = this.visualRideY + smoothAirY + 1.98 + lenExtra * 0.03;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 2.45;
-      lookY = this.visualRideY + smoothAirY + 0.82;
-      lookZ = pz - ch * 2.45;
+      lookX = px - sh * 2.05;
+      lookY = this.visualRideY + smoothAirY + 0.78;
+      lookZ = pz - ch * 2.05;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
