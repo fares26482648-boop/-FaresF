@@ -257,7 +257,8 @@ export function buildCityWorld(
   softGlowTex: THREE.CanvasTexture,
   anisotropy: number,
   createPoliceCruiser?: () => { group: THREE.Object3D; dispose: () => void },
-  lightweightMode = false
+  lightweightMode = false,
+  roadTemplate?: THREE.Object3D
 ): CityWorld {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(d: T): T => {
@@ -808,10 +809,86 @@ export function buildCityWorld(
   );
   addRoadGrain(localRoadMat);
 
+  // Extract only the asphalt/road mesh from the supplied GLB. The asset is
+  // normalized once, then reused through InstancedMesh to keep draw calls low.
+  let roadModelGeometry: THREE.BufferGeometry | null = null;
+  let roadModelMaterial: THREE.Material | null = null;
+  let roadModelWidth = 0;
+  let roadModelLength = 0;
+  if (roadTemplate) {
+    roadTemplate.updateMatrixWorld(true);
+    let roadMesh: THREE.Mesh | null = null;
+    roadTemplate.traverse((object) => {
+      const candidate = object as THREE.Mesh;
+      if (!roadMesh && candidate.isMesh && candidate.geometry?.attributes.position) {
+        const materials = Array.isArray(candidate.material) ? candidate.material : [candidate.material];
+        if (materials.some((material) => material?.name === 'RoadLines')) roadMesh = candidate;
+      }
+    });
+
+    if (roadMesh) {
+      const sourceMaterials = Array.isArray(roadMesh.material) ? roadMesh.material : [roadMesh.material];
+      const sourceMaterial = sourceMaterials.find((material) => material.name === 'RoadLines') || sourceMaterials[0];
+      roadModelGeometry = roadMesh.geometry.clone().applyMatrix4(roadMesh.matrixWorld);
+      roadModelGeometry.computeBoundingBox();
+      const bounds = roadModelGeometry.boundingBox!;
+      roadModelWidth = bounds.max.x - bounds.min.x;
+      roadModelLength = bounds.max.z - bounds.min.z;
+      roadModelGeometry.translate(
+        -(bounds.min.x + bounds.max.x) * 0.5,
+        -bounds.min.y,
+        -(bounds.min.z + bounds.max.z) * 0.5
+      );
+      roadModelGeometry.computeBoundingBox();
+      roadModelMaterial = sourceMaterial.clone();
+
+      const textureKeys = [
+        'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
+        'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'lightMap',
+      ];
+      for (const key of textureKeys) {
+        const sourceTexture = (sourceMaterial as any)[key] as THREE.Texture | null;
+        if (sourceTexture?.isTexture) {
+          const texture = sourceTexture.clone();
+          texture.needsUpdate = true;
+          (roadModelMaterial as any)[key] = trackAniso(texture);
+        }
+      }
+      track(roadModelGeometry);
+      track(roadModelMaterial);
+
+      // Release the loader's unused source buffers/materials; the instanced copy
+      // above owns independent geometry, material, and texture objects.
+      const oldGeometries = new Set<THREE.BufferGeometry>();
+      const oldMaterials = new Set<THREE.Material>();
+      const oldTextures = new Set<THREE.Texture>();
+      roadTemplate.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        oldGeometries.add(mesh.geometry);
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          oldMaterials.add(material);
+          for (const key of textureKeys) {
+            const texture = (material as any)[key] as THREE.Texture | null;
+            if (texture?.isTexture) oldTextures.add(texture);
+          }
+        }
+      });
+      oldGeometries.forEach((geometry) => geometry.dispose());
+      oldMaterials.forEach((material) => material.dispose());
+      oldTextures.forEach((texture) => texture.dispose());
+    }
+  }
+  const hasRoadModel = Boolean(
+    roadModelGeometry && roadModelMaterial && roadModelWidth > 0.1 && roadModelLength > 0.1
+  );
+
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
   const junctionSet = new Map<string, { x: number; z: number; r: number }>();
   const sectorRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorRoadInstances: THREE.Matrix4[][] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorLocalRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
@@ -875,24 +952,43 @@ export function buildCityWorld(
     junctionSet.set(`${Math.round(r.x1)},${Math.round(r.z1)}`, { x: r.x1, z: r.z1, r: r.width * 0.72 });
     junctionSet.set(`${Math.round(r.x2)},${Math.round(r.z2)}`, { x: r.x2, z: r.z2, r: r.width * 0.72 });
 
-    // Subdivide highways every ~400m across 10x10 sectors for crisp UV tiling & fast frustum culling
-    const subSegs = Math.max(1, Math.ceil(len / 400));
+    // The GLB is about 100m long, so tile it at its native length. Keep the
+    // procedural fallback for local roads and if the model cannot be loaded.
+    const segmentTarget = hasRoadModel ? roadModelLength : 400;
+    const subSegs = Math.max(1, Math.ceil(len / segmentTarget));
     const subLen = len / subSegs;
     for (let s = 0; s < subSegs; s++) {
       const tMid = (s + 0.5) / subSegs;
       const mx = r.x1 + dx * tMid;
       const mz = r.z1 + dz * tMid;
-      const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
-      g.rotateX(-Math.PI / 2);
-      const uv = g.attributes.uv;
-      const repY = subLen / 16;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setY(i, uv.getY(i) * repY);
-      }
       const sec = getSectorFromPos(mx, mz);
       const local = r.width <= 16;
-      // ارتفاع أقل قليلاً حتى تغطي الطرق الرئيسية نقاط التقاطع
-      (local ? sectorLocalRoads : sectorRoads)[sec].push([g, mat4(mx, local ? 0.06 : 0.08, mz, 0, angle, 0)]);
+      if (local) {
+        const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+        g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv;
+        const repY = subLen / 16;
+        for (let i = 0; i < uv.count; i++) {
+          uv.setY(i, uv.getY(i) * repY);
+        }
+        sectorLocalRoads[sec].push([g, mat4(mx, 0.06, mz, 0, angle, 0)]);
+      } else if (hasRoadModel && roadModelGeometry && roadModelMaterial) {
+        const scaleX = r.width / roadModelWidth;
+        const scaleZ = subLen / roadModelLength;
+        // Compress the source road's gentle vertical grade to match the game's
+        // nearly level collision/drive surface without changing its appearance.
+        sectorRoadInstances[sec].push(mat4(mx, 0.08, mz, 0, angle, 0, scaleX, 0.025, scaleZ));
+      } else {
+        const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+        g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv;
+        const repY = subLen / 16;
+        for (let i = 0; i < uv.count; i++) {
+          uv.setY(i, uv.getY(i) * repY);
+        }
+        // ارتفاع أقل قليلاً حتى تغطي الطرق الرئيسية نقاط التقاطع
+        sectorRoads[sec].push([g, mat4(mx, 0.08, mz, 0, angle, 0)]);
+      }
 
       if (!isWaterAt(mx, mz)) {
         const hw = r.width * 0.5;
@@ -1040,6 +1136,17 @@ export function buildCityWorld(
 
   for (let s = 0; s < TOTAL_SECTORS; s++) {
     const sg = sectorGroups[s];
+    if (hasRoadModel && roadModelGeometry && roadModelMaterial && sectorRoadInstances[s].length) {
+      const instances = sectorRoadInstances[s];
+      const roadMesh = new THREE.InstancedMesh(roadModelGeometry, roadModelMaterial, instances.length);
+      for (let i = 0; i < instances.length; i++) roadMesh.setMatrixAt(i, instances[i]);
+      roadMesh.instanceMatrix.needsUpdate = true;
+      roadMesh.receiveShadow = true;
+      roadMesh.castShadow = false;
+      roadMesh.computeBoundingBox();
+      roadMesh.computeBoundingSphere();
+      sg.add(freezeStatic(roadMesh));
+    }
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
       rm.receiveShadow = true;
