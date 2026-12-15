@@ -841,7 +841,10 @@ export function buildCityWorld(
       roadModelLength = bounds.max.z - bounds.min.z;
       roadModelGeometry.translate(
         -(bounds.min.x + bounds.max.x) * 0.5,
-        -bounds.min.y,
+        // Align the asphalt's upper contact face with the old road plane.
+        // The GLB has a raised underside/base; aligning min.y leaves the
+        // driving surface floating above the terrain.
+        -bounds.max.y,
         -(bounds.min.z + bounds.max.z) * 0.5
       );
       roadModelGeometry.computeBoundingBox();
