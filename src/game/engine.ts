@@ -5583,17 +5583,17 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Keep the chase camera at a stable distance so acceleration never pulls the car away.
-      const d = 3.35 + lenExtra * 0.48 + this.shiftKick * 0.05;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.012, -0.28, 0.28);
-      const cornerLookAhead = -this.steer * Math.min(1.45, sv * 0.024);
+      // Fixed close chase framing: camera distance and height do not grow with speed.
+      const d = 2.75 + lenExtra * 0.34;
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.008, -0.20, 0.20);
+      const cornerLookAhead = -this.steer * Math.min(1.1, sv * 0.018);
       targetCamX = px + csh * d + cch * latOffset;
-      // Slightly lower rear-camera position to show more of the car's rear body.
-      targetCamY = this.visualRideY + 1.58 + lenExtra * 0.10 - this.pitch * 0.65;
+      // Low rear angle keeps the trunk and rear body prominent in frame.
+      targetCamY = this.visualRideY + 1.38 + lenExtra * 0.08 - this.pitch * 0.45;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 6.5 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.42 + lenExtra * 0.04;
-      lookZ = pz - ch * 6.5 + rz * cornerLookAhead;
+      lookX = px - sh * 6.0 + rx * cornerLookAhead;
+      lookY = this.visualRideY + 0.38 + lenExtra * 0.03;
+      lookZ = pz - ch * 6.0 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5664,7 +5664,7 @@ export class FaresRacingEngine {
     }
 
     // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
-    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 51 : 43;
+    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 47 : 39;
     const targetFov = baseFov + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
