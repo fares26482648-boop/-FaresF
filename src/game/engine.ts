@@ -253,6 +253,9 @@ interface TrafficEntity {
   roadIdx: number;
   t: number;
   laneTrack: 0 | 1;
+  laneBlend: number;
+  laneSwitchCooldown: number;
+  hornCooldown: number;
   isPolice: boolean;
   isTruck?: boolean;
   halfW?: number;
@@ -583,6 +586,13 @@ export class FaresRacingEngine {
   private prevAccel = 0;
   private prevGear: string | number = 1;
   private prevGas = false;
+  private prevNitro = false;
+  private shiftCutTimer = 0;
+  private downshiftBlip = 0;
+  private lastCrackleAt = -9;
+  private airHeight = 0;
+  private airVelY = 0;
+  private wasAirborne = false;
   private backfireTimer = 0;
   private shiftKick = 0;
   private impactFlash = 0;
@@ -1543,6 +1553,7 @@ export class FaresRacingEngine {
           ? 14 + Math.random() * 6
           : 16 + Math.random() * 10;
 
+    const initialLane = isAmbulance ? 1 : ((i % 2) as 0 | 1);
     this.traffic.push({
       spec: tSpec,
       car,
@@ -1551,7 +1562,10 @@ export class FaresRacingEngine {
       d: 1,
       roadIdx: 0,
       t: 0.5,
-      laneTrack: isAmbulance ? 1 : ((i % 2) as 0 | 1),
+      laneTrack: initialLane,
+      laneBlend: initialLane,
+      laneSwitchCooldown: 2.0 + Math.random() * 4.0,
+      hornCooldown: 0,
       isPolice,
       isTruck: false,
       halfW: isMicrobusTraffic ? 1.12 : isAmbulance ? 1.15 : isTukTukTraffic ? 0.78 : undefined,
@@ -1580,7 +1594,7 @@ export class FaresRacingEngine {
   }
 
   /** Eases the car up or down where the pavement starts, and keeps its contact shadow on top of it. */
-  private smoothLift(car: BuiltCar, target: number, dt: number) {
+  private smoothLift(car: BuiltCar, target: number, dt: number, groundOffset = 0) {
     const data = car.group.userData;
     const lift = THREE.MathUtils.damp((data.lift as number | undefined) ?? target, target, 20, dt);
     data.lift = lift;
@@ -1589,7 +1603,7 @@ export class FaresRacingEngine {
       shadow = car.group.children.find((o) => o.userData.contactShadow) ?? null;
       data.shadow = shadow;
     }
-    if (shadow) shadow.position.y = lift + 0.016;
+    if (shadow) shadow.position.y = lift + 0.016 - groundOffset;
     return lift;
   }
 
@@ -1612,7 +1626,8 @@ export class FaresRacingEngine {
     if (!car.group.visible) return;
     const p = car.group.position;
     const lift = this.smoothLift(car, this.roadSurfaceAt(p.x, p.z, p.y), dt);
-    car.bodyTiltGroup.position.y = lift;
+    const roadBounce = (car.group.userData.roadBounce as number | undefined) ?? 0;
+    car.bodyTiltGroup.position.y = lift + roadBounce;
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
       w.suspPivot.position.y = lift + this.wheelFit(w) - this.bodyShiftAt(car, w);
@@ -2130,6 +2145,12 @@ export class FaresRacingEngine {
     this.heaveVel = 0;
     this.reverseHoldTimer = 0;
     this.prevGear = 1;
+    this.prevNitro = false;
+    this.shiftCutTimer = 0;
+    this.downshiftBlip = 0;
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
     this.backfireTimer = 0;
 
     this.playerCar = buildCarWithoutSceneLighting(spec, this.carAssets, {
@@ -2230,6 +2251,12 @@ export class FaresRacingEngine {
     this.rollVel = 0;
     this.heave = 0;
     this.heaveVel = 0;
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
+    this.shiftCutTimer = 0;
+    this.downshiftBlip = 0;
+    this.prevNitro = false;
     const startY = getRoadElevationAt(x, z, 0, undefined, Boolean(labelAr && labelAr.includes('كوبري الدائري')));
     this.visualRideY = startY;
     this.dunePitch = 0;
@@ -2318,7 +2345,7 @@ export class FaresRacingEngine {
 
   public honkHorn() {
     this.audio.init();
-    this.audio.playHorn(true);
+    this.audio.playHorn(true, this.playerSpec.hornType || 'sport');
   }
 
   public setShowroomMode(active: boolean) {
@@ -2436,6 +2463,12 @@ export class FaresRacingEngine {
     this.rollVel = 0;
     this.heave = 0;
     this.heaveVel = 0;
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
+    this.shiftCutTimer = 0;
+    this.downshiftBlip = 0;
+    this.prevNitro = false;
     this.reverseHoldTimer = 0;
     this.steer = 0;
     this.nitro = 100;
@@ -2586,6 +2619,12 @@ export class FaresRacingEngine {
     this.rollVel = 0;
     this.heave = 0;
     this.heaveVel = 0;
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
+    this.shiftCutTimer = 0;
+    this.downshiftBlip = 0;
+    this.prevNitro = false;
     this.reverseHoldTimer = 0;
     this.steer = 0;
     this.nitro = 100;
@@ -2712,6 +2751,12 @@ export class FaresRacingEngine {
     this.roll = 0;
     this.heave = 0;
     this.heaveVel = 0;
+    this.airHeight = 0;
+    this.airVelY = 0;
+    this.wasAirborne = false;
+    this.shiftCutTimer = 0;
+    this.downshiftBlip = 0;
+    this.prevNitro = false;
     this.steer = 0;
     this.nitro = 100;
     this.fuel = 100;
@@ -3222,6 +3267,9 @@ export class FaresRacingEngine {
     t.roll = 0;
     t.braking = false;
     t.turnCooldown = 1.4;
+    t.laneBlend = t.laneTrack;
+    t.laneSwitchCooldown = 2.0 + Math.random() * 2.5;
+    t.hornCooldown = 0;
     t.knockVx = 0;
     t.knockVz = 0;
     t.spin = 0;
@@ -3526,6 +3574,10 @@ export class FaresRacingEngine {
     const rg = this.inputs.right;
     const hb = this.inputs.hb;
     const nt = gas && this.inputs.nitro && this.nitro > 1;
+    if (nt && !this.prevNitro) {
+      this.audio.playNitroIgnite();
+    }
+    this.prevNitro = nt;
 
     if (this.cruiseActive && (locked || brk || hb || !hasFuel)) {
       this.cruiseActive = false;
@@ -3553,7 +3605,11 @@ export class FaresRacingEngine {
     let vl = this.vx * rx + this.vz * rz;
 
     const { dist: initRoadDist } = getMinRoadDistance(px, pz);
+    const flyInitY = getRoadElevationAt(px, pz, this.visualRideY);
+    const onSandInit = initRoadDist > 2.4 && flyInitY <= 0.05;
     const offRoad = initRoadDist > 1.8;
+    const wetness = onSandInit ? 0 : this.roadWetness;
+    const isAirborneNow = this.airHeight > 0.14;
 
     const effSpec = this.playerEffectiveSpec;
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
@@ -3574,18 +3630,37 @@ export class FaresRacingEngine {
       }
     }
 
+    // RPM power-band curve & brief mechanical gear-shift torque cut
+    this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
+    const rpmFrac = THREE.MathUtils.clamp((this.rpm - 900) / Math.max(1200, effSpec.redlineRpm - 900), 0, 1);
+    const torqueBand =
+      effSpec.engineType === 'ev_metro'
+        ? 1.12
+        : effSpec.engineType === 'diesel_turbo'
+        ? 0.98 + 0.14 * Math.sin(rpmFrac * Math.PI * 0.85)
+        : effSpec.engineType === 'tuktuk_2s'
+        ? 0.92 + 0.14 * Math.sin(rpmFrac * Math.PI)
+        : 0.9 + 0.18 * Math.sin(rpmFrac * Math.PI * 0.92);
+    const shiftCutMult = effSpec.engineType !== 'ev_metro' && this.shiftCutTimer > 0 ? 0.22 : 1.0;
+
     // Longitudinal acceleration, Cruise Control speed lock & progressive ABS braking
     if (gas) {
       this.reverseHoldTimer = 0;
-      if (this.vf < -0.5) {
-        a = effSpec.braking * 0.96;
-      } else {
-        const launchBoost = 1 + 0.14 * Math.exp(-sv / 18);
-        const nitroBoost = 1.38 + nitroStage * 0.08;
-        const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost;
-        a = accelBase * Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.25));
+      if (!isAirborneNow) {
+        if (this.vf < -0.5) {
+          a = effSpec.braking * 0.96;
+        } else {
+          const launchBoost = 1 + 0.14 * Math.exp(-sv / 18);
+          const nitroBoost = 1.38 + nitroStage * 0.08;
+          const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost;
+          a =
+            accelBase *
+            torqueBand *
+            shiftCutMult *
+            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.25));
+        }
       }
-    } else if (cruiseEngaged) {
+    } else if (cruiseEngaged && !isAirborneNow) {
       this.reverseHoldTimer = 0;
       const speedErr = this.cruiseTargetMs - this.vf;
       if (speedErr > -0.4) {
@@ -3596,21 +3671,27 @@ export class FaresRacingEngine {
     if (brk) {
       if (this.vf > 0.65) {
         this.reverseHoldTimer = 0;
-        // Progressive ABS threshold braking aided by aerodynamic downforce
-        const absMod = 1 - Math.abs(this.steer) * 0.08;
-        a =
-          -effSpec.braking *
-          (0.9 + 0.18 * Math.min(1, sv / 22)) *
-          (1 + (downforce - 1) * 0.42) *
-          absMod;
-      } else if (this.vf > -0.25 && !gas) {
+        if (!isAirborneNow) {
+          // Progressive ABS threshold braking aided by aerodynamic downforce & surface grip
+          const absMod = 1 - Math.abs(this.steer) * 0.08;
+          const wetBrakeMult = 1 - wetness * (effSpec.isBedouin4x4 ? 0.07 : 0.14);
+          const sandBrakeMult = onSandInit ? (effSpec.isBedouin4x4 ? 0.94 : 0.86) : 1.0;
+          a =
+            -effSpec.braking *
+            (0.9 + 0.18 * Math.min(1, sv / 22)) *
+            (1 + (downforce - 1) * 0.42) *
+            absMod *
+            wetBrakeMult *
+            sandBrakeMult;
+        }
+      } else if (!isAirborneNow && this.vf > -0.25 && !gas) {
         // Hold smoothly at 0 for a brief moment before engaging Reverse gear
         this.vf = 0;
         this.reverseHoldTimer += dt;
         if (this.reverseHoldTimer >= 0.2) {
           a = -8.5;
         }
-      } else {
+      } else if (!isAirborneNow) {
         a = -8.5;
       }
     } else if (!driveThrottle) {
@@ -3633,7 +3714,8 @@ export class FaresRacingEngine {
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
     const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? 0.85) : 1.0;
-    const gripFactor = effSpec.handling * offRoadMult;
+    const wetGripMult = 1 - wetness * (effSpec.isBedouin4x4 ? 0.08 : 0.16);
+    const gripFactor = effSpec.handling * offRoadMult * wetGripMult;
     const driftFactor = effSpec.driftBias;
 
     // Speed-dependent Ackerman turn authority + aerodynamic downforce bite on street corners
@@ -3647,6 +3729,7 @@ export class FaresRacingEngine {
         ? 1 + 0.09 * (driftFactor - 0.9)
         : 1.0;
 
+    const airSteerMult = isAirborneNow ? 0.08 : 1.0;
     const targetYawRate =
       this.steer *
       2.3 *
@@ -3657,35 +3740,44 @@ export class FaresRacingEngine {
       powerOversteer *
       Math.min(1, sv / 2.6) *
       (hb ? 1.52 * driftFactor : 1) *
-      (this.vf < -0.2 ? -1 : 1);
+      (this.vf < -0.2 ? -1 : 1) *
+      airSteerMult;
 
     // Crisp yaw damping plants street turns quickly while keeping physical chassis weight
-    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, 13.8, dt);
+    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, isAirborneNow ? 2.5 : 13.8, dt);
 
     // Gravity + downforce planted lateral tire grip curve (carves street corners cleanly without floating)
-    const corneringLoad = Math.abs(this.steer) * sv * 0.036;
-    const throttleSlip = gas && sv < 28 && Math.abs(this.steer) > 0.55 && !hb ? 0.95 : 1.0;
-    const baseGrip = hb
-      ? 1.9 / driftFactor
-      : Math.max(
-          5.6,
-          14.2 * gripFactor * downforce * throttleSlip * (0.86 + rearLoad * 0.24) -
-            Math.min(3.2, corneringLoad)
-        );
-    const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.68 : 1.0;
-    vl *= Math.exp(-baseGrip * recoveryBoost * dt);
+    if (!isAirborneNow) {
+      const corneringLoad = Math.abs(this.steer) * sv * 0.036;
+      const throttleSlip = gas && sv < 28 && Math.abs(this.steer) > 0.55 && !hb ? 0.95 : 1.0;
+      const baseGrip = hb
+        ? (1.9 / driftFactor) * (1 - wetness * 0.12)
+        : Math.max(
+            5.0,
+            14.2 * gripFactor * downforce * throttleSlip * (0.86 + rearLoad * 0.24) -
+              Math.min(3.2, corneringLoad)
+          );
+      const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.68 : 1.0;
+      vl *= Math.exp(-baseGrip * recoveryBoost * dt);
+    }
 
     // Aerodynamic drag + rolling resistance + cornering scrub + handbrake rear lock drag
-    const cornerScrub = Math.abs(vl) * 0.36 + Math.abs(this.yawRate) * sv * 0.036;
-    const rollDrag = offRoad && !effSpec.isBedouin4x4 ? 1.65 : 0.95;
-    a -= Math.sign(this.vf) * (rollDrag + 0.0011 * this.vf * this.vf + cornerScrub + (hb ? 5.8 : 0));
+    const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.36 + Math.abs(this.yawRate) * sv * 0.036;
+    const rollDrag = isAirborneNow
+      ? 0.12
+      : onSandInit
+      ? (effSpec.isBedouin4x4 ? 1.22 : 2.15)
+      : 0.95 + wetness * 0.18;
+    a -= Math.sign(this.vf) * (rollDrag + 0.0011 * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.8 : 0));
 
     // الجاذبية على منحدرات الكثبان: أبطأ في الطلوع وأسرع في النزول
-    a -= 9.81 * Math.sin(this.dunePitch);
+    if (!isAirborneNow) {
+      a -= 9.81 * Math.sin(this.dunePitch);
+    }
     this.prevAccel = THREE.MathUtils.damp(this.prevAccel, a, 12, dt);
     this.vf += a * dt;
     if (this.vf < -12.5) this.vf = -12.5;
-    if (!driveThrottle && !brk) {
+    if (!driveThrottle && !brk && !isAirborneNow) {
       // Firm idle settle prevents phantom creeping when throttle is released
       if (Math.abs(this.vf) < 1.55) {
         this.vf *= Math.exp(-dt * 7.8);
@@ -3768,6 +3860,7 @@ export class FaresRacingEngine {
               } else if (Math.abs(vt) > 7 && now - this.lastScrapeTime > 0.09) {
                 this.lastScrapeTime = now;
                 this.emitImpactSparks(contactX, 0.75, contactZ, 4);
+                this.audio.playScrape(Math.min(1.1, Math.abs(vt) / 26));
               }
             }
           }
@@ -3805,13 +3898,25 @@ export class FaresRacingEngine {
           if (f.axis === 'x') {
             pz = clamped;
             if (sign * this.vz > 0) {
-              if (Math.abs(this.vz) > 5) this.emitImpactSparks(px, this.visualRideY + 0.7, pz + sign * carHalfW, 5);
+              if (Math.abs(this.vz) > 5) {
+                this.emitImpactSparks(px, this.visualRideY + 0.7, pz + sign * carHalfW, 5);
+                if (now - this.lastScrapeTime > 0.12) {
+                  this.lastScrapeTime = now;
+                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vz) / 22));
+                }
+              }
               this.vz *= -0.28;
             }
           } else {
             px = clamped;
             if (sign * this.vx > 0) {
-              if (Math.abs(this.vx) > 5) this.emitImpactSparks(px + sign * carHalfW, this.visualRideY + 0.7, pz, 5);
+              if (Math.abs(this.vx) > 5) {
+                this.emitImpactSparks(px + sign * carHalfW, this.visualRideY + 0.7, pz, 5);
+                if (now - this.lastScrapeTime > 0.12) {
+                  this.lastScrapeTime = now;
+                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vx) / 22));
+                }
+              }
               this.vx *= -0.28;
             }
           }
@@ -3852,12 +3957,15 @@ export class FaresRacingEngine {
       this.safePz = pz;
     }
 
-    // Smooth Egypt Terrain + Elevated Ring Road Flyover Height & Second-Order Spring-Damper Suspension
+    // Smooth Egypt Terrain + Elevated Ring Road Flyover Height, Dune Airtime & Class-Tuned Suspension
     const flyoverY = getRoadElevationAt(px, pz, this.visualRideY);
     const rideBaseY = flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
     const onSand = !onPavedRoad && flyoverY <= 0.05;
     const inDunes = onSand && getDuneFieldAt(px, pz) !== null;
-    if (inDunes && sv > 22 && this.prevRideBaseY - rideBaseY > 0.12) {
+    if (inDunes && sv > 14 && flyoverY <= 0.05 && this.prevRideBaseY - rideBaseY > 0.09 && this.airHeight < 0.08) {
+      const crestLaunch = Math.min(4.8, (this.prevRideBaseY - rideBaseY) * 2.4 + (sv - 14) * 0.14);
+      this.airVelY = Math.max(this.airVelY, crestLaunch);
+    } else if (inDunes && sv > 22 && this.prevRideBaseY - rideBaseY > 0.12) {
       this.heaveVel += Math.min(0.85, (this.prevRideBaseY - rideBaseY) * 2.4);
     } else if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
       const stepDelta = rideBaseY - this.prevRideBaseY;
@@ -3865,6 +3973,36 @@ export class FaresRacingEngine {
     }
     this.prevRideBaseY = rideBaseY;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, flyoverY > 0.05 ? 28 : inDunes ? 60 : 18, dt);
+
+    if (!inDunes || flyoverY > 0.05) {
+      if (this.airHeight <= 0) {
+        this.airHeight = 0;
+        this.airVelY = 0;
+        this.wasAirborne = false;
+      }
+    }
+    if (this.airHeight > 0 || this.airVelY > 0) {
+      this.airVelY -= 14.4 * dt;
+      this.airHeight += this.airVelY * dt;
+      if (this.airHeight <= 0) {
+        if (this.wasAirborne && this.airVelY < -2.0) {
+          const landForce = Math.min(1.25, Math.abs(this.airVelY) / 5.2);
+          this.heaveVel -= Math.min(2.1, landForce * 1.45);
+          this.pitchVel += landForce * 0.24;
+          this.shake = Math.max(this.shake, Math.min(0.42, landForce * 0.28));
+          this.audio.playSuspensionThump(landForce);
+          if (onSand) {
+            this.emitSandClumps(px - rx * 0.7, this.visualRideY, pz - rz * 0.7, this.vx, this.vz, -rx, -rz, fx, fz, 3, landForce);
+            this.emitSandClumps(px + rx * 0.7, this.visualRideY, pz + rz * 0.7, this.vx, this.vz, rx, rz, fx, fz, 3, landForce);
+          }
+        }
+        this.airHeight = 0;
+        this.airVelY = 0;
+        this.wasAirborne = false;
+      } else if (this.airHeight > 0.14) {
+        this.wasAirborne = true;
+      }
+    }
 
     // ميل العربية مع انحدار الرمل تحتها
     let targetDunePitch = 0;
@@ -3885,43 +4023,88 @@ export class FaresRacingEngine {
         carHalfW * 2
       );
     }
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 12, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 12, dt);
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, this.airHeight > 0.14 ? 3 : 12, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, this.airHeight > 0.14 ? 3 : 12, dt);
 
     const roadTexture =
-      sv > 4
+      this.airHeight <= 0.08 && sv > 4
         ? (Math.sin(now * 22 + px * 0.55 + pz * 0.55) * 0.65 + Math.sin(now * 36 + pz * 0.8) * 0.35) *
           Math.min(1, sv / 25) *
           (onSand ? (inDunes ? 0.026 : 0.021) : 0.0038)
         : 0;
 
-    // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & curb bounce
-    const targetPitch = THREE.MathUtils.clamp(a * 0.0024 + this.shiftKick * 0.018, -0.058, 0.058);
-    const latForce = this.steer * Math.min(1, sv / 22) * 0.044 + vl * 0.0028;
-    const targetRoll = THREE.MathUtils.clamp(-latForce, -0.062, 0.062);
+    // Weight-calibrated & upgrade-responsive suspension parameters
+    const isThreeWheel = effSpec.wheelCount === 3;
+    const isSportOrTrack =
+      !effSpec.isBedouin4x4 &&
+      !isThreeWheel &&
+      (effSpec.engineType === 'v12' ||
+        effSpec.engineType === 'v10' ||
+        effSpec.engineType === 'v8_fp' ||
+        effSpec.engineType === 'flat6' ||
+        effSpec.maxSpeedKmh >= 245);
+    const massNorm = THREE.MathUtils.clamp((effSpec.massKg - 850) / 2800, 0, 1);
+    const handlingBonus = (this.playerUpgrades.handlingStage ?? 0) * 0.08;
+    const stiffScale = THREE.MathUtils.clamp(
+      (isSportOrTrack ? 1.24 : isThreeWheel ? 0.78 : 1.0 - massNorm * 0.22) + handlingBonus,
+      0.72,
+      1.42
+    );
+    const rollScale = THREE.MathUtils.clamp(
+      (isThreeWheel ? 1.42 : isSportOrTrack ? 0.68 : 0.92 + massNorm * 0.48) - handlingBonus * 0.55,
+      0.52,
+      1.55
+    );
+    const pitchScale = THREE.MathUtils.clamp(
+      (isSportOrTrack ? 0.72 : 0.92 + massNorm * 0.42) - handlingBonus * 0.5,
+      0.58,
+      1.45
+    );
 
-    this.pitchVel += ((targetPitch - this.pitch) * 48 - this.pitchVel * 13.5) * dt;
+    // Subtle idle engine vibration & standstill rev torque rock on chassis
+    const isEv = effSpec.engineType === 'ev_metro';
+    const isRoughEngine = effSpec.engineType === 'tuktuk_2s' || effSpec.engineType === 'diesel_turbo';
+    const idleVibAmp = isEv ? 0.0 : isRoughEngine ? 0.0028 : 0.0011;
+    const idleVibY =
+      sv < 8 && this.airHeight <= 0.05
+        ? Math.sin(now * (isRoughEngine ? 42 : 58)) * idleVibAmp * (1 - sv / 8)
+        : 0;
+    const revRockRoll =
+      !isEv && sv < 2.5 && gas ? Math.sin(now * 24) * 0.007 + 0.014 : 0;
+
+    // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & curb bounce
+    const targetPitch =
+      this.airHeight > 0.14
+        ? THREE.MathUtils.clamp(-this.airVelY * 0.018, -0.08, 0.08)
+        : THREE.MathUtils.clamp((a * 0.0024 + this.shiftKick * 0.018) * pitchScale, -0.072, 0.072);
+    const latForce = this.steer * Math.min(1, sv / 22) * 0.044 + vl * 0.0028;
+    const targetRoll =
+      this.airHeight > 0.14
+        ? 0
+        : THREE.MathUtils.clamp(-latForce * rollScale + revRockRoll, -0.082, 0.082);
+
+    this.pitchVel += ((targetPitch - this.pitch) * 48 * stiffScale - this.pitchVel * 13.5) * dt;
     this.pitch += this.pitchVel * dt;
 
-    this.rollVel += ((targetRoll - this.roll) * 52 - this.rollVel * 14.5) * dt;
+    this.rollVel += ((targetRoll - this.roll) * 52 * stiffScale - this.rollVel * 14.5) * dt;
     this.roll += this.rollVel * dt;
 
-    this.heaveVel += (-this.heave * 115 - this.heaveVel * 13.5) * dt;
-    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.14, 0.14);
+    this.heaveVel += (-this.heave * 115 * stiffScale - this.heaveVel * 13.5) * dt;
+    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.16, 0.16);
 
-    this.playerCar.group.position.set(px, this.visualRideY, pz);
+    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
-    const rideLift = this.smoothLift(this.playerCar, this.roadSurfaceAt(px, pz, this.visualRideY), dt);
-    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift;
+    const rideLift = this.smoothLift(this.playerCar, this.roadSurfaceAt(px, pz, this.visualRideY), dt, this.airHeight);
+    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY;
 
     // Lifelike 4-wheel kinematics: Ackermann steering, caster/camber lean, handbrake rear lockup,
     // ABS braking cadence, independent 4-corner curb compliance & high-speed radial spoke blur
     const wr = this.playerSpec.wheelRadius * CAR_SCALE;
-    const isLaunchBurnout = gas && !locked && sv < 16 && this.vf >= -0.2;
+    const isLaunchBurnout = gas && !locked && sv < 16 && this.vf >= -0.2 && this.airHeight <= 0.1;
     const rearSpinMult = isLaunchBurnout ? 1.85 : 1.0;
     const absBrakeSlip = brk && !gas && sv > 6 ? 0.82 * (0.86 + 0.14 * Math.sin(now * 58)) : 1.0;
     const cosH = Math.cos(this.heading);
@@ -3945,44 +4128,50 @@ export class FaresRacingEngine {
       w.blurDisc.visible = absWheelSpd > 15.5;
       w.blurMat.opacity = THREE.MathUtils.clamp((absWheelSpd - 15.5) / 30, 0, 0.42);
 
-      // Ackermann front wheel steering (inner wheel cuts sharper than outer wheel) + subtle caster lean
+      // Ackermann front wheel steering (inner wheel cuts sharper than outer wheel) + dynamic camber lean
+      const cornerCamber = -this.roll * 0.28;
       if (w.isFront) {
         const isInner = w.side * this.steer > 0;
         const ackermann = Math.abs(this.steer) > 0.02 ? (isInner ? 1.13 : 0.87) : 1.0;
         const steerAng = -this.steer * 0.46 * ackermann;
         w.steerPivot.rotation.y = steerAng;
-        w.suspPivot.rotation.z = w.side * 0.012 + steerAng * 0.045;
+        w.suspPivot.rotation.z = w.side * 0.012 + steerAng * 0.045 + cornerCamber;
       } else {
-        w.suspPivot.rotation.z = w.side * 0.014;
+        w.suspPivot.rotation.z = w.side * 0.014 + cornerCamber * 0.7;
       }
 
-      // Independent 4-corner terrain & micro-bump compliance (fast path skips 4 spatial queries when centered on paved road)
+      // Independent 4-corner terrain & micro-bump compliance (with natural wheel droop while airborne)
       const wx = px + (w.xLocal * cosH + w.zLocal * sinH) * CAR_SCALE;
       const wz = pz + (-w.xLocal * sinH + w.zLocal * cosH) * CAR_SCALE;
-      let wheelGroundY = 0;
-      if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
-        const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
-        const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
-        wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
+      let curbDelta = 0;
+      if (this.airHeight > 0.08) {
+        curbDelta = -Math.min(0.14, this.airHeight * 0.28);
+      } else {
+        let wheelGroundY = 0;
+        if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
+          const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
+          const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
+          wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
+        }
+        const slopeY =
+          this.visualRideY +
+          (-w.zLocal * Math.tan(this.dunePitch) + w.xLocal * Math.tan(this.duneRoll)) * CAR_SCALE;
+        curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
       }
-      const slopeY =
-        this.visualRideY +
-        (-w.zLocal * Math.tan(this.dunePitch) + w.xLocal * Math.tan(this.duneRoll)) * CAR_SCALE;
-      const curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
       const cornerBump =
-        sv > 4
+        this.airHeight <= 0.08 && sv > 4
           ? Math.sin(now * 25 + wx * 0.7 + wz * 0.65) * 0.0038 * Math.min(1, sv / 24)
           : 0;
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
         curbDelta + cornerBump,
-        15.5,
+        this.airHeight > 0.08 ? 8.5 : 15.5,
         dt
       );
       this.suspOffsets[idx] = nextSusp;
       // The tyre rides on the painted surface while the body squats, dives and rolls above it
-      const surface = this.roadSurfaceAt(wx, wz, this.visualRideY);
+      const surface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(wx, wz, this.visualRideY);
       w.suspPivot.position.y = nextSusp + surface + this.wheelFit(w) - this.bodyShiftAt(this.playerCar, w);
     }
 
@@ -5002,14 +5191,11 @@ export class FaresRacingEngine {
           const curRoad = EGYPT_ROADS[t.roadIdx];
           const segFx = g.ux * t.d;
           const segFz = g.uz * t.d;
+          t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.0, dt);
           const laneOffset =
             curRoad.width >= 30
-              ? t.laneTrack === 0
-                ? curRoad.width * 0.165
-                : curRoad.width * 0.31
-              : t.laneTrack === 0
-              ? curRoad.width * 0.175
-              : curRoad.width * 0.33;
+              ? curRoad.width * (0.165 + t.laneBlend * 0.145)
+              : curRoad.width * (0.175 + t.laneBlend * 0.155);
           p.x = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
           p.z = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
         }
@@ -5087,6 +5273,8 @@ export class FaresRacingEngine {
       } else {
         const tfx = -Math.sin(t.heading);
         const tfz = -Math.cos(t.heading);
+        t.laneSwitchCooldown = Math.max(0, t.laneSwitchCooldown - dt);
+        t.hornCooldown = Math.max(0, t.hornCooldown - dt);
 
         // Stagger expensive congestion & neighbor-car braking scans across 3 frames for zero CPU spikes
         const doAiScan = (ti + this.frameCounter) % 3 === 0 || t.cachedDesiredSpeed === undefined;
@@ -5112,6 +5300,15 @@ export class FaresRacingEngine {
             if (playerFwd > 0 && playerFwd < brakeGap && playerLat < 2.8) {
               desiredSpeed = playerFwd < 9.5 ? 0 : Math.min(desiredSpeed, Math.max(0, (playerFwd - 8.5) * 0.68));
               hazard = true;
+              if (playerFwd < 12.5 && t.curSpeed > 6.5 && t.hornCooldown <= 0 && distSqToPlayer < 46 * 46) {
+                t.hornCooldown = 4.5 + Math.random() * 4.5;
+                const beepKind = t.spec.id.includes('tuktuk')
+                  ? 'tuktuk'
+                  : t.isTruck || t.spec.id === 'ford_e450_ambulance_2003' || t.spec.id === 'brisbane_metro_bus_25'
+                  ? 'heavy'
+                  : 'sedan';
+                this.audio.playTrafficBeep(beepKind);
+              }
             }
           }
           for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
@@ -5141,6 +5338,36 @@ export class FaresRacingEngine {
         const czActive = czMaxSpeed > 0;
 
         const road = EGYPT_ROADS[t.roadIdx];
+        // Smooth overtaking lane change when catching slower traffic or blocked on multi-lane roads
+        if (hazard && !t.isTruck && t.laneSwitchCooldown <= 0 && !czActive && road.width >= 20) {
+          const otherLane = t.laneTrack === 0 ? 1 : 0;
+          let otherClear = true;
+          const rg = ROAD_GRAPH[t.roadIdx];
+          for (let aoi = 0; aoi < this.activeTrafficIndices.length; aoi++) {
+            const oi = this.activeTrafficIndices[aoi];
+            if (oi === ti) continue;
+            const oc = this.traffic[oi];
+            if (oc.roadIdx === t.roadIdx && oc.d === t.d && oc.laneTrack === otherLane) {
+              if (Math.abs((oc.t - t.t) * rg.length) < 22) {
+                otherClear = false;
+                break;
+              }
+            }
+          }
+          if (otherClear && distSqToPlayer < 900) {
+            const latShift = (otherLane - t.laneTrack) * (road.width * 0.145);
+            const pShiftLat = (dxToPlayer * -tfz + dzToPlayer * tfx) - latShift;
+            const pShiftFwd = dxToPlayer * tfx + dzToPlayer * tfz;
+            if (Math.abs(pShiftLat) < 3.2 && pShiftFwd > -12 && pShiftFwd < 22) {
+              otherClear = false;
+            }
+          }
+          if (otherClear) {
+            t.laneTrack = otherLane;
+            t.laneSwitchCooldown = 4.5 + Math.random() * 3.5;
+          }
+        }
+
         const g = ROAD_GRAPH[t.roadIdx];
         t.t += (t.curSpeed * dt * t.d) / g.length;
 
@@ -5191,7 +5418,11 @@ export class FaresRacingEngine {
         t.heading = wrapAngle(t.heading + turnRate * dt);
 
         // Multi-lane target coordinate across wide 44-52m Ring Road & Egyptian expressways
-        const laneOffset = curRoad.width >= 30 ? (t.laneTrack === 0 ? curRoad.width * 0.165 : curRoad.width * 0.31) : (t.laneTrack === 0 ? curRoad.width * 0.175 : curRoad.width * 0.33);
+        t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.2, dt);
+        const laneOffset =
+          curRoad.width >= 30
+            ? curRoad.width * (0.165 + t.laneBlend * 0.145)
+            : curRoad.width * (0.175 + t.laneBlend * 0.155);
         const laneTargetX = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
         const laneTargetZ = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
 
@@ -5207,9 +5438,10 @@ export class FaresRacingEngine {
         tBaseVx = segFx * t.curSpeed;
         tBaseVz = segFz * t.curSpeed;
 
-        t.steer = THREE.MathUtils.damp(t.steer, THREE.MathUtils.clamp(turnRate * 0.28, -0.42, 0.42), 10, dt);
+        const laneChangeSteer = THREE.MathUtils.clamp((t.laneTrack - t.laneBlend) * 0.48, -0.28, 0.28);
+        t.steer = THREE.MathUtils.damp(t.steer, THREE.MathUtils.clamp(turnRate * 0.28 + laneChangeSteer, -0.42, 0.42), 10, dt);
         t.pitch = THREE.MathUtils.damp(t.pitch, THREE.MathUtils.clamp(tAccel * 0.0028, -0.045, 0.045), 8, dt);
-        t.roll = THREE.MathUtils.damp(t.roll, THREE.MathUtils.clamp(-turnRate * 0.036, -0.048, 0.048), 8, dt);
+        t.roll = THREE.MathUtils.damp(t.roll, THREE.MathUtils.clamp(-turnRate * 0.036 - laneChangeSteer * 0.11, -0.052, 0.052), 8, dt);
       }
 
       const tHeading = t.heading + t.spin;
@@ -5222,6 +5454,8 @@ export class FaresRacingEngine {
       const isVis = distSqToPlayer < visibleSq || isActivePursuit;
       t.car.group.visible = isVis;
       t.car.group.matrixWorldAutoUpdate = isVis;
+      t.car.group.userData.roadBounce =
+        isVis && t.curSpeed > 4 ? Math.sin(now * 18 + ti * 1.9) * 0.0045 * Math.min(1, t.curSpeed / 20) : 0;
 
       if (t.car.policeLights && isVis) {
         const strobeRate = isActivePursuit ? 18 : 11;
@@ -5295,6 +5529,7 @@ export class FaresRacingEngine {
           this.onEarnEgp?.(bonusEgp, 'تجاوز خطير');
           this.onXpGain?.(18);
           this.shake = Math.max(this.shake, 0.16);
+          this.audio.playNearMissWhoosh(Math.min(1.25, sv / 42));
           this.say(`⚡ تجاوز خطير ×${this.nearMissStreak} · +${bonusEgp} ج.م`, 1600);
         }
       }
@@ -5375,7 +5610,7 @@ export class FaresRacingEngine {
     this.playerCar.group.position.x = px;
     this.playerCar.group.position.z = pz;
 
-    // Gears, RPM, Exhaust Backfire Pops, Live Dashboard & Audio
+    // Gears, RPM, Exhaust Backfire Pops, Blow-off/Crackle, Live Dashboard & Audio
     const band = (maxMs / 6) * 0.96;
     const gear: string | number =
       this.vf < -0.5 ? 'R' : Math.min(6, 1 + Math.floor(Math.max(this.vf, 0) / band));
@@ -5386,26 +5621,55 @@ export class FaresRacingEngine {
         : gear === 6
         ? THREE.MathUtils.clamp((this.vf - 5 * band) / (vm - 5 * band), 0, 1)
         : (Math.max(this.vf, 0) - ((gear as number) - 1) * band) / band;
-    const targetRpm = 900 + gearRatio * (redline - 1200) + (driveThrottle ? 380 : 0);
+    this.downshiftBlip = Math.max(0, this.downshiftBlip - dt * 3.2);
+    const targetRpm = 900 + gearRatio * (redline - 1200) + (driveThrottle ? 380 : 0) + this.downshiftBlip * 1150;
     this.rpm = THREE.MathUtils.damp(this.rpm, targetRpm, 11, dt);
 
-    // Exhaust backfire pop on upshift or high-RPM throttle lift-off!
+    // Exhaust backfire pop, turbo blow-off & downshift rev-match crackle
     const upshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear > this.prevGear && gas;
+    const downshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear < this.prevGear && sv > 8;
     const liftOffPop = this.prevGas && !gas && this.rpm > redline * 0.64 && sv > 14;
+    const engKind = effSpec.engineType;
+    const isTurboEng =
+      engKind === 'diesel_turbo' ||
+      engKind === 'i6_tt' ||
+      engKind === 'v6_tt' ||
+      engKind === 'flat6' ||
+      engKind === 'v8_sc';
+
     if (upshift) {
-      this.backfireTimer = 0.11;
-      this.shiftKick = 0.45;
-      this.audio.playShiftPop(0.75);
-    } else if (liftOffPop) {
+      this.shiftKick = engKind === 'ev_metro' ? 0.14 : 0.45;
+      if (engKind !== 'ev_metro') {
+        this.shiftCutTimer = 0.075;
+        this.backfireTimer = 0.11;
+        this.audio.playShiftPop(0.75);
+        if (isTurboEng) this.audio.playTurboBlowOff(0.7);
+      }
+    } else if (downshift) {
+      this.downshiftBlip = 1.0;
+      if (engKind !== 'ev_metro' && engKind !== 'tuktuk_2s' && now - this.lastCrackleAt > 1.2) {
+        this.lastCrackleAt = now;
+        this.backfireTimer = 0.09;
+        this.audio.playExhaustCrackle(3);
+      }
+    } else if (liftOffPop && engKind !== 'ev_metro') {
       this.backfireTimer = 0.085;
-      this.audio.playShiftPop(0.45);
+      if (isTurboEng) {
+        this.audio.playTurboBlowOff(0.55);
+      }
+      if (now - this.lastCrackleAt > 1.35) {
+        this.lastCrackleAt = now;
+        this.audio.playExhaustCrackle(2);
+      } else {
+        this.audio.playShiftPop(0.45);
+      }
     }
     this.prevGear = gear;
     this.prevGas = gas;
     this.backfireTimer = Math.max(0, this.backfireTimer - dt);
     this.shiftKick = THREE.MathUtils.damp(this.shiftKick, 0, 9, dt);
 
-    const bfActive = !nt && this.backfireTimer > 0;
+    const bfActive = !nt && engKind !== 'ev_metro' && this.backfireTimer > 0;
     const bfs = this.playerCar.backfireFlashes;
     for (let bi = 0; bi < bfs.length; bi++) {
       const bf = bfs[bi];
@@ -5419,13 +5683,17 @@ export class FaresRacingEngine {
     if (this.camMode === 2) {
       this.dashCluster.update(speedKmh, this.rpm, redline, gear);
     }
+    const surfaceAudioKind: 'asphalt' | 'sand' | 'wet' =
+      onSand ? 'sand' : this.roadWetness > 0.15 ? 'wet' : 'asphalt';
     this.audio.update(
       this.rpm,
       driveThrottle,
       nt,
-      isDrifting ? Math.min(1, slipSpeed / 14) : 0,
-      brk && !gas,
-      sv
+      this.airHeight > 0.14 ? 0 : isDrifting ? Math.min(1, slipSpeed / 14) : 0,
+      this.airHeight <= 0.14 && brk && !gas,
+      sv,
+      surfaceAudioKind,
+      this.roadWetness
     );
 
     // Detect driving under an elevated flyover/bridge deck for exhaust reverb echo
@@ -5440,7 +5708,7 @@ export class FaresRacingEngine {
     this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
 
-    // Urban Speed Bumps (physical suspension heave jolt & subtle thump)
+    // Urban Speed Bumps (physical suspension heave jolt & deep damper thump)
     if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
     else if (this.city.speedBumps && sv > 5 && this.visualRideY < 1.2) {
       for (let bi = 0; bi < this.city.speedBumps.length; bi++) {
@@ -5453,7 +5721,7 @@ export class FaresRacingEngine {
           this.heaveVel += jolt;
           this.pitchVel -= jolt * 0.14;
           this.shake = Math.max(this.shake, Math.min(0.45, sv * 0.012));
-          this.audio.playImpact(0.26);
+          this.audio.playSuspensionThump(Math.min(1.1, 0.35 + sv / 42));
           break;
         }
       }

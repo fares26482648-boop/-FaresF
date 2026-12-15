@@ -302,8 +302,8 @@ export function buildCityWorld(
       Object.keys(geometry.attributes)
         .sort()
         .map((name) => {
-          const attr = geometry.attributes[name];
-          const arrayType = 'array' in attr ? attr.array.constructor.name : attr.data.array.constructor.name;
+          const attr = geometry.attributes[name] as THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+          const arrayType = 'data' in attr ? attr.data.array.constructor.name : attr.array.constructor.name;
           return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${arrayType}`;
         })
         .join('|');

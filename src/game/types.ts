@@ -18,7 +18,19 @@ export type CarBrand =
   | 'HESS'
   | 'Tuk-Tuk';
 
-export type EngineType = 'v12' | 'v10' | 'v8_fp' | 'v8_sc' | 'flat6' | 'i6_tt' | 'v6_tt';
+export type EngineType =
+  | 'v12'
+  | 'v10'
+  | 'v8_fp'
+  | 'v8_sc'
+  | 'flat6'
+  | 'i6_tt'
+  | 'v6_tt'
+  | 'tuktuk_2s'
+  | 'diesel_turbo'
+  | 'ev_metro';
+
+export type HornType = 'sport' | 'tuktuk' | 'microbus' | 'heavy' | 'emergency';
 
 export type RimStyle = 'y_spoke' | 'multi_mesh' | 'five_spoke' | 'turbine' | 'deep_muscle';
 
@@ -37,6 +49,7 @@ export interface CarSpec {
   category: string;
   engineLabel: string;
   engineType: EngineType;
+  hornType?: HornType;
   horsepower: number;
   maxSpeedKmh: number;
   accelRate: number; // m/s^2 base

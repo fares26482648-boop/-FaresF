@@ -21,8 +21,8 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
     fragmentShader: `varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
-        vec3 sky = mix(vec3(1.12, 1.14, 1.16), vec3(0.18, 0.45, 0.98), pow(max(d.y, 0.0), 0.52));
-        vec3 ground = mix(vec3(0.58, 0.50, 0.38), vec3(0.16, 0.14, 0.11), pow(max(-d.y, 0.0), 0.45));
+        vec3 sky = mix(vec3(1.06, 1.12, 1.18), vec3(0.06, 0.36, 0.96), pow(max(d.y, 0.0), 0.52));
+        vec3 ground = mix(vec3(0.68, 0.50, 0.28), vec3(0.18, 0.14, 0.10), pow(max(-d.y, 0.0), 0.45));
         vec3 c = d.y > 0.0 ? sky : ground;
         float s = max(dot(d, normalize(vec3(0.5, 0.65, 0.35))), 0.0);
         c += vec3(1.0, 0.94, 0.80) * (pow(s, 720.0) * 5.8 + pow(s, 16.0) * 0.28);
@@ -92,7 +92,7 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
           float grain = gNoise(vGroundXZ * 0.55) - 0.5;
           float near = 1.0 - smoothstep(22.0, 80.0, gCamDist);
           diffuseColor.rgb *= 1.0 + (broad * 0.85 + patchy * 0.45 + grain * 0.35 * near) * ${strength.toFixed(3)};
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${isTerrainShader ? '0.96' : '1.0'});
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${isTerrainShader ? '1.34' : '1.14'});
 
           ${isTerrainShader ? `
           gSandMask = clamp((diffuseColor.r - diffuseColor.g * 0.96) * 5.2, 0.0, 1.0) * smoothstep(-0.35, 0.55, vGroundWPos.y + 0.6);
@@ -138,7 +138,7 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
         }` : ''}`
       );
   };
-  mat.customProgramCacheKey = () => `ground-var-v3-${strength}`;
+  mat.customProgramCacheKey = () => `ground-var-v4-${strength}`;
 }
 
 /** ملمس أسفلت نقي وواضح بإحداثيات العالم بدون تشويش أو ضوضاء عالية التردد. */
@@ -367,11 +367,11 @@ export class GroundClutter {
         mesh.setMatrixAt(i, this.dummy.matrix);
         const v = tint % 1;
         if (kind === 1) {
-          if (tint >= 2) this.color.setHSL(0.24 + v * 0.05, 0.55, 0.22 + v * 0.1, THREE.SRGBColorSpace);
-          else this.color.setHSL(0.11 + v * 0.05, 0.42, 0.36 + v * 0.12, THREE.SRGBColorSpace);
+          if (tint >= 2) this.color.setHSL(0.26 + v * 0.05, 0.78, 0.24 + v * 0.1, THREE.SRGBColorSpace);
+          else this.color.setHSL(0.11 + v * 0.05, 0.58, 0.36 + v * 0.12, THREE.SRGBColorSpace);
           ng++;
         } else {
-          this.color.setHSL(0.08 + v * 0.03, 0.22 + v * 0.18, 0.38 + v * 0.16, THREE.SRGBColorSpace);
+          this.color.setHSL(0.08 + v * 0.03, 0.34 + v * 0.2, 0.38 + v * 0.16, THREE.SRGBColorSpace);
           nr++;
         }
         mesh.setColorAt(i, this.color);
