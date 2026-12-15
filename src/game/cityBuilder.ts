@@ -3104,20 +3104,27 @@ export function buildCityWorld(
     'cairo', 'giza', 'alexandria', 'gharbia', 'zefta', 'dakahlia',
     'port_said', 'suez', 'new_capital', 'asyut', 'luxor', 'aswan', 'red_sea',
   ];
-  buildingCityIds.forEach((cityId, modelIndex) => {
+  buildingCityIds.forEach((cityId, cityIndex) => {
     const gov = EGYPT_GOVERNORATES.find((item) => item.id === cityId);
     if (!gov) return;
-    const modelName = uploadedBuildingModels[modelIndex % uploadedBuildingModels.length];
-    const size = THREE.MathUtils.clamp(gov.radius * 0.12, 23, 36);
-    const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.88, size * 0.62);
-    if (!spot) return;
-    const { road } = getMinRoadDistance(spot.x, spot.z);
-    const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
-    const yaw = alongX
-      ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0)
-      : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
-    placeModel(modelName, spot.x, spot.z, yaw, size, 1050);
-    placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.72 });
+    // تكثيف المباني المستوردة في القاهرة والجيزة والإسكندرية لتكوين شوارع حضرية أكثر امتلاءً.
+    const buildingCount =
+      cityId === 'cairo' ? 4 :
+      cityId === 'giza' || cityId === 'alexandria' ? 3 :
+      cityId === 'gharbia' || cityId === 'zefta' ? 2 : 1;
+    for (let slot = 0; slot < buildingCount; slot++) {
+      const modelName = uploadedBuildingModels[(cityIndex + slot) % uploadedBuildingModels.length];
+      const size = THREE.MathUtils.clamp(gov.radius * (0.105 + slot * 0.009), 23, 36);
+      const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.88, size * 0.62);
+      if (!spot) continue;
+      const { road } = getMinRoadDistance(spot.x, spot.z);
+      const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
+      const yaw = alongX
+        ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0)
+        : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
+      placeModel(modelName, spot.x, spot.z, yaw, size, 1050);
+      placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.72 });
+    }
   });
 
   const quarterNightMats = buildPopularQuarters(quarterCtx);
