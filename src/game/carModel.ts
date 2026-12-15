@@ -832,6 +832,40 @@ function extractTripoTukTukWheels(carScene: THREE.Object3D): ExtractedWheelSlot[
 }
 
 /**
+ * Repairs only missing or invalid imported normals. Vertex positions and model hierarchy
+ * are deliberately left untouched so vehicle silhouettes and original body panels remain intact.
+ */
+function ensureCarGeometryIntegrity(carScene: THREE.Object3D): void {
+  carScene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const geometry = mesh.geometry;
+    const position = geometry.getAttribute('position');
+    if (!position || position.count < 3) return;
+
+    const normal = geometry.getAttribute('normal');
+    let invalidNormals = !normal || normal.count !== position.count;
+    if (!invalidNormals && normal) {
+      // Sample the complete normal buffer: malformed normals cause noisy/patchy lighting.
+      for (let i = 0; i < normal.count; i++) {
+        const x = normal.getX(i);
+        const y = normal.getY(i);
+        const z = normal.getZ(i);
+        const lenSq = x * x + y * y + z * z;
+        if (!Number.isFinite(lenSq) || lenSq < 0.25 || lenSq > 2.25) {
+          invalidNormals = true;
+          break;
+        }
+      }
+    }
+
+    if (invalidNormals) geometry.computeVertexNormals();
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  });
+}
+
+/**
  * Builds & caches the preprocessed canonical CarTemplate ONCE per (url, targetLen).
  * All heavy Union-Find wheel extraction, triangle splitting, bounding-box normalization,
  * and node tagging run a single time on first load, so every subsequent clone is O(N) & < 1ms.
@@ -843,6 +877,7 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
   if (cached) return cached;
 
   const carScene = gltf.scene.clone(true) as THREE.Group;
+  ensureCarGeometryIntegrity(carScene);
 
   if (url.includes('2003_ford_e-450_ambulance')) {
     const dupLod = carScene.getObjectByName('LOD');
