@@ -1812,12 +1812,15 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    mat.roughness = 0.16;
-    mat.metalness = isTukTukTrim ? 0.42 : 0.62;
+    // Automotive paint: metallic flake response with a controlled clearcoat, avoiding an overly chrome-like body.
+    mat.roughness = isTukTukTrim ? 0.3 : 0.24;
+    mat.metalness = isTukTukTrim ? 0.32 : 0.42;
     if ('clearcoat' in phys) {
-      phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = 0.05;
-      phys.envMapIntensity = 2.0;
+      phys.clearcoat = 0.94;
+      phys.clearcoatRoughness = 0.11;
+      phys.envMapIntensity = 1.65;
+    } else {
+      mat.envMapIntensity = 1.45;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
