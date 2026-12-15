@@ -58,7 +58,8 @@ function buildArenaRoadPrototype(
   }
 
   const centerX = (bounds.min.x + bounds.max.x) * 0.5;
-  const centerLongitudinal = (bounds.min.y + bounds.max.y) * 0.5;
+  // GLTFLoader already applies the Sketchfab root rotation: road length is now on Z.
+  const centerLongitudinal = (bounds.min.z + bounds.max.z) * 0.5;
   const prototype = new THREE.Group();
 
   for (const item of baked) {
@@ -70,7 +71,7 @@ function buildArenaRoadPrototype(
         // Three.js X/Y/Z, center the road on the spawn point, and keep all
         // road/sidewalk/grass surfaces just above the ground plane.
         const x = position.getX(i) - centerX;
-        const z = -(position.getY(i) - centerLongitudinal);
+        const z = -(position.getZ(i) - centerLongitudinal);
         position.setXYZ(i, x, 0.065, z);
       }
       position.needsUpdate = true;
