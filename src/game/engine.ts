@@ -1844,37 +1844,21 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     const mobileViewport = this.isMobileViewport();
-    // Keep the same scene detail on phones while avoiding excessive GPU pixel load.
-    // High devicePixelRatio screens can otherwise render 3-4x more pixels than needed.
-    // Never render mobile scenes below native CSS resolution: sub-1.0
-    // pixel ratios visibly soften the player's car, traffic and building edges.
-    let maxPr = mobileViewport
-      ? q === 'low'
-        ? 1.0
-        : q === 'medium'
-          ? 1.0
-          : q === 'high'
-            ? 1.15
-            : 1.25
-      : q === 'low'
-        ? 1.1
-        : q === 'medium'
-          ? 1.75
-          : 2.0;
+    // Highest native device resolution: render at the screen's actual DPR,
+    // limited only by the GPU's maximum viewport dimensions.
+    // Note: this increases GPU workload on high-DPI phones.
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.35);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.45);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.1);
-
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
     const hardwarePixelRatioCap = Math.min(
       (maxViewport?.[0] || 4096) / viewWidth,
       (maxViewport?.[1] || 4096) / viewHeight
     );
-    maxPr = Math.max(0.5, Math.min(maxPr, hardwarePixelRatioCap));
-    const nextPr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxPr);
+    const requestedPixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    const nextPr = this.isSoftwareGl
+      ? 1
+      : Math.min(requestedPixelRatio, hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
     // Real-time PCFSoftShadowMap sun shadows on desktop Medium/High/Ultra (disabled automatically on mobile/SoftwareGL/adaptive drop)
