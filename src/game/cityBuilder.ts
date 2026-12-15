@@ -817,14 +817,15 @@ export function buildCityWorld(
   let roadModelLength = 0;
   if (roadTemplate) {
     roadTemplate.updateMatrixWorld(true);
-    let roadMesh: THREE.Mesh | null = null;
+    const roadMeshes: THREE.Mesh[] = [];
     roadTemplate.traverse((object) => {
       const candidate = object as THREE.Mesh;
-      if (!roadMesh && candidate.isMesh && candidate.geometry?.attributes.position) {
+      if (candidate.isMesh && candidate.geometry?.attributes.position) {
         const materials = Array.isArray(candidate.material) ? candidate.material : [candidate.material];
-        if (materials.some((material) => material?.name === 'RoadLines')) roadMesh = candidate;
+        if (materials.some((material) => material?.name === 'RoadLines')) roadMeshes.push(candidate);
       }
     });
+    const roadMesh = roadMeshes[0];
 
     if (roadMesh) {
       const sourceMaterials = Array.isArray(roadMesh.material) ? roadMesh.material : [roadMesh.material];
