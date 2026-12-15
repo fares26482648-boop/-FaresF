@@ -760,6 +760,9 @@ export class FaresRacingEngine {
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
+    // A lightweight display-level grade boosts saturation and contrast without
+    // adding another WebGL post-processing pass or touching any 3D model.
+    this.renderer.domElement.style.filter = 'saturate(1.16) contrast(1.035)';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -1844,9 +1847,9 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     const mobileViewport = this.isMobileViewport();
-    // Highest native device resolution: render at the screen's actual DPR,
-    // limited only by the GPU's maximum viewport dimensions.
-    // Note: this increases GPU workload on high-DPI phones.
+    // High-quality rendering with a mobile-safe adaptive pixel budget.
+    // Start crisp (up to 1.75x on phones); reduce only when measured frame time
+    // is poor, and never fall below native CSS resolution on hardware WebGL.
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     const gl = this.renderer.getContext();
@@ -1855,10 +1858,14 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / viewWidth,
       (maxViewport?.[1] || 4096) / viewHeight
     );
-    const requestedPixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    const mobilePixelCap = mobileViewport ? 1.75 : 2.0;
+    const adaptiveScale = mobileViewport
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.72
+      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.9 : 0.8;
+    const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, mobilePixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
-      : Math.min(requestedPixelRatio, hardwarePixelRatioCap);
+      : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
     // Real-time PCFSoftShadowMap sun shadows on desktop Medium/High/Ultra (disabled automatically on mobile/SoftwareGL/adaptive drop)
@@ -3256,7 +3263,12 @@ export class FaresRacingEngine {
     if (this.destroyed || this.contextLost) return;
     const nowMs = performance.now();
     // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
-    const minFrameMs = this.settings.targetFps === 30 ? 31.0 : this.settings.targetFps === 60 ? 10.5 : 0;
+    // Match the selected refresh target instead of letting a 60 FPS setting
+    // run near 95 FPS, which wastes GPU power and heats mobile devices.
+    const minFrameMs =
+      this.settings.targetFps === 30 ? 33.0 :
+      this.settings.targetFps === 60 ? 16.4 :
+      this.settings.targetFps === 120 ? 8.2 : 0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
