@@ -5876,18 +5876,17 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Wider chase framing: keep the complete rear of the car visible and
-      // reveal enough road and city ahead instead of filling the screen with the body.
-      const speedFactor = THREE.MathUtils.clamp(Math.max(0, speedKmh) / 220, 0, 1);
-      const d = 7.2 - speedFactor * 0.35 + lenExtra * 0.22;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.0012, -0.03, 0.03);
-      const smoothAirY = this.airHeight * 0.32;
+      // Restored close, enlarged chase camera: keep the Camaro prominent
+      // while retaining enough rear-body visibility; distance stays constant at speed.
+      const d = 5.35 + lenExtra * 0.12;
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.0008, -0.02, 0.02);
+      const smoothAirY = this.airHeight * 0.28;
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + smoothAirY + 2.65 + lenExtra * 0.05;
+      targetCamY = this.visualRideY + smoothAirY + 2.15 + lenExtra * 0.035;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 2.8;
-      lookY = this.visualRideY + smoothAirY + 0.9;
-      lookZ = pz - ch * 2.8;
+      lookX = px - sh * 2.45;
+      lookY = this.visualRideY + smoothAirY + 0.82;
+      lookZ = pz - ch * 2.45;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5948,11 +5947,10 @@ export class FaresRacingEngine {
       this.cam.rotateZ(this.camLean);
     }
 
-    // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
-    const baseFov = this.camMode === 0 ? (this.cam.aspect < 0.8 ? 46 : 50) : this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 48 : 42;
-    // Keep a stable, wider external view on mobile and landscape screens.
-    const speedZoom = this.camMode === 0 ? Math.min(1.5, Math.max(0, speedKmh) * 0.008) : 0;
-    const targetFov = baseFov - speedZoom + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
+    // Restore the earlier strong camera zoom for the external chase view.
+    // Keep the field of view and camera distance stable while accelerating.
+    const baseFov = this.camMode === 0 ? 30 : this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 48 : 42;
+    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
       this.cam.updateProjectionMatrix();
