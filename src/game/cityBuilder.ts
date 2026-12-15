@@ -831,6 +831,10 @@ export function buildCityWorld(
       const sourceMaterials = Array.isArray(roadMesh.material) ? roadMesh.material : [roadMesh.material];
       const sourceMaterial = sourceMaterials.find((material) => material.name === 'RoadLines') || sourceMaterials[0];
       roadModelGeometry = roadMesh.geometry.clone().applyMatrix4(roadMesh.matrixWorld);
+      // The Sketchfab asset uses Y as its length axis and Z as its height axis.
+      // Rotate it into the game's X-width / Y-height / Z-length coordinate system
+      // before measuring, centering, and instancing it on the road network.
+      roadModelGeometry.applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
       roadModelGeometry.computeBoundingBox();
       const bounds = roadModelGeometry.boundingBox!;
       roadModelWidth = bounds.max.x - bounds.min.x;
@@ -976,9 +980,10 @@ export function buildCityWorld(
       } else if (hasRoadModel && roadModelGeometry && roadModelMaterial) {
         const scaleX = r.width / roadModelWidth;
         const scaleZ = subLen / roadModelLength;
-        // Compress the source road's gentle vertical grade to match the game's
-        // nearly level collision/drive surface without changing its appearance.
-        sectorRoadInstances[sec].push(mat4(mx, 0.08, mz, 0, angle, 0, scaleX, 0.025, scaleZ));
+        // Keep the GLB's subtle road grade, but compress it enough that the
+        // asphalt stays close to the same ground/collision plane as the old road.
+        // scaleX follows r.width, so every section matches the original road width.
+        sectorRoadInstances[sec].push(mat4(mx, 0.06, mz, 0, angle, 0, scaleX, 0.003, scaleZ));
       } else {
         const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
         g.rotateX(-Math.PI / 2);
