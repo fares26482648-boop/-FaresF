@@ -1664,14 +1664,14 @@ function hardenAndCloneGlbMaterial(
   const isCaliperMat = /brake_caliper|calliper/i.test(name);
 
   if (isTireMat) {
-    mat.metalness = 0.025;
-    mat.roughness = 0.84;
-    mat.envMapIntensity = 0.48;
+    mat.metalness = 0.04;
+    mat.roughness = 0.72;
+    mat.envMapIntensity = 0.6;
     if (!mat.normalMap && assets?.tireGrainNormal) {
       mat.normalMap = assets.tireGrainNormal;
       mat.normalScale = new THREE.Vector2(0.95, 0.95);
     } else if (mat.normalMap) {
-      mat.normalScale = new THREE.Vector2(2.2, 2.2);
+      mat.normalScale = new THREE.Vector2(1.85, 1.85);
     }
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
