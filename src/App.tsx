@@ -10,6 +10,7 @@ import {
   RACE_TRACKS,
   STARTER_CAR_ID,
 } from './game/racesAndMissions';
+import { LONDON_START_X, LONDON_START_Z } from './game/londonData';
 import {
   AeroKit,
   CarUpgrades,
@@ -447,7 +448,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز مدينة لندن الواقعية والشوارع والجسور...'
+    'جاري تجهيز مدينتي لندن ومصر والطرق الدولية...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -681,7 +682,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'ساحة ووترلو · جنوب لندن — نقطة الانطلاق',
+    districtName: 'لندن · ساحة ووترلو (مخرج طريق مصر)',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -693,8 +694,8 @@ export default function App() {
     cruiseActive: false,
     cruiseTargetKmh: 0,
     dayClockLabel: '15:50',
-    playerX: -5,
-    playerZ: 28,
+    playerX: LONDON_START_X,
+    playerZ: LONDON_START_Z,
     playerHeading: 0,
     rivalsPositions: [],
     fps: 60,

@@ -45,7 +45,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
       dir="rtl"
       role="dialog"
       aria-modal="true"
-      aria-label="سباقات ومهمات لندن"
+      aria-label="سباقات ومهمات لندن ومصر"
     >
       <div className="hud-surface w-full max-w-4xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
@@ -53,9 +53,9 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-[#ffd24a]" />
             <div>
-              <h2 className="text-lg font-bold text-white">سباقات ومهمات لندن</h2>
+              <h2 className="text-lg font-bold text-white">سباقات ومهمات لندن ومصر</h2>
               <p className="text-[11px] text-slate-300">
-                تنافس في شوارع لندن الشهيرة وجسر وستمنستر لربح المكافآت وتطوير السيارات
+                تنافس في شوارع لندن الشهيرة، محافظات مصر، وسباقات العبور الدولية لربح المكافآت
               </p>
             </div>
           </div>

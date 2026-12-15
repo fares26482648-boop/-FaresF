@@ -9,11 +9,14 @@ import type {
   SpeedBumpZone,
 } from './cityBuilder';
 import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
+import { makeCanvasTex } from './textures';
 import {
   LONDON_MAX_X,
   LONDON_MAX_Z,
   LONDON_MIN_X,
   LONDON_MIN_Z,
+  LONDON_OFFSET_X,
+  LONDON_OFFSET_Z,
   LONDON_ROADS,
 } from './londonData';
 
@@ -111,7 +114,9 @@ function mergeGeosSimple(items: [THREE.BufferGeometry, THREE.Matrix4][]): THREE.
 }
 
 function isOutlierVertex(x: number, y: number, z: number): boolean {
-  return Math.abs(x) > 480 || Math.abs(y) > 345 || z > 180 || z < -1230;
+  const lx = x - LONDON_OFFSET_X;
+  const lz = z - LONDON_OFFSET_Z;
+  return Math.abs(lx) > 480 || Math.abs(y) > 345 || lz > 180 || lz < -1230;
 }
 
 function pointInTriBaryY(px: number, pz: number, t: GroundTri): number | null {
@@ -168,12 +173,26 @@ function closestPointOnSeg2D(
 }
 
 function estimateFallbackGroundY(x: number, z: number): number {
-  if (z >= -340) return -0.14;
-  if (z <= -555) {
-    if (z >= -675 && z <= -575 && x >= -24 && x <= 14) return -9.75;
+  // Canary Wharf East Ascending Connector Ramp (X: -5940 -> -5680, Z: -2310)
+  if (x >= -5945 && x <= -5675 && Math.abs(z - -2310) <= 24) {
+    const t = THREE.MathUtils.clamp((x - -5940) / (-5680 - -5940), 0, 1);
+    const smooth = t * t * (3 - 2 * t);
+    return THREE.MathUtils.lerp(-10.02, 0.02, smooth);
+  }
+  // Waterloo East Transition Apron (X: -6110 -> -5680, Z: -1315)
+  if (x >= -6110 && x <= -5680 && Math.abs(z - -1322) <= 46) {
+    const t = THREE.MathUtils.clamp((x - -6105) / (-5680 - -6105), 0, 1);
+    return THREE.MathUtils.lerp(-0.14, 0.02, t);
+  }
+
+  const lx = x - LONDON_OFFSET_X;
+  const lz = z - LONDON_OFFSET_Z;
+  if (lz >= -340) return -0.14;
+  if (lz <= -555) {
+    if (lz >= -675 && lz <= -575 && lx >= -24 && lx <= 14) return -9.75;
     return -10.02;
   }
-  const t = THREE.MathUtils.clamp((-340 - z) / (-340 - -555), 0, 1);
+  const t = THREE.MathUtils.clamp((-340 - lz) / (-340 - -555), 0, 1);
   return THREE.MathUtils.lerp(-0.14, -10.02, t);
 }
 
@@ -256,6 +275,7 @@ export async function buildLondonCityWorld(
   const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
   onProgress?.(50, 'جاري تحسين الإضاءة والمجسمات والطرق في لندن...');
 
+  gltf.scene.position.set(LONDON_OFFSET_X, 0, LONDON_OFFSET_Z);
   gltf.scene.updateMatrixWorld(true);
 
   const vA = new THREE.Vector3();
@@ -276,29 +296,30 @@ export async function buildLondonCityWorld(
 
     const isLightmap = /Lightmap/i.test(fullTag);
     const isInvisibleHelper = /CollisionTraffic|InvisibleWall/i.test(fullTag);
+    const isCrosses = /Crosses/i.test(fullTag);
     const isStaticSea = /WorldCitySea/i.test(fullTag);
     const isStreet = /WorldCityStreet/i.test(fullTag);
     const isBridge = /BridgeAndTunnel/i.test(fullTag);
     const isBuilding = /WorldCityBuildings/i.test(fullTag);
     const isMisc = /WorldCityMisc/i.test(fullTag);
     const isAdvert = /Advertisements/i.test(fullTag);
-    const isDecal = /Crosses|Parking|Transparent/i.test(fullTag);
+    const isDecal = /Parking|Transparent/i.test(fullTag);
 
-    // Lightmap meshes inside london_city.glb ship with baseColor alpha=0; hide them cleanly.
-    if (isLightmap || isInvisibleHelper || isStaticSea) {
+    // Hide lightmap helpers, invisible boundary walls, static sea planes, and dead-end red barrier crosses
+    if (isLightmap || isInvisibleHelper || isStaticSea || isCrosses) {
       mesh.visible = false;
     }
 
-    // Extract clean collision & drivable road geometry while stripping outlier calibration tris
+    // Extract clean collision & drivable road geometry while stripping outlier calibration tris & border walls
     const geom = mesh.geometry as THREE.BufferGeometry;
     const posAttr = geom?.attributes?.position;
-    if (posAttr && (isStreet || isBridge || isBuilding || isInvisibleHelper || isMisc)) {
+    if (posAttr && (isStreet || isBridge || isBuilding || isMisc)) {
       const idxAttr = geom.index;
       const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
       const mw = mesh.matrixWorld;
 
       const collectGround = isStreet || isBridge;
-      const collectWalls = isBuilding || isInvisibleHelper || isBridge || isMisc;
+      const collectWalls = isBuilding || isBridge || isMisc;
 
       for (let ti = 0; ti < triCount; ti++) {
         const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
@@ -369,7 +390,14 @@ export async function buildLondonCityWorld(
               bz = vA.z;
             }
             if (Math.hypot(bx - ax, bz - az) >= 0.25) {
-              registerWallSeg({ ax, az, bx, bz, minY, maxY });
+              // Keep East exit gateways onto Egypt highways unobstructed from minor misc props
+              const midLx = (ax + bx) * 0.5 - LONDON_OFFSET_X;
+              const midLz = (az + bz) * 0.5 - LONDON_OFFSET_Z;
+              const inWaterlooExit = midLx > 140 && Math.abs(midLz - 35) < 22;
+              const inCanaryExit = midLx > 280 && Math.abs(midLz - -960) < 18;
+              if (!(isMisc && (inWaterlooExit || inCanaryExit))) {
+                registerWallSeg({ ax, az, bx, bz, minY, maxY });
+              }
             }
           }
         }
@@ -467,14 +495,15 @@ export async function buildLondonCityWorld(
       envMapIntensity: 1.55,
     })
   );
-  const thamesGeo = track(new THREE.PlaneGeometry(6400, 102, 1, 1));
+  const thamesGeo = track(new THREE.PlaneGeometry(3200, 102, 1, 1));
   thamesGeo.rotateX(-Math.PI / 2);
   const thamesMesh = new THREE.Mesh(thamesGeo, thamesMat);
-  thamesMesh.position.set(0, -19.82, -626);
+  // Extends West and across London without encroaching into Egypt terrain (X >= -5700)
+  thamesMesh.position.set(LONDON_OFFSET_X - 1050, -19.82, LONDON_OFFSET_Z - 626);
   thamesMesh.receiveShadow = !lightweight;
   root.add(thamesMesh);
 
-  // Distant London Greater Metro Horizon Ground Skirt (prevents void beyond city edges)
+  // Distant London Outer Horizon Ground Skirts (strictly West of X = -5700 so Egypt stays clean)
   const skirtMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x262d36,
@@ -490,14 +519,184 @@ export async function buildLondonCityWorld(
     m.position.set(x, y, z);
     root.add(m);
   };
-  // North bank outer metro horizon (Z < -1120 or outside East/West north of Thames)
-  addSkirtSlab(0, -10.35, -2160, 6400, 2120);
-  addSkirtSlab(-1820, -10.35, -830, 2800, 520);
-  addSkirtSlab(1780, -10.35, -830, 2800, 520);
-  // South bank outer metro horizon
-  addSkirtSlab(0, -0.45, 1180, 6400, 2100);
-  addSkirtSlab(-1820, -4.5, -220, 2800, 710);
-  addSkirtSlab(1780, -4.5, -220, 2800, 710);
+  // North bank outer metro horizon (X: -8600 .. -5700)
+  addSkirtSlab(-7150, -10.35, LONDON_OFFSET_Z - 2160, 2900, 2120);
+  addSkirtSlab(LONDON_OFFSET_X - 1820, -10.35, LONDON_OFFSET_Z - 830, 2800, 520);
+  // South bank outer metro horizon (X: -8600 .. -5700)
+  addSkirtSlab(-7150, -0.45, LONDON_OFFSET_Z + 1180, 2900, 2100);
+  addSkirtSlab(LONDON_OFFSET_X - 1820, -4.5, LONDON_OFFSET_Z - 220, 2800, 710);
+  // Subtle filler between London East edge (-5820) and Egypt terrain edge (-5700) on South Bank
+  addSkirtSlab(-5760, -0.18, LONDON_OFFSET_Z - 110, 140, 820);
+
+  // ------------------------------------------------------------------
+  // 1B. Paved Connector Ramps & London-Egypt Border Gateway Arch
+  // ------------------------------------------------------------------
+  const connectorAsphaltMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x23272e,
+      roughness: 0.82,
+      metalness: 0.08,
+      envMapIntensity: 0.45,
+    })
+  );
+  const connectorStripeMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+  );
+  const registerMeshGroundTris = (mesh: THREE.Mesh) => {
+    mesh.updateMatrixWorld(true);
+    const geom = mesh.geometry;
+    const posAttr = geom.attributes.position;
+    const idxAttr = geom.index;
+    const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+    const mw = mesh.matrixWorld;
+    for (let ti = 0; ti < triCount; ti++) {
+      const i0 = idxAttr ? idxAttr.getX(ti * 3) : ti * 3;
+      const i1 = idxAttr ? idxAttr.getX(ti * 3 + 1) : ti * 3 + 1;
+      const i2 = idxAttr ? idxAttr.getX(ti * 3 + 2) : ti * 3 + 2;
+      vA.fromBufferAttribute(posAttr, i0).applyMatrix4(mw);
+      vB.fromBufferAttribute(posAttr, i1).applyMatrix4(mw);
+      vC.fromBufferAttribute(posAttr, i2).applyMatrix4(mw);
+      registerGroundTri({
+        ax: vA.x, ay: vA.y, az: vA.z,
+        bx: vB.x, by: vB.y, bz: vB.z,
+        cx: vC.x, cy: vC.y, cz: vC.z,
+        minX: Math.min(vA.x, vB.x, vC.x),
+        maxX: Math.max(vA.x, vB.x, vC.x),
+        minZ: Math.min(vA.z, vB.z, vC.z),
+        maxZ: Math.max(vA.z, vB.z, vC.z),
+        minY: Math.min(vA.y, vB.y, vC.y),
+        maxY: Math.max(vA.y, vB.y, vC.y),
+      });
+    }
+  };
+
+  // Smooth paved ascending bridge-ramp from Canary Wharf East (X=-5940, Y=-10.02) up to Egypt Desert (X=-5680, Y=0.02)
+  {
+    const segs = 24;
+    const width = 34;
+    const xStart = -5942;
+    const xEnd = -5678;
+    const zCenter = -2310;
+    const rampGeo = track(new THREE.PlaneGeometry(xEnd - xStart, width, segs, 2));
+    rampGeo.rotateX(-Math.PI / 2);
+    const rp = rampGeo.attributes.position;
+    for (let i = 0; i < rp.count; i++) {
+      const wx = rp.getX(i) + (xStart + xEnd) * 0.5;
+      const t = THREE.MathUtils.clamp((wx - xStart) / (xEnd - xStart), 0, 1);
+      const smooth = t * t * (3 - 2 * t);
+      rp.setY(i, THREE.MathUtils.lerp(-10.02, 0.04, smooth));
+    }
+    rampGeo.computeVertexNormals();
+    const rampMesh = new THREE.Mesh(rampGeo, connectorAsphaltMat);
+    rampMesh.position.set((xStart + xEnd) * 0.5, 0, zCenter);
+    rampMesh.receiveShadow = !lightweight;
+    root.add(rampMesh);
+    registerMeshGroundTris(rampMesh);
+
+    // Side kerbs along the Canary Wharf ramp
+    const railMat = track(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.65 }));
+    for (const sgn of [-1, 1]) {
+      const curbGeo = track(new THREE.BoxGeometry(xEnd - xStart, 0.85, 0.65));
+      const cp = curbGeo.attributes.position;
+      for (let i = 0; i < cp.count; i++) {
+        const wx = cp.getX(i) + (xStart + xEnd) * 0.5;
+        const t = THREE.MathUtils.clamp((wx - xStart) / (xEnd - xStart), 0, 1);
+        const smooth = t * t * (3 - 2 * t);
+        cp.setY(i, cp.getY(i) + THREE.MathUtils.lerp(-10.02, 0.04, smooth) + 0.42);
+      }
+      curbGeo.computeVertexNormals();
+      const curb = new THREE.Mesh(curbGeo, railMat);
+      curb.position.set((xStart + xEnd) * 0.5, 0, zCenter + sgn * (width * 0.5 + 0.4));
+      root.add(curb);
+    }
+  }
+
+  // Smooth Waterloo Plaza East paved apron connecting Waterloo (-6105) directly onto Egypt terrain (-5680)
+  {
+    const apronGeo = track(new THREE.PlaneGeometry(430, 44, 16, 2));
+    apronGeo.rotateX(-Math.PI / 2);
+    const ap = apronGeo.attributes.position;
+    for (let i = 0; i < ap.count; i++) {
+      const wx = ap.getX(i) - 5895;
+      const t = THREE.MathUtils.clamp((wx - -6105) / (-5680 - -6105), 0, 1);
+      ap.setY(i, THREE.MathUtils.lerp(-0.14, 0.03, t));
+    }
+    apronGeo.computeVertexNormals();
+    const apronMesh = new THREE.Mesh(apronGeo, connectorAsphaltMat);
+    apronMesh.position.set(-5895, 0, -1318);
+    apronMesh.receiveShadow = !lightweight;
+    root.add(apronMesh);
+    registerMeshGroundTris(apronMesh);
+
+    const dashGeo = track(new THREE.PlaneGeometry(14, 0.45));
+    dashGeo.rotateX(-Math.PI / 2);
+    for (let dx = -6080; dx <= -5710; dx += 28) {
+      const dash = new THREE.Mesh(dashGeo, connectorStripeMat);
+      const t = THREE.MathUtils.clamp((dx - -6105) / (-5680 - -6105), 0, 1);
+      dash.position.set(dx, THREE.MathUtils.lerp(-0.12, 0.05, t), -1318);
+      root.add(dash);
+    }
+  }
+
+  // Grand London-Egypt Border Gateway Arch straddling the International Highway at X = -5760, Z = -1322
+  {
+    const gateX = -5760;
+    const gateZ = -1322;
+    const halfSpan = 24;
+    const steelMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.8 }));
+    const goldMat = track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.85 }));
+    const cyanGlowMat = track(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+
+    const pillarGeo = track(new THREE.BoxGeometry(3.2, 13.5, 3.2));
+    const accentGeo = track(new THREE.BoxGeometry(3.4, 1.0, 3.4));
+    for (const sgn of [-1, 1]) {
+      const pz = gateZ + sgn * halfSpan;
+      const pMesh = new THREE.Mesh(pillarGeo, steelMat);
+      pMesh.position.set(gateX, 6.7, pz);
+      const cap = new THREE.Mesh(accentGeo, goldMat);
+      cap.position.set(gateX, 12.8, pz);
+      const strip = new THREE.Mesh(track(new THREE.BoxGeometry(0.4, 11.5, 0.4)), cyanGlowMat);
+      strip.position.set(gateX, 6.2, pz - sgn * 1.65);
+      root.add(pMesh, cap, strip);
+      addSolidCollider({ x: gateX, z: pz, hw: 2.0, hd: 2.0, h: 14 });
+    }
+
+    const beam = new THREE.Mesh(track(new THREE.BoxGeometry(3.0, 2.4, halfSpan * 2 + 4)), steelMat);
+    beam.position.set(gateX, 13.8, gateZ);
+    root.add(beam);
+
+    const signTex = track(
+      makeCanvasTex(1024, 256, (c) => {
+        const gr = c.createLinearGradient(0, 0, 1024, 0);
+        gr.addColorStop(0, '#091526');
+        gr.addColorStop(0.5, '#0f2744');
+        gr.addColorStop(1, '#1e1b0b');
+        c.fillStyle = gr;
+        c.fillRect(0, 0, 1024, 256);
+        c.strokeStyle = '#38bdf8';
+        c.lineWidth = 8;
+        c.strokeRect(10, 10, 1004, 236);
+        c.fillStyle = '#38bdf8';
+        c.font = 'bold 46px Cairo, sans-serif';
+        c.textAlign = 'center';
+        c.fillText('LONDON  ◄══════►  EGYPT', 512, 92);
+        c.fillStyle = '#fbbf24';
+        c.font = '900 54px Cairo, sans-serif';
+        c.fillText('بوابة العبور الدولية · لندن — مصر', 512, 182);
+      })
+    );
+    signTex.anisotropy = initialAnisotropy;
+    const signMat = track(
+      new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
+    );
+    const signBoard = new THREE.Mesh(track(new THREE.PlaneGeometry(34, 6.2)), signMat);
+    signBoard.rotation.y = Math.PI / 2;
+    signBoard.position.set(gateX + 1.6, 13.6, gateZ);
+    const signBoardBack = new THREE.Mesh(track(new THREE.PlaneGeometry(34, 6.2)), signMat);
+    signBoardBack.rotation.y = -Math.PI / 2;
+    signBoardBack.position.set(gateX - 1.6, 13.6, gateZ);
+    root.add(signBoard, signBoardBack);
+  }
 
   // ------------------------------------------------------------------
   // 2. Ground Height & Collision Functions
@@ -687,16 +886,17 @@ export async function buildLondonCityWorld(
   });
 
   const fuelConfigs: { x: number; z: number; yaw: number; nameAr: string }[] = [
-    { x: -75, z: 54, yaw: Math.PI / 2, nameAr: 'محطة وقود ووترلو — جنوب لندن' },
-    { x: -322, z: -830, yaw: Math.PI, nameAr: 'محطة وقود مايفير — بارك لين' },
-    { x: 185, z: -982, yaw: -Math.PI / 2, nameAr: 'محطة وقود كناري وورف' },
-    { x: 118, z: -455, yaw: 0, nameAr: 'محطة وقود ساوث بانك' },
+    { x: -75 + LONDON_OFFSET_X, z: 54 + LONDON_OFFSET_Z, yaw: Math.PI / 2, nameAr: 'محطة وقود ووترلو — جنوب لندن' },
+    { x: -322 + LONDON_OFFSET_X, z: -830 + LONDON_OFFSET_Z, yaw: Math.PI, nameAr: 'محطة وقود مايفير — بارك لين' },
+    { x: 185 + LONDON_OFFSET_X, z: -982 + LONDON_OFFSET_Z, yaw: -Math.PI / 2, nameAr: 'محطة وقود كناري وورف' },
+    { x: 118 + LONDON_OFFSET_X, z: -455 + LONDON_OFFSET_Z, yaw: 0, nameAr: 'محطة وقود ساوث بانك' },
   ];
 
   const fuelStations: FuelStationZone[] = [];
   for (const fc of fuelConfigs) {
     const st = fuelTemplate.clone();
-    const gy = sampleGroundY(fc.x, fc.z, fc.z < -540 ? -10 : 0, true);
+    const lz = fc.z - LONDON_OFFSET_Z;
+    const gy = sampleGroundY(fc.x, fc.z, lz < -540 ? -10 : 0, true);
     st.position.set(fc.x, gy - 0.08, fc.z);
     st.rotation.y = fc.yaw;
     root.add(st);
@@ -728,12 +928,12 @@ export async function buildLondonCityWorld(
   }
 
   const checkpoints: CheckpointZone[] = [
-    { x: -5, z: -625, nameAr: 'رادار جسر وستمنستر', speedLimit: 85 },
-    { x: -100, z: -700, nameAr: 'رادار فيكتوريا إمبانكمنت', speedLimit: 95 },
-    { x: -100, z: -860, nameAr: 'رادار بيكاديلي وسوهو', speedLimit: 80 },
-    { x: 95, z: -960, nameAr: 'رادار كناري وورف', speedLimit: 115 },
-    { x: -290, z: -830, nameAr: 'رادار مايفير — بارك لين', speedLimit: 100 },
-    { x: -5, z: -430, nameAr: 'رادار ساوث بانك', speedLimit: 95 },
+    { x: -5 + LONDON_OFFSET_X, z: -625 + LONDON_OFFSET_Z, nameAr: 'رادار جسر وستمنستر', speedLimit: 85 },
+    { x: -100 + LONDON_OFFSET_X, z: -700 + LONDON_OFFSET_Z, nameAr: 'رادار فيكتوريا إمبانكمنت', speedLimit: 95 },
+    { x: -100 + LONDON_OFFSET_X, z: -860 + LONDON_OFFSET_Z, nameAr: 'رادار بيكاديلي وسوهو', speedLimit: 80 },
+    { x: 95 + LONDON_OFFSET_X, z: -960 + LONDON_OFFSET_Z, nameAr: 'رادار كناري وورف', speedLimit: 115 },
+    { x: -290 + LONDON_OFFSET_X, z: -830 + LONDON_OFFSET_Z, nameAr: 'رادار مايفير — بارك لين', speedLimit: 100 },
+    { x: -5 + LONDON_OFFSET_X, z: -430 + LONDON_OFFSET_Z, nameAr: 'رادار ساوث بانك', speedLimit: 95 },
   ];
 
   // Physical Roadside Speed Camera Poles
@@ -746,7 +946,8 @@ export async function buildLondonCityWorld(
 
   for (const cp of checkpoints) {
     const gx = cp.x + 11.5;
-    const gy = sampleGroundY(gx, cp.z, cp.z < -540 ? -10 : 0, true);
+    const lz = cp.z - LONDON_OFFSET_Z;
+    const gy = sampleGroundY(gx, cp.z, lz < -540 ? -10 : 0, true);
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.set(gx, gy + 2.6, cp.z);
     const camBox = new THREE.Mesh(boxGeo, camBoxMat);
@@ -757,26 +958,27 @@ export async function buildLondonCityWorld(
   }
 
   const speedBumps: SpeedBumpZone[] = [
-    { x: -5, z: -120, radius: 7.5 },
-    { x: -100, z: -780, radius: 7.5 },
-    { x: -115, z: -485, radius: 7.5 },
-    { x: 95, z: -780, radius: 7.5 },
+    { x: -5 + LONDON_OFFSET_X, z: -120 + LONDON_OFFSET_Z, radius: 7.5 },
+    { x: -100 + LONDON_OFFSET_X, z: -780 + LONDON_OFFSET_Z, radius: 7.5 },
+    { x: -115 + LONDON_OFFSET_X, z: -485 + LONDON_OFFSET_Z, radius: 7.5 },
+    { x: 95 + LONDON_OFFSET_X, z: -780 + LONDON_OFFSET_Z, radius: 7.5 },
   ];
 
   const bumpMat = track(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 }));
   const bumpGeo = track(new THREE.BoxGeometry(12, 0.14, 0.85));
   for (const sb of speedBumps) {
-    const gy = sampleGroundY(sb.x, sb.z, sb.z < -540 ? -10 : 0, true);
+    const lz = sb.z - LONDON_OFFSET_Z;
+    const gy = sampleGroundY(sb.x, sb.z, lz < -540 ? -10 : 0, true);
     const bm = new THREE.Mesh(bumpGeo, bumpMat);
     bm.position.set(sb.x, gy + 0.04, sb.z);
     root.add(bm);
   }
 
   const challengeGates: ChallengeGateZone[] = [
-    { id: 'lon_speed_bridge', x: -5, z: -655, kind: 'speed', labelAr: 'تحدي سرعة وستمنستر', targetVal: 145 },
-    { id: 'lon_drift_waterloo', x: -85, z: 35, kind: 'drift', labelAr: 'تحدي دريفت ووترلو', targetVal: 0 },
-    { id: 'lon_speed_canary', x: 60, z: -960, kind: 'speed', labelAr: 'تحدي سرعة كناري وورف', targetVal: 175 },
-    { id: 'lon_drift_embank', x: -195, z: -700, kind: 'drift', labelAr: 'تحدي دريفت التايمز', targetVal: 0 },
+    { id: 'lon_speed_bridge', x: -5 + LONDON_OFFSET_X, z: -655 + LONDON_OFFSET_Z, kind: 'speed', labelAr: 'تحدي سرعة وستمنستر', targetVal: 145 },
+    { id: 'lon_drift_waterloo', x: -85 + LONDON_OFFSET_X, z: 35 + LONDON_OFFSET_Z, kind: 'drift', labelAr: 'تحدي دريفت ووترلو', targetVal: 0 },
+    { id: 'lon_speed_canary', x: 60 + LONDON_OFFSET_X, z: -960 + LONDON_OFFSET_Z, kind: 'speed', labelAr: 'تحدي سرعة كناري وورف', targetVal: 175 },
+    { id: 'lon_drift_embank', x: -195 + LONDON_OFFSET_X, z: -700 + LONDON_OFFSET_Z, kind: 'drift', labelAr: 'تحدي دريفت التايمز', targetVal: 0 },
   ];
 
   // Warm London Streetlight Halos along roads at night
@@ -795,7 +997,7 @@ export async function buildLondonCityWorld(
       const side = i % 2 === 0 ? 1 : -1;
       const lx = road.x1 + ux * s + rx * sideOffset * side;
       const lz = road.z1 + uz * s + rz * sideOffset * side;
-      const ly = sampleGroundY(lx, lz, lz < -540 ? -10 : 0, true);
+      const ly = sampleGroundY(lx, lz, lz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
       lampPoints.push(new THREE.Vector3(lx, ly + 6.4, lz));
     }
   }
@@ -831,7 +1033,11 @@ export async function buildLondonCityWorld(
     isOverRoadOrDeck,
     getOverheadDeckY,
     resolveCarCollision,
-    update(dt, now, _reflectionStrength, _camX, _camZ, roadWetness = 0) {
+    update(dt, now, _reflectionStrength, camX, _camZ, roadWetness = 0) {
+      // Hide London GLB completely when driving deep inside Egypt for max framerate
+      root.visible = camX < -3500;
+      if (!root.visible) return;
+
       // Animate River Thames gentle ripples
       waveTex.offset.x = (now * 0.018) % 1;
       waveTex.offset.y = (now * 0.011) % 1;

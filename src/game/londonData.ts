@@ -1,16 +1,19 @@
-export const LONDON_MIN_X = -430;
-export const LONDON_MAX_X = 430;
-export const LONDON_MIN_Z = -1120;
-export const LONDON_MAX_Z = 140;
+export const LONDON_OFFSET_X = -6250;
+export const LONDON_OFFSET_Z = -1350;
 
-export const LONDON_PLAY_MIN_X = -382;
-export const LONDON_PLAY_MAX_X = 338;
-export const LONDON_PLAY_MIN_Z = -978;
-export const LONDON_PLAY_MAX_Z = 56;
+export const LONDON_MIN_X = -430 + LONDON_OFFSET_X; // -6680
+export const LONDON_MAX_X = 430 + LONDON_OFFSET_X;  // -5820
+export const LONDON_MIN_Z = -1120 + LONDON_OFFSET_Z; // -2470
+export const LONDON_MAX_Z = 140 + LONDON_OFFSET_Z;   // -1210
 
-export const LONDON_START_X = -5;
-export const LONDON_START_Z = 28;
-export const LONDON_START_HEADING = 0; // Facing straight North toward Westminster Bridge & City of London
+export const LONDON_PLAY_MIN_X = -382 + LONDON_OFFSET_X;
+export const LONDON_PLAY_MAX_X = 338 + LONDON_OFFSET_X;
+export const LONDON_PLAY_MIN_Z = -978 + LONDON_OFFSET_Z;
+export const LONDON_PLAY_MAX_Z = 56 + LONDON_OFFSET_Z;
+
+export const LONDON_START_X = -5 + LONDON_OFFSET_X;  // -6255 (Waterloo Plaza)
+export const LONDON_START_Z = 28 + LONDON_OFFSET_Z;  // -1322
+export const LONDON_START_HEADING = 0; // Facing straight North toward Westminster Bridge & Big Ben
 
 export type LondonHubKind = 'capital' | 'bridge' | 'financial' | 'westend' | 'southbank';
 
@@ -45,15 +48,20 @@ export interface LondonCongestionZone {
   maxSpeedMs: number;
 }
 
-/**
- * Verified clear districts & landmarks mapped directly from assets/london_city.glb.
- * North-South Z range: -978 (Canary Wharf / Financial) -> -625 (Thames Bridge) -> +56 (Waterloo Plaza).
- */
-export const LONDON_DISTRICTS: LondonDistrictDef[] = [
+export function isInsideLondonZone(x: number, z: number): boolean {
+  return (
+    x >= LONDON_MIN_X - 35 &&
+    x <= LONDON_MAX_X + 35 &&
+    z >= LONDON_MIN_Z - 35 &&
+    z <= LONDON_MAX_Z + 35
+  );
+}
+
+const RAW_LONDON_DISTRICTS: LondonDistrictDef[] = [
   {
     id: 'waterloo_plaza',
     nameAr: 'ساحة ووترلو',
-    cityAr: 'جنوب لندن — نقطة الانطلاق',
+    cityAr: 'جنوب لندن — مخرج طريق مصر',
     x: -5,
     z: 28,
     heading: 0,
@@ -162,12 +170,13 @@ export const LONDON_DISTRICTS: LondonDistrictDef[] = [
   },
 ];
 
-/**
- * All verified drivable, building-free road segments inside london_city.glb.
- * Endpoints snap cleanly at intersections so AI traffic navigates London smoothly without hitting buildings.
- */
-export const LONDON_ROADS: LondonRoadDef[] = [
-  // Central Spine: Waterloo Plaza -> South Bank -> Westminster Bridge -> Victoria Embankment -> Canary Wharf
+export const LONDON_DISTRICTS: LondonDistrictDef[] = RAW_LONDON_DISTRICTS.map((d) => ({
+  ...d,
+  x: d.x + LONDON_OFFSET_X,
+  z: d.z + LONDON_OFFSET_Z,
+}));
+
+const RAW_LONDON_ROADS: LondonRoadDef[] = [
   {
     id: 'westminster_south_spine',
     nameAr: 'طريق ووترلو — المنحدر المركزي',
@@ -198,8 +207,6 @@ export const LONDON_ROADS: LondonRoadDef[] = [
     z2: -960,
     width: 24,
   },
-
-  // East-West Major Boulevards
   {
     id: 'canary_wharf_ew',
     nameAr: 'بوليفارد كناري وورف الشمالي',
@@ -240,8 +247,6 @@ export const LONDON_ROADS: LondonRoadDef[] = [
     z2: 35,
     width: 34,
   },
-
-  // North London North-South Avenues (Z = -960 .. -700)
   {
     id: 'mayfair_ns',
     nameAr: 'شارع مايفير — بارك لين',
@@ -282,8 +287,6 @@ export const LONDON_ROADS: LondonRoadDef[] = [
     z2: -700,
     width: 18,
   },
-
-  // South Bank North-South Avenues (Z = -555 .. -350 / -485)
   {
     id: 'lambeth_ns',
     nameAr: 'محور لامبث الغربي',
@@ -326,12 +329,26 @@ export const LONDON_ROADS: LondonRoadDef[] = [
   },
 ];
 
-export const LONDON_CONGESTION_ZONES: LondonCongestionZone[] = [
+export const LONDON_ROADS: LondonRoadDef[] = RAW_LONDON_ROADS.map((r) => ({
+  ...r,
+  x1: r.x1 + LONDON_OFFSET_X,
+  z1: r.z1 + LONDON_OFFSET_Z,
+  x2: r.x2 + LONDON_OFFSET_X,
+  z2: r.z2 + LONDON_OFFSET_Z,
+}));
+
+const RAW_LONDON_CONGESTION: LondonCongestionZone[] = [
   { id: 'cz_waterloo', nameAr: 'تقاطع ووترلو المزدحم', x: -5, z: 25, radius: 55, maxSpeedMs: 11.5 },
   { id: 'cz_westminster', nameAr: 'جسر وستمنستر', x: -5, z: -625, radius: 48, maxSpeedMs: 12.0 },
   { id: 'cz_piccadilly', nameAr: 'ميدان بيكاديلي وسوهو', x: -100, z: -700, radius: 58, maxSpeedMs: 11.0 },
   { id: 'cz_bank', nameAr: 'الحي المالي — بنك', x: 95, z: -960, radius: 62, maxSpeedMs: 12.5 },
 ];
+
+export const LONDON_CONGESTION_ZONES: LondonCongestionZone[] = RAW_LONDON_CONGESTION.map((cz) => ({
+  ...cz,
+  x: cz.x + LONDON_OFFSET_X,
+  z: cz.z + LONDON_OFFSET_Z,
+}));
 
 export function getLondonCongestionAt(x: number, z: number): LondonCongestionZone | null {
   for (let i = 0; i < LONDON_CONGESTION_ZONES.length; i++) {
@@ -374,12 +391,14 @@ export function getLondonMinRoadDistance(x: number, z: number): { dist: number; 
 }
 
 /**
- * True when (x, z) is over the River Thames channel and NOT on the Westminster Bridge span.
+ * True when (x, z) is over the River Thames channel inside London and NOT on the Westminster Bridge span.
  */
 export function isLondonWaterAt(x: number, z: number): boolean {
-  if (z < -672 || z > -576) return false;
-  // Westminster / London Bridge road span X in [-16, +8]
-  if (x >= -16 && x <= 8) return false;
+  const lx = x - LONDON_OFFSET_X;
+  const lz = z - LONDON_OFFSET_Z;
+  if (lx < -440 || lx > 440) return false;
+  if (lz < -672 || lz > -576) return false;
+  if (lx >= -16 && lx <= 8) return false;
   return true;
 }
 
@@ -397,25 +416,27 @@ export function getNearestLondonDistrict(x: number, z: number): { district: Lond
 }
 
 export function getLondonLocationLabelAr(x: number, z: number): string {
+  const lx = x - LONDON_OFFSET_X;
+  const lz = z - LONDON_OFFSET_Z;
   const cz = getLondonCongestionAt(x, z);
   const jamTag = cz ? ' · حركة مرور مزدحمة' : '';
 
-  if (z >= -672 && z <= -576 && x >= -24 && x <= 14) {
-    return 'جسر وستمنستر — نهر التايمز' + jamTag;
+  if (lz >= -672 && lz <= -576 && lx >= -24 && lx <= 14) {
+    return 'لندن · جسر وستمنستر — نهر التايمز' + jamTag;
   }
 
   const { district, dist } = getNearestLondonDistrict(x, z);
   if (dist < district.radius) {
-    return `${district.nameAr} · ${district.cityAr}${jamTag}`;
+    return `لندن · ${district.nameAr} (${district.cityAr})${jamTag}`;
   }
 
   const { dist: roadDist, road } = getLondonMinRoadDistance(x, z);
   if (roadDist < 24) {
-    return road.nameAr + jamTag;
+    return `لندن · ${road.nameAr}${jamTag}`;
   }
 
-  if (z < -672) return 'شمال لندن — سيتي ووست إند' + jamTag;
-  if (z > -340) return 'جنوب لندن — ووترلو' + jamTag;
+  if (lz < -672) return 'شمال لندن — سيتي ووست إند' + jamTag;
+  if (lz > -340) return 'جنوب لندن — ووترلو وطريق مصر' + jamTag;
   return 'ساوث بانك — الضفة الجنوبية' + jamTag;
 }
 

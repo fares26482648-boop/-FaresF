@@ -50,7 +50,7 @@ import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import { buildLondonCityWorld, LondonCityWorld } from './londonCityBuilder';
-import type { CityWorld } from './cityBuilder';
+import { buildCityWorld, type CityWorld } from './cityBuilder';
 import {
   getCarTargetLength,
   isCarModelReady,
@@ -64,6 +64,7 @@ import {
   getLondonCongestionAt,
   getLondonLocationLabelAr,
   getLondonMinRoadDistance,
+  isInsideLondonZone,
   isLondonWaterAt,
   LONDON_CONGESTION_ZONES,
   LONDON_DISTRICTS,
@@ -71,15 +72,32 @@ import {
   LONDON_MAX_Z,
   LONDON_MIN_X,
   LONDON_MIN_Z,
-  LONDON_PLAY_MAX_X,
-  LONDON_PLAY_MAX_Z,
-  LONDON_PLAY_MIN_X,
-  LONDON_PLAY_MIN_Z,
+  LONDON_OFFSET_Z,
   LONDON_ROADS,
   LONDON_START_HEADING,
   LONDON_START_X,
   LONDON_START_Z,
 } from './londonData';
+import {
+  EGYPT_GOVERNORATES,
+  EGYPT_ROADS,
+  PLAY_MAX_X,
+  PLAY_MAX_Z,
+  PLAY_MIN_Z,
+  getCongestionAt,
+  getDeltaDamiettaX,
+  getDeltaRosettaX,
+  getEgyptTerrainHeight,
+  getLocationLabelAr,
+  getMedCoastZ,
+  getMinRoadDistance,
+  getNileCenterX,
+  getRedSeaCoastX,
+  getRoadElevationAt,
+  getRoadSurfaceY,
+  getSuezCanalX,
+  isWaterAt,
+} from './egyptData';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
@@ -272,6 +290,33 @@ interface TrafficEntity {
   cachedCzMaxSpeed?: number;
 }
 
+const UNIFIED_MAP_MIN_X = -6750;
+const UNIFIED_MAP_MAX_X = 5200;
+const UNIFIED_MAP_MIN_Z = -5000;
+const UNIFIED_MAP_MAX_Z = 5200;
+
+const UNIFIED_PLAY_MIN_X = -6730;
+const UNIFIED_PLAY_MAX_X = PLAY_MAX_X;
+const UNIFIED_PLAY_MIN_Z = PLAY_MIN_Z;
+const UNIFIED_PLAY_MAX_Z = PLAY_MAX_Z;
+
+const ALL_ROADS = [...LONDON_ROADS, ...EGYPT_ROADS];
+
+function getUnifiedCongestionAt(x: number, z: number) {
+  return isInsideLondonZone(x, z) ? getLondonCongestionAt(x, z) : getCongestionAt(x, z);
+}
+
+function getUnifiedMinRoadDistance(x: number, z: number) {
+  const eg = getMinRoadDistance(x, z);
+  if (!isInsideLondonZone(x, z)) return eg;
+  const lon = getLondonMinRoadDistance(x, z);
+  return lon.dist <= eg.dist ? lon : eg;
+}
+
+function isUnifiedWaterAt(x: number, z: number): boolean {
+  return isInsideLondonZone(x, z) ? isLondonWaterAt(x, z) : isWaterAt(x, z);
+}
+
 interface RoadGraphEntry {
   length: number;
   ux: number;
@@ -281,7 +326,7 @@ interface RoadGraphEntry {
 }
 
 const ROAD_GRAPH: RoadGraphEntry[] = (() => {
-  const entries: RoadGraphEntry[] = LONDON_ROADS.map((r) => {
+  const entries: RoadGraphEntry[] = ALL_ROADS.map((r) => {
     const dx = r.x2 - r.x1;
     const dz = r.z2 - r.z1;
     const length = Math.max(1, Math.hypot(dx, dz));
@@ -293,15 +338,15 @@ const ROAD_GRAPH: RoadGraphEntry[] = (() => {
       end1Neighbors: [],
     };
   });
-  for (let i = 0; i < LONDON_ROADS.length; i++) {
-    const a = LONDON_ROADS[i];
-    for (let j = 0; j < LONDON_ROADS.length; j++) {
+  for (let i = 0; i < ALL_ROADS.length; i++) {
+    const a = ALL_ROADS[i];
+    for (let j = 0; j < ALL_ROADS.length; j++) {
       if (i === j) continue;
-      const b = LONDON_ROADS[j];
+      const b = ALL_ROADS[j];
       const d0 = Math.min(Math.hypot(a.x1 - b.x1, a.z1 - b.z1), Math.hypot(a.x1 - b.x2, a.z1 - b.z2));
       const d1 = Math.min(Math.hypot(a.x2 - b.x1, a.z2 - b.z1), Math.hypot(a.x2 - b.x2, a.z2 - b.z2));
-      if (d0 < 36) entries[i].end0Neighbors.push(j);
-      if (d1 < 36) entries[i].end1Neighbors.push(j);
+      if (d0 < 44) entries[i].end0Neighbors.push(j);
+      if (d1 < 44) entries[i].end1Neighbors.push(j);
     }
   }
   return entries;
@@ -332,6 +377,7 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: CityWorld;
+  private egyptCity: CityWorld | null = null;
   private londonCity: LondonCityWorld | null = null;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
@@ -914,7 +960,7 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري تحميل مدينة لندن الواقعية...');
+    onProgress?.(38, 'جاري تحميل مدينتي لندن ومصر...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -926,9 +972,40 @@ export class FaresRacingEngine {
       mobile || this.isSoftwareGl,
       onProgress
     );
-    this.city = this.londonCity;
-    this.city.setDrawDistance(this.settings.drawDistance);
-    onProgress?.(60, 'تم تجهيز شوارع وجسور لندن الواقعية...');
+    if (this.destroyed || isAborted?.()) return;
+
+    onProgress?.(54, 'جاري بناء مدينة مصر والطرق السريعة الدولية...');
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
+
+    this.egyptCity = buildCityWorld(
+      this.scene,
+      softGlow,
+      initAniso,
+      undefined,
+      mobile || this.isSoftwareGl
+    );
+    this.city = this.egyptCity;
+
+    // Merge London POIs & border arch / fuel-island colliders into the unified city catalog
+    this.city.fuelStations = [...this.londonCity.fuelStations, ...this.egyptCity.fuelStations];
+    this.city.checkpoints = [...this.londonCity.checkpoints, ...this.egyptCity.checkpoints];
+    this.city.speedBumps = [
+      ...(this.londonCity.speedBumps ?? []),
+      ...(this.egyptCity.speedBumps ?? []),
+    ];
+    this.city.challengeGates = [
+      ...(this.londonCity.challengeGates ?? []),
+      ...(this.egyptCity.challengeGates ?? []),
+    ];
+    for (const k of Object.keys(this.londonCity.solids)) {
+      if (!this.city.solids[k]) this.city.solids[k] = [];
+      this.city.solids[k].push(...this.londonCity.solids[k]);
+    }
+
+    this.londonCity.setDrawDistance(this.settings.drawDistance);
+    this.egyptCity.setDrawDistance(this.settings.drawDistance);
+    onProgress?.(62, 'تم دمج مدينتي لندن ومصر وفتح الطريق الدولي...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -1570,15 +1647,30 @@ export class FaresRacingEngine {
   }
 
   private sampleGroundHeight(x: number, z: number, curY: number, snapLowest = false): number {
-    if (this.londonCity) {
+    if (this.londonCity && isInsideLondonZone(x, z)) {
       return this.londonCity.sampleGroundY(x, z, curY, snapLowest);
     }
-    return 0;
+    if (this.londonCity && x >= -5945 && x <= -5675 && Math.abs(z - -2310) <= 24) {
+      return this.londonCity.sampleGroundY(x, z, curY, snapLowest);
+    }
+    if (this.londonCity && x >= -6110 && x <= -5680 && Math.abs(z - -1322) <= 46) {
+      return Math.max(getEgyptTerrainHeight(x, z), this.londonCity.sampleGroundY(x, z, curY, snapLowest));
+    }
+    let y = getEgyptTerrainHeight(x, z);
+    const deckY = getRoadElevationAt(x, z, curY, undefined, false);
+    if (deckY > y) y = deckY;
+    return y;
   }
 
-  private roadSurfaceAt(_x: number, _z: number, _y: number) {
-    // London city GLB geometry already sits at its real-world asphalt height.
-    return 0;
+  private roadSurfaceAt(x: number, z: number, y: number) {
+    if (
+      isInsideLondonZone(x, z) ||
+      (x <= -5678 && (Math.abs(z - -1322) <= 46 || Math.abs(z - -2310) <= 24))
+    ) {
+      return 0;
+    }
+    if (y > 2.2) return 0;
+    return getRoadSurfaceY(x, z);
   }
 
   /** Eases the car up or down where the pavement starts, and keeps its contact shadow on top of it. */
@@ -1637,10 +1729,10 @@ export class FaresRacingEngine {
   private buildMinimapBase() {
     const MM = 240;
     const mb = this.minimapBase.getContext('2d')!;
-    const mapMinX = LONDON_MIN_X;
-    const mapMaxX = LONDON_MAX_X;
-    const mapMinZ = LONDON_MIN_Z;
-    const mapMaxZ = LONDON_MAX_Z;
+    const mapMinX = UNIFIED_MAP_MIN_X;
+    const mapMaxX = UNIFIED_MAP_MAX_X;
+    const mapMinZ = UNIFIED_MAP_MIN_Z;
+    const mapMaxZ = UNIFIED_MAP_MAX_Z;
     const worldW = mapMaxX - mapMinX;
     const worldH = mapMaxZ - mapMinZ;
     const mmScaleX = MM / worldW;
@@ -1648,31 +1740,98 @@ export class FaresRacingEngine {
     const toMMX = (x: number) => (x - mapMinX) * mmScaleX;
     const toMMZ = (z: number) => (z - mapMinZ) * mmScaleZ;
 
-    // Deep slate urban background
-    mb.fillStyle = '#18212b';
+    // Egypt desert base + Sinai + Delta green triangle
+    mb.fillStyle = '#c89b60';
     mb.fillRect(0, 0, MM, MM);
 
-    // Urban block silhouette patches North & South of the Thames
-    mb.fillStyle = '#222d3a';
-    mb.fillRect(toMMX(-400), toMMZ(-1030), (800) * mmScaleX, (355) * mmScaleZ);
-    mb.fillRect(toMMX(-320), toMMZ(-575), (640) * mmScaleX, (655) * mmScaleZ);
-
-    // River Thames band (crossing West to East around Z = -625)
+    // London West Urban Metro Patch
+    mb.fillStyle = '#18212b';
+    mb.fillRect(
+      toMMX(LONDON_MIN_X - 60),
+      toMMZ(LONDON_MIN_Z - 60),
+      (LONDON_MAX_X - LONDON_MIN_X + 120) * mmScaleX,
+      (LONDON_MAX_Z - LONDON_MIN_Z + 120) * mmScaleZ
+    );
+    // River Thames strip inside London
     mb.fillStyle = '#0d4f73';
-    mb.fillRect(0, toMMZ(-672), MM, (96) * mmScaleZ);
-    mb.strokeStyle = '#38bdf8';
-    mb.lineWidth = 0.8;
+    mb.fillRect(
+      toMMX(LONDON_MIN_X),
+      toMMZ(LONDON_OFFSET_Z - 672),
+      (LONDON_MAX_X - LONDON_MIN_X) * mmScaleX,
+      Math.max(1.5, 96 * mmScaleZ)
+    );
+
+    // Nile Delta Green Triangle
+    mb.fillStyle = '#2d8a3e';
     mb.beginPath();
-    mb.moveTo(0, toMMZ(-672));
-    mb.lineTo(MM, toMMZ(-672));
-    mb.moveTo(0, toMMZ(-576));
-    mb.lineTo(MM, toMMZ(-576));
+    mb.moveTo(toMMX(405), toMMZ(-1420));
+    for (let z = -1420; z >= -3820; z -= 180) {
+      mb.lineTo(toMMX(getDeltaRosettaX(z) - 90), toMMZ(z));
+    }
+    for (let z = -3820; z <= -1420; z += 180) {
+      mb.lineTo(toMMX(getDeltaDamiettaX(z) + 90), toMMZ(z));
+    }
+    mb.closePath();
+    mb.fill();
+
+    // Mediterranean Sea (North coast)
+    mb.fillStyle = '#0d567c';
+    mb.beginPath();
+    mb.moveTo(toMMX(-5700), 0);
+    mb.lineTo(MM, 0);
+    for (let x = 5200; x >= -5700; x -= 200) {
+      mb.lineTo(toMMX(x), toMMZ(getMedCoastZ(x)));
+    }
+    mb.closePath();
+    mb.fill();
+
+    // Red Sea & Gulf of Suez
+    mb.beginPath();
+    mb.moveTo(MM, toMMZ(-1160));
+    mb.lineTo(MM, MM);
+    for (let z = 5200; z >= -1160; z -= 200) {
+      mb.lineTo(toMMX(getRedSeaCoastX(z)), toMMZ(z));
+    }
+    mb.closePath();
+    mb.fill();
+
+    // Nile River & Delta branches & Suez Canal
+    mb.strokeStyle = '#1875a6';
+    mb.lineWidth = 2.0;
+    mb.beginPath();
+    for (let z = -1420; z <= 5000; z += 140) {
+      const nx = toMMX(getNileCenterX(z));
+      const nz = toMMZ(z);
+      if (z === -1420) mb.moveTo(nx, nz);
+      else mb.lineTo(nx, nz);
+    }
+    mb.stroke();
+    mb.lineWidth = 1.4;
+    mb.beginPath();
+    for (let z = -1420; z >= -3800; z -= 160) {
+      const rx = toMMX(getDeltaRosettaX(z));
+      const rz = toMMZ(z);
+      if (z === -1420) mb.moveTo(rx, rz);
+      else mb.lineTo(rx, rz);
+    }
+    for (let z = -1420; z >= -3800; z -= 160) {
+      const dx = toMMX(getDeltaDamiettaX(z));
+      const dz = toMMZ(z);
+      if (z === -1420) mb.moveTo(dx, dz);
+      else mb.lineTo(dx, dz);
+    }
+    for (let z = -3700; z <= -1160; z += 160) {
+      const sx = toMMX(getSuezCanalX(z));
+      const sz = toMMZ(z);
+      if (z === -3700) mb.moveTo(sx, sz);
+      else mb.lineTo(sx, sz);
+    }
     mb.stroke();
 
-    // Draw London road network with crisp casing
-    for (const road of LONDON_ROADS) {
-      mb.strokeStyle = '#0b1118';
-      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 4.0 : 2.8;
+    // Draw unified London + Egypt highway network
+    for (const road of ALL_ROADS) {
+      mb.strokeStyle = '#0f172a';
+      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 2.4 : 1.6;
       mb.beginPath();
       mb.moveTo(toMMX(road.x1), toMMZ(road.z1));
       mb.lineTo(toMMX(road.x2), toMMZ(road.z2));
@@ -1683,26 +1842,27 @@ export class FaresRacingEngine {
           ? '#fcd34d'
           : road.kind === 'express'
           ? '#f8fafc'
-          : road.kind === 'embankment'
+          : road.kind === 'coastal'
           ? '#7dd3fc'
-          : '#94a3b8';
-      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 2.2 : 1.5;
+          : '#cbd5e1';
+      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 1.3 : 0.85;
       mb.beginPath();
       mb.moveTo(toMMX(road.x1), toMMZ(road.z1));
       mb.lineTo(toMMX(road.x2), toMMZ(road.z2));
       mb.stroke();
     }
 
-    // London district hubs
+    // London & Egypt urban hubs
     for (const dist of LONDON_DISTRICTS) {
-      mb.fillStyle =
-        dist.hubKind === 'capital' || dist.hubKind === 'financial'
-          ? '#38bdf8'
-          : dist.hubKind === 'bridge'
-          ? '#fbbf24'
-          : '#e2e8f0';
+      mb.fillStyle = '#38bdf8';
       mb.beginPath();
-      mb.arc(toMMX(dist.x), toMMZ(dist.z), dist.hubKind === 'capital' ? 3.2 : 2.3, 0, Math.PI * 2);
+      mb.arc(toMMX(dist.x), toMMZ(dist.z), 1.6, 0, Math.PI * 2);
+      mb.fill();
+    }
+    for (const gov of EGYPT_GOVERNORATES) {
+      mb.fillStyle = gov.hubKind === 'capital' ? '#ffd24a' : '#f8fafc';
+      mb.beginPath();
+      mb.arc(toMMX(gov.x), toMMZ(gov.z), gov.hubKind === 'capital' ? 2.5 : 1.7, 0, Math.PI * 2);
       mb.fill();
     }
 
@@ -1711,34 +1871,25 @@ export class FaresRacingEngine {
       const fx = toMMX(fs.x);
       const fz = toMMZ(fs.z);
       mb.fillStyle = '#10b981';
-      mb.strokeStyle = '#ffffff';
-      mb.lineWidth = 1.0;
       mb.beginPath();
-      mb.arc(fx, fz, 3.0, 0, Math.PI * 2);
+      mb.arc(fx, fz, 2.2, 0, Math.PI * 2);
       mb.fill();
-      mb.stroke();
     }
     for (const cp of this.city.checkpoints) {
       const cx = toMMX(cp.x);
       const cz = toMMZ(cp.z);
       mb.fillStyle = '#ef4444';
-      mb.fillRect(cx - 2.6, cz - 1.5, 2.6, 3.0);
+      mb.fillRect(cx - 1.8, cz - 1.2, 1.8, 2.4);
       mb.fillStyle = '#3b82f6';
-      mb.fillRect(cx, cz - 1.5, 2.6, 3.0);
+      mb.fillRect(cx, cz - 1.2, 1.8, 2.4);
     }
 
     // London Congestion Zones
     for (const cz of LONDON_CONGESTION_ZONES) {
-      const zx = toMMX(cz.x);
-      const zz = toMMZ(cz.z);
-      const zr = Math.max(4, cz.radius * mmScaleX);
-      mb.fillStyle = 'rgba(245, 158, 11, 0.24)';
-      mb.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-      mb.lineWidth = 1.0;
+      mb.fillStyle = 'rgba(245, 158, 11, 0.25)';
       mb.beginPath();
-      mb.arc(zx, zz, zr, 0, Math.PI * 2);
+      mb.arc(toMMX(cz.x), toMMZ(cz.z), Math.max(2, cz.radius * mmScaleX), 0, Math.PI * 2);
       mb.fill();
-      mb.stroke();
     }
   }
 
@@ -1927,7 +2078,8 @@ export class FaresRacingEngine {
         this.cam.updateProjectionMatrix();
       }
     }
-    this.city?.setDrawDistance(effDraw);
+    this.londonCity?.setDrawDistance(effDraw);
+    this.egyptCity?.setDrawDistance(effDraw);
   }
 
   private applyRendererQuality() {
@@ -2006,14 +2158,15 @@ export class FaresRacingEngine {
     }
 
     if (
-      this.city &&
+      (this.londonCity || this.egyptCity) &&
       (forceCityUpdate ||
         Math.abs(nb - this.lastCityLightNight) > 0.004 ||
         Math.abs(st.goldenBlend - this.lastCityLightGold) > 0.004)
     ) {
       this.lastCityLightNight = nb;
       this.lastCityLightGold = st.goldenBlend;
-      this.city.setDayNightState(nb, st.goldenBlend);
+      this.londonCity?.setDayNightState(nb, st.goldenBlend);
+      this.egyptCity?.setDayNightState(nb, st.goldenBlend);
     }
 
     const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
@@ -2037,7 +2190,8 @@ export class FaresRacingEngine {
 
     if (texChanged) {
       const aniso = this.getEffectiveAnisotropy();
-      this.city?.setTextureAnisotropy(aniso);
+      this.londonCity?.setTextureAnisotropy(aniso);
+      this.egyptCity?.setTextureAnisotropy(aniso);
       if (this.carAssets) {
         setSharedCarTextureAnisotropy(this.carAssets, aniso);
       }
@@ -2219,7 +2373,7 @@ export class FaresRacingEngine {
     this.shiftCutTimer = 0;
     this.downshiftBlip = 0;
     this.prevNitro = false;
-    const startY = this.sampleGroundHeight(x, z, z < -540 ? -10 : 0, true);
+    const startY = this.sampleGroundHeight(x, z, isInsideLondonZone(x, z) && z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
     this.visualRideY = startY;
     this.dunePitch = 0;
     this.duneRoll = 0;
@@ -2438,7 +2592,7 @@ export class FaresRacingEngine {
     this.safePx = startWp.x;
     this.safePz = startWp.z;
     this.skidMarks.clearAll();
-    const startWpY = this.sampleGroundHeight(startWp.x, startWp.z, startWp.z < -540 ? -10 : 0, true);
+    const startWpY = this.sampleGroundHeight(startWp.x, startWp.z, isInsideLondonZone(startWp.x, startWp.z) && startWp.z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
     this.visualRideY = startWpY;
     this.prevRideBaseY = startWpY;
     this.playerCar.group.position.set(startWp.x, startWpY, startWp.z);
@@ -2602,7 +2756,7 @@ export class FaresRacingEngine {
     this.safePx = sx;
     this.safePz = sz;
     this.skidMarks.clearAll();
-    const startY = this.sampleGroundHeight(sx, sz, sz < -540 ? -10 : 0, true);
+    const startY = this.sampleGroundHeight(sx, sz, isInsideLondonZone(sx, sz) && sz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
     this.visualRideY = startY;
     this.prevRideBaseY = startY;
     this.playerCar.group.position.set(sx, startY, sz);
@@ -2737,7 +2891,7 @@ export class FaresRacingEngine {
     this.safePx = cp0.x;
     this.safePz = cp0.z;
     this.skidMarks.clearAll();
-    const startY = this.sampleGroundHeight(cp0.x, cp0.z, cp0.z < -540 ? -10 : 0, true);
+    const startY = this.sampleGroundHeight(cp0.x, cp0.z, isInsideLondonZone(cp0.x, cp0.z) && cp0.z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
     this.visualRideY = startY;
     this.prevRideBaseY = startY;
     this.playerCar.group.position.set(cp0.x, startY, cp0.z);
@@ -2960,8 +3114,8 @@ export class FaresRacingEngine {
     // Find closest road near player
     let bestRoadIdx = 0;
     let bestD = Infinity;
-    for (let i = 0; i < LONDON_ROADS.length; i++) {
-      const r = LONDON_ROADS[i];
+    for (let i = 0; i < ALL_ROADS.length; i++) {
+      const r = ALL_ROADS[i];
       const d = Math.hypot((r.x1 + r.x2) * 0.5 - px, (r.z1 + r.z2) * 0.5 - pz);
       if (d < bestD) {
         bestD = d;
@@ -2986,8 +3140,8 @@ export class FaresRacingEngine {
         const sideOffset = (activeNear % 2 === 0 ? -1 : 1) * 3.8;
         let sx = px - fx * behindOffset + Math.cos(this.heading) * sideOffset;
         let sz = pz - fz * behindOffset - Math.sin(this.heading) * sideOffset;
-        if (isLondonWaterAt(sx, sz) && getLondonMinRoadDistance(sx, sz).dist > 4) {
-          const r = LONDON_ROADS[bestRoadIdx];
+        if (isUnifiedWaterAt(sx, sz) && getUnifiedMinRoadDistance(sx, sz).dist > 4) {
+          const r = ALL_ROADS[bestRoadIdx];
           sx = (r.x1 + r.x2) * 0.5;
           sz = (r.z1 + r.z2) * 0.5;
         }
@@ -3122,8 +3276,8 @@ export class FaresRacingEngine {
     const p = this.playerCar.group.position;
     const candidates: number[] = [];
     const congestionCandidates: number[] = [];
-    for (let i = 0; i < LONDON_ROADS.length; i++) {
-      const r = LONDON_ROADS[i];
+    for (let i = 0; i < ALL_ROADS.length; i++) {
+      const r = ALL_ROADS[i];
       const mx = (r.x1 + r.x2) * 0.5;
       const mz = (r.z1 + r.z2) * 0.5;
       const near =
@@ -3132,8 +3286,9 @@ export class FaresRacingEngine {
         Math.hypot(p.x - r.x2, p.z - r.z2) < 850;
       if (near) {
         candidates.push(i);
-        for (let ci = 0; ci < LONDON_CONGESTION_ZONES.length; ci++) {
-          const cz = LONDON_CONGESTION_ZONES[ci];
+        const czPool = isInsideLondonZone(mx, mz) ? LONDON_CONGESTION_ZONES : [];
+        for (let ci = 0; ci < czPool.length; ci++) {
+          const cz = czPool[ci];
           if (distToSegment(cz.x, cz.z, r.x1, r.z1, r.x2, r.z2) <= cz.radius + 70) {
             congestionCandidates.push(i);
             break;
@@ -3145,14 +3300,14 @@ export class FaresRacingEngine {
     let bz = 0;
     let chosenIdx = candidates.length
       ? candidates[Math.floor(Math.random() * candidates.length)]
-      : Math.floor(Math.random() * LONDON_ROADS.length);
+      : Math.floor(Math.random() * ALL_ROADS.length);
     let chosenD: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
     let chosenT = 0.5;
     let chosenFx = 0;
     let chosenFz = -1;
 
     const localPool = candidates.filter((i) => {
-      const r = LONDON_ROADS[i];
+      const r = ALL_ROADS[i];
       return distToSegment(p.x, p.z, r.x1, r.z1, r.x2, r.z2) < 150;
     });
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -3165,8 +3320,8 @@ export class FaresRacingEngine {
         : candidates;
       const roadIdx = pool.length
         ? pool[Math.floor(Math.random() * pool.length)]
-        : Math.floor(Math.random() * LONDON_ROADS.length);
-      const road = LONDON_ROADS[roadIdx];
+        : Math.floor(Math.random() * ALL_ROADS.length);
+      const road = ALL_ROADS[roadIdx];
       const g = ROAD_GRAPH[roadIdx];
       const d: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
       const rdx = road.x2 - road.x1;
@@ -3202,12 +3357,12 @@ export class FaresRacingEngine {
     t.roadIdx = chosenIdx;
     t.d = chosenD;
     t.t = chosenT;
-    const spawnY = this.sampleGroundHeight(bx, bz, bz < -540 ? -10 : 0, true);
+    const spawnY = this.sampleGroundHeight(bx, bz, isInsideLondonZone(bx, bz) && bz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
     t.car.group.position.set(bx, spawnY, bz);
     t.heading = Math.atan2(-chosenFx, -chosenFz);
     t.targetHeading = t.heading;
     t.car.group.rotation.y = t.heading;
-    const spawnZone = getLondonCongestionAt(bx, bz);
+    const spawnZone = getUnifiedCongestionAt(bx, bz);
     t.curSpeed = spawnZone ? Math.min(t.sp, spawnZone.maxSpeedMs) : t.sp;
     t.steer = 0;
     t.pitch = 0;
@@ -3417,7 +3572,9 @@ export class FaresRacingEngine {
           isDrifting: false,
           isNitroActive: false,
           speedFxOpacity: 0,
-          districtName: getLondonLocationLabelAr(target.x, target.z),
+          districtName: isInsideLondonZone(target.x, target.z)
+            ? getLondonLocationLabelAr(target.x, target.z)
+            : getLocationLabelAr(target.x, target.z, target.y),
           bestRaceTime: this.bestRaceTime,
           wantedLevel: this.wantedLevel,
           pursuitCount: this.pursuitCount,
@@ -3448,7 +3605,7 @@ export class FaresRacingEngine {
           xp: this.xp,
           driverLevel: 1 + Math.floor(this.xp / 500),
           driverTitleAr:
-            this.xp >= 5000 ? 'أسطورة لندن' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+            this.xp >= 5000 ? 'أسطورة الطرق الدولية' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
           weatherLabelAr: this.weatherLabelAr,
           radioStation: this.audio.radioStation,
           helicopterActive: this.heliActive,
@@ -3497,9 +3654,13 @@ export class FaresRacingEngine {
       const wetFloor = this.settings.weatherMode === 'rain' ? 0.85 : 0.0;
       this.roadWetness = Math.max(wetFloor, this.roadWetness - dt * 0.035);
     }
+    const inLondonForWeather = isInsideLondonZone(this.playerCar.group.position.x, this.playerCar.group.position.z);
+    if (this.sandIntensity > 0.05) {
+      this._cSandFog.setHex(inLondonForWeather ? 0x94a3b8 : 0xd2b484);
+    }
     this.weatherLabelAr =
       this.sandIntensity > 0.35
-        ? 'ضباب لندن الكثيف'
+        ? (inLondonForWeather ? 'ضباب لندن الكثيف' : 'عاصفة رملية')
         : this.rainIntensity > 0.35
           ? 'ممطر'
           : Math.abs(this.dayPhase - 0.28) < 0.06
@@ -3551,9 +3712,13 @@ export class FaresRacingEngine {
     this.vf = this.vx * fx + this.vz * fz;
     let vl = this.vx * rx + this.vz * rz;
 
-    const { dist: initRoadDist } = getLondonMinRoadDistance(px, pz);
-    const onRoadOrDeckInit = this.londonCity ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY) : initRoadDist < 3.5;
-    const onSandInit = !onRoadOrDeckInit && initRoadDist > 6.0;
+    const inLondonInit = isInsideLondonZone(px, pz);
+    const { dist: initRoadDist } = getUnifiedMinRoadDistance(px, pz);
+    const onRoadOrDeckInit =
+      inLondonInit && this.londonCity
+        ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY)
+        : initRoadDist < 3.5;
+    const onSandInit = !inLondonInit && !onRoadOrDeckInit && initRoadDist > 6.0;
     const offRoad = !onRoadOrDeckInit && initRoadDist > 4.2;
     const wetness = this.roadWetness;
     const isAirborneNow = this.airHeight > 0.14;
@@ -3769,7 +3934,7 @@ export class FaresRacingEngine {
     const carHalfLen = Math.max(1.4, getCarTargetLength(this.playerSpec) * 0.48 * CAR_SCALE);
 
     // Realistic London GLB Building, Wall & Bridge Parapet Collision Resolution
-    if (this.londonCity) {
+    if (this.londonCity && isInsideLondonZone(px, pz)) {
       const colRes = this.londonCity.resolveCarCollision(
         px,
         pz,
@@ -3796,7 +3961,7 @@ export class FaresRacingEngine {
       }
     }
 
-    // Fuel Island & Extra OBB Colliders
+    // Unified Building, Highway Guardrail, Fuel Island & Gateway Arch OBB Colliders
     const cx0 = Math.floor(px / 80);
     const cz0 = Math.floor(pz / 80);
     this.seenBuildings.clear();
@@ -3849,44 +4014,60 @@ export class FaresRacingEngine {
       }
     }
 
-    // London Playable Map Perimeter
-    if (px < LONDON_PLAY_MIN_X) {
-      px = LONDON_PLAY_MIN_X;
-      if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود مدينة لندن', 900);
-    } else if (px > LONDON_PLAY_MAX_X) {
-      px = LONDON_PLAY_MAX_X;
-      if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود مدينة لندن', 900);
-    }
-    if (pz < LONDON_PLAY_MIN_Z) {
-      pz = LONDON_PLAY_MIN_Z;
-      if (this.vz < 0) this.vz *= -0.25;
-      this.say('حدود مدينة لندن', 900);
-    } else if (pz > LONDON_PLAY_MAX_Z) {
-      pz = LONDON_PLAY_MAX_Z;
-      if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود مدينة لندن', 900);
+    // Knockable Street Lamps in Egypt
+    const inLondonNow = isInsideLondonZone(px, pz);
+    if (!inLondonNow && this.egyptCity) {
+      const lampRes = this.egyptCity.checkLampHit(px, pz, sv, this.vx, this.vz, (scale) => {
+        this.crash(scale, px, pz);
+      });
+      if (lampRes.hit) {
+        this.vx = lampRes.vx;
+        this.vz = lampRes.vz;
+      }
     }
 
-    // River Thames Water Guard (Westminster Bridge deck stays seamlessly drivable!)
-    const { dist: currRoadDist } = getLondonMinRoadDistance(px, pz);
-    const overRoadDeck = this.londonCity ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY) : false;
+    // Unified London + Egypt Open-World Outer Bounds (London East border is fully open into Egypt!)
+    if (px < UNIFIED_PLAY_MIN_X) {
+      px = UNIFIED_PLAY_MIN_X;
+      if (this.vx < 0) this.vx *= -0.25;
+      this.say('حدود العالم الغربي', 900);
+    } else if (px > UNIFIED_PLAY_MAX_X) {
+      px = UNIFIED_PLAY_MAX_X;
+      if (this.vx > 0) this.vx *= -0.25;
+      this.say('حدود العالم الشرقي', 900);
+    }
+    if (pz < UNIFIED_PLAY_MIN_Z) {
+      pz = UNIFIED_PLAY_MIN_Z;
+      if (this.vz < 0) this.vz *= -0.25;
+      this.say('البحر المتوسط — الحدود الشمالية', 900);
+    } else if (pz > UNIFIED_PLAY_MAX_Z) {
+      pz = UNIFIED_PLAY_MAX_Z;
+      if (this.vz > 0) this.vz *= -0.25;
+      this.say('حدود جنوب مصر', 900);
+    }
+
+    // River Thames & Egyptian Waterways Guard (Bridges stay seamlessly drivable!)
+    const { dist: currRoadDist } = getUnifiedMinRoadDistance(px, pz);
+    const overRoadDeck = inLondonNow && this.londonCity ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY) : false;
     const onPavedRoad = overRoadDeck || currRoadDist < 3.6;
-    if (!onPavedRoad && isLondonWaterAt(px, pz)) {
+    const inWaterNow = isUnifiedWaterAt(px, pz);
+    if (!onPavedRoad && inWaterNow) {
       px = this.safePx;
       pz = this.safePz;
       this.vx *= -0.3;
       this.vz *= -0.3;
-      this.say('🌊 نهر التايمز — اعبر من جسر وستمنستر!', 1400);
-    } else if (!isLondonWaterAt(px, pz) || onPavedRoad) {
+      this.say(
+        inLondonNow ? '🌊 نهر التايمز — اعبر من جسر وستمنستر!' : '🌊 مياه عميقة — التزم بالطريق أو الكوبري!',
+        1400
+      );
+    } else if (!inWaterNow || onPavedRoad) {
       this.safePx = px;
       this.safePz = pz;
     }
 
-    // Realistic 3D London Road & Bridge Elevation Tracking + Natural Ramp Pitch/Roll
+    // Unified 3D Elevation Tracking (London Bridges/Ramps + Egypt Dunes/Flyovers)
     const rideBaseY = this.sampleGroundHeight(px, pz, this.visualRideY);
-    const onSand = false;
+    const onSand = !inLondonNow && !onPavedRoad && currRoadDist > 5.0;
     if (Math.abs(rideBaseY - this.prevRideBaseY) > 0.35) {
       const stepDelta = rideBaseY - this.prevRideBaseY;
       this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -0.9 : 0.7, -1.4, 1.4);
@@ -3917,10 +4098,10 @@ export class FaresRacingEngine {
       }
     }
 
-    // Natural chassis pitch & roll along London ramps & Westminster Bridge crown
+    // Natural chassis pitch & roll along London ramps, Westminster Bridge, and Egypt desert dunes
     let targetSlopePitch = 0;
     let targetSlopeRoll = 0;
-    if (this.londonCity && this.airHeight <= 0.1) {
+    if ((inLondonNow || onSand || this.visualRideY > 0.4) && this.airHeight <= 0.1) {
       const fwdX = -Math.sin(this.heading);
       const fwdZ = -Math.cos(this.heading);
       const sideX = Math.cos(this.heading);
@@ -3930,11 +4111,11 @@ export class FaresRacingEngine {
       const yB = this.sampleGroundHeight(px - fwdX * halfL, pz - fwdZ * halfL, rideBaseY);
       const yR = this.sampleGroundHeight(px + sideX * carHalfW, pz + sideZ * carHalfW, rideBaseY);
       const yL = this.sampleGroundHeight(px - sideX * carHalfW, pz - sideZ * carHalfW, rideBaseY);
-      if (Math.abs(yF - yB) < 2.2) {
-        targetSlopePitch = THREE.MathUtils.clamp(Math.atan2(yF - yB, halfL * 2), -0.22, 0.22);
+      if (Math.abs(yF - yB) < 2.4) {
+        targetSlopePitch = THREE.MathUtils.clamp(Math.atan2(yF - yB, halfL * 2), -0.26, 0.26);
       }
-      if (Math.abs(yR - yL) < 1.5) {
-        targetSlopeRoll = THREE.MathUtils.clamp(Math.atan2(yR - yL, carHalfW * 2), -0.18, 0.18);
+      if (Math.abs(yR - yL) < 1.8) {
+        targetSlopeRoll = THREE.MathUtils.clamp(Math.atan2(yR - yL, carHalfW * 2), -0.22, 0.22);
       }
     }
     this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetSlopePitch, 14, dt);
@@ -4193,10 +4374,24 @@ export class FaresRacingEngine {
     const frx = px + rx * hwRear + fx * frontDist;
     const frz = pz + rz * hwRear + fz * frontDist;
 
-    this.skidMarks.resetSandTrail(0);
-    this.skidMarks.resetSandTrail(1);
-    this.skidMarks.resetSandTrail(2);
-    this.skidMarks.resetSandTrail(3);
+    if (onSand && sv > 3.5 && this.airHeight <= 0.1) {
+      const sandInten = THREE.MathUtils.clamp((sv - 3) / 24, 0.25, 1.0);
+      this.skidMarks.emitSand(0, lx, this.visualRideY, lz, this.duneRoll, this.heading, sandInten);
+      this.skidMarks.emitSand(1, rxp, this.visualRideY, rzp, this.duneRoll, this.heading, sandInten);
+      this.skidMarks.emitSand(2, flx, this.visualRideY, flz, this.duneRoll, this.heading, sandInten * 0.65);
+      this.skidMarks.emitSand(3, frx, this.visualRideY, frz, this.duneRoll, this.heading, sandInten * 0.65);
+      this.sandSprayTimer -= dt;
+      if (this.sandSprayTimer <= 0) {
+        this.sandSprayTimer = 0.045;
+        this.emitSandClumps(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, fx, fz, 2, sandInten);
+        this.emitSandClumps(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, fx, fz, 2, sandInten);
+      }
+    } else {
+      this.skidMarks.resetSandTrail(0);
+      this.skidMarks.resetSandTrail(1);
+      this.skidMarks.resetSandTrail(2);
+      this.skidMarks.resetSandTrail(3);
+    }
 
     if (isDrifting || isFrontLockup || isOffroadDust) {
       const inten = Math.min(
@@ -4214,8 +4409,8 @@ export class FaresRacingEngine {
       if (this.smokeTimer <= 0) {
         this.smokeTimer = 0.026;
         if (isDrifting || isOffroadDust) {
-          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, false);
-          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, false);
+          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, isOffroadDust);
+          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, isOffroadDust);
         }
         if (isFrontLockup) {
           this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, 0.38, false);
@@ -4394,16 +4589,32 @@ export class FaresRacingEngine {
       }
     }
 
-    // Ballistic clumps pool cleared for urban London
+    // Ballistic desert sand clumps physics pool
     if (this.sandClumpMesh) {
       let anySandAlive = false;
       for (let i = 0; i < this.sandClumpCount; i++) {
-        if (this.sandClumpLife[i] > 0) {
+        const life = this.sandClumpLife[i];
+        if (life > 0) {
           anySandAlive = true;
-          this.sandClumpLife[i] = 0;
-          this.sandClumpDummy.scale.set(0, 0, 0);
-          this.sandClumpDummy.updateMatrix();
-          this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+          const nextLife = life - dt;
+          this.sandClumpLife[i] = nextLife;
+          if (nextLife <= 0) {
+            this.sandClumpDummy.scale.set(0, 0, 0);
+            this.sandClumpDummy.updateMatrix();
+            this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+          } else {
+            const p3 = i * 3;
+            this.sandClumpVel[p3 + 1] -= 18 * dt;
+            this.sandClumpPos[p3] += this.sandClumpVel[p3] * dt;
+            this.sandClumpPos[p3 + 1] += this.sandClumpVel[p3 + 1] * dt;
+            this.sandClumpPos[p3 + 2] += this.sandClumpVel[p3 + 2] * dt;
+            const sc = this.sandClumpScale[i] * Math.min(1, nextLife * 3);
+            this.sandClumpDummy.position.set(this.sandClumpPos[p3], this.sandClumpPos[p3 + 1], this.sandClumpPos[p3 + 2]);
+            this.sandClumpDummy.rotation.set(nextLife * 6, nextLife * 4, 0);
+            this.sandClumpDummy.scale.setScalar(sc);
+            this.sandClumpDummy.updateMatrix();
+            this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+          }
         }
       }
       if (anySandAlive) {
@@ -4496,7 +4707,7 @@ export class FaresRacingEngine {
           const gz = a.z + (b.z - a.z) * alpha;
           const gh = a.h + wrapAngle(b.h - a.h) * alpha;
           this.ghostGroup.visible = true;
-          const gy = this.sampleGroundHeight(gx, gz, gz < -540 ? -10 : 0, true);
+          const gy = this.sampleGroundHeight(gx, gz, isInsideLondonZone(gx, gz) && gz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
           this.ghostGroup.position.set(gx, gy + 0.05, gz);
           this.ghostGroup.rotation.y = gh;
         } else if (this.ghostGroup) {
@@ -5037,10 +5248,10 @@ export class FaresRacingEngine {
         const farDt = dt * 3;
         if (
           q > 430 * 430 ||
-          p.x < LONDON_PLAY_MIN_X ||
-          p.x > LONDON_PLAY_MAX_X ||
-          p.z < LONDON_PLAY_MIN_Z ||
-          p.z > LONDON_PLAY_MAX_Z
+          p.x < UNIFIED_PLAY_MIN_X ||
+          p.x > UNIFIED_PLAY_MAX_X ||
+          p.z < UNIFIED_PLAY_MIN_Z ||
+          p.z > UNIFIED_PLAY_MAX_Z
         ) {
           this.placeTraffic(t);
         } else {
@@ -5050,7 +5261,7 @@ export class FaresRacingEngine {
             t.t = THREE.MathUtils.clamp(t.t, 0.02, 0.98);
             t.d = (t.d === 1 ? -1 : 1) as 1 | -1;
           }
-          const curRoad = LONDON_ROADS[t.roadIdx];
+          const curRoad = ALL_ROADS[t.roadIdx];
           const segFx = g.ux * t.d;
           const segFz = g.uz * t.d;
           t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.0, farDt);
@@ -5083,7 +5294,7 @@ export class FaresRacingEngine {
           const behind = 68 + activeChasers * 18;
           const sx = px - fx * behind + rx * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
           const sz = pz - fz * behind + rz * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
-          if (!isLondonWaterAt(sx, sz) || getLondonMinRoadDistance(sx, sz).dist < 4) {
+          if (!isUnifiedWaterAt(sx, sz) || getUnifiedMinRoadDistance(sx, sz).dist < 4) {
             p.set(sx, this.visualRideY, sz);
             t.heading = this.heading;
             t.curSpeed = THREE.MathUtils.clamp(sv * 0.52, 15, 25);
@@ -5141,7 +5352,7 @@ export class FaresRacingEngine {
         let czMaxSpeed = t.cachedCzMaxSpeed ?? 0;
 
         if (doAiScan) {
-          const cz = getLondonCongestionAt(p.x, p.z);
+          const cz = getUnifiedCongestionAt(p.x, p.z);
           czMaxSpeed = cz ? cz.maxSpeedMs : 0;
           desiredSpeed = t.sp;
           hazard = false;
@@ -5195,7 +5406,7 @@ export class FaresRacingEngine {
         }
         const czActive = czMaxSpeed > 0;
 
-        const road = LONDON_ROADS[t.roadIdx];
+        const road = ALL_ROADS[t.roadIdx];
         // Smooth overtaking lane change when catching slower traffic or blocked on multi-lane roads
         if (hazard && !t.isTruck && t.laneSwitchCooldown <= 0 && !czActive && road.width >= 14) {
           const otherLane = t.laneTrack === 0 ? 1 : 0;
@@ -5229,7 +5440,7 @@ export class FaresRacingEngine {
         const g = ROAD_GRAPH[t.roadIdx];
         t.t += (t.curSpeed * dt * t.d) / g.length;
 
-        // Junction transition onto connected London avenue
+        // Junction transition onto connected road in London or Egypt
         if (t.t >= 0.99 || t.t <= 0.01) {
           const atEnd1 = t.t >= 0.99;
           const jx = atEnd1 ? road.x2 : road.x1;
@@ -5237,7 +5448,7 @@ export class FaresRacingEngine {
           const neighbors = atEnd1 ? g.end1Neighbors : g.end0Neighbors;
           if (neighbors.length > 0 && t.turnCooldown <= 0) {
             const nextIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
-            const nr = LONDON_ROADS[nextIdx];
+            const nr = ALL_ROADS[nextIdx];
             const ng = ROAD_GRAPH[nextIdx];
             const dEnd0 = Math.hypot(nr.x1 - jx, nr.z1 - jz);
             const dEnd1 = Math.hypot(nr.x2 - jx, nr.z2 - jz);
@@ -5259,7 +5470,7 @@ export class FaresRacingEngine {
           }
         }
 
-        const curRoad = LONDON_ROADS[t.roadIdx];
+        const curRoad = ALL_ROADS[t.roadIdx];
         const curG = ROAD_GRAPH[t.roadIdx];
         const segFx = curG.ux * t.d;
         const segFz = curG.uz * t.d;
@@ -5645,9 +5856,10 @@ export class FaresRacingEngine {
     }
     this.remoteRacers.forEach((entry) => this.seatCar(entry.car, dt));
 
-    // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
+    // Both London & Egypt city worlds update (London auto-culls deep inside Egypt; Egypt culls by sector)
     const reflectionStrength = this.roadWetness * 0.35;
-    this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.londonCity?.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.egyptCity?.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
     this.coins ||= createCoinTrail(this.scene, (x, z, curY) => this.sampleGroundHeight(x, z, curY, true));
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
     if (coinsGot > 0) {
@@ -5859,10 +6071,10 @@ export class FaresRacingEngine {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
-      const mapMinX = LONDON_MIN_X;
-      const mapMaxX = LONDON_MAX_X;
-      const mapMinZ = LONDON_MIN_Z;
-      const mapMaxZ = LONDON_MAX_Z;
+      const mapMinX = UNIFIED_MAP_MIN_X;
+      const mapMaxX = UNIFIED_MAP_MAX_X;
+      const mapMinZ = UNIFIED_MAP_MIN_Z;
+      const mapMaxZ = UNIFIED_MAP_MAX_Z;
       const mmScaleX = MM / (mapMaxX - mapMinX);
       const mmScaleZ = MM / (mapMaxZ - mapMinZ);
       mg.drawImage(this.minimapBase, 0, 0);
@@ -5923,8 +6135,10 @@ export class FaresRacingEngine {
     // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
     if (perfNow - this.lastHudEmit > 80) {
       this.lastHudEmit = perfNow;
-      const distName = getLondonLocationLabelAr(px, pz);
-      const czNow = getLondonCongestionAt(px, pz);
+      const distName = isInsideLondonZone(px, pz)
+        ? getLondonLocationLabelAr(px, pz)
+        : getLocationLabelAr(px, pz, this.visualRideY);
+      const czNow = getUnifiedCongestionAt(px, pz);
       let speedLimitKmh = czNow ? Math.max(60, Math.round(czNow.maxSpeedMs * 3.6 + 15)) : 120;
       for (let cpi = 0; cpi < this.city.checkpoints.length; cpi++) {
         const cp = this.city.checkpoints[cpi];
@@ -5996,7 +6210,7 @@ export class FaresRacingEngine {
         xp: this.xp,
         driverLevel: 1 + Math.floor(this.xp / 500),
         driverTitleAr:
-          this.xp >= 5000 ? 'أسطورة لندن' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+          this.xp >= 5000 ? 'أسطورة الطرق الدولية' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
         weatherLabelAr: this.weatherLabelAr,
         radioStation: this.audio.radioStation,
         helicopterActive: this.heliActive,
@@ -6024,7 +6238,8 @@ export class FaresRacingEngine {
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
-    this.city?.dispose();
+    this.londonCity?.dispose();
+    this.egyptCity?.dispose();
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
     this.playerCar?.dispose();

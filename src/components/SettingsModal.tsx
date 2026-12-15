@@ -227,7 +227,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 { id: 'auto', label: 'تلقائي' },
                 { id: 'clear', label: 'صحو مشمس' },
                 { id: 'rain', label: 'ممطر' },
-                { id: 'sandstorm', label: 'ضباب كثيف' },
+                { id: 'sandstorm', label: 'ضباب / عاصفة' },
               ]}
               onSelect={(weatherMode) => onChange({ ...settings, weatherMode })}
             />

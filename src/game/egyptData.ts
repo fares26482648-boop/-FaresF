@@ -624,6 +624,12 @@ export function getRoadSurfaceY(x: number, z: number): number {
  * Egyptian coastal, Nile, desert and city highways
  */
 export const EGYPT_ROADS: RoadDef[] = [
+  // International Connector Highways linking London (West) directly into Egypt (East)
+  { id: 'london_egypt_main', nameAr: 'طريق لندن — مصر الدولي (بوابة ووترلو)', kind: 'express', x1: -6085, z1: -1315, x2: -5000, z2: -1350, width: 38 },
+  { id: 'london_egypt_october', nameAr: 'طريق لندن — مصر السريع (إلى 6 أكتوبر والقاهرة)', kind: 'express', x1: -5000, z1: -1350, x2: -1150, z2: -1350, width: 42 },
+  { id: 'london_egypt_siwa', nameAr: 'محور لندن — سيوة والسلوم', kind: 'desert', x1: -5000, z1: -1350, x2: -4040, z2: -2120, width: 34 },
+  { id: 'london_egypt_bahariya', nameAr: 'طريق لندن — الواحات البحرية', kind: 'desert', x1: -5000, z1: -1350, x2: -2750, z2: -150, width: 34 },
+  { id: 'london_canary_ramp', nameAr: 'محور كناري وورف — طريق مصر الشمالي', kind: 'express', x1: -5680, z1: -2310, x2: -5000, z2: -2150, width: 30 },
   // New cross-country links
   { id: 'minya_farafra', nameAr: 'طريق المنيا - الواحات', kind: 'desert', x1: 160, z1: 460, x2: -2750, z2: -150, width: 34 },
   { id: 'dakhla_toshka', nameAr: 'درب الداخلة - توشكى', kind: 'desert', x1: -3600, z1: 2900, x2: -900, z2: 3900, width: 34 },
@@ -1043,6 +1049,9 @@ export function getLocationLabelAr(x: number, z: number, y = 0): string {
     return road.nameAr + jamTag;
   }
 
+  if (x < -4950 && x >= -6120 && z >= -2480 && z <= -1150) {
+    return 'طريق لندن — مصر الدولي السريع' + jamTag;
+  }
   if (x > 2000 && z < -460) return 'صحراء وجبال سيناء';
   if (x > 960 && z > -420) return 'الصحراء الشرقية والبحر الأحمر';
   if (z < -1450 && x > -960 && x < 1120) return 'دلتا النيل الخضراء';
@@ -1104,8 +1113,9 @@ export function getEgyptTerrainHeight(x: number, z: number): number {
     rawH = Math.max(rawH, dune * wFade);
   }
 
-  // Outer Horizon Mountain Rim outside the Egyptian perimeter
-  const edgeX = Math.max(0, Math.max(x - 4960, -4760 - x));
+  // Outer Horizon Mountain Rim outside the Egyptian perimeter (kept flat along the London-Egypt connector corridor)
+  const inLondonCorridor = x < -4700 && z >= -2520 && z <= -1080;
+  const edgeX = Math.max(0, Math.max(x - 4960, inLondonCorridor ? 0 : -4760 - x));
   const edgeNorth = Math.max(0, -4900 - z);
   const edgeSouth = Math.max(0, z - 4950);
   const edgeDist = Math.max(edgeX, edgeNorth, edgeSouth);
