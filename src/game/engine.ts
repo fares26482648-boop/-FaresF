@@ -935,13 +935,11 @@ export class FaresRacingEngine {
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      londonCity.position.y = 0;
+      // The GLB road surface is authored at Y=-20; align it with the
+      // vehicle ground plane at Y=0. Whole-model bounds include deep
+      // decorative meshes, so they must not determine road elevation.
+      londonCity.position.y = 20;
       londonCity.updateMatrixWorld(true);
-      const londonBounds = new THREE.Box3().setFromObject(londonCity);
-      if (Number.isFinite(londonBounds.min.y) && Number.isFinite(londonBounds.max.y)) {
-        londonCity.position.y = -londonBounds.min.y;
-        londonCity.updateMatrixWorld(true);
-      }
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
