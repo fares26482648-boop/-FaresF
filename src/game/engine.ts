@@ -1155,9 +1155,9 @@ export class FaresRacingEngine {
     // Kinetic Dual Nitro Exhaust Afterburner Cones
     const flameGrp = new THREE.Group();
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xff8a24,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -3715,7 +3715,7 @@ export class FaresRacingEngine {
         this.nitroFlameCones[1].position.set(hwPipe * pipeSpread, rearTipY, rearTipBase);
         this.nitroFlameCones[0].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
         this.nitroFlameCones[1].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
-        this.nitroFlameMat.color.setHex(nt ? (Math.random() < 0.25 ? 0xe0f2fe : 0x38bdf8) : 0xff7b22);
+        this.nitroFlameMat.color.setHex(nt ? (Math.random() < 0.22 ? 0xfff0b5 : 0xff8a24) : 0xffa12b);
         this.nitroFlameMat.opacity = nt ? 0.75 + Math.random() * 0.2 : 0.65;
       }
     }
