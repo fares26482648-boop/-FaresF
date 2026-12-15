@@ -74,6 +74,7 @@ import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
+import { AmbientTrafficSystem } from './traffic';
 
 const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا أمامية', 'كاميرا داخلية', 'كاميرا سينمائية'];
 
@@ -253,6 +254,7 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: CityWorld;
+  private traffic: AmbientTrafficSystem | null = null;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
   private dashCluster!: DynamicDashboardCluster;
@@ -829,6 +831,7 @@ export class FaresRacingEngine {
 
     this.city = buildOpenArenaWorld(this.scene, initAniso);
     this.city.setDrawDistance(this.settings.drawDistance);
+    this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
     onProgress?.(52, 'تم تجهيز الساحة المفتوحة بنجاح...');
     await yieldFrame();
@@ -2584,6 +2587,7 @@ export class FaresRacingEngine {
 
   private triggerPolicePursuit(reason: 'radar' | 'crash', speedKmh: number, sourceName?: string) {
     const now = this.elapsedSec;
+    this.traffic?.update(dt, this.playerCar?.group.position.x ?? 0, this.playerCar?.group.position.z ?? 0);
     if (reason === 'radar') {
       this.wantedLevel = Math.min(3, Math.max(1, this.wantedLevel + 1));
       this.radarFlash = 1.0;
@@ -5154,6 +5158,8 @@ export class FaresRacingEngine {
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
     this.city?.dispose();
+    this.traffic?.dispose();
+    this.traffic = null;
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
     this.playerCar?.dispose();
