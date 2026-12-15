@@ -2587,7 +2587,6 @@ export class FaresRacingEngine {
 
   private triggerPolicePursuit(reason: 'radar' | 'crash', speedKmh: number, sourceName?: string) {
     const now = this.elapsedSec;
-    this.traffic?.update(dt, this.playerCar?.group.position.x ?? 0, this.playerCar?.group.position.z ?? 0);
     if (reason === 'radar') {
       this.wantedLevel = Math.min(3, Math.max(1, this.wantedLevel + 1));
       this.radarFlash = 1.0;
@@ -2813,6 +2812,7 @@ export class FaresRacingEngine {
     this.elapsedSec += dt;
     this.frameCounter++;
     const now = this.elapsedSec;
+    this.traffic?.update(dt, this.playerCar?.group.position.x ?? 0, this.playerCar?.group.position.z ?? 0);
 
     const rivalBuildLimit = this.isMobileViewport() ? 2 : 4;
     if (this.pendingRivalIdx < rivalBuildLimit) {
