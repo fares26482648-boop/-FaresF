@@ -1255,7 +1255,7 @@ function getCachedWheelUpgradeGeos(
     new THREE.Vector2(rimR * 1.03, halfW),
     new THREE.Vector2(innerRimR, halfW * 0.94),
   ];
-  const tireGeo = new THREE.LatheGeometry(tireProfile, 48);
+  const tireGeo = new THREE.LatheGeometry(tireProfile, 96);
   tireGeo.rotateZ(Math.PI / 2);
   tireGeo.computeVertexNormals();
   tireGeo.computeBoundingSphere();
@@ -1273,31 +1273,31 @@ function getCachedWheelUpgradeGeos(
   const rimParts: THREE.BufferGeometry[] = [];
   const hubParts: THREE.BufferGeometry[] = [];
 
-  const barrelGeo = new THREE.CylinderGeometry(rimR * 1.01, rimR * 1.01, W * 0.86, 28, 1, true);
+  const barrelGeo = new THREE.CylinderGeometry(rimR * 1.01, rimR * 1.01, W * 0.86, 48, 1, true);
   barrelGeo.rotateZ(Math.PI / 2);
   rimParts.push(barrelGeo);
 
   const lipSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   for (const s of lipSides) {
-    const lipGeo = new THREE.TorusGeometry(rimR * 0.99, 0.014, 10, 28);
+    const lipGeo = new THREE.TorusGeometry(rimR * 0.99, 0.014, 12, 48);
     lipGeo.rotateY(Math.PI / 2);
     lipGeo.translate(s * (halfW * 0.82), 0, 0);
     rimParts.push(lipGeo);
   }
 
-  const drumGeo = new THREE.CylinderGeometry(rimR * 0.95, rimR * 0.95, W * 0.56, 24);
+  const drumGeo = new THREE.CylinderGeometry(rimR * 0.95, rimR * 0.95, W * 0.56, 40);
   drumGeo.rotateZ(Math.PI / 2);
   if (!singleCenterFront) drumGeo.translate(-side * (halfW * 0.12), 0, 0);
   hubParts.push(drumGeo);
 
   const faceX = side * (halfW * (isCommercial ? 0.48 : 0.62));
   if (isCommercial) {
-    const dishGeo = new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.52, halfW * 0.44, 24);
+    const dishGeo = new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.52, halfW * 0.44, 40);
     dishGeo.rotateZ(side * (Math.PI / 2));
     dishGeo.translate(faceX, 0, 0);
     rimParts.push(dishGeo);
 
-    const hubDomeGeo = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.3, 0.06, 16);
+    const hubDomeGeo = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.3, 0.06, 24);
     hubDomeGeo.rotateZ(Math.PI / 2);
     hubDomeGeo.translate(faceX + side * 0.05, 0, 0);
     rimParts.push(hubDomeGeo);
@@ -1342,7 +1342,7 @@ function getCachedWheelUpgradeGeos(
   }
 
   const rotorR = rimR * 0.78;
-  const rotorGeo = new THREE.CylinderGeometry(rotorR, rotorR, 0.022, 24);
+  const rotorGeo = new THREE.CylinderGeometry(rotorR, rotorR, 0.022, 40);
   rotorGeo.rotateZ(Math.PI / 2);
   rotorGeo.translate(singleCenterFront ? 0 : faceX - side * 0.045, 0, 0);
   rotorGeo.computeBoundingSphere();
@@ -1445,10 +1445,10 @@ function buildHighDetailWheelUpgrade(
         new THREE.MeshStandardMaterial({
           map: assets.sidewallTex,
           normalMap: assets.tireGrainNormal,
-          normalScale: new THREE.Vector2(0.75, 0.75),
+          normalScale: new THREE.Vector2(0.62, 0.62),
           transparent: true,
-          alphaTest: 0.06,
-          roughness: 0.64,
+          alphaTest: 0.12,
+          roughness: 0.82,
           metalness: 0.03,
           envMapIntensity: 0.6,
           polygonOffset: true,
@@ -1461,10 +1461,10 @@ function buildHighDetailWheelUpgrade(
       swMat = new THREE.MeshStandardMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(0.62, 0.62),
         transparent: true,
-        alphaTest: 0.06,
-        roughness: 0.64,
+        alphaTest: 0.12,
+        roughness: 0.82,
         metalness: 0.03,
         envMapIntensity: 0.6,
         polygonOffset: true,
