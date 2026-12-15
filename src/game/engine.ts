@@ -945,7 +945,7 @@ export class FaresRacingEngine {
       // largest thin horizontal mesh mistakenly aligned the city to the sea.
       // Find the closest real street triangle to the intended spawn point.
       // This uses the road mesh itself, not the model origin or the sea plane.
-      let nearestRoad: { x: number; y: number; z: number; distanceSq: number } | null = null;
+      const roadScan: { nearest: { x: number; y: number; z: number; distanceSq: number } | null } = { nearest: null };
       londonCity.updateMatrixWorld(true);
       const intendedSpawnX = 152;
       const intendedSpawnZ = -880;
@@ -987,11 +987,12 @@ export class FaresRacingEngine {
           const dx = x - intendedSpawnX;
           const dz = z - intendedSpawnZ;
           const distanceSq = dx * dx + dz * dz;
-          if (!nearestRoad || distanceSq < nearestRoad.distanceSq) {
-            nearestRoad = { x, y, z, distanceSq };
+          if (!roadScan.nearest || distanceSq < roadScan.nearest.distanceSq) {
+            roadScan.nearest = { x, y, z, distanceSq };
           }
         }
       });
+      const nearestRoad = roadScan.nearest;
       if (nearestRoad) {
         londonCity.position.y = -nearestRoad.y;
         this.safePx = nearestRoad.x;
@@ -1003,58 +1004,6 @@ export class FaresRacingEngine {
         this.safePx = intendedSpawnX;
         this.safePz = intendedSpawnZ;
         console.warn('No named street triangles found in London GLB; using default spawn.');
-      }
-      londonCity.updateMatrixWorld(true);
-      const spawnX = 152;
-      const spawnZ = -880;
-      londonCity.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry) return;
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const materialNames = materials.map((material) => material?.name || '').join(' ').toLowerCase();
-        // Use the actual street material only; exclude its lightmap copy and sea.
-        if (!materialNames.includes('street') || materialNames.includes('lightmap')) return;
-        const position = mesh.geometry.getAttribute('position');
-        if (!position) return;
-        const index = mesh.geometry.index;
-        const vertexCount = index ? index.count : position.count;
-        const a = new THREE.Vector3();
-        const b = new THREE.Vector3();
-        const c = new THREE.Vector3();
-        const ab = new THREE.Vector3();
-        const ac = new THREE.Vector3();
-        const normal = new THREE.Vector3();
-        for (let i = 0; i + 2 < vertexCount; i += 3) {
-          const ia = index ? index.getX(i) : i;
-          const ib = index ? index.getX(i + 1) : i + 1;
-          const ic = index ? index.getX(i + 2) : i + 2;
-          a.fromBufferAttribute(position, ia).applyMatrix4(mesh.matrixWorld);
-          b.fromBufferAttribute(position, ib).applyMatrix4(mesh.matrixWorld);
-          c.fromBufferAttribute(position, ic).applyMatrix4(mesh.matrixWorld);
-          const minY = Math.min(a.y, b.y, c.y);
-          const maxY = Math.max(a.y, b.y, c.y);
-          if (maxY - minY > 0.2) continue;
-          ab.subVectors(b, a);
-          ac.subVectors(c, a);
-          normal.crossVectors(ab, ac);
-          if (normal.lengthSq() < 1e-10) continue;
-          normal.normalize();
-          if (Math.abs(normal.y) < 0.94) continue;
-          const centerX = (a.x + b.x + c.x) / 3;
-          const centerZ = (a.z + b.z + c.z) / 3;
-          if (Math.abs(centerX - spawnX) > 70 || Math.abs(centerZ - spawnZ) > 70) continue;
-          roadHeights.push((a.y + b.y + c.y) / 3);
-        }
-      });
-      if (roadHeights.length) {
-        roadHeights.sort((a, b) => a - b);
-        const roadY = roadHeights[Math.floor(roadHeights.length / 2)];
-        londonCity.position.y = -roadY;
-        console.info('London spawn road aligned to Y=0:', roadY, 'offset:', londonCity.position.y);
-      } else {
-        // Never align to the sea or a rooftop if no road is found.
-        londonCity.position.y = 0;
-        console.warn('No street triangles found around London spawn; model origin kept unchanged.');
       }
       londonCity.updateMatrixWorld(true);
 
