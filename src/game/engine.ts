@@ -140,6 +140,18 @@ function wrapAngle(a: number): number {
   return a;
 }
 
+// Put car meshes on a separate render layer so world lights do not illuminate them.
+// This preserves the original car geometry and materials without editing either car model.
+function buildCarWithoutSceneLighting(
+  spec: CarSpec,
+  assets: Parameters<typeof buildDetailedCar>[1],
+  opts: Parameters<typeof buildDetailedCar>[2] = {}
+): BuiltCar {
+  const car = buildDetailedCar(spec, assets, opts);
+  car.group.traverse((object) => object.layers.set(1));
+  return car;
+}
+
 // توقيت اليوم بثواني اللعب: ٣ دقائق نهار، ثم غروب تدريجي، ليل، فجر، صباح
 // [المدة بالثواني، وقت البداية، وقت النهاية] والوقت جزء من اليوم (0.5 = الظهر)
 const DAY_SCHEDULE: [number, number, number][] = [
@@ -754,6 +766,7 @@ export class FaresRacingEngine {
     this.scene = new THREE.Scene();
     const aspect = viewW / viewH;
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 9200);
+    this.cam.layers.enable(1); // Render cars on their unlit layer while keeping the world visible.
     this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
@@ -902,7 +915,7 @@ export class FaresRacingEngine {
       softGlow,
       initAniso,
       () =>
-        buildDetailedCar(findCar('chevrolet_camaro_1le'), this.carAssets, {
+        buildCarWithoutSceneLighting(findCar('chevrolet_camaro_1le'), this.carAssets, {
           policeLivery: true,
           detailedInterior: false,
           withLights: false,
@@ -1304,7 +1317,7 @@ export class FaresRacingEngine {
     this.playerRearTipDist =
       (Math.max(...foundSpec.bodyProfile.map((pt) => pt[0])) * LONG_STRETCH + 0.04) * CAR_SCALE;
     this.playerColor = initialColor || foundSpec.defaultColor;
-    this.playerCar = buildDetailedCar(this.playerSpec, this.carAssets, {
+    this.playerCar = buildCarWithoutSceneLighting(this.playerSpec, this.carAssets, {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
@@ -1387,7 +1400,7 @@ export class FaresRacingEngine {
     ];
     const rivalRims: ('silver' | 'black' | 'gold')[] = ['gold', 'black', 'silver', 'gold'];
     const spec = findCar(rivalCarIds[idx] || 'aston_martin_vantage_gte_2018');
-    const car = buildDetailedCar(spec, this.carAssets, {
+    const car = buildCarWithoutSceneLighting(spec, this.carAssets, {
       colorHex: spec.defaultColor,
       detailedInterior: false,
       withLights: false,
@@ -1482,7 +1495,7 @@ export class FaresRacingEngine {
     if (isTaxi) this.trafficTaxiCount++;
     if (isEmergency) this.trafficBedouinCount++;
 
-    const car = buildDetailedCar(tSpec, this.carAssets, {
+    const car = buildCarWithoutSceneLighting(tSpec, this.carAssets, {
       colorHex: isPolice
         ? '#111827'
         : isTaxi
@@ -2063,7 +2076,7 @@ export class FaresRacingEngine {
     this.prevGear = 1;
     this.backfireTimer = 0;
 
-    this.playerCar = buildDetailedCar(spec, this.carAssets, {
+    this.playerCar = buildCarWithoutSceneLighting(spec, this.carAssets, {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
@@ -2437,7 +2450,7 @@ export class FaresRacingEngine {
     this.scene.remove(this.playerCar.group);
     this.playerCar.dispose();
 
-    this.playerCar = buildDetailedCar(spec, this.carAssets, {
+    this.playerCar = buildCarWithoutSceneLighting(spec, this.carAssets, {
       colorHex: colorHex || spec.defaultColor,
       detailedInterior: false,
       withLights: true,
@@ -2572,7 +2585,7 @@ export class FaresRacingEngine {
         this.remoteRacers.delete(pose.uid);
       }
       const spec = CARS_CATALOG.find((c) => c.id === pose.carId) || CARS_CATALOG[0];
-      const car = buildDetailedCar(spec, this.carAssets, {
+      const car = buildCarWithoutSceneLighting(spec, this.carAssets, {
         colorHex: pose.colorHex || spec.defaultColor,
         detailedInterior: false,
         withLights: false,
