@@ -1846,14 +1846,16 @@ export class FaresRacingEngine {
     const mobileViewport = this.isMobileViewport();
     // Keep the same scene detail on phones while avoiding excessive GPU pixel load.
     // High devicePixelRatio screens can otherwise render 3-4x more pixels than needed.
+    // Never render mobile scenes below native CSS resolution: sub-1.0
+    // pixel ratios visibly soften the player's car, traffic and building edges.
     let maxPr = mobileViewport
       ? q === 'low'
-        ? 0.78
+        ? 1.0
         : q === 'medium'
-          ? 0.88
+          ? 1.0
           : q === 'high'
-            ? 0.92
-            : 0.95
+            ? 1.15
+            : 1.25
       : q === 'low'
         ? 1.1
         : q === 'medium'
@@ -1861,9 +1863,9 @@ export class FaresRacingEngine {
           : 2.0;
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
-    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.1 : 1.35);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 0.82 : 1.45);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.7 : 1.1);
+    if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.35);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.45);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 1.0 : 1.1);
 
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
