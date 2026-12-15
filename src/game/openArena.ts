@@ -67,9 +67,9 @@ function buildArenaRoadPrototype(
     const position = geometry.getAttribute('position');
     if (position) {
       for (let i = 0; i < position.count; i++) {
-        // Source GLB is Z-up; its Y axis is the road length. Convert to
-        // Three.js X/Y/Z, center the road on the spawn point, and keep all
-        // road/sidewalk/grass surfaces just above the ground plane.
+        // GLTFLoader has already rotated the source Z-up model into Three.js Y-up,
+        // so its Z axis now carries the road length. Center it on the spawn point
+        // and keep road/sidewalk/grass surfaces just above the ground plane.
         const x = position.getX(i) - centerX;
         const z = -(position.getZ(i) - centerLongitudinal);
         position.setXYZ(i, x, 0.065, z);
