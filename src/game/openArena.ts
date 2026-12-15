@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { addRoadGrain } from './detail';
 
 export const WORLD_MIN_X = -2000;
@@ -10,6 +11,98 @@ export const PLAY_MIN_X = -1960;
 export const PLAY_MAX_X = 1960;
 export const PLAY_MIN_Z = -1960;
 export const PLAY_MAX_Z = 1960;
+
+
+// The supplied road asset is Z-up internally. GLTFLoader applies its authored
+// node transform; bake that transform once, normalize its scale, and level the
+// roadway so the existing flat-ground vehicle physics stays aligned with it.
+const arenaRoadLoader = new GLTFLoader();
+let arenaRoadLoad: Promise<GLTF> | null = null;
+
+function loadArenaRoad(): Promise<GLTF> {
+  if (!arenaRoadLoad) {
+    arenaRoadLoad = arenaRoadLoader.loadAsync(`${import.meta.env.BASE_URL}assets/american_road.glb`);
+    arenaRoadLoad.catch(() => {
+      arenaRoadLoad = null;
+    });
+  }
+  return arenaRoadLoad;
+}
+
+function buildArenaRoadPrototype(
+  gltf: GLTF,
+  anisotropy: number,
+  geometries: THREE.BufferGeometry[]
+): THREE.Group {
+  const source = gltf.scene.clone(true);
+  source.scale.setScalar(0.01);
+  source.updateMatrixWorld(true);
+
+  const prototype = new THREE.Group();
+  source.traverse((object) => {
+    const sourceMesh = object as THREE.Mesh;
+    if (!sourceMesh.isMesh || !sourceMesh.geometry) return;
+
+    const geometry = sourceMesh.geometry.clone();
+    geometry.applyMatrix4(sourceMesh.matrixWorld);
+    const position = geometry.getAttribute('position');
+    if (position) {
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i) - 2.23;
+        const y = position.getY(i) + 0.03427 * position.getZ(i) - 1.03;
+        const z = position.getZ(i) - 0.57;
+        position.setXYZ(i, x, y + 0.04, z);
+      }
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+    }
+    geometries.push(geometry);
+
+    const materials = Array.isArray(sourceMesh.material)
+      ? sourceMesh.material
+      : [sourceMesh.material];
+    for (const material of materials) {
+      const mat = material as THREE.MeshStandardMaterial;
+      for (const map of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
+        if (map) {
+          map.anisotropy = Math.max(1, Math.min(16, Math.round(anisotropy)));
+          map.needsUpdate = true;
+        }
+      }
+    }
+
+    const mesh = new THREE.Mesh(geometry, sourceMesh.material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    prototype.add(mesh);
+  });
+  return prototype;
+}
+
+function addArenaRoadSegments(
+  target: THREE.Group,
+  prototype: THREE.Group
+): void {
+  // Seven overlapping 100 m sections follow a broad, smooth-radius bend.
+  // The overlap keeps the road, sidewalks and grass shoulders visually joined.
+  const radius = 620;
+  const spacing = 88;
+  for (let i = -3; i <= 3; i++) {
+    const distance = i * spacing;
+    const angle = distance / radius;
+    const segment = prototype.clone(true);
+    segment.position.set(
+      radius * (1 - Math.cos(angle)),
+      0,
+      radius * Math.sin(angle)
+    );
+    segment.rotation.y = angle;
+    target.add(segment);
+  }
+}
 
 export interface SolidBox {
   x: number;
@@ -146,6 +239,19 @@ function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
 export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWorld {
   const root = new THREE.Group();
   scene.add(root);
+  let disposed = false;
+  const roadGeometries: THREE.BufferGeometry[] = [];
+  const roadRoot = new THREE.Group();
+  roadRoot.name = 'AmericanRoadCourse';
+  root.add(roadRoot);
+
+  loadArenaRoad()
+    .then((gltf) => {
+      if (disposed) return;
+      const prototype = buildArenaRoadPrototype(gltf, anisotropy, roadGeometries);
+      addArenaRoadSegments(roadRoot, prototype);
+    })
+    .catch((error) => console.warn('American road asset failed to load', error));
 
   const tex = createArenaGridTexture(anisotropy);
   const groundGeo = new THREE.PlaneGeometry(8000, 8000);
@@ -214,7 +320,10 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     },
     update: () => {},
     dispose: () => {
+      disposed = true;
       scene.remove(root);
+      roadGeometries.forEach((geometry) => geometry.dispose());
+      roadGeometries.length = 0;
       groundGeo.dispose();
       groundMat.dispose();
       tex.dispose();
