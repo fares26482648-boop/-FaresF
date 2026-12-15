@@ -1112,10 +1112,14 @@ export function createWorldLifeSystem(
     });
   }
 
+  let lifeTick = 0;
+
   return {
     update: (dt: number, now: number, camX: number, camZ: number) => {
-      const activeSq = 155 * 155;
-      const limbDetailSq = 90 * 90;
+      lifeTick = (lifeTick + 1) & 1;
+      const activeSq = 125 * 125;
+      const limbDetailSq = 70 * 70;
+      const halfRateSq = 48 * 48;
       for (let i = 0; i < pedestrians.length; i++) {
         const p = pedestrians[i];
         const dxC = p.group.position.x - camX;
@@ -1127,9 +1131,11 @@ export function createWorldLifeSystem(
           p.group.matrixWorldAutoUpdate = inRange;
         }
         if (!inRange) continue;
+        if (dSq > halfRateSq && (i & 1) !== lifeTick) continue;
+        const stepDt = dSq > halfRateSq ? dt * 2 : dt;
 
         const segLen = Math.max(1, Math.hypot(p.x2 - p.x1, p.z2 - p.z1));
-        p.progress += (p.speed * dt * p.dir) / segLen;
+        p.progress += (p.speed * stepDt * p.dir) / segLen;
         if (p.progress >= 1) {
           p.progress = 1;
           p.dir = -1;
@@ -1141,7 +1147,9 @@ export function createWorldLifeSystem(
         const nz = p.z1 + (p.z2 - p.z1) * p.progress;
         p.group.position.x = nx;
         p.group.position.z = nz;
-        p.group.position.y = getEgyptTerrainHeight(nx, nz);
+        if ((i & 1) === lifeTick) {
+          p.group.position.y = getEgyptTerrainHeight(nx, nz);
+        }
 
         const lookX = p.dir === 1 ? p.x2 - p.x1 : p.x1 - p.x2;
         const lookZ = p.dir === 1 ? p.z2 - p.z1 : p.z1 - p.z2;
@@ -1168,20 +1176,23 @@ export function createWorldLifeSystem(
         p.bodyPivot.rotation.y = Math.sin(walkT) * 0.06;
       }
 
-      const camelActiveSq = 300 * 300;
+      const camelActiveSq = 240 * 240;
       for (let i = 0; i < camels.length; i++) {
         const c = camels[i];
         const dxC = c.group.position.x - camX;
         const dzC = c.group.position.z - camZ;
-        const inRange = dxC * dxC + dzC * dzC <= camelActiveSq;
+        const dSq = dxC * dxC + dzC * dzC;
+        const inRange = dSq <= camelActiveSq;
         if (c.group.visible !== inRange) {
           c.group.visible = inRange;
           c.group.matrixWorldAutoUpdate = inRange;
         }
         if (!inRange) continue;
+        if (dSq > halfRateSq && (i & 1) !== lifeTick) continue;
+        const stepDt = dSq > halfRateSq ? dt * 2 : dt;
 
         const segLen = Math.max(1, Math.hypot(c.x2 - c.x1, c.z2 - c.z1));
-        c.progress += (c.speed * dt * c.dir) / segLen;
+        c.progress += (c.speed * stepDt * c.dir) / segLen;
         if (c.progress >= 1) {
           c.progress = 1;
           c.dir = -1;
@@ -1211,24 +1222,27 @@ export function createWorldLifeSystem(
         c.tail.rotation.z = Math.sin(gPhase * 1.3) * 0.14;
       }
 
-      const foxActiveSq = 260 * 260;
+      const foxActiveSq = 210 * 210;
       for (let i = 0; i < foxes.length; i++) {
         const f = foxes[i];
         const dxC = f.group.position.x - camX;
         const dzC = f.group.position.z - camZ;
-        const inRange = dxC * dxC + dzC * dzC <= foxActiveSq;
+        const dSq = dxC * dxC + dzC * dzC;
+        const inRange = dSq <= foxActiveSq;
         if (f.group.visible !== inRange) {
           f.group.visible = inRange;
           f.group.matrixWorldAutoUpdate = inRange;
         }
         if (!inRange) continue;
+        if (dSq > halfRateSq && (i & 1) !== lifeTick) continue;
+        const stepDt = dSq > halfRateSq ? dt * 2 : dt;
 
         const pauseCycle = (now * 0.45 + f.phase) % 6.2;
         const isAlertPause = pauseCycle > 4.6;
 
         if (!isAlertPause) {
           const segLen = Math.max(1, Math.hypot(f.x2 - f.x1, f.z2 - f.z1));
-          f.progress += (f.speed * dt * f.dir) / segLen;
+          f.progress += (f.speed * stepDt * f.dir) / segLen;
           if (f.progress >= 1) {
             f.progress = 1;
             f.dir = -1;
@@ -1274,7 +1288,7 @@ export function createWorldLifeSystem(
       }
 
       // Soaring Desert Falcons & Nile Birds
-      const birdActiveSq = 440 * 440;
+      const birdActiveSq = 360 * 360;
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
         const dxB = b.cx - camX;
@@ -1298,7 +1312,7 @@ export function createWorldLifeSystem(
       }
 
       // Animated Nile Felucca Sailboats
-      const boatActiveSq = 540 * 540;
+      const boatActiveSq = 460 * 460;
       for (let i = 0; i < feluccas.length; i++) {
         const fc = feluccas[i];
         const boatX = getNileCenterX(fc.z) + fc.laneOffset;

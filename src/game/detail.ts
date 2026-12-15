@@ -169,12 +169,12 @@ export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
   mat.customProgramCacheKey = () => 'road-grain-clean-v2';
 }
 
-const CELL = 3.2;
+const CELL = 3.6;
 const LAKES = [
   [-940, -385, 199],
   [-4220, -2160, 150],
 ];
-const RADIUS = 56;
+const RADIUS = 44;
 
 const hash = (x: number, z: number, k: number) => {
   const v = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453;
@@ -205,9 +205,9 @@ function grassGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-const PALM_CELL = 12;
-const PALM_RADIUS = 210;
-const PALM_MAX = 180;
+const PALM_CELL = 13;
+const PALM_RADIUS = 185;
+const PALM_MAX = 140;
 
 /** نخيل على جانبي الطرق خارج المدن: يملأ المشهد ويُظهر السرعة. */
 export class RoadsidePalms {
@@ -299,12 +299,12 @@ export class GroundClutter {
     this.rocks = new THREE.InstancedMesh(
       rockGeo,
       new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
-      300
+      200
     );
     this.grass = new THREE.InstancedMesh(
       grassGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
-      650
+      420
     );
     for (const m of [this.rocks, this.grass]) {
       m.frustumCulled = false;
@@ -335,13 +335,13 @@ export class GroundClutter {
         }
       }
     }
-    if (this.cache.size > 30000) this.cache.clear();
+    if (this.cache.size > 24000) this.cache.clear();
     this.cache.set(key, out);
     return out;
   }
 
   update(px: number, pz: number) {
-    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 8) return;
+    if (Math.hypot(px - this.lastX, pz - this.lastZ) < 12) return;
     this.lastX = px;
     this.lastZ = pz;
     let nr = 0;
@@ -358,7 +358,7 @@ export class GroundClutter {
         const [x, y, z, kind, size, rot, tint] = c;
         const mesh = kind === 1 ? this.grass : this.rocks;
         const i = kind === 1 ? ng : nr;
-        if (i >= (kind === 1 ? 650 : 300)) continue;
+        if (i >= (kind === 1 ? 420 : 200)) continue;
         const fade = THREE.MathUtils.clamp((RADIUS - d) / 18, 0, 1);
         this.dummy.position.set(x, y, z);
         this.dummy.rotation.set(0, rot, 0);

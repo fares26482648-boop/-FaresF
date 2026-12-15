@@ -4739,7 +4739,7 @@ export function buildCityWorld(
       camZ: number,
       _roadWetness = 0
     ) => {
-      const secDist = drawDistMode === 'short' ? 1250 : drawDistMode === 'medium' ? 2150 : 3200;
+      const secDist = drawDistMode === 'short' ? 950 : drawDistMode === 'medium' ? 1550 : 2250;
       const secMaxSq = secDist * secDist;
       for (let si = 0; si < TOTAL_SECTORS; si++) {
         const sc = sectorCenters[si];
@@ -4750,7 +4750,7 @@ export function buildCityWorld(
           sectorGroups[si].visible = vis;
         }
       }
-      const dgDist = drawDistMode === 'short' ? 440 : drawDistMode === 'medium' ? 780 : 1150;
+      const dgDist = drawDistMode === 'short' ? 340 : drawDistMode === 'medium' ? 580 : 850;
       const dgMaxSq = dgDist * dgDist;
       for (let di = 0; di < distanceGroups.length; di++) {
         const dg = distanceGroups[di];
@@ -4782,12 +4782,22 @@ export function buildCityWorld(
       tlGreenMatB.emissiveIntensity = tlCycle >= 8.0 && tlCycle < 14.5 ? 3.5 : 0.08;
       tlAmberMatB.emissiveIntensity = tlCycle >= 14.5 ? 3.5 : 0.08;
 
+      const vesselCullSq = 550 * 550;
       for (const vs of vessels) {
         const s = now * vs.speed + vs.phase;
         const nz = vs.baseZ + Math.sin(s) * vs.range;
+        const vx = vs.laneOffset !== undefined ? getNileCenterX(nz) + vs.laneOffset : vs.group.position.x;
+        const vdx = vx - camX;
+        const vdz = nz - camZ;
+        const vis = vdx * vdx + vdz * vdz <= vesselCullSq;
+        if (vs.group.visible !== vis) {
+          vs.group.visible = vis;
+          vs.group.matrixWorldAutoUpdate = vis;
+        }
+        if (!vis) continue;
         vs.group.position.z = nz;
         if (vs.laneOffset !== undefined) {
-          vs.group.position.x = getNileCenterX(nz) + vs.laneOffset;
+          vs.group.position.x = vx;
         }
         vs.group.position.y = -0.46 + Math.sin(now * 1.8 + vs.phase) * 0.08;
         vs.group.rotation.z = Math.sin(now * 1.4 + vs.phase) * 0.03;
