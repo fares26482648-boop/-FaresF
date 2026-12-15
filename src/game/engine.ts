@@ -1841,14 +1841,16 @@ export class FaresRacingEngine {
   private applyRuntimeQualityState() {
     const q = this.settings.quality;
     const mobileViewport = this.isMobileViewport();
+    // Keep the same scene detail on phones while avoiding excessive GPU pixel load.
+    // High devicePixelRatio screens can otherwise render 3-4x more pixels than needed.
     let maxPr = mobileViewport
       ? q === 'low'
-        ? 1.2
+        ? 1.0
         : q === 'medium'
-          ? 1.6
+          ? 1.2
           : q === 'high'
-            ? 1.9
-            : 2.0
+            ? 1.35
+            : 1.45
       : q === 'low'
         ? 1.1
         : q === 'medium'
@@ -1857,8 +1859,8 @@ export class FaresRacingEngine {
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.1 : 1.35);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.35 : 1.45);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, 1.1);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.12 : 1.45);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.1);
 
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
@@ -2010,7 +2012,7 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 0.98 * db + 0.82 * gb + 0.38 * nb;
-    this.renderer.toneMappingExposure = 0.96 * db + 1.06 * gb + 1.12 * nb;
+    this.renderer.toneMappingExposure = 1.02 * db + 1.06 * gb + 1.12 * nb;
     setPalmDaylight(db + 0.85 * gb + 0.3 * nb);
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
@@ -3287,7 +3289,7 @@ export class FaresRacingEngine {
 
     // Adaptive Graphics Monitor (keeps Android / lower-spec GPUs silky smooth)
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
-    this.fpsEma += (instFps - this.fpsEma) * 0.1;
+    this.fpsEma += (instFps - this.fpsEma) * (this.isMobileViewport() ? 0.16 : 0.1);
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
       this.adaptiveCheckTimer += dt;
       // Only lower quality to protect a smooth 60; never just to chase 120
@@ -3297,9 +3299,9 @@ export class FaresRacingEngine {
       } else {
         this.adaptiveGoodTimer = 0;
       }
-      if (this.adaptiveCheckTimer >= 1.2) {
+      if (this.adaptiveCheckTimer >= (this.isMobileViewport() ? 0.8 : 1.2)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = this.isMobileViewport() ? 0.86 : 0.8;
+        const dropThreshold = this.isMobileViewport() ? 0.9 : 0.8;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
