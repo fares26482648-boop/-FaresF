@@ -30,7 +30,7 @@ import {
   WindowTint,
 } from './types';
 
-export const ADMIN_EMAIL = 'hazataame@gmail.com';
+export const ADMIN_EMAIL = 'edxf542@gmail.com';
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export interface CloudCarOwnedUpgrades {

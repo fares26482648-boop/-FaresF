@@ -789,7 +789,7 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
-  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (hazataame@gmail.com)
+  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (edxf542@gmail.com)
   useEffect(() => {
     void testFirestoreConnection();
     void consumeGoogleRedirectResult().catch((err) => {
