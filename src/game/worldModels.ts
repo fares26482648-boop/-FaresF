@@ -62,8 +62,9 @@ export function loadModel(name: ModelName): Promise<GLTF> {
         }
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (mat.map) {
-          if (mat.map.anisotropy !== 8) {
-            mat.map.anisotropy = 8;
+          if (mat.map.anisotropy !== 16) {
+            // Push imported building textures to the renderer's supported anisotropy ceiling.
+            mat.map.anisotropy = 16;
             mat.map.needsUpdate = true;
           }
           // A little self-light so walls stay readable at dusk and at night.
