@@ -530,7 +530,7 @@ export function buildHeritageCities(
   let mosqueCount = 0;
   for (const gov of EGYPT_GOVERNORATES) {
     const capital = gov.hubKind === 'capital';
-    const budget = Math.round((ctx.lightweight ? 28 : 42) * (capital ? 1.5 : 1));
+    const budget = Math.round((ctx.lightweight ? 34 : 54) * (capital ? 1.5 : 1));
     let placed = 0;
     const style0 = Math.floor(rand() * STYLES.length);
 
@@ -564,7 +564,8 @@ export function buildHeritageCities(
             const mosque = row === 0 && w > 15 && ++mosqueCount % 9 === 0;
             const floors = 2 + Math.floor(rand() * (capital ? 4 : 3));
             const style = rand() < 0.55 ? style0 : Math.floor(rand() * STYLES.length);
-            build(lot, -uz * side, ux * side, floors, style, mosque, row === 0);
+            const detailedFacade = row === 0 || (row === 1 && rand() < (capital ? 0.42 : 0.28));
+            build(lot, -uz * side, ux * side, floors, style, mosque, detailedFacade);
             const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
             let cell = lots.get(key);
             if (!cell) lots.set(key, (cell = []));
