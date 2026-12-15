@@ -583,7 +583,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="hidden hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Compass className="w-4 h-4 text-emerald-400" />
-            <span>خريطة مصر</span>
+            <span>خريطة لندن</span>
           </button>
           <button
             type="button"
@@ -823,7 +823,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 : hud.radioStation === 1
                   ? '🎵 راديو شرقي · إيقاع حجاز'
                   : hud.radioStation === 2
-                    ? '🏜️ راديو الصحراء'
+                    ? '🎡 راديو لندن الكلاسيكي'
                     : '⚡ راديو الليل سينث'}
             </button>
             {onCustomRadioFile && (

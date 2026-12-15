@@ -447,7 +447,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز خريطة مصر والحارات الشعبية والطرق السريعة...'
+    'جاري تجهيز مدينة لندن الواقعية والشوارع والجسور...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -681,7 +681,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'محافظة القاهرة · القاهرة - وسط البلد',
+    districtName: 'ساحة ووترلو · جنوب لندن — نقطة الانطلاق',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -693,8 +693,8 @@ export default function App() {
     cruiseActive: false,
     cruiseTargetKmh: 0,
     dayClockLabel: '15:50',
-    playerX: 152,
-    playerZ: -880,
+    playerX: -5,
+    playerZ: 28,
     playerHeading: 0,
     rivalsPositions: [],
     fps: 60,

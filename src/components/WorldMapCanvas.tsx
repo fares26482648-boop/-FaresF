@@ -1,28 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Fuel, Layers, LocateFixed, ShieldAlert, ZoomIn, ZoomOut } from 'lucide-react';
 import {
-  CONGESTION_ZONES,
-  EGYPT_GOVERNORATES,
-  EGYPT_ROADS,
-  findSafeTeleportPoint,
-  getDeltaDamiettaX,
-  getDeltaRosettaX,
-  getEgyptTerrainHeight,
-  getLocationLabelAr,
-  getMedCoastZ,
-  getNearestGovernorate,
-  getNileCenterX,
-  getRedSeaCoastX,
-  getSuezCanalX,
-  isWaterAt,
-  STREET_RACE_END_Z,
-  STREET_RACE_START_Z,
-  STREET_RACE_X,
-  WORLD_MAX_X,
-  WORLD_MAX_Z,
-  WORLD_MIN_X,
-  WORLD_MIN_Z,
-} from '../game/egyptData';
+  LONDON_CONGESTION_ZONES,
+  LONDON_DISTRICTS,
+  LONDON_MAX_X,
+  LONDON_MAX_Z,
+  LONDON_MIN_X,
+  LONDON_MIN_Z,
+  LONDON_PLAY_MAX_X,
+  LONDON_PLAY_MAX_Z,
+  LONDON_PLAY_MIN_X,
+  LONDON_PLAY_MIN_Z,
+  LONDON_ROADS,
+  findSafeLondonTeleportPoint,
+  getLondonLocationLabelAr,
+  getNearestLondonDistrict,
+  isLondonWaterAt,
+} from '../game/londonData';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -39,13 +33,16 @@ interface WorldMapCanvasProps {
 }
 
 const TEX_SIZE = 1024;
-const WORLD_W = WORLD_MAX_X - WORLD_MIN_X;
-const WORLD_H = WORLD_MAX_Z - WORLD_MIN_Z;
+const RAW_W = LONDON_MAX_X - LONDON_MIN_X; // 860
+const RAW_H = LONDON_MAX_Z - LONDON_MIN_Z; // 1260
+const WORLD_SPAN = Math.max(RAW_W, RAW_H); // 1260 square bounding box centered on London
+const BOX_MIN_X = (LONDON_MIN_X + LONDON_MAX_X) * 0.5 - WORLD_SPAN * 0.5;
+const BOX_MIN_Z = (LONDON_MIN_Z + LONDON_MAX_Z) * 0.5 - WORLD_SPAN * 0.5;
 
-let cachedReliefCanvas: HTMLCanvasElement | null = null;
+let cachedLondonCanvas: HTMLCanvasElement | null = null;
 
-function getOrBuildReliefCanvas(): HTMLCanvasElement {
-  if (cachedReliefCanvas) return cachedReliefCanvas;
+function getOrBuildLondonCanvas(): HTMLCanvasElement {
+  if (cachedLondonCanvas) return cachedLondonCanvas;
 
   const canvas = document.createElement('canvas');
   canvas.width = TEX_SIZE;
@@ -54,62 +51,62 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
   const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
   const data = img.data;
 
-  // Render at 512x512 terrain samples (2x2 pixel blocks) with finite-difference hillshading for ultra-fast load + rich relief
   const step = 2;
-  const invScaleX = WORLD_W / TEX_SIZE;
-  const invScaleZ = WORLD_H / TEX_SIZE;
-  const sampleSpan = 75;
+  const invScale = WORLD_SPAN / TEX_SIZE;
 
   for (let py = 0; py < TEX_SIZE; py += step) {
-    const wz = WORLD_MIN_Z + (py + 1) * invScaleZ;
+    const wz = BOX_MIN_Z + (py + 1) * invScale;
     for (let px = 0; px < TEX_SIZE; px += step) {
-      const wx = WORLD_MIN_X + (px + 1) * invScaleX;
-      let r = 56;
-      let g = 45;
-      let b = 31;
+      const wx = BOX_MIN_X + (px + 1) * invScale;
 
-      if (isWaterAt(wx, wz)) {
-        // Coastal bathymetry glow near Med coast, Red Sea, or Nile rivers
-        const medDepth = Math.max(0, getMedCoastZ(wx) - wz);
-        const redDepth = Math.max(0, wx - getRedSeaCoastX(wz));
-        const shoreFactor = Math.exp(-Math.min(medDepth || 9999, redDepth || 9999) / 340);
-        r = Math.round(7 + shoreFactor * 22);
-        g = Math.round(52 + shoreFactor * 92);
-        b = Math.round(92 + shoreFactor * 96);
-      } else {
-        const hC = getEgyptTerrainHeight(wx, wz);
-        const hX = getEgyptTerrainHeight(wx + sampleSpan, wz);
-        const hZ = getEgyptTerrainHeight(wx, wz + sampleSpan);
-        const slopeX = (hX - hC) / sampleSpan;
-        const slopeZ = (hZ - hC) / sampleSpan;
-        const shade = Math.max(0.62, Math.min(1.42, 1.0 - (slopeX * 0.85 + slopeZ * 0.75) * 1.15));
+      let r = 17;
+      let g = 24;
+      let b = 36;
 
-        const inDelta = wz < -1420 && wx > -960 && wx < 1120;
-        const inNileValley = wz >= -1420 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 210;
-        if (inDelta || inNileValley) {
-          r = 34;
-          g = 94;
-          b = 52;
-        } else if (wx > 2050 && wz < -480) {
-          // Sinai rocky mountains
-          r = 104 + Math.min(48, hC * 0.3);
-          g = 72 + Math.min(34, hC * 0.22);
-          b = 46 + Math.min(22, hC * 0.14);
-        } else if (wx > 960) {
-          // Eastern Desert & Red Sea Hills
-          r = 92 + Math.min(38, hC * 0.26);
-          g = 67 + Math.min(28, hC * 0.18);
-          b = 45 + Math.min(20, hC * 0.12);
+      if (wz >= -674 && wz <= -574) {
+        if (isLondonWaterAt(wx, wz)) {
+          // Deep River Thames slate-blue channel with bank gradient
+          const bankDist = Math.min(Math.abs(wz - -674), Math.abs(wz - -574));
+          const centerGlow = Math.min(1, bankDist / 42);
+          r = Math.round(12 + (1 - centerGlow) * 14);
+          g = Math.round(48 + (1 - centerGlow) * 26);
+          b = Math.round(86 + (1 - centerGlow) * 28);
         } else {
-          // Western Desert & Egyptian Sahara
-          r = 76 + Math.min(28, hC * 0.25);
-          g = 60 + Math.min(22, hC * 0.2);
-          b = 39 + Math.min(16, hC * 0.12);
+          // Westminster Bridge deck
+          r = 68;
+          g = 76;
+          b = 88;
         }
+      } else {
+        const insidePlay =
+          wx >= LONDON_PLAY_MIN_X &&
+          wx <= LONDON_PLAY_MAX_X &&
+          wz >= LONDON_PLAY_MIN_Z &&
+          wz <= LONDON_PLAY_MAX_Z;
 
-        r = Math.min(255, Math.max(0, Math.round(r * shade)));
-        g = Math.min(255, Math.max(0, Math.round(g * shade)));
-        b = Math.min(255, Math.max(0, Math.round(b * shade)));
+        if (!insidePlay) {
+          // Surrounding outer Greater London boroughs
+          r = 16;
+          g = 23;
+          b = 34;
+        } else {
+          // Procedural London city blocks vs greenspaces (Mayfair / South Bank parks)
+          const inWestPark = wx < -210 && wz < -740 && wz > -920;
+          const inSouthPark = wx < -175 && wz > -430 && wz < -180;
+          if (inWestPark || inSouthPark) {
+            r = 22;
+            g = 52;
+            b = 40;
+          } else {
+            // Subtle urban block cadence
+            const blockX = Math.abs(Math.sin(wx * 0.045));
+            const blockZ = Math.abs(Math.cos(wz * 0.045));
+            const blockTone = blockX * blockZ;
+            r = Math.round(28 + blockTone * 16);
+            g = Math.round(36 + blockTone * 18);
+            b = Math.round(48 + blockTone * 22);
+          }
+        }
       }
 
       for (let dy = 0; dy < step; dy++) {
@@ -125,20 +122,20 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
   }
   ctx.putImageData(img, 0, 0);
 
-  const toX = (x: number) => ((x - WORLD_MIN_X) / WORLD_W) * TEX_SIZE;
-  const toY = (z: number) => ((z - WORLD_MIN_Z) / WORLD_H) * TEX_SIZE;
+  const toX = (x: number) => ((x - BOX_MIN_X) / WORLD_SPAN) * TEX_SIZE;
+  const toY = (z: number) => ((z - BOX_MIN_Z) / WORLD_SPAN) * TEX_SIZE;
 
-  // Cartographic coordinate graticule
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.07)';
+  // Cartographic coordinate grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
   ctx.lineWidth = 1;
-  for (let gx = -10000; gx <= 5000; gx += 2000) {
+  for (let gx = -500; gx <= 500; gx += 100) {
     const cx = toX(gx);
     ctx.beginPath();
     ctx.moveTo(cx, 0);
     ctx.lineTo(cx, TEX_SIZE);
     ctx.stroke();
   }
-  for (let gz = -4000; gz <= 12000; gz += 2000) {
+  for (let gz = -1100; gz <= 200; gz += 100) {
     const cy = toY(gz);
     ctx.beginPath();
     ctx.moveTo(0, cy);
@@ -146,63 +143,52 @@ function getOrBuildReliefCanvas(): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // Crisp glowing Nile, Blue Nile, White Nile, Delta & Suez Canal paths
-  const strokeRiver = (
-    zStart: number,
-    zEnd: number,
-    getX: (z: number) => number,
-    widthPx: number,
-    color: string
-  ) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = widthPx;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let z = zStart; z <= zEnd; z += 120) {
-      const rx = toX(getX(z));
-      const ry = toY(z);
-      if (z === zStart) ctx.moveTo(rx, ry);
-      else ctx.lineTo(rx, ry);
-    }
-    ctx.stroke();
-  };
+  // Playable London perimeter outline
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(
+    toX(LONDON_PLAY_MIN_X),
+    toY(LONDON_PLAY_MIN_Z),
+    toX(LONDON_PLAY_MAX_X) - toX(LONDON_PLAY_MIN_X),
+    toY(LONDON_PLAY_MAX_Z) - toY(LONDON_PLAY_MIN_Z)
+  );
+  ctx.setLineDash([]);
 
-  strokeRiver(-1420, 5100, getNileCenterX, 3.6, '#1497c9');
-  strokeRiver(-3840, -1420, getDeltaRosettaX, 2.2, '#1497c9');
-  strokeRiver(-3840, -1420, getDeltaDamiettaX, 2.2, '#1497c9');
-  strokeRiver(-3840, -1160, getSuezCanalX, 2.6, '#38bdf8');
-
-  // Subtle glowing coastline highlight along Mediterranean Sea
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-  ctx.lineWidth = 1.6;
+  // Glowing Thames embankment lines
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.52)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 120) {
-    const z = getMedCoastZ(x);
-    const cx = toX(x);
-    const cy = toY(z);
-    if (x === WORLD_MIN_X) ctx.moveTo(cx, cy);
-    else ctx.lineTo(cx, cy);
-  }
+  ctx.moveTo(toX(LONDON_MIN_X), toY(-674));
+  ctx.lineTo(toX(LONDON_MAX_X), toY(-674));
+  ctx.moveTo(toX(LONDON_MIN_X), toY(-574));
+  ctx.lineTo(toX(LONDON_MAX_X), toY(-574));
   ctx.stroke();
 
-  // Country Watermark Labels
+  // River Thames Label
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 26px Cairo, sans-serif';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.fillText('مصر · EGYPT', toX(120), toY(1500));
+  ctx.font = 'bold 16px Cairo, sans-serif';
+  ctx.fillStyle = 'rgba(125, 211, 252, 0.72)';
+  ctx.fillText('نهر التايمز · RIVER THAMES', toX(-155), toY(-624));
+
+  // City Watermark
+  ctx.font = 'bold 28px Cairo, sans-serif';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillText('لندن · LONDON', toX(-10), toY(-250));
   ctx.restore();
 
-  cachedReliefCanvas = canvas;
+  cachedLondonCanvas = canvas;
   return canvas;
 }
 
-const MAP_MONUMENTS = [
-  { nameAr: 'أهرامات الجيزة', x: -1540, z: -20, kind: 'pyramid' },
-  { nameAr: 'معبد الكرنك', x: 320, z: 3160, kind: 'monument' },
-  { nameAr: 'السد العالي', x: 240, z: 4320, kind: 'monument' },
-  { nameAr: 'برج القاهرة', x: 160, z: -1000, kind: 'monument' },
+const LONDON_MAP_MONUMENTS = [
+  { nameAr: 'ساعة بيغ بن ووستمنستر', x: -5, z: -700 },
+  { nameAr: 'جسر وستمنستر', x: -4, z: -625 },
+  { nameAr: 'ميدان بيكاديلي وسوهو', x: -100, z: -830 },
+  { nameAr: 'أبراج كناري وورف', x: 110, z: -960 },
+  { nameAr: 'ساحة ووترلو', x: -5, z: 28 },
 ] as const;
 
 export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
@@ -214,13 +200,14 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   onTeleport,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [reliefCanvas, setReliefCanvas] = useState<HTMLCanvasElement | null>(() => cachedReliefCanvas);
+  const [reliefCanvas, setReliefCanvas] = useState<HTMLCanvasElement | null>(() => cachedLondonCanvas);
 
-  // Camera transform: zoom & normalized center (0..1 of world)
-  const [zoom, setZoom] = useState(1.0);
-  const [center, setCenter] = useState<{ nx: number; nz: number }>({ nx: 0.5, nz: 0.48 });
+  const [zoom, setZoom] = useState(1.1);
+  const [center, setCenter] = useState<{ nx: number; nz: number }>({
+    nx: (-5 - BOX_MIN_X) / WORLD_SPAN,
+    nz: (-520 - BOX_MIN_Z) / WORLD_SPAN,
+  });
 
-  // Layer toggles
   const [showRoads, setShowRoads] = useState(true);
   const [showFuel, setShowFuel] = useState(true);
   const [showRadars, setShowRadars] = useState(true);
@@ -241,12 +228,12 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     startNx: number;
     startNz: number;
     moved: number;
-  }>({ active: false, startX: 0, startY: 0, startNx: 0.5, startNz: 0.48, moved: 0 });
+  }>({ active: false, startX: 0, startY: 0, startNx: 0.5, startNz: 0.5, moved: 0 });
 
   useEffect(() => {
-    if (!cachedReliefCanvas) {
+    if (!cachedLondonCanvas) {
       const id = requestAnimationFrame(() => {
-        setReliefCanvas(getOrBuildReliefCanvas());
+        setReliefCanvas(getOrBuildLondonCanvas());
       });
       return () => cancelAnimationFrame(id);
     }
@@ -256,13 +243,17 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     const el = canvasRef.current;
     if (!el) return null;
     const rect = el.getBoundingClientRect();
-    const u = (clientX - rect.left) / rect.width;
-    const v = (clientY - rect.top) / rect.height;
-    const span = 1 / zoom;
-    const nx = center.nx + (u - 0.5) * span;
-    const nz = center.nz + (v - 0.5) * span;
-    const wx = WORLD_MIN_X + nx * WORLD_W;
-    const wz = WORLD_MIN_Z + nz * WORLD_H;
+    const cssW = rect.width || 640;
+    const cssH = rect.height || 520;
+    const mapPixelSize = zoom * Math.min(cssW, cssH);
+    const originX = cssW * 0.5 - center.nx * mapPixelSize;
+    const originY = cssH * 0.5 - center.nz * mapPixelSize;
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    const nx = (localX - originX) / mapPixelSize;
+    const nz = (localY - originY) / mapPixelSize;
+    const wx = BOX_MIN_X + nx * WORLD_SPAN;
+    const wz = BOX_MIN_Z + nz * WORLD_SPAN;
     return { wx, wz };
   };
 
@@ -284,32 +275,30 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Clear with deep ocean navy
-    ctx.fillStyle = '#041f3a';
+    // Clear with London night slate
+    ctx.fillStyle = '#09121e';
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Map world bounds into viewport
-    const scale = zoom * Math.min(cssW, cssH);
-    const mapPixelSize = scale;
+    const mapPixelSize = zoom * Math.min(cssW, cssH);
     const originX = cssW * 0.5 - center.nx * mapPixelSize;
     const originY = cssH * 0.5 - center.nz * mapPixelSize;
 
-    const toSX = (x: number) => originX + ((x - WORLD_MIN_X) / WORLD_W) * mapPixelSize;
-    const toSY = (z: number) => originY + ((z - WORLD_MIN_Z) / WORLD_H) * mapPixelSize;
+    const toSX = (x: number) => originX + ((x - BOX_MIN_X) / WORLD_SPAN) * mapPixelSize;
+    const toSY = (z: number) => originY + ((z - BOX_MIN_Z) / WORLD_SPAN) * mapPixelSize;
 
-    // 1. High-resolution topographic shaded-relief raster
+    // 1. London urban base raster
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(reliefCanvas, originX, originY, mapPixelSize, mapPixelSize);
 
-    // 2. Traffic Congestion Zones
+    // 2. London Congestion Charge Zones
     if (showCongestion) {
-      for (const cz of CONGESTION_ZONES) {
+      for (const cz of LONDON_CONGESTION_ZONES) {
         const sx = toSX(cz.x);
         const sy = toSY(cz.z);
-        const r = Math.max(4.5, (cz.radius / WORLD_W) * mapPixelSize);
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+        const r = Math.max(6, (cz.radius / WORLD_SPAN) * mapPixelSize);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
@@ -317,49 +306,34 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       }
     }
 
-    // 3. Dual-casing Vector Highways
+    // 3. London Dual-casing Vector Road Network
     if (showRoads) {
       ctx.lineCap = 'round';
-      // Outer dark casing
-      ctx.strokeStyle = 'rgba(5, 12, 22, 0.82)';
-      for (const road of EGYPT_ROADS) {
-        const baseW = road.kind === 'express' || road.kind === 'coastal' ? 2.4 : 1.5;
-        ctx.lineWidth = baseW * Math.min(2.2, Math.sqrt(zoom)) + 1.4;
+      ctx.strokeStyle = 'rgba(5, 10, 18, 0.88)';
+      for (const road of LONDON_ROADS) {
+        const widthPx = Math.max(3, (road.width / WORLD_SPAN) * mapPixelSize * 1.15) + 2;
+        ctx.lineWidth = widthPx;
         ctx.beginPath();
         ctx.moveTo(toSX(road.x1), toSY(road.z1));
         ctx.lineTo(toSX(road.x2), toSY(road.z2));
         ctx.stroke();
       }
-      // Inner color-coded highway ribbon
-      for (const road of EGYPT_ROADS) {
+      for (const road of LONDON_ROADS) {
         ctx.strokeStyle =
-          road.kind === 'coastal'
+          road.kind === 'bridge'
+            ? '#38bdf8'
+            : road.kind === 'embankment'
             ? '#67e8f9'
             : road.kind === 'express'
             ? '#facc15'
-            : road.kind === 'urban'
-            ? '#f8fafc'
-            : '#94a3b8';
-        const baseW = road.kind === 'express' || road.kind === 'coastal' ? 2.1 : 1.25;
-        ctx.lineWidth = baseW * Math.min(2.0, Math.sqrt(zoom));
+            : '#e2e8f0';
+        const widthPx = Math.max(1.8, (road.width / WORLD_SPAN) * mapPixelSize * 0.9);
+        ctx.lineWidth = widthPx;
         ctx.beginPath();
         ctx.moveTo(toSX(road.x1), toSY(road.z1));
         ctx.lineTo(toSX(road.x2), toSY(road.z2));
         ctx.stroke();
       }
-    }
-
-    // Street Race Drag Strip indicator
-    {
-      const rx = toSX(STREET_RACE_X);
-      const ry0 = toSY(STREET_RACE_START_Z);
-      const ry1 = toSY(STREET_RACE_END_Z);
-      ctx.strokeStyle = '#22c55e';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(rx, ry0);
-      ctx.lineTo(rx, ry1);
-      ctx.stroke();
     }
 
     // 4. Fuel Stations
@@ -367,24 +341,24 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       for (const fs of pois.fuelStations) {
         const fx = toSX(fs.x);
         const fy = toSY(fs.z);
-        if (fx < -12 || fx > cssW + 12 || fy < -12 || fy > cssH + 12) continue;
+        if (fx < -16 || fx > cssW + 16 || fy < -16 || fy > cssH + 16) continue;
         ctx.fillStyle = '#059669';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(fx, fy, zoom > 2 ? 4.2 : 3.2, 0, Math.PI * 2);
+        ctx.arc(fx, fy, zoom > 2 ? 5.2 : 4.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
     }
 
-    // 5. Police Radar Checkpoints
+    // 5. Speed Cameras / Police Radars
     if (showRadars) {
       for (const cp of pois.checkpoints) {
         const cx = toSX(cp.x);
         const cy = toSY(cp.z);
-        if (cx < -12 || cx > cssW + 12 || cy < -12 || cy > cssH + 12) continue;
-        const w = zoom > 2 ? 4 : 3;
+        if (cx < -16 || cx > cssW + 16 || cy < -16 || cy > cssH + 16) continue;
+        const w = zoom > 2 ? 4.5 : 3.4;
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(cx - w, cy - w * 0.65, w, w * 1.3);
         ctx.fillStyle = '#3b82f6';
@@ -392,41 +366,31 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       }
     }
 
-    // 6. Monuments (Pyramids & Landmarks)
-    for (const m of MAP_MONUMENTS) {
+    // 6. Iconic London Landmarks
+    for (const m of LONDON_MAP_MONUMENTS) {
       const mx = toSX(m.x);
       const my = toSY(m.z);
       if (mx < -20 || mx > cssW + 20 || my < -20 || my > cssH + 20) continue;
       const sz = zoom > 2 ? 6.5 : 5;
       ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      if (m.kind === 'pyramid') {
-        ctx.moveTo(mx, my - sz);
-        ctx.lineTo(mx + sz, my + sz * 0.75);
-        ctx.lineTo(mx - sz, my + sz * 0.75);
-        ctx.closePath();
-      } else {
-        ctx.arc(mx, my, sz * 0.65, 0, Math.PI * 2);
-      }
+      ctx.arc(mx, my, sz * 0.72, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // 7. Cities, Governorates & States
-    for (const gov of EGYPT_GOVERNORATES) {
-      const gx = toSX(gov.x);
-      const gy = toSY(gov.z);
+    // 7. London Districts
+    for (const dist of LONDON_DISTRICTS) {
+      const gx = toSX(dist.x);
+      const gy = toSY(dist.z);
       if (gx < -40 || gx > cssW + 40 || gy < -20 || gy > cssH + 20) continue;
 
-      const isCapital = gov.hubKind === 'capital';
-      const isMajor = !isCapital && (gov.radius >= 230 || gov.hubKind === 'coastal' || gov.hubKind === 'canal');
-      const radius = isCapital ? 5.2 : isMajor ? 3.8 : 2.8;
+      const isCapital = dist.hubKind === 'capital' || dist.hubKind === 'bridge';
+      const radius = isCapital ? 5.2 : 3.8;
 
-      ctx.fillStyle = isCapital
-        ? '#38bdf8'
-        : '#f1f5f9';
+      ctx.fillStyle = isCapital ? '#38bdf8' : '#f1f5f9';
       ctx.strokeStyle = '#061220';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -434,16 +398,15 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      if (showLabels && (isCapital || (isMajor && zoom >= 1.35) || zoom >= 2.35)) {
-        const label = gov.cityAr.split(' - ')[0].split(' — ')[0];
-        ctx.font = isCapital ? 'bold 11.5px Cairo, sans-serif' : '600 10px Cairo, sans-serif';
+      if (showLabels) {
+        ctx.font = isCapital ? 'bold 11px Cairo, sans-serif' : '600 9.5px Cairo, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.strokeStyle = 'rgba(4, 12, 24, 0.92)';
+        ctx.strokeStyle = 'rgba(4, 12, 24, 0.94)';
         ctx.lineWidth = 3;
-        ctx.strokeText(label, gx, gy - radius - 3);
+        ctx.strokeText(dist.nameAr, gx, gy - radius - 3);
         ctx.fillStyle = isCapital ? '#bae6fd' : '#f8fafc';
-        ctx.fillText(label, gx, gy - radius - 3);
+        ctx.fillText(dist.nameAr, gx, gy - radius - 3);
       }
     }
 
@@ -468,7 +431,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       const py = toSY(playerZ);
       ctx.save();
       ctx.translate(px, py);
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.65)';
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.7)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 12, 0, Math.PI * 2);
@@ -498,7 +461,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     playerZ,
     playerHeading,
     rivalsPositions,
-    
     pois,
     showRoads,
     showFuel,
@@ -541,9 +503,11 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     }
     const worldPt = screenToWorld(e.clientX, e.clientY);
     if (worldPt) {
-      const { gov, dist } = getNearestGovernorate(worldPt.wx, worldPt.wz);
+      const { district, dist } = getNearestLondonDistrict(worldPt.wx, worldPt.wz);
       const label =
-        dist < 260 ? `${gov.nameAr} · ${gov.cityAr}` : getLocationLabelAr(worldPt.wx, worldPt.wz, 0);
+        dist < 110
+          ? `${district.nameAr} · ${district.cityAr}`
+          : getLondonLocationLabelAr(worldPt.wx, worldPt.wz);
       const distMeters = Math.hypot(worldPt.wx - playerX, worldPt.wz - playerZ);
       const distKm = distMeters >= 1000 ? `${(distMeters / 1000).toFixed(1)} كم` : `${Math.round(distMeters)} م`;
       setHoverInfo({ wx: worldPt.wx, wz: worldPt.wz, label, distKm });
@@ -556,12 +520,11 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     if (wasClick) {
       const worldPt = screenToWorld(e.clientX, e.clientY);
       if (worldPt) {
-        const { gov, dist } = getNearestGovernorate(worldPt.wx, worldPt.wz);
-        if (dist < 180 / Math.sqrt(zoom)) {
-          const heading = 0;
-          onTeleport(gov.x, gov.z, `${gov.nameAr} (${gov.cityAr})`, heading);
+        const { district, dist } = getNearestLondonDistrict(worldPt.wx, worldPt.wz);
+        if (dist < 65 / Math.sqrt(zoom)) {
+          onTeleport(district.x, district.z, `${district.nameAr} (${district.cityAr})`, district.heading);
         } else {
-          const safe = findSafeTeleportPoint(worldPt.wx, worldPt.wz);
+          const safe = findSafeLondonTeleportPoint(worldPt.wx, worldPt.wz);
           onTeleport(safe.x, safe.z, safe.labelAr, safe.heading);
         }
       }
@@ -569,7 +532,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[360px] sm:h-[440px] lg:h-[520px] rounded-xl overflow-hidden border border-white/15 bg-[#041f3a]">
+    <div className="relative w-full h-[360px] sm:h-[440px] lg:h-[520px] rounded-xl overflow-hidden border border-white/15 bg-[#09121e]">
       <canvas
         ref={canvasRef}
         onWheel={handleWheel}
@@ -608,10 +571,10 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           type="button"
           onClick={() => {
             setCenter({
-              nx: (playerX - WORLD_MIN_X) / WORLD_W,
-              nz: (playerZ - WORLD_MIN_Z) / WORLD_H,
+              nx: (playerX - BOX_MIN_X) / WORLD_SPAN,
+              nz: (playerZ - BOX_MIN_Z) / WORLD_SPAN,
             });
-            setZoom(3.0);
+            setZoom(2.6);
           }}
           className="w-8 h-8 rounded-lg bg-[#081526]/90 border border-rose-400/50 hover:bg-[#0e324a] text-rose-300 flex items-center justify-center cursor-pointer"
           title="التركيز على موقع سيارتك"
@@ -621,11 +584,14 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
         <button
           type="button"
           onClick={() => {
-            setCenter({ nx: 0.5, nz: 0.5 });
-            setZoom(1.0);
+            setCenter({
+              nx: (-5 - BOX_MIN_X) / WORLD_SPAN,
+              nz: (-520 - BOX_MIN_Z) / WORLD_SPAN,
+            });
+            setZoom(1.1);
           }}
           className="w-8 h-8 rounded-lg bg-[#081526]/90 border border-white/20 hover:bg-[#0e324a] text-sky-300 flex items-center justify-center cursor-pointer text-[10px] font-bold font-telemetry"
-          title="عرض العالم بالكامل"
+          title="عرض لندن بالكامل"
         >
           1:1
         </button>
@@ -643,7 +609,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           }`}
         >
           <Layers className="w-3 h-3 text-[#38bdf8]" />
-          <span>الطرق</span>
+          <span>الشوارع</span>
         </button>
         <button
           type="button"
@@ -655,7 +621,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           }`}
         >
           <Fuel className="w-3 h-3 text-emerald-400" />
-          <span>البنزين</span>
+          <span>الوقود</span>
         </button>
         <button
           type="button"
@@ -709,7 +675,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           </div>
         ) : (
           <div className="text-slate-300">
-            اسحب للتنقل · عجلة الفأرة للتكبير · <strong className="text-[#38bdf8]">اضغط في أي مكان للانتقال الفوري</strong>
+            اسحب للتنقل · عجلة الفأرة للتكبير · <strong className="text-[#38bdf8]">اضغط على أي شارع للانتقال الفوري</strong>
           </div>
         )}
         <div className="flex items-center gap-3 text-[10px] text-slate-300 shrink-0">
@@ -720,7 +686,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
             <span className="w-2 h-2 rounded-full bg-emerald-400" /> محطة وقود
           </span>
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-sm bg-amber-400" /> معلم
+            <span className="w-2 h-2 rounded-full bg-amber-400" /> معلم
           </span>
           <span className="font-telemetry text-sky-300" dir="ltr">
             {zoom.toFixed(1)}x

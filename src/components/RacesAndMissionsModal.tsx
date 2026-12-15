@@ -45,7 +45,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
       dir="rtl"
       role="dialog"
       aria-modal="true"
-      aria-label="السباقات ومهمات المحافظات"
+      aria-label="سباقات ومهمات لندن"
     >
       <div className="hud-surface w-full max-w-4xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
@@ -53,9 +53,9 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-[#ffd24a]" />
             <div>
-              <h2 className="text-lg font-bold text-white">السباقات ومهمات المحافظات</h2>
+              <h2 className="text-lg font-bold text-white">سباقات ومهمات لندن</h2>
               <p className="text-[11px] text-slate-300">
-                اربح جوائز بالجنيه المصري (ج.م) لشراء السيارات الخارقة وتعديلها
+                تنافس في شوارع لندن الشهيرة وجسر وستمنستر لربح المكافآت وتطوير السيارات
               </p>
             </div>
           </div>
@@ -70,7 +70,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                 }`}
               >
                 <Flag className="w-3.5 h-3.5" />
-                <span>السباقات (6)</span>
+                <span>السباقات ({RACE_TRACKS.length})</span>
               </button>
               <button
                 type="button"
@@ -80,7 +80,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                 }`}
               >
                 <Target className="w-3.5 h-3.5" />
-                <span>المهمات (8)</span>
+                <span>المهمات ({GOVERNORATE_MISSIONS.length})</span>
               </button>
             </div>
 
