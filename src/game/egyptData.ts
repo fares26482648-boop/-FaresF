@@ -732,7 +732,9 @@ export const EGYPT_ROADS: RoadDef[] = [
   { id: 'borg_alamein', nameAr: 'محور برج العرب - العلمين', kind: 'desert', x1: -1900, z1: -3150, x2: -2500, z2: -3530, width: 38 },
 ];
 
-// شبكة شوارع داخلية متصلة للأحياء الرئيسية، بعرض محلي مناسب للقيادة داخل المدن.
+// شبكة شوارع داخلية منظمة ومتصلة حول مراكز المدن.
+// المسارات ثابتة (بدون عشوائية): شوارع متوازية متقاطعة بتباعد منتظم
+// لتكوين بلوكات وأربعيات واضحة، مع إبقاء المحاور الرئيسية خارج قلب الشبكة.
 const URBAN_GRID_HUB_IDS = new Set([
   'cairo', 'giza', 'alexandria', 'gharbia', 'zefta', 'dakahlia',
   'port_said', 'suez', 'new_capital', 'fayoum', 'asyut', 'luxor',
@@ -740,15 +742,34 @@ const URBAN_GRID_HUB_IDS = new Set([
 ]);
 for (const hub of EGYPT_GOVERNORATES) {
   if (!URBAN_GRID_HUB_IDS.has(hub.id)) continue;
-  const offset = Math.max(34, Math.min(74, hub.radius * 0.22));
-  const halfLength = Math.max(82, Math.min(150, hub.radius * 0.55));
+
   const streetWidth = hub.id === 'cairo' || hub.id === 'alexandria' ? 14 : 11.5;
-  const roads: RoadDef[] = [
-    { id: `grid_${hub.id}_north`, nameAr: `شارع شمالي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - offset, z1: hub.z - halfLength, x2: hub.x - offset, z2: hub.z + halfLength, width: streetWidth },
-    { id: `grid_${hub.id}_south`, nameAr: `شارع جنوبي — ${hub.cityAr}`, kind: 'urban', x1: hub.x + offset, z1: hub.z - halfLength, x2: hub.x + offset, z2: hub.z + halfLength, width: streetWidth },
-    { id: `grid_${hub.id}_east`, nameAr: `شارع شرقي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - halfLength, z1: hub.z - offset, x2: hub.x + halfLength, z2: hub.z - offset, width: streetWidth },
-    { id: `grid_${hub.id}_west`, nameAr: `شارع غربي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - halfLength, z1: hub.z + offset, x2: hub.x + halfLength, z2: hub.z + offset, width: streetWidth },
-  ];
+  const spacing = Math.max(38, Math.min(58, hub.radius * 0.16));
+  const halfLength = Math.max(82, Math.min(150, hub.radius * 0.55));
+  const roads: RoadDef[] = [];
+
+  // Five north-south streets and five east-west streets form a connected,
+  // deterministic neighborhood grid instead of four isolated random-looking lines.
+  for (let i = -2; i <= 2; i++) {
+    const x = hub.x + i * spacing;
+    const z = hub.z + i * spacing;
+    roads.push({
+      id: `grid_${hub.id}_ns_${i + 2}`,
+      nameAr: `شارع طولي ${i + 3} — ${hub.cityAr}`,
+      kind: 'urban',
+      x1: x, z1: hub.z - halfLength,
+      x2: x, z2: hub.z + halfLength,
+      width: streetWidth,
+    });
+    roads.push({
+      id: `grid_${hub.id}_ew_${i + 2}`,
+      nameAr: `شارع عرضي ${i + 3} — ${hub.cityAr}`,
+      kind: 'urban',
+      x1: hub.x - halfLength, z1: z,
+      x2: hub.x + halfLength, z2: z,
+      width: streetWidth,
+    });
+  }
   EGYPT_ROADS.push(...roads);
 }
 
