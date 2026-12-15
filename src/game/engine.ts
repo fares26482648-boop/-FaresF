@@ -5588,7 +5588,7 @@ export class FaresRacingEngine {
       // Keep the look target close to the car so its rear remains visible while
       // the shallower angle still leaves the road ahead in view.
       const speedFactor = THREE.MathUtils.clamp(Math.max(0, speedKmh) / 220, 0, 1);
-      const d = 3.42 - speedFactor * 0.25 + lenExtra * 0.18;
+      const d = 3.82 - speedFactor * 0.25 + lenExtra * 0.18;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.006, -0.14, 0.14);
       const cornerLookAhead = -this.steer * Math.min(0.72, sv * 0.012);
       targetCamX = px + csh * d + cch * latOffset;
