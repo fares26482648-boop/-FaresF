@@ -682,7 +682,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {/* Compact Mobile Popover Drawer */}
           {mobileMenuOpen && (
-            <div className="absolute top-full left-0 mt-1.5 z-40 hud-surface rounded-xl p-2 grid grid-cols-2 gap-1.5 w-[min(290px,calc(100vw-20px))] max-h-[70vh] overflow-y-auto shadow-2xl border border-sky-400/45"
+            <div className="absolute top-full left-0 mt-1.5 z-40 hud-surface rounded-xl p-2 grid grid-cols-2 gap-1.5 w-[min(290px,calc(100vw-20px))] max-h-[70vh] overflow-y-auto shadow-2xl border border-sky-400/45">
               <button type="button" onClick={() => { setMobileMenuOpen(false); onOpenGarage(); }} className="col-span-2 px-2.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-2 cursor-pointer">
                 <Car className="w-4 h-4" /><span>متجر السيارات والرصيد: {formatEgp(moneyEgp)}</span>
               </button>
@@ -691,7 +691,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </button>
               <button type="button" onClick={() => { setMobileMenuOpen(false); onCycleCamera(); }} className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
                 <Camera className="w-3.5 h-3.5 text-emerald-300" /><span>الكاميرا</span>
-              </button>>
+              </button>
               <button
                 type="button"
                 onClick={() => {
