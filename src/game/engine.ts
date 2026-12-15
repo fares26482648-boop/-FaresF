@@ -720,7 +720,7 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        antialias: this.settings.quality !== 'low',
+        antialias: !this.isMobileViewport() && this.settings.quality !== 'low',
         powerPreference: 'high-performance',
       });
     } catch {
@@ -1337,18 +1337,20 @@ export class FaresRacingEngine {
     // Spawn an immediate starter wave of cached/lightweight vehicles;
     // remaining traffic streams cleanly in staggered frames when frame time allows.
     this.trafficTotalTarget = this.isSoftwareGl
-      ? 16
-      : this.settings.trafficDensity === 'low'
-        ? 20
-        : this.settings.trafficDensity === 'medium'
-          ? 28
-          : 36;
+      ? 6
+      : this.isMobileViewport()
+        ? 8
+        : this.settings.trafficDensity === 'low'
+          ? 20
+          : this.settings.trafficDensity === 'medium'
+            ? 28
+            : 36;
     this.trafficNextSpawnIdx = 0;
     this.trafficTaxiCount = 0;
     this.trafficBedouinCount = 0;
     this.pendingRivalIdx = 0;
 
-    const initialWave = Math.min(this.trafficTotalTarget, 8);
+    const initialWave = Math.min(this.trafficTotalTarget, this.isMobileViewport() ? 2 : 8);
     while (this.trafficNextSpawnIdx < initialWave) {
       this.spawnTrafficActor(this.trafficNextSpawnIdx++);
     }
@@ -1604,12 +1606,12 @@ export class FaresRacingEngine {
 
   private processBackgroundBuildQueue(rawDt: number) {
     // Skip background instantiation during frame spikes; trickle at most 1 actor every 3 frames
-    if (rawDt > 0.028 || this.frameCounter % 3 !== 0) return;
+    if (rawDt > 0.022 || this.frameCounter % (this.isMobileViewport() ? 10 : 3) !== 0) return;
     if (this.trafficNextSpawnIdx < this.trafficTotalTarget) {
       this.spawnTrafficActor(this.trafficNextSpawnIdx++);
       return;
     }
-    if (this.pendingRivalIdx < 4) {
+    if (this.pendingRivalIdx < (this.isMobileViewport() ? 2 : 4)) {
       this.buildSingleRival(this.pendingRivalIdx++);
     }
   }
@@ -1845,12 +1847,12 @@ export class FaresRacingEngine {
     // High devicePixelRatio screens can otherwise render 3-4x more pixels than needed.
     let maxPr = mobileViewport
       ? q === 'low'
-        ? 1.0
+        ? 0.78
         : q === 'medium'
-          ? 1.2
+          ? 0.88
           : q === 'high'
-            ? 1.35
-            : 1.45
+            ? 0.92
+            : 0.95
       : q === 'low'
         ? 1.1
         : q === 'medium'
@@ -1859,8 +1861,8 @@ export class FaresRacingEngine {
     const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
     const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     if (this.settings.targetFps === 30) maxPr = Math.min(maxPr, mobileViewport ? 1.1 : 1.35);
-    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 1.12 : 1.45);
-    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.95 : 1.1);
+    if (this.adaptiveLevel === 1) maxPr = Math.min(maxPr, mobileViewport ? 0.82 : 1.45);
+    else if (this.adaptiveLevel >= 2) maxPr = Math.min(maxPr, mobileViewport ? 0.7 : 1.1);
 
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
@@ -3242,7 +3244,7 @@ export class FaresRacingEngine {
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (!gl.fenceSync) {
-      this.frameId = window.setTimeout(cb, 80);
+      this.frameId = window.setTimeout(cb, 16);
       return;
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -3257,7 +3259,7 @@ export class FaresRacingEngine {
         this.frameId = window.setTimeout(poll, 5);
       } else {
         if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
+        this.frameId = window.setTimeout(cb, 16);
       }
     };
     this.frameId = window.setTimeout(poll, 5);
