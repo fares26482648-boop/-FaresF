@@ -37,6 +37,8 @@ export interface WheelAssembly {
   xLocal: number;
   zLocal: number;
   actualRadius?: number;
+  tireContactLift?: number;
+  contactPatch?: THREE.Mesh;
   isFront: boolean;
   side: -1 | 1;
 }
@@ -59,6 +61,7 @@ export interface BuiltCar {
   tailGroundGlow: THREE.Mesh | null;
   exhaustPointLight: THREE.PointLight | null;
   underglow: THREE.Mesh;
+  shadowPlane?: THREE.Mesh;
   cockpitAnchor: THREE.Object3D;
   policeLights?: {
     red: THREE.MeshStandardMaterial;
@@ -138,17 +141,18 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
 
   const sharedMats: SharedCarMaterials = {
     darkTrimMat: new THREE.MeshStandardMaterial({
-      color: 0x0c0e13,
-      roughness: 0.34,
-      metalness: 0.44,
+      color: 0x0b0d12,
+      roughness: 0.44,
+      metalness: 0.32,
+      envMapIntensity: 0.9,
     }),
     clearLensMat: new THREE.MeshPhysicalMaterial({
       color: 0xecf8ff,
-      metalness: 0.16,
-      roughness: 0.04,
+      metalness: 0.14,
+      roughness: 0.03,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.15,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.35,
       transparent: true,
       opacity: 0.32,
       depthWrite: false,
@@ -168,11 +172,11 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
     rotorMat: new THREE.MeshStandardMaterial({
       map: rotorTex,
       normalMap: rotorNormal,
-      normalScale: new THREE.Vector2(1.3, 1.3),
+      normalScale: new THREE.Vector2(1.45, 1.45),
       color: 0xffffff,
-      roughness: 0.15,
+      roughness: 0.13,
       metalness: 0.98,
-      envMapIntensity: 2.6,
+      envMapIntensity: 2.75,
       emissive: 0xff3b00,
       emissiveIntensity: 0,
     }),
@@ -200,10 +204,11 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
     shadowPlaneMat: new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.88,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
   };
 
@@ -362,6 +367,19 @@ export function buildDetailedCar(
 
   // 4 physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
   const sharedBlurGeo = trackGeo(new THREE.PlaneGeometry(2, 2));
+  const sharedTirePatchGeo = trackGeo(new THREE.PlaneGeometry(0.66, 0.92));
+  sharedTirePatchGeo.rotateX(-Math.PI / 2);
+  const wheelPatchMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: assets.contactShadowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
   const wheels: WheelAssembly[] = [];
   for (const side of [-1, 1] as const) {
     for (const isFront of [true, false]) {
@@ -393,6 +411,12 @@ export function buildDetailedCar(
       blurDisc.visible = false;
       spinGroup.add(blurDisc);
 
+      // Grounded tire contact patch AO ellipse directly beneath each wheel
+      const contactPatch = new THREE.Mesh(sharedTirePatchGeo, wheelPatchMat);
+      contactPatch.position.set(0, -wheelR + 0.012, 0);
+      contactPatch.renderOrder = 2;
+      steerPivot.add(contactPatch);
+
       root.add(steerPivot);
       wheels.push({
         steerPivot,
@@ -404,6 +428,7 @@ export function buildDetailedCar(
         xLocal,
         zLocal,
         actualRadius: wheelR,
+        contactPatch,
         isFront,
         side,
       });
@@ -554,13 +579,14 @@ export function buildDetailedCar(
     }
   }
 
-  // Ground contact shadow + underglow
+  // Ground contact shadow + underglow (height dynamically tracks exact road layer in engine.ts)
   const shadowPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(halfW * 2.38, (zRear - zFront) * 1.12)),
+    trackGeo(new THREE.PlaneGeometry(halfW * 2.38, (zRear - zFront) * 1.16)),
     sm.shadowPlaneMat
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.y = 0.08;
+  shadowPlane.position.y = 0.135;
+  shadowPlane.renderOrder = 1;
   shadowPlane.userData.contactShadow = true;
   root.add(shadowPlane);
 
@@ -586,11 +612,15 @@ export function buildDetailedCar(
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     )
   );
   underglow.rotation.x = -Math.PI / 2;
-  underglow.position.y = 0.084;
+  underglow.position.y = 0.14;
+  underglow.renderOrder = 2;
   root.add(underglow);
 
   // Night headlight volumetric beams & ground light pools
@@ -622,6 +652,9 @@ export function buildDetailedCar(
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     })
   );
   let tailGroundGlow: THREE.Mesh | null = null;
@@ -638,7 +671,8 @@ export function buildDetailedCar(
 
       const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 10.2)), headGroundMat);
       pool.rotation.x = -Math.PI / 2;
-      pool.position.set(s * (halfW * 0.56), 0.092, zFront - 5.2);
+      pool.position.set(s * (halfW * 0.56), 0.145, zFront - 5.2);
+      pool.renderOrder = 3;
       pool.visible = false;
       root.add(pool);
       headGroundPools.push(pool);
@@ -661,7 +695,8 @@ export function buildDetailedCar(
       )
     );
     tailGroundGlow.rotation.x = -Math.PI / 2;
-    tailGroundGlow.position.set(0, 0.094, zRear + 0.9);
+    tailGroundGlow.position.set(0, 0.148, zRear + 0.9);
+    tailGroundGlow.renderOrder = 3;
     root.add(tailGroundGlow);
   }
 
@@ -708,6 +743,7 @@ export function buildDetailedCar(
     tailGroundGlow,
     exhaustPointLight: null,
     underglow,
+    shadowPlane,
     cockpitAnchor,
     policeLights,
     setPaintColor: (hex: string) => {

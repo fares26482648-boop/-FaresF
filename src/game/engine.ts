@@ -162,9 +162,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.48 },
-    uContrast: { value: 1.10 },
-    uSaturation: { value: 1.08 },
+    uSharpness: { value: 0.62 },
+    uContrast: { value: 1.11 },
+    uSaturation: { value: 1.07 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -688,7 +688,8 @@ export class FaresRacingEngine {
 
     this.scene = new THREE.Scene();
     const aspect = viewW / viewH;
-    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.25, 9200);
+    // Raising near plane from 0.25 -> 0.42 nearly doubles depth precision at far road distances
+    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.42, 13500);
     this.cam.layers.enable(1); // Render cars on their unlit layer while keeping the world visible.
     this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
@@ -1383,8 +1384,7 @@ export class FaresRacingEngine {
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
     const tq = this.settings.textureQuality;
-    if (tq === 'low') return Math.min(4, this.anisotropy);
-    if (tq === 'medium') return Math.min(12, this.anisotropy);
+    if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
   }
 
@@ -1481,13 +1481,13 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.65 : q === 'high' ? 1.45 : q === 'medium' ? 1.25 : 1.0;
+      q === 'ultra' ? 2.0 : q === 'high' ? 1.8 : q === 'medium' ? 1.45 : 1.1;
     const desktopPixelCap =
-      q === 'ultra' ? 1.85 : q === 'high' ? 1.6 : q === 'medium' ? 1.35 : 1.0;
+      q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.85 : 0.72
-      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76;
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.9 : 0.78
+      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
@@ -1509,8 +1509,10 @@ export class FaresRacingEngine {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
         const targetMapSize =
-          q === 'ultra' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 ? 2048 : 1024;
-        const ortho = targetMapSize >= 2048 ? 44 : 34;
+          (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0
+            ? 2048
+            : 1024;
+        const ortho = targetMapSize >= 2048 ? 48 : 36;
         const sc = this.sunLight.shadow.camera;
         sc.left = -ortho;
         sc.right = ortho;
@@ -1519,8 +1521,8 @@ export class FaresRacingEngine {
         sc.near = 40;
         sc.far = 780;
         sc.updateProjectionMatrix();
-        this.sunLight.shadow.bias = -0.00035;
-        this.sunLight.shadow.normalBias = 0.025;
+        this.sunLight.shadow.bias = -0.0003;
+        this.sunLight.shadow.normalBias = 0.02;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -1532,11 +1534,11 @@ export class FaresRacingEngine {
       }
     }
 
-    // Direct hardware MSAA fast path on Low/Medium/High; composer bloom/clarity strictly on desktop Ultra
+    // RCAS sharpening & clarity composer enabled on desktop High AND Ultra for razor-sharp distant roads and poles
     const shouldCompose =
       !this.isSoftwareGl &&
       !mobileViewport &&
-      q === 'ultra' &&
+      (q === 'high' || q === 'ultra') &&
       this.adaptiveLevel === 0;
     if (shouldCompose && !this.composer) {
       this.setupComposer(viewWidth, viewHeight);
@@ -1547,6 +1549,7 @@ export class FaresRacingEngine {
       this.composer.setSize(viewWidth, viewHeight);
       this.useComposer = true;
     }
+    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.12) contrast(1.03)';
 
     // Car & environment reflections
     if (this.scene && this.envTex) {
@@ -1559,7 +1562,7 @@ export class FaresRacingEngine {
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      const targetFar = effDraw === 'short' ? 4400 : effDraw === 'medium' ? 7200 : 9600;
+      const targetFar = effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 13500;
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -1611,13 +1614,13 @@ export class FaresRacingEngine {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const drawFogMult = effDraw === 'short' ? 0.78 : effDraw === 'medium' ? 1.08 : 1.42;
+      const drawFogMult = effDraw === 'short' ? 0.9 : effDraw === 'medium' ? 1.15 : 1.45;
       this.scene.fog.near =
-        (3600 * db + 2900 * gb + 2100 * nb) *
+        (5200 * db + 4200 * gb + 3200 * nb) *
         drawFogMult *
         (1 - this.sandIntensity * 0.62);
       this.scene.fog.far =
-        (10500 * db + 8600 * gb + 6400 * nb) *
+        (13200 * db + 11000 * gb + 9200 * nb) *
         drawFogMult *
         (1 - this.rainIntensity * 0.12 - this.sandIntensity * 0.56);
     }
@@ -2686,18 +2689,19 @@ export class FaresRacingEngine {
     return { nx: bestNx, nz: bestNz, pen: minPen };
   }
 
-  private roadSurfaceAt(_x: number, _z: number, _rideY: number): number {
-    return 0;
+  private roadSurfaceAt(x: number, z: number, _rideY: number): number {
+    return getRoadSurfaceY(x, z) + 0.005;
   }
 
   private smoothLift(car: BuiltCar, targetLift: number, dt: number, airHeight = 0): number {
-    const prev = (car.group.userData._smoothLift as number | undefined) ?? 0;
-    const next = airHeight > 0.08 ? 0 : THREE.MathUtils.damp(prev, targetLift, 14, dt);
+    const prev = (car.group.userData._smoothLift as number | undefined) ?? targetLift;
+    const next = airHeight > 0.08 ? 0 : THREE.MathUtils.damp(prev, targetLift, 16, dt);
     car.group.userData._smoothLift = next;
     return next;
   }
 
   private wheelFit(w: WheelAssembly): number {
+    if (w.tireContactLift !== undefined) return w.tireContactLift;
     return (w.actualRadius ?? w.baseY) - w.baseY;
   }
 
@@ -2705,13 +2709,35 @@ export class FaresRacingEngine {
     return 0;
   }
 
+  private seatGroundEffects(car: BuiltCar, surface: number, airHeight = 0) {
+    const shadowY = surface + 0.012;
+    if (car.shadowPlane) {
+      car.shadowPlane.position.y = shadowY - airHeight * 0.96;
+      const airScale = 1 + Math.min(0.45, airHeight * 0.14);
+      car.shadowPlane.scale.set(airScale, airScale, 1);
+    }
+    car.underglow.position.y = surface + 0.016 - airHeight * 0.96;
+    for (let i = 0; i < car.headGroundPools.length; i++) {
+      car.headGroundPools[i].position.y = surface + 0.02 - airHeight * 0.96;
+    }
+    if (car.tailGroundGlow) {
+      car.tailGroundGlow.position.y = surface + 0.023 - airHeight * 0.96;
+    }
+  }
+
   private seatCar(car: BuiltCar, dt: number) {
     if (!car.group.visible) return;
     const surface = this.roadSurfaceAt(car.group.position.x, car.group.position.z, car.group.position.y);
-    car.bodyTiltGroup.position.y = this.smoothLift(car, surface, dt, 0);
+    const bodyLift = (car.group.userData._bodyGroundLift as number | undefined) ?? 0;
+    car.bodyTiltGroup.position.y = this.smoothLift(car, surface + bodyLift, dt, 0);
+    this.seatGroundEffects(car, surface, 0);
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
-      w.suspPivot.position.y = surface + this.wheelFit(w) - this.bodyShiftAt(car, w);
+      const fit = this.wheelFit(w);
+      w.suspPivot.position.y = surface + fit - this.bodyShiftAt(car, w);
+      if (w.contactPatch) {
+        w.contactPatch.position.y = -w.baseY + surface + fit + 0.008;
+      }
     }
   }
 
@@ -2868,6 +2894,7 @@ export class FaresRacingEngine {
       const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       const cy = target.y + focusY + Math.sin(this.showroomPitch) * dist;
       const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
+      this.seatCar(this.playerCar, dt);
       this.cam.position.set(cx, cy, cz);
       this.cam.lookAt(target.x, target.y + focusY, target.z);
       this.skySystem.update(now, this.cam.position);
@@ -3136,124 +3163,194 @@ export class FaresRacingEngine {
       this.reverseHoldTimer = 0;
     }
 
-    // Dynamic front/rear weight transfer (trail braking increases front bite, throttle squats rear)
-    const frontLoad = THREE.MathUtils.clamp(0.5 - this.prevAccel * 0.012, 0.26, 0.76);
-    const rearLoad = 1.0 - frontLoad;
+    // Sub-stepped realistic vehicle physics (up to 4 substeps per frame for rock-solid high-speed stability)
+    const isAwd4x4 = Boolean(effSpec.isBedouin4x4);
+    const isFwdCar = effSpec.brand === 'Renault' || effSpec.id.includes('megane');
+    const isRwdSport =
+      !isAwd4x4 &&
+      !isFwdCar &&
+      effSpec.wheelCount !== 3 &&
+      (effSpec.engineType === 'v8_sc' ||
+        effSpec.engineType === 'v8_fp' ||
+        effSpec.engineType === 'v6_tt' ||
+        effSpec.maxSpeedKmh >= 240);
 
+    // Steering rack target (computed once per frame, smoothed cleanly across substeps)
     if (!this.inputs.wheelDragging) {
-      this.inputs.wheelAngle *= Math.exp(-dt * 14.0);
+      this.inputs.wheelAngle *= Math.exp(-dt * 15.0);
     }
     const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 95, -1, 1);
-    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.2) * this.wheelSensitivity;
+    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.16) * this.wheelSensitivity;
     const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
-    const returningOrCounter =
-      Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-    const steerSpeed = hb ? 10.0 : returningOrCounter ? 7.5 : 5.2;
-    this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
-    const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? 0.85) : 1.0;
-    const wetGripMult = 1 - wetness * (effSpec.isBedouin4x4 ? 0.08 : 0.16);
+    const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? (isAwd4x4 ? 0.94 : 0.78)) : 1.0;
+    const wetGripMult = 1 - wetness * (isAwd4x4 ? 0.06 : 0.16);
     const gripFactor = effSpec.handling * offRoadMult * wetGripMult;
     const driftFactor = effSpec.driftBias;
 
-    // Speed-dependent Ackerman turn authority + traction-circle tire slip curve (ECDS feel)
-    const speedSteerAuthority = 1 / (1 + Math.pow(sv / 58, 1.15));
-    const slipAngle = Math.atan2(vl, Math.max(2.5, sv));
-    const slipGripCurve = 1 / (1 + Math.pow(Math.abs(slipAngle) / 0.42, 2.0) * 0.45);
-    const counterSteerBonus =
-      this.steer * vl < -0.45 ? 1 + Math.min(0.62, Math.abs(vl) * 0.046) : 1.0;
+    const subSteps = locked ? 1 : Math.min(4, Math.max(1, Math.ceil(dt / 0.0085)));
+    const subDt = dt / subSteps;
+    let avgAccel = a;
 
-    // Throttle-on oversteer kick at mid speeds + self-aligning drift stability
-    const powerOversteer =
-      gas && sv > 8 && sv < 42 && Math.abs(this.steer) > 0.45
-        ? 1 + 0.1 * (driftFactor - 0.9)
-        : 1.0;
-    const driftStabilize =
-      !isAirborneNow && !hb && Math.abs(vl) > 1.8 && Math.abs(this.steer) < 0.25
-        ? Math.sign(vl) * Math.min(0.42, Math.abs(vl) * 0.045)
-        : 0;
+    for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+      // Steering rack exponential response with faster self-centering & counter-steer assist
+      const returningOrCounter =
+        Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
+      const steerSpeed = hb ? 11.5 : returningOrCounter ? 9.2 : 6.0;
+      this.steer += (targetSteer - this.steer) * (1 - Math.exp(-subDt * steerSpeed));
 
-    const airSteerMult = isAirborneNow ? 0.08 : 1.0;
-    const targetYawRate =
-      (this.steer *
-        1.85 *
-        gripFactor *
-        (0.86 + frontLoad * 0.32) *
-        speedSteerAuthority *
-        counterSteerBonus *
-        powerOversteer *
-        Math.min(1, sv / 2.4) *
-        (hb ? 1.56 * driftFactor : 1) *
-        (this.vf < -0.2 ? -1 : 1) +
-        driftStabilize) *
-      airSteerMult;
+      const sSpeed = Math.abs(this.vf);
+      const sDownforce = 1.0 + Math.min(0.56, (sSpeed * sSpeed) / 7200);
 
-    // Crisp yaw damping plants street turns quickly while keeping physical chassis weight
-    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, isAirborneNow ? 2.5 : 9.5, dt);
+      // Dynamic longitudinal weight transfer (braking loads front nose, throttle squats rear axle)
+      const frontLoad = THREE.MathUtils.clamp(0.51 - this.prevAccel * 0.0165, 0.22, 0.8);
+      const rearLoad = 1.0 - frontLoad;
+      // Tire load sensitivity: softer heavy vehicles (Jeep/SUV) roll more & reward smooth inputs
+      const loadSensitivity = isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0;
 
-    // Progressive tire traction envelope: crisp street carve with smooth, predictable drift breakaway
-    if (!isAirborneNow) {
-      const corneringLoad = Math.abs(this.steer) * sv * 0.034;
-      const throttleSlip = gas && sv < 28 && Math.abs(this.steer) > 0.55 && !hb ? 0.94 : 1.0;
-      const baseGrip = hb
-        ? (1.95 / driftFactor) * (1 - wetness * 0.12)
-        : Math.max(
-            4.8,
-            14.6 * gripFactor * downforce * throttleSlip * slipGripCurve * (0.86 + rearLoad * 0.24) -
-              Math.min(3.0, corneringLoad)
-          );
-      const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.72 : 1.0;
-      vl *= Math.exp(-baseGrip * recoveryBoost * dt);
-    }
+      // Real Pacejka Magic Formula inspired lateral slip curve (peak grip around ~11–13° slip angle)
+      const slipAngle = Math.atan2(vl, Math.max(2.0, sSpeed));
+      const absSlip = Math.min(1.35, Math.abs(slipAngle));
+      const pB = isRwdSport ? 8.4 : isAwd4x4 ? 7.2 : 7.8;
+      const pC = 1.48;
+      const pE = isRwdSport ? 0.36 : 0.42;
+      const bx = pB * absSlip;
+      const pacejkaRaw = Math.sin(pC * Math.atan(bx - pE * (bx - Math.atan(bx))));
+      const pacejkaGrip =
+        absSlip < 0.04 ? 1.0 : THREE.MathUtils.clamp(0.66 + 0.56 * Math.abs(pacejkaRaw), 0.58, 1.24);
 
-    // Aerodynamic drag + rolling resistance + engine braking + cornering scrub + handbrake rear lock drag
-    const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.34 + Math.abs(this.yawRate) * sv * 0.034;
-    const engineBrake = !driveThrottle && !brk && !isAirborneNow && sv > 1.2 ? 0.52 + Math.min(0.65, sv / 55) : 0;
-    const rollDrag = isAirborneNow
-      ? 0.12
-      : onSandInit
-      ? (effSpec.isBedouin4x4 ? 1.22 : 2.15)
-      : 0.95 + wetness * 0.18 + engineBrake;
-    a -= Math.sign(this.vf) * (rollDrag + 0.0011 * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.8 : 0));
+      // Speed-sensitive steering rack (agile low-speed turn-in, ultra-planted 250+ km/h highway feel)
+      const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 60 : 50), 1.22));
+      const counterSteerBonus =
+        this.steer * vl < -0.35 ? 1 + Math.min(0.76, Math.abs(vl) * 0.056) : 1.0;
 
-    // الجاذبية على منحدرات الكثبان: أبطأ في الطلوع وأسرع في النزول
-    if (!isAirborneNow) {
-      a -= 9.81 * Math.sin(this.dunePitch);
-    }
-    this.prevAccel = THREE.MathUtils.damp(this.prevAccel, a, 12, dt);
-    this.vf += a * dt;
-    if (this.vf < -12.5) this.vf = -12.5;
-    if (!driveThrottle && !brk && !isAirborneNow) {
-      // Firm idle settle prevents phantom creeping when throttle is released
-      if (Math.abs(this.vf) < 1.55) {
-        this.vf *= Math.exp(-dt * 7.8);
+      // Combined-slip traction circle: heavy braking/throttle dynamically trades lateral for longitudinal bite
+      const longLoadRatio = THREE.MathUtils.clamp(Math.abs(this.prevAccel) / 26, 0, 1);
+      const trailBrakeRotate = brk && sSpeed > 8 && Math.abs(this.steer) > 0.18 ? (isFwdCar ? 1.08 : 1.18) : 1.0;
+
+      // Authentic drivetrain torque balance (AWD pulls straight out of corners, RWD kicks tail on throttle)
+      const drivetrainOversteer =
+        gas && sSpeed > 6 && sSpeed < 52 && Math.abs(this.steer) > 0.38
+          ? isRwdSport
+            ? 1.0 + 0.19 * (driftFactor - 0.85) * (1.0 - longLoadRatio * 0.2)
+            : isAwd4x4
+            ? 1.0 + 0.06 * (driftFactor - 0.85)
+            : 0.96
+          : 1.0;
+
+      // Caster self-aligning torque gently stabilizes slides when steering is released
+      const driftStabilize =
+        !isAirborneNow && !hb && Math.abs(vl) > 1.1 && Math.abs(this.steer) < 0.24
+          ? Math.sign(vl) * Math.min(0.64, Math.abs(vl) * 0.068)
+          : 0;
+
+      const airSteerMult = isAirborneNow ? 0.08 : 1.0;
+      const targetYawRate =
+        (this.steer *
+          (isRwdSport ? 2.02 : isAwd4x4 ? 1.76 : 1.88) *
+          gripFactor *
+          loadSensitivity *
+          (0.82 + frontLoad * 0.4) *
+          speedSteerAuthority *
+          counterSteerBonus *
+          drivetrainOversteer *
+          trailBrakeRotate *
+          Math.min(1, sSpeed / 2.0) *
+          (hb ? 1.68 * driftFactor : 1) *
+          (this.vf < -0.2 ? -1 : 1) +
+          driftStabilize) *
+        airSteerMult;
+
+      // Crisp yaw inertia damping tuned per chassis weight
+      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 9.4 : isRwdSport ? 12.2 : 10.6;
+      this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, yawDamp, subDt);
+
+      // Lateral friction envelope with smooth drift breakaway & instant grip recovery
+      if (!isAirborneNow) {
+        const corneringLoad = Math.abs(this.steer) * sSpeed * 0.032;
+        const throttleSlip =
+          gas && sSpeed < 34 && Math.abs(this.steer) > 0.48 && !hb
+            ? isRwdSport
+              ? 0.88
+              : isAwd4x4
+              ? 0.98
+              : 0.93
+            : 1.0;
+        const combinedSlipMult = Math.max(0.74, 1.0 - longLoadRatio * (isAwd4x4 ? 0.12 : 0.2));
+        const baseGrip = hb
+          ? (1.76 / driftFactor) * (1 - wetness * 0.16)
+          : Math.max(
+              4.2,
+              15.8 *
+                gripFactor *
+                sDownforce *
+                throttleSlip *
+                combinedSlipMult *
+                pacejkaGrip *
+                (0.8 + rearLoad * 0.36) -
+                Math.min(3.1, corneringLoad)
+            );
+        const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.92 : 1.0;
+        vl *= Math.exp(-baseGrip * recoveryBoost * subDt);
       }
-      if (Math.abs(this.vf) < 0.36) {
+
+      // Aerodynamic drag + rolling resistance + engine braking + cornering scrub + handbrake lock
+      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.32 + Math.abs(this.yawRate) * sSpeed * 0.03;
+      const engineBrake = !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2 ? 0.56 + Math.min(0.72, sSpeed / 52) : 0;
+      const rollDrag = isAirborneNow
+        ? 0.12
+        : onSandInit
+        ? (isAwd4x4 ? 0.96 : 2.15)
+        : 0.92 + wetness * 0.16 + engineBrake;
+      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.18 : 1.0;
+      let stepA =
+        a * awdDriveBonus -
+        Math.sign(this.vf) * (rollDrag + 0.00108 * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.6 : 0));
+
+      // Gravity along terrain slopes
+      if (!isAirborneNow) {
+        stepA -= 9.81 * Math.sin(this.dunePitch);
+      }
+      avgAccel = stepA;
+      this.prevAccel = THREE.MathUtils.damp(this.prevAccel, stepA, 13, subDt);
+      this.vf += stepA * subDt;
+      if (this.vf < -13.0) this.vf = -13.0;
+
+      if (!driveThrottle && !brk && !isAirborneNow) {
+        if (Math.abs(this.vf) < 1.55) {
+          this.vf *= Math.exp(-subDt * 8.2);
+        }
+        if (Math.abs(this.vf) < 0.34) {
+          this.vf = 0;
+          vl = 0;
+          this.yawRate = 0;
+          this.angularVel = 0;
+        }
+      }
+      if (locked) {
         this.vf = 0;
         vl = 0;
-        this.yawRate = 0;
         this.angularVel = 0;
+        this.yawRate = 0;
       }
+
+      // Integrate heading & world position in the car's rotated frame per substep
+      this.angularVel *= Math.exp(-subDt * 7.6);
+      this.heading -= (this.yawRate + this.angularVel) * subDt;
+      const sFx = -Math.sin(this.heading);
+      const sFz = -Math.cos(this.heading);
+      const sRx = Math.cos(this.heading);
+      const sRz = -Math.sin(this.heading);
+      this.vx = sFx * this.vf + sRx * vl;
+      this.vz = sFz * this.vf + sRz * vl;
+      px += this.vx * subDt;
+      pz += this.vz * subDt;
     }
-    if (locked) {
-      this.vf = 0;
-      vl = 0;
-      this.angularVel = 0;
-      this.yawRate = 0;
-    }
+    a = avgAccel;
 
     const nitroDrain = 19 * (1 - nitroStage * 0.14);
     const nitroRegen = 9.0 * (1 + nitroStage * 0.25);
     this.nitro = nt ? Math.max(0, this.nitro - dt * nitroDrain) : Math.min(100, this.nitro + dt * nitroRegen);
-
-    this.vx = fx * this.vf + rx * vl;
-    this.vz = fz * this.vf + rz * vl;
-    px += this.vx * dt;
-    pz += this.vz * dt;
-
-    // Rotational impulse decay from glancing collisions
-    this.angularVel *= Math.exp(-dt * 7.2);
-    this.heading -= (this.yawRate + this.angularVel) * dt;
 
     // Oriented car hull dimensions (matched accurately to scaled chassis!)
     const carHalfW = this.playerSpec.width * 0.62 * CAR_SCALE;
@@ -3419,25 +3516,28 @@ export class FaresRacingEngine {
     const revRockRoll =
       !isEv && sv < 2.5 && gas ? Math.sin(now * 24) * 0.007 + 0.014 : 0;
 
-    // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & curb bounce
+    // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & bump settle
     const targetPitch =
       this.airHeight > 0.14
-        ? THREE.MathUtils.clamp(-this.airVelY * 0.018, -0.08, 0.08)
-        : THREE.MathUtils.clamp((a * 0.0024 + this.shiftKick * 0.018) * pitchScale, -0.072, 0.072);
-    const latForce = this.steer * Math.min(1, sv / 22) * 0.044 + vl * 0.0028;
+        ? THREE.MathUtils.clamp(-this.airVelY * 0.02, -0.085, 0.085)
+        : THREE.MathUtils.clamp((a * 0.0029 + this.shiftKick * 0.024) * pitchScale, -0.078, 0.078);
+    const latForce = this.steer * Math.min(1, sv / 20) * 0.052 + vl * 0.0036;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
-        : THREE.MathUtils.clamp(-latForce * rollScale + revRockRoll, -0.082, 0.082);
+        : THREE.MathUtils.clamp(-latForce * rollScale + revRockRoll, -0.092, 0.092);
 
-    this.pitchVel += ((targetPitch - this.pitch) * 48 * stiffScale - this.pitchVel * 13.5) * dt;
+    this.pitchVel += ((targetPitch - this.pitch) * 56 * stiffScale - this.pitchVel * 12.2) * dt;
     this.pitch += this.pitchVel * dt;
 
-    this.rollVel += ((targetRoll - this.roll) * 52 * stiffScale - this.rollVel * 14.5) * dt;
+    this.rollVel += ((targetRoll - this.roll) * 60 * stiffScale - this.rollVel * 12.8) * dt;
     this.roll += this.rollVel * dt;
 
-    this.heaveVel += (-this.heave * 115 * stiffScale - this.heaveVel * 13.5) * dt;
+    this.heaveVel += (-this.heave * 124 * stiffScale - this.heaveVel * 12.6) * dt;
     this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.16, 0.16);
+
+    const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
+    const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
 
     this.playerCar.group.position.set(px, this.visualRideY + this.airHeight, pz);
     this.playerCar.group.rotation.order = 'YXZ';
@@ -3445,11 +3545,12 @@ export class FaresRacingEngine {
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
-    const rideLift = this.smoothLift(this.playerCar, this.roadSurfaceAt(px, pz, this.visualRideY), dt, this.airHeight);
+    const rideLift = this.smoothLift(this.playerCar, centerSurface + pBodyLift, dt, this.airHeight);
     this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY;
+    this.seatGroundEffects(this.playerCar, centerSurface, this.airHeight);
 
     // Lifelike 4-wheel kinematics: Ackermann steering, caster/camber lean, handbrake rear lockup,
-    // ABS braking cadence, independent 4-corner curb compliance & high-speed radial spoke blur
+    // ABS braking cadence, independent 4-corner load compliance & smooth high-speed radial wheel blur
     const wr = this.playerSpec.wheelRadius * CAR_SCALE;
     const isLaunchBurnout = gas && !locked && sv < 16 && this.vf >= -0.2 && this.airHeight <= 0.1;
     const rearSpinMult = isLaunchBurnout ? 1.85 : 1.0;
@@ -3470,24 +3571,23 @@ export class FaresRacingEngine {
       const effWr = (w.actualRadius || wr) * CAR_SCALE;
       w.spinGroup.rotation.x = (w.spinGroup.rotation.x - (wheelSpeed * dt) / effWr) % (Math.PI * 2);
 
-      // Speed-based radial motion blur disc (eliminates spoke strobe above ~55 km/h)
-      const absWheelSpd = Math.abs(wheelSpeed);
+      // Keep real 3D rims, spokes, lug nuts & tire treads razor-sharp at every speed (never smear with flat blur disc)
       w.blurDisc.visible = false;
       w.blurMat.opacity = 0;
 
       // Ackermann front wheel steering (inner wheel cuts sharper than outer wheel) + dynamic camber lean
-      const cornerCamber = -this.roll * 0.28;
+      const cornerCamber = -this.roll * 0.32;
       if (w.isFront) {
         const isInner = w.side * this.steer > 0;
-        const ackermann = Math.abs(this.steer) > 0.02 ? (isInner ? 1.13 : 0.87) : 1.0;
-        const steerAng = -this.steer * 0.46 * ackermann;
+        const ackermann = Math.abs(this.steer) > 0.02 ? (isInner ? 1.14 : 0.86) : 1.0;
+        const steerAng = -this.steer * 0.48 * ackermann;
         w.steerPivot.rotation.y = steerAng;
-        w.suspPivot.rotation.z = w.side * 0.012 + steerAng * 0.045 + cornerCamber;
+        w.suspPivot.rotation.z = w.side * 0.014 + steerAng * 0.048 + cornerCamber;
       } else {
-        w.suspPivot.rotation.z = w.side * 0.014 + cornerCamber * 0.7;
+        w.suspPivot.rotation.z = w.side * 0.016 + cornerCamber * 0.72;
       }
 
-      // Independent 4-corner terrain & micro-bump compliance (with natural wheel droop while airborne)
+      // Independent 4-corner terrain, bump & subtle tire load compliance (outside tire presses down in turns)
       const wx = px + (w.xLocal * cosH + w.zLocal * sinH) * CAR_SCALE;
       const wz = pz + (-w.xLocal * sinH + w.zLocal * cosH) * CAR_SCALE;
       let curbDelta = 0;
@@ -3498,19 +3598,26 @@ export class FaresRacingEngine {
       }
       const cornerBump =
         this.airHeight <= 0.08 && sv > 4
-          ? Math.sin(now * 25 + wx * 0.7 + wz * 0.65) * 0.0038 * Math.min(1, sv / 24)
+          ? Math.sin(now * 26 + wx * 0.72 + wz * 0.68) * 0.0042 * Math.min(1, sv / 22)
           : 0;
+      // Realistic vertical tire-sidewall deflection under cornering/braking (kept tiny so tires never sink)
+      const lateralLoadDeflect = this.airHeight <= 0.08 ? THREE.MathUtils.clamp(-this.roll * w.side * 0.04, -0.006, 0.008) : 0;
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
-        curbDelta + cornerBump,
-        this.airHeight > 0.08 ? 8.5 : 15.5,
+        curbDelta + cornerBump + lateralLoadDeflect,
+        this.airHeight > 0.08 ? 8.5 : 16.5,
         dt
       );
       this.suspOffsets[idx] = nextSusp;
-      // The tyre rides on the painted surface while the body squats, dives and rolls above it
+      // Every tire stays firmly seated ON TOP of the painted asphalt while the chassis squats, dives & rolls
       const surface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(wx, wz, this.visualRideY);
-      w.suspPivot.position.y = nextSusp + surface + this.wheelFit(w) - this.bodyShiftAt(this.playerCar, w);
+      const fit = this.wheelFit(w);
+      w.suspPivot.position.y = Math.max(surface + fit - 0.004, nextSusp + surface + fit - this.bodyShiftAt(this.playerCar, w));
+      if (w.contactPatch) {
+        w.contactPatch.position.y = -w.baseY + surface + fit + 0.008 - this.airHeight * 0.96;
+        w.contactPatch.visible = this.airHeight < 1.8;
+      }
     }
 
     // Animated cockpit steering wheel
@@ -4131,7 +4238,6 @@ export class FaresRacingEngine {
         }
 
         const rwr = r.spec.wheelRadius * CAR_SCALE;
-        const rSpd = Math.abs(r.v);
         const rWheels = r.car.wheels;
         for (let wi = 0; wi < rWheels.length; wi++) {
           const w = rWheels[wi];
@@ -4139,13 +4245,14 @@ export class FaresRacingEngine {
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - (r.v * dt) / effRwr) % (Math.PI * 2);
           w.blurDisc.visible = false;
           w.blurMat.opacity = 0;
+          const rCamber = -r.roll * 0.28;
           if (w.isFront) {
             const isInner = w.side * -r.steer > 0;
-            const ackermann = Math.abs(r.steer) > 0.02 ? (isInner ? 1.12 : 0.88) : 1.0;
+            const ackermann = Math.abs(r.steer) > 0.02 ? (isInner ? 1.13 : 0.87) : 1.0;
             w.steerPivot.rotation.y = r.steer * ackermann;
-            w.suspPivot.rotation.z = w.side * 0.012 + w.steerPivot.rotation.y * 0.04;
+            w.suspPivot.rotation.z = w.side * 0.014 + w.steerPivot.rotation.y * 0.044 + rCamber;
           } else {
-            w.suspPivot.rotation.z = w.side * 0.014;
+            w.suspPivot.rotation.z = w.side * 0.016 + rCamber * 0.7;
           }
         }
       }

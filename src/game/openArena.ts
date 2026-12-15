@@ -1,6 +1,171 @@
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+
+// Cached loader for the user's original road asset in their GitHub repository.
+const repoRoadLoader = new GLTFLoader();
+let repoRoadLoad: Promise<GLTF> | null = null;
+
+function loadRepoRoad(): Promise<GLTF> {
+  if (!repoRoadLoad) {
+    repoRoadLoad = repoRoadLoader.loadAsync(
+      'https://raw.githubusercontent.com/fares26482648-boop/-FaresF/main/assets/american_road.glb'
+    );
+    repoRoadLoad.catch(() => {
+      repoRoadLoad = null;
+    });
+  }
+  return repoRoadLoad;
+}
+
+function configureRepoRoadMaterial(
+  sourceMat: THREE.MeshStandardMaterial,
+  anisotropy: number,
+  polygonOffsetFactor: number,
+  polygonOffsetUnits: number,
+  overrides?: { roughness?: number; metalness?: number; envMapIntensity?: number; normalScale?: number }
+): THREE.MeshStandardMaterial {
+  const mat = sourceMat.clone();
+  mat.side = THREE.FrontSide;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = polygonOffsetFactor;
+  mat.polygonOffsetUnits = polygonOffsetUnits;
+  if (overrides?.roughness !== undefined) mat.roughness = overrides.roughness;
+  if (overrides?.metalness !== undefined) mat.metalness = overrides.metalness;
+  if (overrides?.envMapIntensity !== undefined) mat.envMapIntensity = overrides.envMapIntensity;
+  if (overrides?.normalScale !== undefined && mat.normalMap) {
+    mat.normalScale.set(overrides.normalScale, overrides.normalScale);
+  }
+  const maxAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
+  for (const map of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
+    if (map) {
+      map.wrapS = THREE.RepeatWrapping;
+      map.wrapT = THREE.RepeatWrapping;
+      map.generateMipmaps = true;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.magFilter = THREE.LinearFilter;
+      map.anisotropy = maxAniso;
+      map.needsUpdate = true;
+    }
+  }
+  if (mat.map) {
+    mat.map.colorSpace = THREE.SRGBColorSpace;
+  }
+  return mat;
+}
+
+/**
+ * Extracts a clean, line-free asphalt texture directly from the loaded GLB RoadLines albedo image
+ * so roundabout junction discs blend seamlessly with the repo road asphalt.
+ */
+function extractCleanAsphaltMaterial(
+  roadMat: THREE.MeshStandardMaterial,
+  anisotropy: number
+): { material: THREE.MeshStandardMaterial; ownTexture: THREE.CanvasTexture | null } {
+  const maxAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
+  const fallback = new THREE.MeshStandardMaterial({
+    color: 0x2c3037,
+    roughness: 0.9,
+    metalness: 0.03,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  try {
+    const img = roadMat.map?.image as CanvasImageSource | undefined;
+    if (!img) return { material: fallback, ownTexture: null };
+
+    const sampleW = 128;
+    const sampleH = 128;
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = sampleW;
+    sampleCanvas.height = sampleH;
+    const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sCtx) return { material: fallback, ownTexture: null };
+    sCtx.drawImage(img, 0, 0, sampleW, sampleH);
+    const data = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+    let bestCol = Math.floor(sampleW * 0.3);
+    let bestScore = Infinity;
+    const minCol = Math.floor(sampleW * 0.14);
+    const maxCol = Math.floor(sampleW * 0.86);
+
+    for (let x = minCol; x < maxCol - 10; x++) {
+      let lumSum = 0;
+      let lumSq = 0;
+      let satSum = 0;
+      let n = 0;
+      for (let y = 0; y < sampleH; y += 2) {
+        for (let dx = 0; dx < 10; dx += 2) {
+          const idx = (y * sampleW + (x + dx)) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          lumSum += lum;
+          lumSq += lum * lum;
+          satSum += sat;
+          n++;
+        }
+      }
+      const mean = lumSum / n;
+      const variance = Math.max(0, lumSq / n - mean * mean);
+      const score = mean * 0.7 + (satSum / n) * 4.0 + Math.sqrt(variance) * 3.5;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCol = x;
+      }
+    }
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = 256;
+    outCanvas.height = 256;
+    const oCtx = outCanvas.getContext('2d');
+    if (!oCtx) return { material: fallback, ownTexture: null };
+
+    const stripW = 12;
+    const tileW = 32;
+    for (let tx = 0; tx < 256; tx += tileW) {
+      oCtx.save();
+      if (((tx / tileW) | 0) % 2 === 1) {
+        oCtx.translate(tx + tileW, 0);
+        oCtx.scale(-1, 1);
+        oCtx.drawImage(sampleCanvas, bestCol, 0, stripW, sampleH, 0, 0, tileW, 256);
+      } else {
+        oCtx.drawImage(sampleCanvas, bestCol, 0, stripW, sampleH, tx, 0, tileW, 256);
+      }
+      oCtx.restore();
+    }
+
+    const asphaltTex = new THREE.CanvasTexture(outCanvas);
+    asphaltTex.colorSpace = THREE.SRGBColorSpace;
+    asphaltTex.wrapS = THREE.RepeatWrapping;
+    asphaltTex.wrapT = THREE.RepeatWrapping;
+    asphaltTex.generateMipmaps = true;
+    asphaltTex.minFilter = THREE.LinearMipmapLinearFilter;
+    asphaltTex.magFilter = THREE.LinearFilter;
+    asphaltTex.anisotropy = maxAniso;
+    asphaltTex.needsUpdate = true;
+
+    fallback.dispose();
+    const mat = new THREE.MeshStandardMaterial({
+      map: asphaltTex,
+      color: 0xffffff,
+      roughness: 0.9,
+      metalness: 0.03,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    addRoadGrain(mat);
+    return { material: mat, ownTexture: asphaltTex };
+  } catch {
+    return { material: fallback, ownTexture: null };
+  }
+}
 import {
   createAsphaltTextures,
   createCurbPaintTexture,
@@ -303,12 +468,42 @@ export function getRoadSurfaceY(x: number, z: number): number {
     const j = CITY_JUNCTIONS[i];
     const dx = x - j.x;
     const dz = z - j.z;
-    if (dx * dx + dz * dz < j.r * j.r) return 0.1;
+    if (dx * dx + dz * dz < j.r * j.r) return 0.145;
   }
-  const { dist } = getMinRoadDistance(x, z);
-  if (dist <= 0) return 0.08;
-  if (dist > 3.8) return 0;
-  return Math.max(0, 0.055 - (dist + 0.25) * 0.072);
+  let onNs = false;
+  let onEw = false;
+  let bestSidewalkY = 0;
+  let bestGrassY = 0;
+  for (let i = 0; i < CITY_ROADS.length; i++) {
+    const r = CITY_ROADS[i];
+    const hw = r.width * 0.5;
+    let d: number;
+    if (r.orientation === 'ns') {
+      const dz = z < r.min ? r.min - z : z > r.max ? z - r.max : 0;
+      const dx = Math.max(0, Math.abs(x - r.coord) - hw);
+      d = Math.hypot(dx, dz);
+      if (d <= 0) onNs = true;
+    } else {
+      const dx = x < r.min ? r.min - x : x > r.max ? x - r.max : 0;
+      const dz = Math.max(0, Math.abs(z - r.coord) - hw);
+      d = Math.hypot(dx, dz);
+      if (d <= 0) onEw = true;
+    }
+    if (d > 0) {
+      const swW = r.width * 0.22 - 0.6;
+      const gwW = swW + r.width * 0.3 - 0.6;
+      if (d <= swW) {
+        bestSidewalkY = Math.max(bestSidewalkY, r.orientation === 'ns' ? 0.072 : 0.08);
+      } else if (d <= gwW) {
+        bestGrassY = Math.max(bestGrassY, r.orientation === 'ns' ? 0.04 : 0.048);
+      }
+    }
+  }
+  if (onEw) return 0.122;
+  if (onNs) return 0.11;
+  if (bestSidewalkY > 0) return bestSidewalkY;
+  if (bestGrassY > 0) return bestGrassY;
+  return 0;
 }
 
 export function getMinRoadDistance(x: number, z: number): { dist: number } {
@@ -379,6 +574,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const root = new THREE.Group();
   root.name = 'EgyptStyleCityRoads';
   scene.add(root);
+  let disposed = false;
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -508,6 +704,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   // === 2. Road Surfaces, Gravel Shoulders & Painted Urban Curbs ===
   const roadGeos: GeoEntry[] = [];
+  const repoRoadGeos: GeoEntry[] = [];
+  const repoSidewalkGeos: GeoEntry[] = [];
+  const repoGrassGeos: GeoEntry[] = [];
   const shoulderGeos: GeoEntry[] = [];
   const curbGeos: GeoEntry[] = [];
 
@@ -558,8 +757,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     const angle = Math.atan2(dx, dz);
     const hw = r.width * 0.5;
 
-    // Slight Y offset between NS and EW asphalt prevents any coplanar flicker
-    const roadY = r.orientation === 'ns' ? 0.08 : 0.084;
+    // Wider Y separation between NS and EW surfaces prevents far-distance depth shimmering
+    const roadY = r.orientation === 'ns' ? 0.11 : 0.122;
     const subSegs = Math.max(1, Math.ceil(len / 400));
     const subLen = len / subSegs;
 
@@ -568,7 +767,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       const mx = x1 + dx * tMid;
       const mz = z1 + dz * tMid;
 
-      // Wide multi-lane asphalt plane (exact Egypt road UV scaling)
+      // Initial fast asphalt plane (exact Egypt road UV scaling while repo GLB loads)
       const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
       g.rotateX(-Math.PI / 2);
       const uv = g.attributes.uv;
@@ -576,7 +775,41 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
       roadGeos.push([g, mat4(mx, roadY, mz, 0, angle, 0)]);
 
-      // Sloped gravel shoulders along both sides
+      // Repo american_road.glb UV-matched road ribbon (1 V cycle per ~0.93 * asphaltWidth)
+      const rg = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+      rg.rotateX(-Math.PI / 2);
+      const ruv = rg.attributes.uv;
+      const repoRepY = subLen / (r.width * 0.93);
+      for (let i = 0; i < ruv.count; i++) ruv.setY(i, ruv.getY(i) * repoRepY);
+      repoRoadGeos.push([rg, mat4(mx, roadY, mz, 0, angle, 0)]);
+
+      // Repo Sidewalk01 concrete border strips flanking both edges (under curbs/guardrails)
+      const sw = r.width * 0.22;
+      const swRepY = subLen / (sw * 1.42);
+      const swY = r.orientation === 'ns' ? 0.072 : 0.08;
+      for (const side of [-1, 1] as const) {
+        const sg = new THREE.PlaneGeometry(sw, subLen + 2.5);
+        sg.rotateX(-Math.PI / 2);
+        const suv = sg.attributes.uv;
+        for (let i = 0; i < suv.count; i++) suv.setY(i, suv.getY(i) * swRepY);
+        sg.translate(side * (hw + sw * 0.5 - 0.6), 0, 0);
+        repoSidewalkGeos.push([sg, mat4(mx, swY, mz, 0, angle, 0)]);
+      }
+
+      // Repo Grass02 outer verge strips sloping cleanly into the city blocks
+      const gw = r.width * 0.30;
+      const gwRepY = subLen / (gw * 0.61);
+      const gwY = r.orientation === 'ns' ? 0.04 : 0.048;
+      for (const side of [-1, 1] as const) {
+        const gg = new THREE.PlaneGeometry(gw, subLen + 2.5);
+        gg.rotateX(-Math.PI / 2);
+        const guv = gg.attributes.uv;
+        for (let i = 0; i < guv.count; i++) guv.setY(i, guv.getY(i) * gwRepY);
+        gg.translate(side * (hw + sw + gw * 0.5 - 1.2), 0, 0);
+        repoGrassGeos.push([gg, mat4(mx, gwY, mz, 0, angle, 0)]);
+      }
+
+      // Sloped gravel shoulders along both sides (shown instantaneously before GLB finishes loading)
       shoulderGeos.push([makeShoulderRibbon(hw, subLen, 1), mat4(mx, 0, mz, 0, angle, 0)]);
       shoulderGeos.push([makeShoulderRibbon(hw, subLen, -1), mat4(mx, 0, mz, 0, angle, 0)]);
     }
@@ -611,15 +844,15 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       const cx = x1 + ux * d;
       const cz = z1 + uz * d;
       if (isNearJunction(cx, cz, 12)) continue;
-      tmpP.set(cx, 0.15, cz);
+      tmpP.set(cx, 0.175, cz);
       tmpM.compose(tmpP, tmpQ, tmpS);
       centerStudMatrices.push(tmpM.clone());
 
       if (r.kind === 'express') {
-        tmpP.set(cx + nx * halfEdge, 0.14, cz + nz * halfEdge);
+        tmpP.set(cx + nx * halfEdge, 0.165, cz + nz * halfEdge);
         tmpM.compose(tmpP, tmpQ, tmpS);
         edgeStudMatrices.push(tmpM.clone());
-        tmpP.set(cx - nx * halfEdge, 0.14, cz - nz * halfEdge);
+        tmpP.set(cx - nx * halfEdge, 0.165, cz - nz * halfEdge);
         tmpM.compose(tmpP, tmpQ, tmpS);
         edgeStudMatrices.push(tmpM.clone());
       }
@@ -685,6 +918,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   shoulderMesh.receiveShadow = true;
   root.add(shoulderMesh);
 
+  // Pre-build repo UV-matched geometry buffers so the swap from initial road to GitHub road is instant
+  const repoRoadGeometry = trackGeo(mergeGeoList(repoRoadGeos));
+  const repoSidewalkGeometry = trackGeo(mergeGeoList(repoSidewalkGeos));
+  const repoGrassGeometry = trackGeo(mergeGeoList(repoGrassGeos));
+
   if (curbGeos.length) {
     const curbMesh = new THREE.Mesh(trackGeo(mergeGeoList(curbGeos)), curbPaintedMat);
     curbMesh.receiveShadow = true;
@@ -692,19 +930,115 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   }
 
   // === 3. Smooth Asphalt Roundabout Junction Discs ===
+  let juncMesh: THREE.Mesh | null = null;
   {
     const juncGeos: GeoEntry[] = [];
     for (const j of CITY_JUNCTIONS) {
-      const disc = new THREE.CircleGeometry(1, 32);
+      const disc = new THREE.CircleGeometry(1, 48);
       disc.rotateX(-Math.PI / 2);
-      juncGeos.push([disc, mat4(j.x, 0.1, j.z, 0, 0, 0, j.r, 1, j.r)]);
+      juncGeos.push([disc, mat4(j.x, 0.145, j.z, 0, 0, 0, j.r, 1, j.r)]);
     }
     if (juncGeos.length) {
-      const jm = new THREE.Mesh(trackGeo(mergeGeoList(juncGeos)), juncMat);
-      jm.receiveShadow = true;
-      root.add(jm);
+      juncMesh = new THREE.Mesh(trackGeo(mergeGeoList(juncGeos)), juncMat);
+      juncMesh.receiveShadow = true;
+      root.add(juncMesh);
     }
   }
+
+  // Upgrade the entire Egypt-style city road network surfaces onto the user's real GitHub american_road.glb PBR textures
+  loadRepoRoad()
+    .then((gltf) => {
+      if (disposed) return;
+      let roadSrc: THREE.MeshStandardMaterial | null = null;
+      let sidewalkSrc: THREE.MeshStandardMaterial | null = null;
+      let grassSrc: THREE.MeshStandardMaterial | null = null;
+      gltf.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+        if (!m) return;
+        const n = (m.name || '').toLowerCase();
+        if (n.includes('road') && !roadSrc) roadSrc = m;
+        else if (n.includes('sidewalk') && !sidewalkSrc) sidewalkSrc = m;
+        else if (n.includes('grass') && !grassSrc) grassSrc = m;
+      });
+      if (!roadSrc) return;
+
+      const repoRoadMat = trackMat(
+        configureRepoRoadMaterial(roadSrc, anisotropy, -1, -1, {
+          roughness: 0.9,
+          metalness: 0.02,
+          envMapIntensity: 0.44,
+          normalScale: 1.2,
+        })
+      );
+      for (const map of [
+        repoRoadMat.map,
+        repoRoadMat.normalMap,
+        repoRoadMat.roughnessMap,
+        repoRoadMat.metalnessMap,
+        repoRoadMat.aoMap,
+      ]) {
+        if (map) anisoTex.push(map);
+      }
+
+      roadMesh.geometry = repoRoadGeometry;
+      roadMesh.material = repoRoadMat;
+
+      if (juncMesh) {
+        const { material: repoJuncMat, ownTexture } = extractCleanAsphaltMaterial(repoRoadMat, anisotropy);
+        trackMat(repoJuncMat);
+        if (ownTexture) trackTex(ownTexture);
+        juncMesh.material = repoJuncMat;
+      }
+
+      shoulderMesh.visible = false;
+
+      if (sidewalkSrc) {
+        const repoSidewalkMat = trackMat(
+          configureRepoRoadMaterial(sidewalkSrc, anisotropy, 0, 0, {
+            roughness: 0.9,
+            envMapIntensity: 0.36,
+            normalScale: 1.15,
+          })
+        );
+        for (const map of [
+          repoSidewalkMat.map,
+          repoSidewalkMat.normalMap,
+          repoSidewalkMat.roughnessMap,
+          repoSidewalkMat.metalnessMap,
+          repoSidewalkMat.aoMap,
+        ]) {
+          if (map) anisoTex.push(map);
+        }
+        const swMesh = new THREE.Mesh(repoSidewalkGeometry, repoSidewalkMat);
+        swMesh.receiveShadow = true;
+        root.add(swMesh);
+      }
+
+      if (grassSrc) {
+        const repoGrassMat = trackMat(
+          configureRepoRoadMaterial(grassSrc, anisotropy, 1, 1, {
+            roughness: 0.95,
+            envMapIntensity: 0.28,
+            normalScale: 1.1,
+          })
+        );
+        for (const map of [
+          repoGrassMat.map,
+          repoGrassMat.normalMap,
+          repoGrassMat.roughnessMap,
+          repoGrassMat.metalnessMap,
+          repoGrassMat.aoMap,
+        ]) {
+          if (map) anisoTex.push(map);
+        }
+        const grMesh = new THREE.Mesh(repoGrassGeometry, repoGrassMat);
+        grMesh.receiveShadow = true;
+        root.add(grMesh);
+      }
+    })
+    .catch((err) => console.warn('Repo american_road.glb texture swap skipped:', err));
 
   // === 4. Retroreflective Cat's-Eye Studs ===
   const studCenterMat = trackMat(
@@ -762,9 +1096,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
     const jInst = new THREE.InstancedMesh(jerseyGeo, curbConcreteMat, jerseyTransforms.length);
     const jCapInst = new THREE.InstancedMesh(jCapGeo, jCapMat, jerseyTransforms.length);
+    jInst.castShadow = true;
+    jInst.receiveShadow = true;
     const obj = new THREE.Object3D();
     jerseyTransforms.forEach(([bx, bz, ba], idx) => {
-      obj.position.set(bx, 0.06, bz);
+      obj.position.set(bx, 0.08, bz);
       obj.rotation.set(0, ba, 0);
       obj.updateMatrix();
       jInst.setMatrixAt(idx, obj.matrix);
@@ -840,8 +1176,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         roughnessMap: guardrailRough,
         normalMap: guardrailNorm,
         normalScale: new THREE.Vector2(1.4, 1.4),
-        roughness: 0.42,
-        metalness: 0.8,
+        roughness: 0.32,
+        metalness: 0.86,
+        envMapIntensity: 1.4,
       })
     );
     const postMat = trackMat(
@@ -849,8 +1186,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         color: 0x6b7480,
         normalMap: guardrailNorm,
         normalScale: new THREE.Vector2(0.55, 0.55),
-        roughness: 0.58,
-        metalness: 0.65,
+        roughness: 0.45,
+        metalness: 0.72,
+        envMapIntensity: 1.15,
       })
     );
     const reflAmberMat = trackMat(
@@ -866,6 +1204,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, guardrailTransforms.length);
     const postInst = new THREE.InstancedMesh(postGeo, postMat, guardrailTransforms.length);
     const reflInst = new THREE.InstancedMesh(reflGeo, reflAmberMat, guardrailTransforms.length);
+    beamInst.castShadow = true;
+    beamInst.receiveShadow = true;
+    postInst.castShadow = true;
     const obj = new THREE.Object3D();
     guardrailTransforms.forEach(([gx, gz, angle, sgn], idx) => {
       obj.position.set(gx, 0, gz);
@@ -898,29 +1239,35 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   ]);
   const poleGeo = trackGeo(
     mergeGeoList([
-      [new THREE.CylinderGeometry(0.34, 0.42, 0.3, 8), mat4(0, 0.15, 0)],
-      [new THREE.CylinderGeometry(0.2, 0.3, 1.0, 8), mat4(0, 0.8, 0)],
-      [new THREE.TorusGeometry(0.21, 0.05, 6, 10).rotateX(Math.PI / 2), mat4(0, 1.32, 0)],
-      [new THREE.CylinderGeometry(0.075, 0.14, 7.2, 10), mat4(0, 4.9, 0)],
-      [new THREE.TorusGeometry(0.12, 0.035, 6, 10).rotateX(Math.PI / 2), mat4(0, 3.6, 0)],
-      [new THREE.TorusGeometry(0.1, 0.035, 6, 10).rotateX(Math.PI / 2), mat4(0, 7.5, 0)],
-      [new THREE.ConeGeometry(0.1, 0.55, 8), mat4(0, 8.72, 0)],
-      [new THREE.TubeGeometry(lampArmCurve, 12, 0.055, 6, false), mat4(0, 0, 0)],
-      [new THREE.TorusGeometry(0.42, 0.028, 5, 14, Math.PI * 1.6), mat4(0.55, 7.92, 0, 0, 0, 2.2)],
-      [new THREE.ConeGeometry(0.46, 0.34, 8), mat4(2.12, 8.63, 0)],
-      [new THREE.SphereGeometry(0.08, 8, 6), mat4(2.12, 8.86, 0)],
-      [new THREE.TubeGeometry(rearArmCurve, 8, 0.035, 5, false), mat4(0, 0, 0)],
-      [new THREE.SphereGeometry(0.17, 10, 8), mat4(-0.95, 7.15, 0)],
+      // Hero-proportioned base & fluted plinth that stays sharp & readable from far down the highway
+      [new THREE.CylinderGeometry(0.42, 0.52, 0.36, 10), mat4(0, 0.18, 0)],
+      [new THREE.CylinderGeometry(0.28, 0.38, 1.15, 10), mat4(0, 0.92, 0)],
+      [new THREE.TorusGeometry(0.29, 0.065, 8, 12).rotateX(Math.PI / 2), mat4(0, 1.52, 0)],
+      [new THREE.CylinderGeometry(0.13, 0.22, 7.6, 12), mat4(0, 5.1, 0)],
+      [new THREE.TorusGeometry(0.19, 0.048, 8, 12).rotateX(Math.PI / 2), mat4(0, 3.8, 0)],
+      [new THREE.TorusGeometry(0.16, 0.048, 8, 12).rotateX(Math.PI / 2), mat4(0, 7.6, 0)],
+      [new THREE.ConeGeometry(0.15, 0.65, 10), mat4(0, 9.05, 0)],
+      [new THREE.TubeGeometry(lampArmCurve, 14, 0.088, 8, false), mat4(0, 0, 0)],
+      [new THREE.TorusGeometry(0.46, 0.042, 6, 16, Math.PI * 1.6), mat4(0.55, 7.95, 0, 0, 0, 2.2)],
+      [new THREE.ConeGeometry(0.60, 0.42, 10), mat4(2.12, 8.68, 0)],
+      [new THREE.SphereGeometry(0.11, 10, 8), mat4(2.12, 8.94, 0)],
+      [new THREE.TubeGeometry(rearArmCurve, 10, 0.056, 6, false), mat4(0, 0, 0)],
+      [new THREE.SphereGeometry(0.22, 10, 8), mat4(-0.95, 7.15, 0)],
     ])
   );
-  const headGeo = trackGeo(new THREE.BoxGeometry(0.82, 0.05, 0.3).translate(2.12, 8.42, 0));
-  const poolGeo = trackGeo(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2));
-  const coneGeo = trackGeo(new THREE.CylinderGeometry(0.35, 4.0, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
+  const headGeo = trackGeo(new THREE.BoxGeometry(1.12, 0.1, 0.42).translate(2.12, 8.42, 0));
+  const poolGeo = trackGeo(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2));
+  const coneGeo = trackGeo(new THREE.CylinderGeometry(0.45, 4.4, 8.2, 12, 1, true).translate(2.05, 4.2, 0));
 
   const poleMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.4, metalness: 0.72 })
+    new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.32,
+      metalness: 0.8,
+      envMapIntensity: 1.4,
+    })
   );
-  const headMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x22262e }));
+  const headMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x2a303a }));
   const poolMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: softGlowTex,
@@ -949,6 +1296,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   if (lampTransforms.length > 0) {
     const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampTransforms.length);
     const headInst = new THREE.InstancedMesh(headGeo, headMat, lampTransforms.length);
+    poleInst.castShadow = true;
+    poleInst.receiveShadow = true;
     poolInst = new THREE.InstancedMesh(poolGeo, poolMat, lampTransforms.length);
     coneInst = new THREE.InstancedMesh(coneGeo, coneMat, lampTransforms.length);
     poolInst.visible = false;
@@ -965,7 +1314,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
       const gx = l.x + Math.cos(l.rot) * 2.05;
       const gz = l.z - Math.sin(l.rot) * 2.05;
-      obj.position.set(gx, 0.14, gz);
+      obj.position.set(gx, 0.16, gz);
       obj.rotation.set(0, 0, 0);
       obj.updateMatrix();
       poolInst!.setMatrixAt(idx, obj.matrix);
@@ -1003,7 +1352,12 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   if (trafficLightSpots.length > 0) {
     const tlMastMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.42, metalness: 0.78 })
+      new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.36,
+        metalness: 0.8,
+        envMapIntensity: 1.35,
+      })
     );
     const tlMastGeo = trackGeo(
       mergeGeoList([
@@ -1016,6 +1370,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     const bulbGeo = trackGeo(new THREE.SphereGeometry(0.145, 8, 6));
     const obj = new THREE.Object3D();
     const tlMastInst = new THREE.InstancedMesh(tlMastGeo, tlMastMat, trafficLightSpots.length);
+    tlMastInst.castShadow = true;
+    tlMastInst.receiveShadow = true;
     trafficLightSpots.forEach((s, idx) => {
       obj.position.set(s.x, 0, s.z);
       obj.rotation.set(0, s.rot, 0);
@@ -1158,6 +1514,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       }
     },
     dispose: () => {
+      disposed = true;
       scene.remove(root);
       geos.forEach((g) => g.dispose());
       geos.length = 0;
