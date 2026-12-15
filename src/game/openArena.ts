@@ -48,10 +48,13 @@ function buildArenaRoadPrototype(
     const position = geometry.getAttribute('position');
     if (position) {
       for (let i = 0; i < position.count; i++) {
+        // This GLB is authored Z-up: its long axis is source Y and
+        // its elevation axis is source Z. Convert to Three.js Y-up and
+        // keep the road plane level with the existing vehicle physics.
         const x = position.getX(i) - 2.23;
-        const y = position.getY(i) + 0.03427 * position.getZ(i) - 1.03;
-        const z = position.getZ(i) - 0.57;
-        position.setXYZ(i, x, y + 0.04, z);
+        const y = 0.04;
+        const z = -position.getY(i);
+        position.setXYZ(i, x, y, z);
       }
       position.needsUpdate = true;
       geometry.computeVertexNormals();
