@@ -3714,7 +3714,7 @@ export class FaresRacingEngine {
     const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
     const returningOrCounter =
       Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-    const steerSpeed = hb ? 13.5 : returningOrCounter ? 12.6 : 10.6;
+    const steerSpeed = hb ? 10.0 : returningOrCounter ? 7.5 : 5.2;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-dt * steerSpeed));
 
     const offRoadMult = offRoad ? (effSpec.desertGripBonus ?? 0.85) : 1.0;
@@ -3742,7 +3742,7 @@ export class FaresRacingEngine {
     const airSteerMult = isAirborneNow ? 0.08 : 1.0;
     const targetYawRate =
       (this.steer *
-        2.35 *
+        1.85 *
         gripFactor *
         (0.86 + frontLoad * 0.32) *
         speedSteerAuthority *
@@ -3755,7 +3755,7 @@ export class FaresRacingEngine {
       airSteerMult;
 
     // Crisp yaw damping plants street turns quickly while keeping physical chassis weight
-    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, isAirborneNow ? 2.5 : 15.0, dt);
+    this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, isAirborneNow ? 2.5 : 9.5, dt);
 
     // Progressive tire traction envelope: crisp street carve with smooth, predictable drift breakaway
     if (!isAirborneNow) {
@@ -5852,7 +5852,7 @@ export class FaresRacingEngine {
     const velHeading = sv > 5 && this.vf > 1 ? Math.atan2(-this.vx, -this.vz) : this.heading;
     const desiredCamHdg = this.heading + wrapAngle(velHeading - this.heading) * 0.38;
     const camDiff = wrapAngle(desiredCamHdg - this.camHeading);
-    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * 5.6)));
+    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * 4.2)));
 
     const sh = Math.sin(this.heading);
     const ch = Math.cos(this.heading);
@@ -5915,9 +5915,9 @@ export class FaresRacingEngine {
       this.snapCam = false;
     } else {
       this._v3b.set(targetCamX, targetCamY, targetCamZ);
-      this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 18));
+      this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 12));
       this._v3b.set(lookX, lookY, lookZ);
-      this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 22));
+      this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 15));
     }
 
     // الكاميرا الخارجية لا تدخل داخل الكثيب
