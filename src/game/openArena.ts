@@ -21,7 +21,7 @@ let arenaRoadLoad: Promise<GLTF> | null = null;
 
 function loadArenaRoad(): Promise<GLTF> {
   if (!arenaRoadLoad) {
-    arenaRoadLoad = arenaRoadLoader.loadAsync(`${import.meta.env.BASE_URL}assets/american_road.glb`);
+    arenaRoadLoad = arenaRoadLoader.loadAsync('https://raw.githubusercontent.com/fares26482648-boop/-FaresF/main/assets/american_road.glb');
     arenaRoadLoad.catch(() => {
       arenaRoadLoad = null;
     });
