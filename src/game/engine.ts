@@ -3887,7 +3887,7 @@ export class FaresRacingEngine {
       if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
         const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
         const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
-        wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
+        wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.07 : Math.max(0, getEgyptTerrainHeight(wx, wz));
       }
       const slopeY =
         this.visualRideY +
