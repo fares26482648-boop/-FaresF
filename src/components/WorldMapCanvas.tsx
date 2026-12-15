@@ -1,6 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
-import { WORLD_MAX_X, WORLD_MAX_Z, WORLD_MIN_X, WORLD_MIN_Z } from '../game/openArena';
+import {
+  CITY_ROADS,
+  CURVED_PARKWAY_HALF_LEN,
+  CURVED_PARKWAY_XS,
+  getLocationLabelAr,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z,
+} from '../game/openArena';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -99,10 +108,10 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     ctx.fillStyle = '#141e2e';
     ctx.fillRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Coordinate grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    // Subtle block coordinate grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
     ctx.lineWidth = 1;
-    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 250) {
+    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 800) {
       const sx = toSX(g);
       const sy = toSY(g);
       ctx.beginPath();
@@ -115,15 +124,89 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.stroke();
     }
 
+    // Complete City Road Network (straight highways, beltway, avenues, connectors & curved scenic parkways)
+    const pxPerMeter = mapPixelSize / WORLD_SPAN;
+    // Grass shoulders outer silhouette
+    for (const r of CITY_ROADS) {
+      const totalW = Math.max(3, (r.width + r.sidewalk * 2 + r.grass * 1.2) * pxPerMeter);
+      ctx.strokeStyle = 'rgba(34, 84, 52, 0.45)';
+      ctx.lineWidth = totalW;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      if (r.orientation === 'ns') {
+        ctx.moveTo(toSX(r.coord), toSY(r.min));
+        ctx.lineTo(toSX(r.coord), toSY(r.max));
+      } else {
+        ctx.moveTo(toSX(r.min), toSY(r.coord));
+        ctx.lineTo(toSX(r.max), toSY(r.coord));
+      }
+      ctx.stroke();
+    }
+    // Curved East & West scenic parkways
+    for (const px of CURVED_PARKWAY_XS) {
+      ctx.strokeStyle = 'rgba(34, 84, 52, 0.5)';
+      ctx.lineWidth = Math.max(4, 50 * pxPerMeter);
+      ctx.beginPath();
+      ctx.moveTo(toSX(px), toSY(-CURVED_PARKWAY_HALF_LEN));
+      ctx.lineTo(toSX(px), toSY(CURVED_PARKWAY_HALF_LEN));
+      ctx.stroke();
+    }
+    // Asphalt road surfaces
+    for (const r of CITY_ROADS) {
+      const roadPx = Math.max(2, r.width * pxPerMeter);
+      ctx.strokeStyle =
+        r.tier === 'highway'
+          ? '#64748b'
+          : r.tier === 'beltway'
+          ? '#475569'
+          : '#334155';
+      ctx.lineWidth = roadPx;
+      ctx.beginPath();
+      if (r.orientation === 'ns') {
+        ctx.moveTo(toSX(r.coord), toSY(r.min));
+        ctx.lineTo(toSX(r.coord), toSY(r.max));
+      } else {
+        ctx.moveTo(toSX(r.min), toSY(r.coord));
+        ctx.lineTo(toSX(r.max), toSY(r.coord));
+      }
+      ctx.stroke();
+
+      // Subtle centerline on main straight highways & beltway
+      if (r.tier === 'highway' || r.tier === 'beltway') {
+        ctx.strokeStyle = r.tier === 'highway' ? 'rgba(251, 191, 36, 0.72)' : 'rgba(226, 232, 240, 0.4)';
+        ctx.lineWidth = Math.max(0.8, roadPx * 0.14);
+        ctx.beginPath();
+        if (r.orientation === 'ns') {
+          ctx.moveTo(toSX(r.coord), toSY(r.min));
+          ctx.lineTo(toSX(r.coord), toSY(r.max));
+        } else {
+          ctx.moveTo(toSX(r.min), toSY(r.coord));
+          ctx.lineTo(toSX(r.max), toSY(r.coord));
+        }
+        ctx.stroke();
+      }
+    }
+    // Curved scenic parkway asphalt centerline
+    for (const px of CURVED_PARKWAY_XS) {
+      ctx.strokeStyle = '#52627a';
+      ctx.lineWidth = Math.max(2, 22 * pxPerMeter);
+      ctx.setLineDash([8, 4]);
+      ctx.beginPath();
+      ctx.moveTo(toSX(px), toSY(-CURVED_PARKWAY_HALF_LEN));
+      ctx.lineTo(toSX(px), toSY(CURVED_PARKWAY_HALF_LEN));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // Perimeter border
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 2;
     ctx.strokeRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Origin (0, 0) marker
+    // Central highway spawn marker (0, 0)
     const ox = toSX(0);
     const oy = toSY(0);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(ox, oy, 7, 0, Math.PI * 2);
@@ -211,7 +294,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       setHoverInfo({
         wx: worldPt.wx,
         wz: worldPt.wz,
-        label: `الساحة المفتوحة (${Math.round(worldPt.wx)}, ${Math.round(worldPt.wz)})`,
+        label: getLocationLabelAr(worldPt.wx, worldPt.wz),
         distKm,
       });
     }
@@ -223,7 +306,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     if (wasClick) {
       const worldPt = screenToWorld(e.clientX, e.clientY);
       if (worldPt) {
-        onTeleport(worldPt.wx, worldPt.wz, 'الساحة المفتوحة', 0);
+        onTeleport(worldPt.wx, worldPt.wz, getLocationLabelAr(worldPt.wx, worldPt.wz), 0);
       }
     }
   };

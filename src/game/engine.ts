@@ -49,7 +49,10 @@ import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import {
   buildOpenArenaWorld,
+  CITY_ROADS,
   CityWorld,
+  CURVED_PARKWAY_HALF_LEN,
+  CURVED_PARKWAY_XS,
   getLocationLabelAr,
   getMinRoadDistance,
   getRoadElevationAt,
@@ -1336,25 +1339,54 @@ export class FaresRacingEngine {
     mb.fillStyle = '#121b26';
     mb.fillRect(0, 0, MM, MM);
 
-    mb.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    mb.strokeStyle = 'rgba(148, 163, 184, 0.08)';
     mb.lineWidth = 1;
-    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 500) {
+    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 800) {
       mb.beginPath();
       mb.moveTo(toMMX(x), 0);
       mb.lineTo(toMMX(x), MM);
       mb.stroke();
     }
-    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 500) {
+    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 800) {
       mb.beginPath();
       mb.moveTo(0, toMMZ(z));
       mb.lineTo(MM, toMMZ(z));
       mb.stroke();
     }
 
-    mb.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    // Draw straight city highways, beltway, avenues, connectors & curved scenic parkways
+    for (const r of CITY_ROADS) {
+      mb.strokeStyle =
+        r.tier === 'highway'
+          ? '#94a3b8'
+          : r.tier === 'beltway'
+          ? '#64748b'
+          : '#475569';
+      mb.lineWidth =
+        r.tier === 'highway' ? 3.2 : r.tier === 'beltway' ? 2.4 : 1.6;
+      mb.beginPath();
+      if (r.orientation === 'ns') {
+        mb.moveTo(toMMX(r.coord), toMMZ(r.min));
+        mb.lineTo(toMMX(r.coord), toMMZ(r.max));
+      } else {
+        mb.moveTo(toMMX(r.min), toMMZ(r.coord));
+        mb.lineTo(toMMX(r.max), toMMZ(r.coord));
+      }
+      mb.stroke();
+    }
+    for (const px of CURVED_PARKWAY_XS) {
+      mb.strokeStyle = '#6ee7b7';
+      mb.lineWidth = 1.6;
+      mb.beginPath();
+      mb.moveTo(toMMX(px), toMMZ(-CURVED_PARKWAY_HALF_LEN));
+      mb.lineTo(toMMX(px), toMMZ(CURVED_PARKWAY_HALF_LEN));
+      mb.stroke();
+    }
+
+    mb.strokeStyle = 'rgba(56, 189, 248, 0.7)';
     mb.lineWidth = 1.5;
     mb.beginPath();
-    mb.arc(toMMX(0), toMMZ(0), 6, 0, Math.PI * 2);
+    mb.arc(toMMX(0), toMMZ(0), 5, 0, Math.PI * 2);
     mb.stroke();
   }
 
