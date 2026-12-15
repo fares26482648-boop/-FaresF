@@ -162,9 +162,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.62 },
-    uContrast: { value: 1.11 },
-    uSaturation: { value: 1.07 },
+    uSharpness: { value: 0.78 },
+    uContrast: { value: 1.13 },
+    uSaturation: { value: 1.11 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -1508,11 +1508,14 @@ export class FaresRacingEngine {
     if (this.sunLight) {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
+        const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
         const targetMapSize =
-          (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0
-            ? 2048
-            : 1024;
-        const ortho = targetMapSize >= 2048 ? 48 : 36;
+          q === 'ultra' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
+            ? 4096
+            : (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0
+              ? 2048
+              : 1024;
+        const ortho = targetMapSize >= 4096 ? 32 : targetMapSize >= 2048 ? 30 : 28;
         const sc = this.sunLight.shadow.camera;
         sc.left = -ortho;
         sc.right = ortho;
@@ -1521,8 +1524,8 @@ export class FaresRacingEngine {
         sc.near = 40;
         sc.far = 780;
         sc.updateProjectionMatrix();
-        this.sunLight.shadow.bias = -0.0003;
-        this.sunLight.shadow.normalBias = 0.02;
+        this.sunLight.shadow.bias = -0.00025;
+        this.sunLight.shadow.normalBias = 0.015;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -1627,22 +1630,22 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.44 * db + 1.3 * gb + 0.94 * nb;
+    this.hemiLight.intensity = 1.58 * db + 1.42 * gb + 1.02 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.85 * db + 3.55 * gb + 1.65 * nb) * (1 - this.rainIntensity * 0.2);
+    this.sunLight.intensity = (4.25 * db + 3.85 * gb + 1.85 * nb) * (1 - this.rainIntensity * 0.18);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 1.05 * db + 0.85 * gb + 0.58 * nb;
+      this.rimLight.intensity = 1.38 * db + 1.12 * gb + 0.74 * nb;
     }
 
-    this.scene.environmentIntensity = 0.98 * db + 0.82 * gb + 0.38 * nb;
-    this.renderer.toneMappingExposure = 1.02 * db + 1.06 * gb + 1.12 * nb;
+    this.scene.environmentIntensity = 1.28 * db + 1.05 * gb + 0.58 * nb;
+    this.renderer.toneMappingExposure = 1.04 * db + 1.07 * gb + 1.14 * nb;
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.11;
-      this.bloomPass.strength = base * Math.max(0, (nb - 0.65) / 0.35);
-      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && nb > 0.65;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.18 : 0.12;
+      this.bloomPass.strength = base * Math.max(0, (nb - 0.45) / 0.55);
+      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && nb > 0.45;
     }
 
     if (
@@ -2875,7 +2878,7 @@ export class FaresRacingEngine {
           cache.coverH = coverH;
           const fitW = Math.max(120, viewW - coverW);
           const fitH = Math.max(120, viewH - coverH);
-          this.cam.fov = 40;
+          this.cam.fov = 34;
           this.cam.setViewOffset(viewW, viewH, -coverW / 2, coverH / 2, viewW, viewH);
           this.cam.updateProjectionMatrix();
           const fitLen = Math.max(3.6, targetLen * 0.96);
@@ -4826,18 +4829,18 @@ export class FaresRacingEngine {
     let lookZ = pz;
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
+    const carHExtra = Math.max(0, (this.playerSpec.cabinProfile[1]?.[1] ?? 1.38) - 1.38) * 0.35;
     if (this.camMode === 0) {
-      // Closer chase framing: enlarge the full vehicle on screen while keeping
-      // the rear bumper and both rear wheels comfortably inside the view.
-      const d = 4.55 + lenExtra * 0.10;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.00065, -0.018, 0.018);
+      // Hero close chase framing locked relative to the car so it stays BIG at EVERY speed (0 -> 350+ km/h)
+      const d = 4.65 + lenExtra * 0.45;
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + smoothAirY + 1.98 + lenExtra * 0.03;
+      targetCamY = this.visualRideY + smoothAirY + 1.82 + carHExtra + lenExtra * 0.04;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 2.05;
-      lookY = this.visualRideY + smoothAirY + 0.78;
-      lookZ = pz - ch * 2.05;
+      lookX = px - sh * 1.95;
+      lookY = this.visualRideY + smoothAirY + 0.78 + carHExtra * 0.55;
+      lookZ = pz - ch * 1.95;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -4866,7 +4869,9 @@ export class FaresRacingEngine {
       lookZ = pz - 4;
     }
 
-    if (this.snapCam || this.camMode === 1 || this.camMode === 2) {
+    if (this.snapCam || this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
+      // Locking camMode 0 directly to the car's live position eliminates v/k rubber-band lag at 250+ km/h
+      // while camHeading still sweeps smoothly around corners!
       this.cam.position.set(targetCamX, targetCamY, targetCamZ);
       this._v3CamLook.set(lookX, lookY, lookZ);
       this.snapCam = false;
@@ -4892,12 +4897,20 @@ export class FaresRacingEngine {
       this.cam.rotateZ(this.camLean);
     }
 
-    // Restore the earlier strong camera zoom for the external chase view.
-    // Keep the field of view and camera distance stable while accelerating.
-    const baseFov = this.camMode === 0 ? 30 : this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 48 : 42;
-    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
+    // Telephoto hero chase FOV keeps the car huge & imposing with ZERO speed shrink or FOV widening
+    const baseFov =
+      this.camMode === 0
+        ? this.cam.aspect < 0.8
+          ? 40
+          : 27
+        : this.camMode === 2
+          ? 76
+          : this.cam.aspect < 0.8
+            ? 46
+            : 40;
+    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.08 : 0) + (nt ? (this.camMode === 2 ? 4 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
-      this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
+      this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 6.5);
       this.cam.updateProjectionMatrix();
     }
 
