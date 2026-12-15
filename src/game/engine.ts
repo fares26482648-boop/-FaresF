@@ -5584,19 +5584,19 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Keep the camera clearly behind the vehicle so its entire rear is visible even when stopped.
-      // As speed rises, move the camera closer as well as narrowing the FOV.
+      // Close rear chase framing: make the vehicle substantially larger while retaining its full rear.
+      // Ease even closer at speed without changing the car model or driving physics.
       const speedFactor = THREE.MathUtils.clamp(Math.max(0, speedKmh) / 180, 0, 1);
-      const d = 6.2 - speedFactor * 1.35 + lenExtra * 0.34;
+      const d = 4.95 - speedFactor * 1.05 + lenExtra * 0.30;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.008, -0.20, 0.20);
       const cornerLookAhead = -this.steer * Math.min(1.1, sv * 0.018);
       targetCamX = px + csh * d + cch * latOffset;
-      // Higher rear viewpoint, aimed nearer the car instead of far down the road.
-      targetCamY = this.visualRideY + 2.05 + lenExtra * 0.08 - this.pitch * 0.45;
+      // Low, close rear viewpoint keeps the trunk, bumper and rear wheels prominent.
+      targetCamY = this.visualRideY + 1.88 + lenExtra * 0.07 - this.pitch * 0.45;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 2.2 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.62 + lenExtra * 0.03;
-      lookZ = pz - ch * 2.2 + rz * cornerLookAhead;
+      lookX = px - sh * 1.45 + rx * cornerLookAhead;
+      lookY = this.visualRideY + 0.58 + lenExtra * 0.03;
+      lookZ = pz - ch * 1.45 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5667,9 +5667,9 @@ export class FaresRacingEngine {
     }
 
     // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
-    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 47 : 39;
-    // Stronger zoom in the external chase view; paired with a shorter camera distance at speed.
-    const speedZoom = this.camMode === 0 ? Math.min(9, Math.max(0, speedKmh) * 0.05) : 0;
+    const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 44 : 37;
+    // Strong external chase zoom: the car grows on screen as speed increases.
+    const speedZoom = this.camMode === 0 ? Math.min(12, Math.max(0, speedKmh) * 0.067) : 0;
     const targetFov = baseFov - speedZoom + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
