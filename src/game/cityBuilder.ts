@@ -779,11 +779,13 @@ export function buildCityWorld(
   const roadMat = track(
     new THREE.MeshStandardMaterial({
       map: roadMap,
+      roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.28, 1.28),
-      roughness: 0.91,
+      // Keep asphalt grain readable without exaggerated bumps or shimmering at distance.
+      normalScale: new THREE.Vector2(0.92, 0.92),
+      roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.38,
+      envMapIntensity: 0.24,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
