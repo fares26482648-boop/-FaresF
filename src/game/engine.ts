@@ -935,10 +935,9 @@ export class FaresRacingEngine {
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      // The automatic scan selected elevated surfaces in the city model.
-      // The road mesh is authored near Y=-20; place the city lower so the
-      // street is no longer floating above the player car.
-      londonCity.position.set(0, 15, 0);
+      // The final road alignment below applies the actual city height.
+      // Start at zero; do not rely on this temporary value.
+      londonCity.position.set(0, 0, 0);
       londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -967,10 +966,11 @@ export class FaresRacingEngine {
         const roadLevel = roadHeights.length % 2
           ? roadHeights[middle]
           : (roadHeights[middle - 1] + roadHeights[middle]) * 0.5;
-        londonCity.position.y = -roadLevel;
+        // Lower the aligned street by an additional 10 world units.
+        londonCity.position.y = -roadLevel - 10;
       } else {
-        // Known source-model fallback: its street plane is authored near Y=-20.
-        londonCity.position.y = 20;
+        // Fallback also uses the lower offset to bring the street closer to the car.
+        londonCity.position.y = 10;
       }
       londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
