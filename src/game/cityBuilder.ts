@@ -902,6 +902,7 @@ export function buildCityWorld(
   const sectorLocalRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorSidewalks: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const roadStudPositions: [number, number][] = [];
   const guardrailTransforms: [number, number, number, 1 | -1][] = [];
   const stationCentres: [number, number][] = FUEL_SPECS.flatMap((fs): [number, number][] => {
@@ -1009,10 +1010,19 @@ export function buildCityWorld(
         if (r.kind === 'urban' && subLen > 60) {
           const curbLen = subLen - 34;
           if (curbLen > 12) {
-            const curbMatL = mat4(mx - nx * (hw + 0.16), 0.14, mz - nz * (hw + 0.16), 0, angle, 0);
-            const curbMatR = mat4(mx + nx * (hw + 0.16), 0.14, mz + nz * (hw + 0.16), 0, angle, 0);
-            sectorCurbs[sec].push([new THREE.BoxGeometry(0.34, 0.22, curbLen), curbMatL]);
-            sectorCurbs[sec].push([new THREE.BoxGeometry(0.34, 0.22, curbLen), curbMatR]);
+            // Continuous concrete sidewalks sit just outside the asphalt.
+            // Their low 6 cm rise and matching low curb let the car climb onto them.
+            const sidewalkWidth = 2.4;
+            const sidewalkOffset = hw + 1.42;
+            const sidewalkMatL = mat4(mx - nx * sidewalkOffset, 0.10, mz - nz * sidewalkOffset, 0, angle, 0);
+            const sidewalkMatR = mat4(mx + nx * sidewalkOffset, 0.10, mz + nz * sidewalkOffset, 0, angle, 0);
+            sectorSidewalks[sec].push([new THREE.BoxGeometry(sidewalkWidth, 0.08, curbLen), sidewalkMatL]);
+            sectorSidewalks[sec].push([new THREE.BoxGeometry(sidewalkWidth, 0.08, curbLen), sidewalkMatR]);
+
+            const curbMatL = mat4(mx - nx * (hw + 0.20), 0.11, mz - nz * (hw + 0.20), 0, angle, 0);
+            const curbMatR = mat4(mx + nx * (hw + 0.20), 0.11, mz + nz * (hw + 0.20), 0, angle, 0);
+            sectorCurbs[sec].push([new THREE.BoxGeometry(0.24, 0.06, curbLen), curbMatL]);
+            sectorCurbs[sec].push([new THREE.BoxGeometry(0.24, 0.06, curbLen), curbMatR]);
           }
         }
       }
@@ -1172,6 +1182,11 @@ export function buildCityWorld(
       const shm = new THREE.Mesh(track(mergeGeos(sectorShoulders[s])), shoulderMat);
       shm.receiveShadow = true;
       sg.add(freezeStatic(shm));
+    }
+    if (sectorSidewalks[s].length) {
+      const sm = new THREE.Mesh(track(mergeGeos(sectorSidewalks[s])), curbConcreteMat);
+      sm.receiveShadow = true;
+      sg.add(freezeStatic(sm));
     }
     if (sectorCurbs[s].length) {
       const cm = new THREE.Mesh(track(mergeGeos(sectorCurbs[s])), curbPaintedMat);
