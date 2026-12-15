@@ -649,6 +649,7 @@ export class FaresRacingEngine {
   private seenBuildings = new Set<object>();
   private safePx = 152;
   private safePz = -880;
+  private londonWorldActive = false;
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -1022,6 +1023,7 @@ export class FaresRacingEngine {
         mesh.frustumCulled = true;
       });
       this.scene.add(londonCity);
+      this.londonWorldActive = true;
 
       // Keep gameplay systems active and feed the collision solver London data.
       this.city = {
@@ -1052,6 +1054,7 @@ export class FaresRacingEngine {
       if (this.destroyed || isAborted?.()) return;
       console.error('تعذر تحميل مدينة لندن؛ سيتم تشغيل المدينة الاحتياطية:', error);
       onProgress?.(48, 'تعذر تحميل لندن، جاري تجهيز مدينة بديلة...');
+      this.londonWorldActive = false;
       this.city = buildCityWorld(
         this.scene,
         softGlow,
@@ -1753,12 +1756,37 @@ export class FaresRacingEngine {
   private buildMinimapBase() {
     const MM = 240;
     const mb = this.minimapBase.getContext('2d')!;
-    const worldW = WORLD_MAX_X - WORLD_MIN_X;
-    const worldH = WORLD_MAX_Z - WORLD_MIN_Z;
+    const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
+    const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
+    const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
+    const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
+    const worldW = mapMaxX - mapMinX;
+    const worldH = mapMaxZ - mapMinZ;
     const mmScaleX = MM / worldW;
     const mmScaleZ = MM / worldH;
-    const toMMX = (x: number) => (x - WORLD_MIN_X) * mmScaleX;
-    const toMMZ = (z: number) => (z - WORLD_MIN_Z) * mmScaleZ;
+    const toMMX = (x: number) => (x - mapMinX) * mmScaleX;
+    const toMMZ = (z: number) => (z - mapMinZ) * mmScaleZ;
+
+    if (this.londonWorldActive) {
+      mb.fillStyle = '#24313b';
+      mb.fillRect(0, 0, MM, MM);
+      // Clean London street-grid schematic in the imported model's coordinate frame.
+      mb.strokeStyle = '#84939d';
+      mb.lineWidth = 1.25;
+      for (let x = -700; x <= 700; x += 100) {
+        mb.beginPath(); mb.moveTo(toMMX(x), 0); mb.lineTo(toMMX(x), MM); mb.stroke();
+      }
+      for (let z = -1400; z <= 500; z += 100) {
+        mb.beginPath(); mb.moveTo(0, toMMZ(z)); mb.lineTo(MM, toMMZ(z)); mb.stroke();
+      }
+      mb.strokeStyle = '#e7c66a';
+      mb.lineWidth = 3;
+      mb.beginPath(); mb.moveTo(toMMX(-760), toMMZ(-620)); mb.lineTo(toMMX(760), toMMZ(-620)); mb.stroke();
+      mb.fillStyle = '#f8fafc';
+      mb.font = 'bold 13px sans-serif';
+      mb.fillText('LONDON', 8, 17);
+      return;
+    }
 
     // Paint Egypt's physical geography via direct ImageData buffer (zero fillRect stalls)
     const img = mb.createImageData(MM, MM);
@@ -4040,42 +4068,46 @@ export class FaresRacingEngine {
       }
     }
 
-    // Map perimeter
-    if (px < PLAY_MIN_X) {
-      px = PLAY_MIN_X;
+    // Map perimeter: London uses the imported asset's real horizontal bounds.
+    const worldMinX = this.londonWorldActive ? -790 : PLAY_MIN_X;
+    const worldMaxX = this.londonWorldActive ? 790 : PLAY_MAX_X;
+    const worldMinZ = this.londonWorldActive ? -1460 : PLAY_MIN_Z;
+    const worldMaxZ = this.londonWorldActive ? 560 : PLAY_MAX_Z;
+    if (px < worldMinX) {
+      px = worldMinX;
       if (this.vx < 0) this.vx *= -0.25;
       this.say('حدود خريطة مصر', 900);
-    } else if (px > PLAY_MAX_X) {
-      px = PLAY_MAX_X;
+    } else if (px > worldMaxX) {
+      px = worldMaxX;
       if (this.vx > 0) this.vx *= -0.25;
       this.say('حدود خريطة مصر', 900);
     }
-    if (pz < PLAY_MIN_Z) {
-      pz = PLAY_MIN_Z;
+    if (pz < worldMinZ) {
+      pz = worldMinZ;
       if (this.vz < 0) this.vz *= -0.25;
       this.say('حدود خريطة مصر', 900);
-    } else if (pz > PLAY_MAX_Z) {
-      pz = PLAY_MAX_Z;
+    } else if (pz > worldMaxZ) {
+      pz = worldMaxZ;
       if (this.vz > 0) this.vz *= -0.25;
       this.say('حدود خريطة مصر', 900);
     }
     // Coastal Sea & Nile River Water Guard (bridges over highways stay seamlessly drivable!)
-    const { dist: currRoadDist } = getMinRoadDistance(px, pz);
-    const onPavedRoad = currRoadDist < 2.5;
-    if (!onPavedRoad && isWaterAt(px, pz)) {
+    const { dist: currRoadDist } = this.londonWorldActive ? { dist: 0 } : getMinRoadDistance(px, pz);
+    const onPavedRoad = this.londonWorldActive || currRoadDist < 2.5;
+    if (!this.londonWorldActive && !onPavedRoad && isWaterAt(px, pz)) {
       px = this.safePx;
       pz = this.safePz;
       this.vx *= -0.3;
       this.vz *= -0.3;
       this.say('🌊 منطقة مياه — اعبر من الكوبري أو الطريق الساحلي!', 1400);
-    } else if (!isWaterAt(px, pz) || onPavedRoad) {
+    } else if (this.londonWorldActive || !isWaterAt(px, pz) || onPavedRoad) {
       this.safePx = px;
       this.safePz = pz;
     }
 
     // Smooth Egypt Terrain + Elevated Ring Road Flyover Height, Dune Airtime & Class-Tuned Suspension
-    const flyoverY = getRoadElevationAt(px, pz, this.visualRideY);
-    const rideBaseY = flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
+    const flyoverY = this.londonWorldActive ? 0 : getRoadElevationAt(px, pz, this.visualRideY);
+    const rideBaseY = this.londonWorldActive ? 0 : flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
     const onSand = !onPavedRoad && flyoverY <= 0.05;
     const inDunes = onSand && getDuneFieldAt(px, pz) !== null;
     if (inDunes && sv > 14 && flyoverY <= 0.05 && this.prevRideBaseY - rideBaseY > 0.09 && this.airHeight < 0.08) {
