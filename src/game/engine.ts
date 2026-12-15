@@ -1435,7 +1435,8 @@ export class FaresRacingEngine {
   }
 
   private ensureRivalsBuilt() {
-    while (this.pendingRivalIdx < 4) {
+    const rivalLimit = this.isMobileViewport() ? 2 : 4;
+    while (this.pendingRivalIdx < rivalLimit) {
       this.buildSingleRival(this.pendingRivalIdx++);
     }
   }
@@ -3285,7 +3286,8 @@ export class FaresRacingEngine {
     this.frameCounter++;
     const now = this.elapsedSec;
 
-    if (this.pendingRivalIdx < 4 || this.trafficNextSpawnIdx < this.trafficTotalTarget) {
+    const rivalBuildLimit = this.isMobileViewport() ? 2 : 4;
+    if (this.pendingRivalIdx < rivalBuildLimit || this.trafficNextSpawnIdx < this.trafficTotalTarget) {
       this.processBackgroundBuildQueue(rawDt);
     }
 
