@@ -5584,18 +5584,19 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      // Keep the car large while aiming farther down the road so the hood/rear
-      // no longer dominates the view. A slightly higher camera reveals traffic and turns ahead.
+      // Lower the chase camera and move it only a little farther back.
+      // Keep the look target close to the car so its rear remains visible while
+      // the shallower angle still leaves the road ahead in view.
       const speedFactor = THREE.MathUtils.clamp(Math.max(0, speedKmh) / 220, 0, 1);
-      const d = 3.25 - speedFactor * 0.30 + lenExtra * 0.18;
+      const d = 3.42 - speedFactor * 0.25 + lenExtra * 0.18;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.006, -0.14, 0.14);
-      const cornerLookAhead = -this.steer * Math.min(0.85, sv * 0.014);
+      const cornerLookAhead = -this.steer * Math.min(0.72, sv * 0.012);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 2.05 + lenExtra * 0.04 - this.pitch * 0.20;
+      targetCamY = this.visualRideY + 1.58 + lenExtra * 0.04 - this.pitch * 0.22;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 7.0 + rx * cornerLookAhead;
+      lookX = px - sh * 1.35 + rx * cornerLookAhead;
       lookY = this.visualRideY + 0.72;
-      lookZ = pz - ch * 7.0 + rz * cornerLookAhead;
+      lookZ = pz - ch * 1.35 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
