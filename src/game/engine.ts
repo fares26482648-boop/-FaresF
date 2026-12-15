@@ -5583,15 +5583,16 @@ export class FaresRacingEngine {
 
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     if (this.camMode === 0) {
-      const accelPull = THREE.MathUtils.clamp(this.prevAccel * 0.022, -0.35, 0.48);
-      const d = 3.35 + lenExtra * 0.48 + sv * 0.0008 + this.shiftKick * 0.08 + accelPull * 0.18;
+      // Keep the chase camera at a stable distance so acceleration never pulls the car away.
+      const d = 3.35 + lenExtra * 0.48 + this.shiftKick * 0.05;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.012, -0.28, 0.28);
       const cornerLookAhead = -this.steer * Math.min(1.45, sv * 0.024);
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + 1.9 + lenExtra * 0.14 + sv * 0.003 - this.pitch * 0.85;
+      // Slightly lower rear-camera position to show more of the car's rear body.
+      targetCamY = this.visualRideY + 1.58 + lenExtra * 0.10 - this.pitch * 0.65;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * 6.5 + rx * cornerLookAhead;
-      lookY = this.visualRideY + 0.6 + lenExtra * 0.06;
+      lookY = this.visualRideY + 0.42 + lenExtra * 0.04;
       lookZ = pz - ch * 6.5 + rz * cornerLookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
@@ -5664,7 +5665,7 @@ export class FaresRacingEngine {
 
     // الشاشة الطولية تحتاج زاوية أوسع قليلاً حتى يظل الطريق ظاهراً
     const baseFov = this.camMode === 2 ? 78 : this.cam.aspect < 0.8 ? 51 : 43;
-    const targetFov = baseFov + sv * (this.camMode === 2 ? 0.1 : 0.006) + (nt ? (this.camMode === 2 ? 5 : 0.8) : 0);
+    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.1 : 0) + (nt ? (this.camMode === 2 ? 5 : 0) : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 4.5);
       this.cam.updateProjectionMatrix();
