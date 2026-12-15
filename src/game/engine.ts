@@ -4136,8 +4136,8 @@ export class FaresRacingEngine {
 
       // Speed-based radial motion blur disc (eliminates spoke strobe above ~55 km/h)
       const absWheelSpd = Math.abs(wheelSpeed);
-      w.blurDisc.visible = absWheelSpd > 15.5;
-      w.blurMat.opacity = THREE.MathUtils.clamp((absWheelSpd - 15.5) / 30, 0, 0.42);
+      w.blurDisc.visible = false;
+      w.blurMat.opacity = 0;
 
       // Ackermann front wheel steering (inner wheel cuts sharper than outer wheel) + dynamic camber lean
       const cornerCamber = -this.roll * 0.28;
@@ -4832,8 +4832,8 @@ export class FaresRacingEngine {
           const w = rWheels[wi];
           const effRwr = (w.actualRadius || rwr) * CAR_SCALE;
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - (r.v * dt) / effRwr) % (Math.PI * 2);
-          w.blurDisc.visible = rSpd > 15.5;
-          w.blurMat.opacity = THREE.MathUtils.clamp((rSpd - 15.5) / 30, 0, 0.38);
+          w.blurDisc.visible = false;
+          w.blurMat.opacity = 0;
           if (w.isFront) {
             const isInner = w.side * -r.steer > 0;
             const ackermann = Math.abs(r.steer) > 0.02 ? (isInner ? 1.12 : 0.88) : 1.0;
@@ -5556,8 +5556,8 @@ export class FaresRacingEngine {
           const effTwr = w.actualRadius ? w.actualRadius * CAR_SCALE : twr;
           w.spinGroup.rotation.x =
             (w.spinGroup.rotation.x - (t.curSpeed * dt) / effTwr) % (Math.PI * 2);
-          w.blurDisc.visible = tSpd > 15.5;
-          w.blurMat.opacity = THREE.MathUtils.clamp((tSpd - 15.5) / 30, 0, 0.36);
+          w.blurDisc.visible = false;
+          w.blurMat.opacity = 0;
           if (w.isFront) {
             const isInner = w.side * -t.steer > 0;
             const ackermann = Math.abs(t.steer) > 0.02 ? (isInner ? 1.12 : 0.88) : 1.0;
@@ -5795,8 +5795,8 @@ export class FaresRacingEngine {
           const w = mWheels[wi];
           const effWr = (w.actualRadius || 0.34) * CAR_SCALE;
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - fwdDist / effWr) % (Math.PI * 2);
-          w.blurDisc.visible = estSpeed > 15.5;
-          w.blurMat.opacity = THREE.MathUtils.clamp((estSpeed - 15.5) / 30, 0, 0.38);
+          w.blurDisc.visible = false;
+          w.blurMat.opacity = 0;
           if (w.isFront) {
             w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 10, dt);
           }
