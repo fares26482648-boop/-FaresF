@@ -244,3 +244,40 @@ button.hud-surface:active {
   .game-btn--brake { width: 56px !important; height: 68px !important; }
   .game-btn--gas { width: 64px !important; height: 86px !important; }
 }
+
+
+/* Enhanced landscape driving layout: keep map and pedals clearly visible on phones. */
+@media (max-width: 920px) and (max-height: 500px) {
+  .hud-minimap-btn {
+    border-width: 2px !important;
+    border-radius: 12px !important;
+    box-shadow: 0 5px 18px rgba(0,0,0,.55), 0 0 0 1px rgba(80,190,230,.18);
+  }
+  .hud-minimap-btn canvas {
+    width: 72px !important;
+    height: 72px !important;
+  }
+  .hud-bottom-controls {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+  .hud-right-controls {
+    gap: 9px !important;
+  }
+  .game-btn--brake {
+    width: 66px !important;
+    height: 78px !important;
+    border-radius: 18px !important;
+  }
+  .game-btn--gas {
+    width: 76px !important;
+    height: 100px !important;
+    border-radius: 22px !important;
+  }
+  .game-btn--brake span,
+  .game-btn--gas span {
+    font-size: 11px !important;
+    letter-spacing: .02em;
+  }
+}
