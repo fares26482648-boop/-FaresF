@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   addMicroNoise,
   createAsphaltTextures,
@@ -280,6 +281,152 @@ export function buildCityWorld(
     obj.matrixWorldAutoUpdate = false;
     return obj;
   };
+
+  // Batch static meshes inside each world sector by shared material. This pass
+  // deliberately ignores animated, transparent, skinned, instanced, and custom
+  // render-hook meshes so vehicle/world behavior and visual ordering stay intact.
+  const batchStaticSectorMeshes = (group: THREE.Group): THREE.BufferGeometry[] => {
+    type Batch = {
+      material: THREE.Material;
+      meshes: THREE.Mesh[];
+      geometries: THREE.BufferGeometry[];
+      castShadow: boolean;
+      receiveShadow: boolean;
+      frustumCulled: boolean;
+      renderOrder: number;
+      layersMask: number;
+    };
+    const batches = new Map<string, Batch>();
+    const geometrySignature = (geometry: THREE.BufferGeometry) =>
+      Object.keys(geometry.attributes)
+        .sort()
+        .map((name) => {
+          const attr = geometry.attributes[name];
+          return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${attr.array.constructor.name}`;
+        })
+        .join('|');
+
+    for (const child of [...group.children]) {
+      const mesh = child as THREE.Mesh & {
+        isInstancedMesh?: boolean;
+        isSkinnedMesh?: boolean;
+        customDepthMaterial?: THREE.Material | null;
+        customDistanceMaterial?: THREE.Material | null;
+      };
+      if (
+        !mesh.isMesh ||
+        mesh.isInstancedMesh ||
+        mesh.isSkinnedMesh ||
+        mesh.matrixAutoUpdate ||
+        mesh.matrixWorldAutoUpdate ||
+        !mesh.visible ||
+        Array.isArray(mesh.material) ||
+        mesh.customDepthMaterial ||
+        mesh.customDistanceMaterial ||
+        mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ||
+        mesh.onAfterRender !== THREE.Object3D.prototype.onAfterRender ||
+        Object.keys(mesh.userData).length > 0
+      ) {
+        continue;
+      }
+
+      const material = mesh.material as THREE.Material;
+      const source = mesh.geometry;
+      if (
+        !source?.attributes.position ||
+        source.attributes.skinIndex ||
+        source.attributes.skinWeight ||
+        Object.keys(source.morphAttributes).length > 0 ||
+        source.drawRange.start !== 0 ||
+        source.drawRange.count !== Infinity ||
+        material.transparent ||
+        material.opacity < 0.999 ||
+        material.depthWrite === false ||
+        material.visible === false ||
+        material.blending !== THREE.NormalBlending
+      ) {
+        continue;
+      }
+
+      const geometry = source.index ? source.toNonIndexed() : source.clone();
+      geometry.clearGroups();
+      mesh.updateMatrix();
+      geometry.applyMatrix4(mesh.matrix);
+      const key = [
+        material.uuid,
+        geometrySignature(geometry),
+        mesh.castShadow ? 1 : 0,
+        mesh.receiveShadow ? 1 : 0,
+        mesh.frustumCulled ? 1 : 0,
+        mesh.renderOrder,
+        mesh.layers.mask,
+      ].join('::');
+      let batch = batches.get(key);
+      if (!batch) {
+        batch = {
+          material,
+          meshes: [],
+          geometries: [],
+          castShadow: mesh.castShadow,
+          receiveShadow: mesh.receiveShadow,
+          frustumCulled: mesh.frustumCulled,
+          renderOrder: mesh.renderOrder,
+          layersMask: mesh.layers.mask,
+        };
+        batches.set(key, batch);
+      }
+      batch.meshes.push(mesh);
+      batch.geometries.push(geometry);
+    }
+
+    const removedGeometries: THREE.BufferGeometry[] = [];
+    let reducedMeshCount = 0;
+    for (const batch of batches.values()) {
+      if (batch.meshes.length < 2) {
+        batch.geometries.forEach((geometry) => geometry.dispose());
+        continue;
+      }
+      const merged = mergeGeometries(batch.geometries, false);
+      batch.geometries.forEach((geometry) => geometry.dispose());
+      if (!merged) continue;
+
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const combined = new THREE.Mesh(track(merged), batch.material);
+      combined.castShadow = batch.castShadow;
+      combined.receiveShadow = batch.receiveShadow;
+      combined.frustumCulled = batch.frustumCulled;
+      combined.renderOrder = batch.renderOrder;
+      combined.layers.mask = batch.layersMask;
+      group.add(freezeStatic(combined));
+
+      for (const mesh of batch.meshes) {
+        removedGeometries.push(mesh.geometry);
+        group.remove(mesh);
+      }
+      reducedMeshCount += batch.meshes.length - 1;
+    }
+
+    // Dispose source buffers only after confirming no remaining scene object uses them.
+    if (removedGeometries.length > 0) {
+      const liveGeometries = new Set<THREE.BufferGeometry>();
+      scene.traverse((object) => {
+        const geometry = (object as THREE.Mesh).geometry;
+        if (geometry?.isBufferGeometry) liveGeometries.add(geometry);
+      });
+      const uniqueRemoved = new Set(removedGeometries);
+      uniqueRemoved.forEach((geometry) => {
+        if (liveGeometries.has(geometry)) return;
+        geometry.dispose();
+        for (let i = disposables.length - 1; i >= 0; i--) {
+          if (disposables[i] === geometry) disposables.splice(i, 1);
+        }
+      });
+    }
+
+    return [];
+  };
+
   const distanceGroups: { obj: THREE.Object3D; x: number; z: number }[] = [];
 
   const WORLD_SPAN_X = WORLD_MAX_X - WORLD_MIN_X;
@@ -4415,6 +4562,12 @@ export function buildCityWorld(
       labelAr: gd.labelAr,
       targetVal: gd.targetVal,
     });
+  }
+
+  // Roads and the main building shells are already merged during generation.
+  // This final sector pass batches remaining compatible static props/building pieces.
+  for (const sector of sectorGroups) {
+    batchStaticSectorMeshes(sector);
   }
 
   let spotFrameCheck = 0;
