@@ -1,6 +1,6 @@
 import { EngineType } from './types';
 
-function makeWarmSaturationCurve(amount = 2.4): Float32Array<ArrayBuffer> {
+function makeWarmSaturationCurve(amount = 1.35): Float32Array<ArrayBuffer> {
   const n = 256;
   const buf = new ArrayBuffer(n * 4);
   const curve = new Float32Array(buf);
@@ -66,6 +66,7 @@ export class RacingAudioEngine {
 
   private masterGain: GainNode | null = null;
   private engineType: EngineType = 'i6_tt';
+  private lastEngineUpdateMs = 0;
   public muted = false;
 
   init() {
@@ -98,11 +99,11 @@ export class RacingAudioEngine {
 
       // Soft dynamics limiter so layered engine + impacts never clip on tablet speakers
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.008;
-      comp.release.value = 0.14;
+      comp.threshold.value = -15;
+      comp.knee.value = 20;
+      comp.ratio.value = 3.2;
+      comp.attack.value = 0.012;
+      comp.release.value = 0.18;
       comp.connect(this.masterGain);
 
       // Reusable noise buffer (2s)
@@ -115,18 +116,19 @@ export class RacingAudioEngine {
       // Multi-layer Realistic Engine Synth: Sub + Fundamental + Detuned Twin + Overtone -> Saturation -> Lowpass + Exhaust Mid-Resonance
       this.filter = ctx.createBiquadFilter();
       this.filter.type = 'lowpass';
-      this.filter.frequency.value = 340;
-      this.filter.Q.value = 1.1;
+      this.filter.frequency.value = 360;
+      this.filter.Q.value = 0.82;
 
       this.midBodyFilter = ctx.createBiquadFilter();
       this.midBodyFilter.type = 'peaking';
-      this.midBodyFilter.frequency.value = 210;
-      this.midBodyFilter.Q.value = 1.2;
-      this.midBodyFilter.gain.value = 4.5;
+      this.midBodyFilter.frequency.value = 245;
+      this.midBodyFilter.Q.value = 0.85;
+      this.midBodyFilter.gain.value = 1.8;
 
       const shaper = ctx.createWaveShaper();
-      shaper.curve = makeWarmSaturationCurve(2.2);
-      shaper.oversample = '2x';
+      shaper.curve = makeWarmSaturationCurve(1.35);
+      // Avoid expensive oversampling on mobile while keeping gentle harmonic warmth.
+      shaper.oversample = 'none';
 
       this.engineGain = ctx.createGain();
       this.engineGain.gain.value = 0;
@@ -137,18 +139,18 @@ export class RacingAudioEngine {
       this.oscHarm = ctx.createOscillator();
 
       this.oscSub.type = 'sine';
-      this.oscMain.type = 'sawtooth';
+      this.oscMain.type = 'triangle';
       this.oscDetune.type = 'triangle';
       this.oscHarm.type = 'sawtooth';
 
       const subGain = ctx.createGain();
-      subGain.gain.value = 0.56;
+      subGain.gain.value = 0.42;
       const mainGain = ctx.createGain();
-      mainGain.gain.value = 0.30;
+      mainGain.gain.value = 0.34;
       const detuneGain = ctx.createGain();
-      detuneGain.gain.value = 0.28;
+      detuneGain.gain.value = 0.13;
       const harmGain = ctx.createGain();
-      harmGain.gain.value = 0.14;
+      harmGain.gain.value = 0.07;
 
       this.oscSub.connect(subGain);
       this.oscMain.connect(mainGain);
@@ -348,8 +350,12 @@ export class RacingAudioEngine {
     if (!this.ctx || !this.oscSub || !this.oscMain || !this.oscDetune || !this.oscHarm || !this.engineGain || !this.filter) {
       return;
     }
-    if (this.muted) return;
+    if (this.muted || this.ctx.state !== 'running') return;
 
+    // Engine controls change at 30 Hz; WebAudio interpolates between updates smoothly.
+    const perfNow = performance.now();
+    if (perfNow - this.lastEngineUpdateMs < 33) return;
+    this.lastEngineUpdateMs = perfNow;
     const now = this.ctx.currentTime;
     const rpmNorm = Math.min(1, Math.max(0, (rpm - 900) / 7600));
 
@@ -410,15 +416,15 @@ export class RacingAudioEngine {
     this.oscHarm.frequency.setTargetAtTime(fundamental * harmRatio, now, 0.04);
 
     // Exhaust growl filter opens with throttle + RPM
-    const cutoff = 200 + rpmNorm * 680 + (gas ? 320 : 0) + (nitro ? 380 : 0);
-    this.filter.frequency.setTargetAtTime(cutoff, now, 0.05);
-    this.filter.Q.setTargetAtTime(gas ? 1.55 : 0.95, now, 0.06);
+    const cutoff = 260 + rpmNorm * 820 + (gas ? 360 : 0) + (nitro ? 260 : 0);
+    this.filter.frequency.setTargetAtTime(cutoff, now, 0.075);
+    this.filter.Q.setTargetAtTime(gas ? 1.05 : 0.82, now, 0.08);
     if (this.midBodyFilter) {
       this.midBodyFilter.frequency.setTargetAtTime(midFreq + rpmNorm * 160, now, 0.06);
     }
 
-    const engLevel = 0.042 + rpmNorm * 0.072 + (gas ? 0.068 : 0) + (nitro ? 0.032 : 0);
-    this.engineGain.gain.setTargetAtTime(engLevel, now, 0.045);
+    const engLevel = 0.032 + rpmNorm * 0.055 + (gas ? 0.046 : 0) + (nitro ? 0.018 : 0);
+    this.engineGain.gain.setTargetAtTime(engLevel, now, 0.075);
 
     // Turbo / supercharger spool whistle
     if (this.oscTurbo && this.turboGain) {
