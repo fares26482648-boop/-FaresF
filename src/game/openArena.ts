@@ -87,20 +87,13 @@ function buildArenaRoadPrototype(
       }
       index.needsUpdate = true;
     } else if (position) {
-      for (let i = 0; i + 2 < position.count; i += 3) {
-        for (const attribute of Object.values(geometry.attributes)) {
-          const attr = attribute as THREE.BufferAttribute;
-          const a = [attr.getX(i), attr.getY(i), attr.getZ(i), attr.itemSize > 3 ? attr.getW(i) : 0];
-          const b = [attr.getX(i + 1), attr.getY(i + 1), attr.getZ(i + 1), attr.itemSize > 3 ? attr.getW(i + 1) : 0];
-          for (let k = 0; k < attr.itemSize; k++) {
-            attr.setComponent(i + 1, k, a[k]);
-            attr.setComponent(i, k, b[k]);
-          }
-        }
+      const indices = Array.from({ length: position.count }, (_, i) => i);
+      for (let i = 0; i + 2 < indices.length; i += 3) {
+        const b = indices[i + 1];
+        indices[i + 1] = indices[i + 2];
+        indices[i + 2] = b;
       }
-      for (const attr of Object.values(geometry.attributes)) {
-        (attr as THREE.BufferAttribute).needsUpdate = true;
-      }
+      geometry.setIndex(indices);
     }
 
     geometry.computeVertexNormals();
