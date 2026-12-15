@@ -5849,10 +5849,9 @@ export class FaresRacingEngine {
     }
 
     // Camera choreography (4 modes — natural velocity-aligned lag + G-force weight + spring smoothness)
-    const velHeading = sv > 5 && this.vf > 1 ? Math.atan2(-this.vx, -this.vz) : this.heading;
-    const desiredCamHdg = this.heading + wrapAngle(velHeading - this.heading) * 0.38;
+    const desiredCamHdg = this.heading;
     const camDiff = wrapAngle(desiredCamHdg - this.camHeading);
-    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * 4.2)));
+    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * 3.0)));
 
     const sh = Math.sin(this.heading);
     const ch = Math.cos(this.heading);
@@ -5872,15 +5871,14 @@ export class FaresRacingEngine {
       // the shallower angle still leaves the road ahead in view.
       const speedFactor = THREE.MathUtils.clamp(Math.max(0, speedKmh) / 220, 0, 1);
       const d = 4.05 - speedFactor * 0.25 + lenExtra * 0.18;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.006, -0.14, 0.14);
-      const cornerLookAhead = -this.steer * Math.min(0.72, sv * 0.012);
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.0015, -0.035, 0.035);
       const smoothAirY = this.airHeight * 0.32;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + 1.48 + lenExtra * 0.04;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 1.35 + rx * cornerLookAhead;
+      lookX = px - sh * 1.35;
       lookY = this.visualRideY + smoothAirY + 0.72;
-      lookZ = pz - ch * 1.35 + rz * cornerLookAhead;
+      lookZ = pz - ch * 1.35;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5915,9 +5913,9 @@ export class FaresRacingEngine {
       this.snapCam = false;
     } else {
       this._v3b.set(targetCamX, targetCamY, targetCamZ);
-      this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 12));
+      this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 6.5));
       this._v3b.set(lookX, lookY, lookZ);
-      this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 15));
+      this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 7.0));
     }
 
     // الكاميرا الخارجية لا تدخل داخل الكثيب
@@ -5936,8 +5934,8 @@ export class FaresRacingEngine {
     }
     // ميل طفيف وناعم جداً للكاميرا في المنعطفات بدون أي اهتزاز
     if (this.camMode === 0) {
-      const lean = THREE.MathUtils.clamp(this.steer * sv * 0.00055, -0.018, 0.018);
-      this.camLean += (lean - this.camLean) * (1 - Math.exp(-dt * 7));
+      const lean = 0;
+      this.camLean += (lean - this.camLean) * (1 - Math.exp(-dt * 5));
       this.cam.rotateZ(this.camLean);
     }
 
