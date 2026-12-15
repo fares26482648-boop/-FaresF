@@ -358,11 +358,105 @@ export function buildDetailedCar(
   const bodyTiltGroup = new THREE.Group();
   root.add(bodyTiltGroup);
 
-  // Hood/windshield cowl camera anchor positioned cleanly over the GLB front deck
+  // Camera anchor and a lightweight procedural cockpit used only in interior view.
+  // The imported GLB exterior remains untouched and the cockpit is hidden in all exterior views.
   const cockpitAnchor = new THREE.Object3D();
-  const cowlZ = spec.cabinProfile[0][0] + 0.14;
+  const cabinFrontZ = Math.min(...spec.cabinProfile.map((p) => p[0]));
+  const cabinRearZ = Math.max(...spec.cabinProfile.map((p) => p[0]));
+  const cabinTopY = Math.max(...spec.cabinProfile.map((p) => p[1]));
+  const cowlZ = cabinFrontZ + 0.14;
   const cowlY = Math.max(0.95, spec.cabinProfile[0][1] + 0.22);
-  cockpitAnchor.position.set(0, cowlY, cowlZ);
+  const cabinW = Math.max(1.22, spec.cabinWidth * 0.82);
+  const cabinFloorY = Math.max(0.48, spec.wheelRadius + 0.12);
+  const seatY = cabinFloorY + 0.22;
+  const driverX = -Math.min(0.34, cabinW * 0.22);
+  const driverZ = THREE.MathUtils.clamp(
+    cowlZ + Math.max(0.92, (cabinRearZ - cabinFrontZ) * 0.34),
+    cabinFrontZ + 0.78,
+    cabinRearZ - 0.28
+  );
+  const cockpitGroup = new THREE.Group();
+  cockpitGroup.name = 'ProceduralInteriorCockpit';
+  cockpitGroup.visible = false;
+  bodyTiltGroup.add(cockpitGroup);
+
+  const interiorMat = (color: number, roughness = 0.72, metalness = 0.04) =>
+    trackMat(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+  const dashMat = interiorMat(0x171b22, 0.58);
+  const leatherMat = interiorMat(0x17191d, 0.82);
+  const seamMat = interiorMat(0x343a43, 0.72);
+  const metalMat = interiorMat(0x747e89, 0.32, 0.72);
+  const screenMat = interiorMat(0x102b3d, 0.28, 0.18);
+  const dash = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(cabinW * 0.94, 0.19, 0.34)),
+    dashMat
+  );
+  dash.position.set(0, cowlY - 0.28, cowlZ + 0.48);
+  cockpitGroup.add(dash);
+
+  const instrumentPanel = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(cabinW * 0.42, 0.105, 0.025)),
+    screenMat
+  );
+  instrumentPanel.position.set(0, cowlY - 0.20, cowlZ + 0.285);
+  cockpitGroup.add(instrumentPanel);
+
+  const centerConsole = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.24, 0.16, Math.max(0.58, driverZ - cowlZ - 0.2))),
+    dashMat
+  );
+  centerConsole.position.set(0.12, cabinFloorY + 0.17, (cowlZ + driverZ) * 0.5);
+  cockpitGroup.add(centerConsole);
+
+  // Two front seats, with separate cushions, backs and headrests.
+  for (const side of [-1, 1] as const) {
+    const sx = side * cabinW * 0.235;
+    const seatBase = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cabinW * 0.34, 0.16, 0.48)),
+      leatherMat
+    );
+    seatBase.position.set(sx, seatY, driverZ + 0.18);
+    const seatBack = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cabinW * 0.32, 0.62, 0.16)),
+      leatherMat
+    );
+    seatBack.position.set(sx, seatY + 0.34, driverZ + 0.43);
+    seatBack.rotation.x = -0.08;
+    const headrest = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cabinW * 0.18, 0.19, 0.14)),
+      seamMat
+    );
+    headrest.position.set(sx, seatY + 0.76, driverZ + 0.45);
+    cockpitGroup.add(seatBase, seatBack, headrest);
+  }
+
+  const steeringWheel = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.19, 0.026, 10, 28)),
+    metalMat
+  );
+  steeringWheel.position.set(driverX, cowlY - 0.27, cowlZ + 0.70);
+  steeringWheel.rotation.y = 0;
+  cockpitGroup.add(steeringWheel);
+  const steeringHub = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.07, 16)),
+    dashMat
+  );
+  steeringHub.rotation.x = Math.PI / 2;
+  steeringHub.position.copy(steeringWheel.position);
+  cockpitGroup.add(steeringHub);
+
+  // Door-top trims and inner door cards stay within the cabin width.
+  for (const side of [-1, 1] as const) {
+    const door = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.075, 0.34, Math.max(0.85, cabinRearZ - cabinFrontZ - 0.45))),
+      dashMat
+    );
+    door.position.set(side * cabinW * 0.47, cabinFloorY + 0.42, (cabinFrontZ + cabinRearZ) * 0.5);
+    cockpitGroup.add(door);
+  }
+
+  // Place the interior camera at the driver's eye point, looking forward through the windshield.
+  cockpitAnchor.position.set(driverX, Math.min(cabinTopY - 0.22, seatY + 0.72), driverZ - 0.04);
   bodyTiltGroup.add(cockpitAnchor);
 
   // 4 physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
@@ -764,6 +858,7 @@ export function buildDetailedCar(
       });
     },
     setInteriorView: (active: boolean) => {
+      cockpitGroup.visible = active;
       model.setInteriorView(active);
     },
     setRainWetness: (wetness: number) => {
