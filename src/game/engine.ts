@@ -928,14 +928,20 @@ export class FaresRacingEngine {
     if (this.destroyed || isAborted?.()) return;
 
     // Replace the complete Egyptian procedural world with the uploaded London city.
-    // The model's street mesh sits at Y=-20, so raise the whole scene by 20m
-    // to align its asphalt with the existing vehicle ground plane.
+    // Align the imported model's lowest world-space point with the game's Y=0 ground
+    // plane instead of assuming a fixed GLB vertical offset.
     try {
       const londonLoader = new GLTFLoader();
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      londonCity.position.y = 20;
+      londonCity.position.y = 0;
+      londonCity.updateMatrixWorld(true);
+      const londonBounds = new THREE.Box3().setFromObject(londonCity);
+      if (Number.isFinite(londonBounds.min.y) && Number.isFinite(londonBounds.max.y)) {
+        londonCity.position.y = -londonBounds.min.y;
+        londonCity.updateMatrixWorld(true);
+      }
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
