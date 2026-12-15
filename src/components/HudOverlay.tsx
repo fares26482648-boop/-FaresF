@@ -843,13 +843,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           type="button"
           onClick={onOpenGovernorates}
           title="اضغط لفتح خريطة العالم الكاملة"
-          className="hud-minimap-btn pointer-events-auto group relative rounded-lg md:rounded-xl overflow-hidden border border-[#6bdfff66] hover:border-[#38bdf8] shadow-lg bg-[#0c1b29] cursor-pointer transition-colors"
+          className="hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
         >
           <canvas
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[76px] h-[76px] sm:w-[96px] sm:h-[96px] md:w-[136px] md:h-[136px] block"
+            className="w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] md:w-[148px] md:h-[148px] block"
           />
           <span className="hidden md:block absolute bottom-1 left-1 right-1 text-[9px] font-bold text-center text-sky-200 bg-black/60 rounded py-0.5 opacity-85 group-hover:opacity-100">
             خريطة العالم ↗
