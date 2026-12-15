@@ -940,11 +940,11 @@ export class FaresRacingEngine {
       // Start at zero; do not rely on this temporary value.
       londonCity.position.set(0, 0, 0);
       londonCity.updateMatrixWorld(true);
-      // Collect road-like and broad flat surfaces before calculating the model offset.
-      // These arrays must exist before traverse; otherwise loading throws and the
-      // catch block incorrectly replaces London with the Egyptian fallback city.
-      const namedRoadHeights: number[] = [];
-      const broadFlatHeights: number[] = [];
+      // Detect the actual road deck, not the median height of every flat mesh.
+      // Building roofs can be broad and horizontal too; including them in a median
+      // can shift the entire city above or below the car.
+      const namedRoadSurfaces: Array<{ topY: number; area: number }> = [];
+      const thinFlatSurfaces: Array<{ topY: number; area: number }> = [];
       londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -953,29 +953,30 @@ export class FaresRacingEngine {
         if (!mesh.geometry.boundingBox) return;
         const bounds = new THREE.Box3().setFromObject(mesh);
         const size = bounds.getSize(new THREE.Vector3());
-        const isBroadFlatSurface =
-          size.x > 8 && size.z > 8 && size.x * size.z > 100 && size.y < 2.5;
-        if (!isBroadFlatSurface) return;
+        const area = size.x * size.z;
+        // Require a genuinely thin, sizeable horizontal surface. This excludes
+        // most rooftops and vertical building walls from road-height detection.
+        if (size.x < 50 || size.z < 20 || area < 2000 || size.y > 0.25) return;
         const topY = bounds.max.y;
         const label = `${mesh.name} ${object.parent?.name || ''}`.toLowerCase();
-        if (/(road|street|asphalt|pavement|highway|drive|ground)/.test(label)) {
-          namedRoadHeights.push(topY);
+        const candidate = { topY, area };
+        if (/(road|street|asphalt|pavement|highway|drive|roadway)/.test(label)) {
+          namedRoadSurfaces.push(candidate);
         } else {
-          broadFlatHeights.push(topY);
+          thinFlatSurfaces.push(candidate);
         }
       });
-      // The uploaded London asset has an actual thin road deck. Align its top
-      // surface with the driving world's Y=0 plane; never add a guessed offset.
-      const roadHeights = namedRoadHeights.length ? namedRoadHeights : broadFlatHeights;
-      if (roadHeights.length) {
-        roadHeights.sort((a, b) => a - b);
-        const middle = Math.floor(roadHeights.length / 2);
-        const roadLevel = roadHeights.length % 2
-          ? roadHeights[middle]
-          : (roadHeights[middle - 1] + roadHeights[middle]) * 0.5;
-        londonCity.position.y = -roadLevel;
+      // Prefer an explicitly named road; otherwise use the largest thin deck
+      // in the imported model (the uploaded London road mesh), not building roofs.
+      const roadCandidates = namedRoadSurfaces.length ? namedRoadSurfaces : thinFlatSurfaces;
+      if (roadCandidates.length) {
+        const roadDeck = roadCandidates.reduce((largest, candidate) =>
+          candidate.area > largest.area ? candidate : largest
+        );
+        londonCity.position.y = -roadDeck.topY;
+        console.info('London road deck aligned to Y=0:', roadDeck.topY, 'offset:', londonCity.position.y);
       } else {
-        console.warn('London GLB has no detectable road surface; keeping model origin unchanged.');
+        console.warn('London GLB has no reliable thin road deck; keeping model origin unchanged.');
         londonCity.position.y = 0;
       }
       londonCity.updateMatrixWorld(true);
