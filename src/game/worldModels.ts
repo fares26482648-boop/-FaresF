@@ -156,6 +156,7 @@ export function buildMicrobus(assets: SharedCarAssets, idx: number): BuiltCar {
   const shadow = new THREE.Mesh(microbusSharedShadowGeo, sm.shadowPlaneMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.036;
+  shadow.userData.contactShadow = true;
   root.add(shadow);
 
   let disposed = false;

@@ -561,6 +561,7 @@ export function buildDetailedCar(
   );
   shadowPlane.rotation.x = -Math.PI / 2;
   shadowPlane.position.y = 0.08;
+  shadowPlane.userData.contactShadow = true;
   root.add(shadowPlane);
 
   const underglowHex =

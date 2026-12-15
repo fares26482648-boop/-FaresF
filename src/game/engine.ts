@@ -70,6 +70,7 @@ import {
   getMinRoadDistance,
   getNileCenterX,
   getRoadElevationAt,
+  getRoadSurfaceY,
   isWaterAt,
   PLAY_MAX_X,
   PLAY_MAX_Z,
@@ -1553,6 +1554,48 @@ export class FaresRacingEngine {
       spin: 0,
       spinVel: 0,
     });
+  }
+
+  private roadSurfaceAt(x: number, z: number, y: number) {
+    // Flyover decks are paved 8 cm above their own height
+    if (y > 0.5 && getRoadElevationAt(x, z, y) > 0.5) return 0.08;
+    return getRoadSurfaceY(x, z);
+  }
+
+  /** Eases the car up or down where the pavement starts, and keeps its contact shadow on top of it. */
+  private smoothLift(car: BuiltCar, target: number, dt: number) {
+    const data = car.group.userData;
+    const lift = THREE.MathUtils.damp((data.lift as number | undefined) ?? target, target, 20, dt);
+    data.lift = lift;
+    let shadow = data.shadow as THREE.Object3D | null | undefined;
+    if (shadow === undefined) {
+      shadow = car.group.children.find((o) => o.userData.contactShadow) ?? null;
+      data.shadow = shadow;
+    }
+    if (shadow) shadow.position.y = lift + 0.016;
+    return lift;
+  }
+
+  /** Corrects models whose tyre bottom does not sit exactly on the model's ground line. */
+  private wheelFit(w: BuiltCar['wheels'][number]) {
+    return w.actualRadius ? THREE.MathUtils.clamp(w.actualRadius * 1.004 - w.baseY, -0.08, 0.12) : 0;
+  }
+
+  /** How far body heave, pitch and roll move the point where this wheel is mounted. */
+  private bodyShiftAt(car: BuiltCar, w: BuiltCar['wheels'][number], heave: number) {
+    const tilt = car.bodyTiltGroup.rotation;
+    return heave + w.xLocal * Math.sin(tilt.z) - w.zLocal * Math.sin(tilt.x);
+  }
+
+  private seatCar(car: BuiltCar, dt: number) {
+    if (!car.group.visible) return;
+    const p = car.group.position;
+    const lift = this.smoothLift(car, this.roadSurfaceAt(p.x, p.z, p.y), dt);
+    car.bodyTiltGroup.position.y = lift;
+    for (let i = 0; i < car.wheels.length; i++) {
+      const w = car.wheels[i];
+      w.suspPivot.position.y = this.wheelFit(w) - this.bodyShiftAt(car, w, 0);
+    }
   }
 
   private processBackgroundBuildQueue(rawDt: number) {
@@ -3853,7 +3896,8 @@ export class FaresRacingEngine {
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
-    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture;
+    const rideLift = this.smoothLift(this.playerCar, this.roadSurfaceAt(px, pz, this.visualRideY), dt);
+    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift;
 
     // Lifelike 4-wheel kinematics: Ackermann steering, caster/camber lean, handbrake rear lockup,
     // ABS braking cadence, independent 4-corner curb compliance & high-speed radial spoke blur
@@ -3900,7 +3944,7 @@ export class FaresRacingEngine {
       if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
         const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
         const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
-        wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.07 : Math.max(0, getEgyptTerrainHeight(wx, wz));
+        wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
       }
       const slopeY =
         this.visualRideY +
@@ -3910,17 +3954,18 @@ export class FaresRacingEngine {
         sv > 4
           ? Math.sin(now * 25 + wx * 0.7 + wz * 0.65) * 0.0038 * Math.min(1, sv / 24)
           : 0;
-      const cornerComp = -w.side * this.steer * Math.min(1, sv / 24) * 0.012;
-      const downforceSquat = -Math.min(0.014, (sv * sv) / 280000);
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
-        curbDelta + cornerBump + cornerComp + downforceSquat,
+        curbDelta + cornerBump,
         15.5,
         dt
       );
       this.suspOffsets[idx] = nextSusp;
-      w.suspPivot.position.y = nextSusp;
+      // The tyre rides on the painted surface while the body squats, dives and rolls above it
+      const surface = this.roadSurfaceAt(wx, wz, this.visualRideY);
+      w.suspPivot.position.y =
+        nextSusp + surface - rideLift + this.wheelFit(w) - this.bodyShiftAt(this.playerCar, w, this.heave + roadTexture);
     }
 
     // Animated cockpit steering wheel
@@ -5459,6 +5504,11 @@ export class FaresRacingEngine {
         }
       });
     }
+
+    // Everyone else: stand on the road surface, wheels planted while the body leans
+    for (let i = 0; i < this.rivals.length; i++) this.seatCar(this.rivals[i].car, dt);
+    for (let i = 0; i < this.traffic.length; i++) this.seatCar(this.traffic[i].car, dt);
+    this.remoteRacers.forEach((entry) => this.seatCar(entry.car, dt));
 
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
