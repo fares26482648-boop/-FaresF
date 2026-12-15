@@ -1,13 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
-import {
-  ARENA_ROADS,
-  getLocationLabelAr,
-  WORLD_MAX_X,
-  WORLD_MAX_Z,
-  WORLD_MIN_X,
-  WORLD_MIN_Z,
-} from '../game/openArena';
+import { WORLD_MAX_X, WORLD_MAX_Z, WORLD_MIN_X, WORLD_MIN_Z } from '../game/openArena';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -107,9 +100,9 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     ctx.fillRect(left, top, mapPixelSize, mapPixelSize);
 
     // Coordinate grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
-    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 500) {
+    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 250) {
       const sx = toSX(g);
       const sy = toSY(g);
       ctx.beginPath();
@@ -120,37 +113,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.moveTo(left, sy);
       ctx.lineTo(left + mapPixelSize, sy);
       ctx.stroke();
-    }
-
-    // Connected 68 km mega-city road network
-    const scalePx = mapPixelSize / WORLD_SPAN;
-    ctx.lineCap = 'square';
-    for (const r of ARENA_ROADS) {
-      const pxWidth = Math.max(4, r.width * scalePx * 1.45);
-      ctx.strokeStyle = r.kind === 'grand' ? '#334155' : '#263244';
-      ctx.lineWidth = pxWidth + 3;
-      ctx.beginPath();
-      ctx.moveTo(toSX(r.x1), toSY(r.z1));
-      ctx.lineTo(toSX(r.x2), toSY(r.z2));
-      ctx.stroke();
-    }
-    for (const r of ARENA_ROADS) {
-      const pxWidth = Math.max(3, r.width * scalePx * 1.45);
-      ctx.strokeStyle = r.kind === 'grand' ? '#64748b' : r.kind === 'beltway' ? '#4f5f76' : '#475569';
-      ctx.lineWidth = pxWidth;
-      ctx.beginPath();
-      ctx.moveTo(toSX(r.x1), toSY(r.z1));
-      ctx.lineTo(toSX(r.x2), toSY(r.z2));
-      ctx.stroke();
-
-      ctx.strokeStyle = r.kind === 'grand' ? 'rgba(250, 204, 21, 0.72)' : 'rgba(226, 232, 240, 0.42)';
-      ctx.lineWidth = r.kind === 'grand' ? 1.4 : 0.9;
-      ctx.setLineDash([5, 6]);
-      ctx.beginPath();
-      ctx.moveTo(toSX(r.x1), toSY(r.z1));
-      ctx.lineTo(toSX(r.x2), toSY(r.z2));
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
 
     // Perimeter border
@@ -249,7 +211,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       setHoverInfo({
         wx: worldPt.wx,
         wz: worldPt.wz,
-        label: getLocationLabelAr(worldPt.wx, worldPt.wz),
+        label: `الساحة المفتوحة (${Math.round(worldPt.wx)}, ${Math.round(worldPt.wz)})`,
         distKm,
       });
     }
