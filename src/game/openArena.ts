@@ -38,36 +38,80 @@ function buildArenaRoadPrototype(
   source.scale.setScalar(0.01);
   source.updateMatrixWorld(true);
 
-  const prototype = new THREE.Group();
+  // First bake all authored node transforms and find the true center of the
+  // complete asset. Centering the source is essential: the player starts at
+  // world (0,0,0), so the first road section must cover that exact position.
+  const baked: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }> = [];
+  const bounds = new THREE.Box3();
   source.traverse((object) => {
-    const sourceMesh = object as THREE.Mesh;
-    if (!sourceMesh.isMesh || !sourceMesh.geometry) return;
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const geometry = mesh.geometry.clone();
+    geometry.applyMatrix4(mesh.matrixWorld);
+    geometry.computeBoundingBox();
+    if (geometry.boundingBox) bounds.union(geometry.boundingBox);
+    baked.push({ geometry, material: mesh.material });
+  });
 
-    const geometry = sourceMesh.geometry.clone();
-    geometry.applyMatrix4(sourceMesh.matrixWorld);
+  if (baked.length === 0 || bounds.isEmpty()) {
+    throw new Error('American road GLB contains no renderable meshes');
+  }
+
+  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+  const centerLongitudinal = (bounds.min.y + bounds.max.y) * 0.5;
+  const prototype = new THREE.Group();
+
+  for (const item of baked) {
+    const geometry = item.geometry;
     const position = geometry.getAttribute('position');
     if (position) {
       for (let i = 0; i < position.count; i++) {
-        // This GLB is authored Z-up: its long axis is source Y and
-        // its elevation axis is source Z. Convert to Three.js Y-up and
-        // keep the road plane level with the existing vehicle physics.
-        const x = position.getX(i) - 2.23;
-        const y = 0.04;
-        const z = -position.getY(i);
-        position.setXYZ(i, x, y, z);
+        // Source GLB is Z-up; its Y axis is the road length. Convert to
+        // Three.js X/Y/Z, center the road on the spawn point, and keep all
+        // road/sidewalk/grass surfaces just above the ground plane.
+        const x = position.getX(i) - centerX;
+        const z = -(position.getY(i) - centerLongitudinal);
+        position.setXYZ(i, x, 0.065, z);
       }
       position.needsUpdate = true;
-      geometry.computeVertexNormals();
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
     }
+
+    // The Y-up conversion reverses the source horizontal orientation.
+    // Reverse each triangle so the top surface remains front-facing.
+    const index = geometry.getIndex();
+    if (index) {
+      for (let i = 0; i + 2 < index.count; i += 3) {
+        const b = index.getX(i + 1);
+        index.setX(i + 1, index.getX(i + 2));
+        index.setX(i + 2, b);
+      }
+      index.needsUpdate = true;
+    } else if (position) {
+      for (let i = 0; i + 2 < position.count; i += 3) {
+        for (const attribute of Object.values(geometry.attributes)) {
+          const attr = attribute as THREE.BufferAttribute;
+          const a = [attr.getX(i), attr.getY(i), attr.getZ(i), attr.itemSize > 3 ? attr.getW(i) : 0];
+          const b = [attr.getX(i + 1), attr.getY(i + 1), attr.getZ(i + 1), attr.itemSize > 3 ? attr.getW(i + 1) : 0];
+          for (let k = 0; k < attr.itemSize; k++) {
+            attr.setComponent(i + 1, k, a[k]);
+            attr.setComponent(i, k, b[k]);
+          }
+        }
+      }
+      for (const attr of Object.values(geometry.attributes)) {
+        (attr as THREE.BufferAttribute).needsUpdate = true;
+      }
+    }
+
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
     geometries.push(geometry);
 
-    const materials = Array.isArray(sourceMesh.material)
-      ? sourceMesh.material
-      : [sourceMesh.material];
+    const materials = Array.isArray(item.material) ? item.material : [item.material];
     for (const material of materials) {
       const mat = material as THREE.MeshStandardMaterial;
+      mat.side = THREE.DoubleSide;
       for (const map of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
         if (map) {
           map.anisotropy = Math.max(1, Math.min(16, Math.round(anisotropy)));
@@ -76,12 +120,12 @@ function buildArenaRoadPrototype(
       }
     }
 
-    const mesh = new THREE.Mesh(geometry, sourceMesh.material);
+    const mesh = new THREE.Mesh(geometry, item.material);
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
     prototype.add(mesh);
-  });
+  }
   return prototype;
 }
 
