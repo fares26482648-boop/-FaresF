@@ -49,8 +49,7 @@ import { SkyCloudSystem } from './skySystem';
 import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { setPalmDaylight } from './palmTree';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
-import { buildLondonCityWorld, LondonCityWorld } from './londonCityBuilder';
-import { buildCityWorld, type CityWorld } from './cityBuilder';
+import { buildCityWorld, BuildingCollider, CityWorld } from './cityBuilder';
 import {
   getCarTargetLength,
   isCarModelReady,
@@ -58,46 +57,36 @@ import {
   prioritizeCarModel,
   waitForCarModelReady,
 } from './carModel';
-import { createOutdoorEnvironment } from './detail';
+import { createOutdoorEnvironment, GroundClutter, HorizonRidge, RoadsidePalms } from './detail';
+import { createWorldLifeSystem, WorldLifeSystem } from './worldLife';
 import {
+  CONGESTION_ZONES,
   distToSegment,
-  getLondonCongestionAt,
-  getLondonLocationLabelAr,
-  getLondonMinRoadDistance,
-  isInsideLondonZone,
-  isLondonWaterAt,
-  LONDON_CONGESTION_ZONES,
-  LONDON_DISTRICTS,
-  LONDON_MAX_X,
-  LONDON_MAX_Z,
-  LONDON_MIN_X,
-  LONDON_MIN_Z,
-  LONDON_OFFSET_Z,
-  LONDON_ROADS,
-  LONDON_START_HEADING,
-  LONDON_START_X,
-  LONDON_START_Z,
-} from './londonData';
-import {
   EGYPT_GOVERNORATES,
   EGYPT_ROADS,
-  PLAY_MAX_X,
-  PLAY_MAX_Z,
-  PLAY_MIN_Z,
+  evalFlyoverDeckY,
   getCongestionAt,
-  getDeltaDamiettaX,
-  getDeltaRosettaX,
   getEgyptTerrainHeight,
   getLocationLabelAr,
-  getMedCoastZ,
   getMinRoadDistance,
   getNileCenterX,
-  getRedSeaCoastX,
   getRoadElevationAt,
   getRoadSurfaceY,
-  getSuezCanalX,
   isWaterAt,
+  PLAY_MAX_X,
+  PLAY_MAX_Z,
+  PLAY_MIN_X,
+  PLAY_MIN_Z,
+  RING_FLYOVERS,
+  STREET_RACE_END_Z,
+  STREET_RACE_START_Z,
+  STREET_RACE_X,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z,
 } from './egyptData';
+import { getDuneFieldAt } from './dunes';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
@@ -290,33 +279,6 @@ interface TrafficEntity {
   cachedCzMaxSpeed?: number;
 }
 
-const UNIFIED_MAP_MIN_X = -6750;
-const UNIFIED_MAP_MAX_X = 5200;
-const UNIFIED_MAP_MIN_Z = -5000;
-const UNIFIED_MAP_MAX_Z = 5200;
-
-const UNIFIED_PLAY_MIN_X = -6730;
-const UNIFIED_PLAY_MAX_X = PLAY_MAX_X;
-const UNIFIED_PLAY_MIN_Z = PLAY_MIN_Z;
-const UNIFIED_PLAY_MAX_Z = PLAY_MAX_Z;
-
-const ALL_ROADS = [...LONDON_ROADS, ...EGYPT_ROADS];
-
-function getUnifiedCongestionAt(x: number, z: number) {
-  return isInsideLondonZone(x, z) ? getLondonCongestionAt(x, z) : getCongestionAt(x, z);
-}
-
-function getUnifiedMinRoadDistance(x: number, z: number) {
-  const eg = getMinRoadDistance(x, z);
-  if (!isInsideLondonZone(x, z)) return eg;
-  const lon = getLondonMinRoadDistance(x, z);
-  return lon.dist <= eg.dist ? lon : eg;
-}
-
-function isUnifiedWaterAt(x: number, z: number): boolean {
-  return isInsideLondonZone(x, z) ? isLondonWaterAt(x, z) : isWaterAt(x, z);
-}
-
 interface RoadGraphEntry {
   length: number;
   ux: number;
@@ -326,7 +288,7 @@ interface RoadGraphEntry {
 }
 
 const ROAD_GRAPH: RoadGraphEntry[] = (() => {
-  const entries: RoadGraphEntry[] = ALL_ROADS.map((r) => {
+  const entries: RoadGraphEntry[] = EGYPT_ROADS.map((r) => {
     const dx = r.x2 - r.x1;
     const dz = r.z2 - r.z1;
     const length = Math.max(1, Math.hypot(dx, dz));
@@ -338,15 +300,15 @@ const ROAD_GRAPH: RoadGraphEntry[] = (() => {
       end1Neighbors: [],
     };
   });
-  for (let i = 0; i < ALL_ROADS.length; i++) {
-    const a = ALL_ROADS[i];
-    for (let j = 0; j < ALL_ROADS.length; j++) {
+  for (let i = 0; i < EGYPT_ROADS.length; i++) {
+    const a = EGYPT_ROADS[i];
+    for (let j = 0; j < EGYPT_ROADS.length; j++) {
       if (i === j) continue;
-      const b = ALL_ROADS[j];
+      const b = EGYPT_ROADS[j];
       const d0 = Math.min(Math.hypot(a.x1 - b.x1, a.z1 - b.z1), Math.hypot(a.x1 - b.x2, a.z1 - b.z2));
       const d1 = Math.min(Math.hypot(a.x2 - b.x1, a.z2 - b.z1), Math.hypot(a.x2 - b.x2, a.z2 - b.z2));
-      if (d0 < 44) entries[i].end0Neighbors.push(j);
-      if (d1 < 44) entries[i].end1Neighbors.push(j);
+      if (d0 < 40) entries[i].end0Neighbors.push(j);
+      if (d1 < 40) entries[i].end1Neighbors.push(j);
     }
   }
   return entries;
@@ -377,8 +339,7 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: CityWorld;
-  private egyptCity: CityWorld | null = null;
-  private londonCity: LondonCityWorld | null = null;
+  private worldLife: WorldLifeSystem | null = null;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
   private dashCluster!: DynamicDashboardCluster;
@@ -394,6 +355,9 @@ export class FaresRacingEngine {
   private rainSeeds: Float32Array | null = null;
   private readonly rainCount = 340;
   private rainIntensity = 0;
+  private clutter: GroundClutter | null = null;
+  private horizon: HorizonRidge | null = null;
+  private palms: RoadsidePalms | null = null;
   private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
   private sandGeo: THREE.BufferGeometry | null = null;
@@ -539,8 +503,8 @@ export class FaresRacingEngine {
   private heliBeaconB: THREE.MeshBasicMaterial | null = null;
   private heliActive = false;
   private heliOrbitAngle = 0;
-  private _cSandFog = new THREE.Color(0x94a3b8);
-  private _cDawnFog = new THREE.Color(0xd6c7ba);
+  private _cSandFog = new THREE.Color(0xd8a866);
+  private _cDawnFog = new THREE.Color(0xe8bd98);
 
   // 3D Glowing Checkpoint Beacon (shared for Races & Missions)
   private beaconGroup: THREE.Group;
@@ -683,9 +647,9 @@ export class FaresRacingEngine {
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
-  private safePx = LONDON_START_X;
-  private safePz = LONDON_START_Z;
-  private londonWorldActive = true;
+  private safePx = 152;
+  private safePz = -880;
+  private londonWorldActive = false;
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -960,30 +924,25 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(48, 'جاري بناء مدينة مصر والطرق...');
+    onProgress?.(38, 'جاري تجهيز خريطة مصر...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Egypt is the active world. Do not construct the unused London scene:
-    // building both large worlds doubled startup work and GPU memory pressure.
+    // Restore the original Egyptian procedural world and disable the imported London GLB.
     this.londonWorldActive = false;
-    this.londonCity = null;
-    this.egyptCity = buildCityWorld(
+    this.city = buildCityWorld(
       this.scene,
       softGlow,
       initAniso,
       undefined,
       mobile || this.isSoftwareGl
     );
-    this.city = this.egyptCity;
     this.city.setDrawDistance(this.settings.drawDistance);
-    onProgress?.(62, 'تم تجهيز مدينة مصر والطرق الرئيسية...');
+    onProgress?.(52, 'تم تجهيز خريطة مصر بنجاح...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    await yieldFrame();
-    if (this.destroyed || isAborted?.()) return;
-
+    this.worldLife = createWorldLifeSystem(this.scene, []);
     this.skidMarks = new SkidMarkSystem(this.scene, initAniso);
 
     // Pooled 3D Collision Sparks (64) + Turbulent Tire Smoke (96) + Exhaust (44) + Wake (48)
@@ -1090,9 +1049,9 @@ export class FaresRacingEngine {
     this.sandPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.sandGeo.setAttribute('position', this.sandPosAttr);
     this.sandMat = new THREE.PointsMaterial({
-      color: 0xcbd5e1,
+      color: 0xe3bd82,
       map: this.carAssets.smokePuffTex,
-      size: 2.2,
+      size: 1.45,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1373,15 +1332,7 @@ export class FaresRacingEngine {
       upgrades: this.playerUpgrades,
       onReady: this.compileObjectShadersAsync,
     });
-    const startY = this.sampleGroundHeight(LONDON_START_X, LONDON_START_Z, 0, true);
-    this.visualRideY = startY;
-    this.prevRideBaseY = startY;
-    this.safePx = LONDON_START_X;
-    this.safePz = LONDON_START_Z;
-    this.heading = LONDON_START_HEADING;
-    this.camHeading = LONDON_START_HEADING;
-    this.playerCar.group.position.set(LONDON_START_X, startY, LONDON_START_Z);
-    this.playerCar.group.rotation.set(0, LONDON_START_HEADING, 0);
+    this.playerCar.group.position.set(152, 0, -880);
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.audio.setEngineType(this.playerSpec.engineType);
@@ -1410,16 +1361,12 @@ export class FaresRacingEngine {
     }
 
     onProgress?.(94, 'جاري تجهيز الرسوميات والمؤثرات...');
-    this.cam.position.set(LONDON_START_X, startY + 2.28, LONDON_START_Z + 5.85);
-    this.cam.lookAt(LONDON_START_X, startY + 0.96, LONDON_START_Z - 6.5);
+    this.cam.position.set(152, 2.28, -874.15);
+    this.cam.lookAt(152, 0.96, -886.5);
     this.skySystem.update(0, this.cam.position);
     this.updateDayNightCycle(this.dayPhase);
-    this.sunLight.position.set(
-      LONDON_START_X + this._sunDir.x * 420,
-      Math.max(85, this._sunDir.y * 420),
-      LONDON_START_Z + this._sunDir.z * 420
-    );
-    this.sunLight.target.position.set(LONDON_START_X, startY, LONDON_START_Z);
+    this.sunLight.position.set(152 + this._sunDir.x * 420, Math.max(85, this._sunDir.y * 420), -880 + this._sunDir.z * 420);
+    this.sunLight.target.position.set(152, 0, -880);
 
     const rendererAny = this.renderer as unknown as {
       compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
@@ -1621,30 +1568,9 @@ export class FaresRacingEngine {
     });
   }
 
-  private sampleGroundHeight(x: number, z: number, curY: number, snapLowest = false): number {
-    if (this.londonCity && isInsideLondonZone(x, z)) {
-      return this.londonCity.sampleGroundY(x, z, curY, snapLowest);
-    }
-    if (this.londonCity && x >= -5945 && x <= -5675 && Math.abs(z - -2310) <= 24) {
-      return this.londonCity.sampleGroundY(x, z, curY, snapLowest);
-    }
-    if (this.londonCity && x >= -6110 && x <= -5680 && Math.abs(z - -1322) <= 46) {
-      return Math.max(getEgyptTerrainHeight(x, z), this.londonCity.sampleGroundY(x, z, curY, snapLowest));
-    }
-    let y = getEgyptTerrainHeight(x, z);
-    const deckY = getRoadElevationAt(x, z, curY, undefined, false);
-    if (deckY > y) y = deckY;
-    return y;
-  }
-
   private roadSurfaceAt(x: number, z: number, y: number) {
-    if (
-      isInsideLondonZone(x, z) ||
-      (x <= -5678 && (Math.abs(z - -1322) <= 46 || Math.abs(z - -2310) <= 24))
-    ) {
-      return 0;
-    }
-    if (y > 2.2) return 0;
+    // Flyover decks are paved 8 cm above their own height
+    if (y > 0.5 && getRoadElevationAt(x, z, y) > 0.5) return 0.08;
     return getRoadSurfaceY(x, z);
   }
 
@@ -1704,10 +1630,10 @@ export class FaresRacingEngine {
   private buildMinimapBase() {
     const MM = 240;
     const mb = this.minimapBase.getContext('2d')!;
-    const mapMinX = UNIFIED_MAP_MIN_X;
-    const mapMaxX = UNIFIED_MAP_MAX_X;
-    const mapMinZ = UNIFIED_MAP_MIN_Z;
-    const mapMaxZ = UNIFIED_MAP_MAX_Z;
+    const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
+    const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
+    const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
+    const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
     const worldW = mapMaxX - mapMinX;
     const worldH = mapMaxZ - mapMinZ;
     const mmScaleX = MM / worldW;
@@ -1715,156 +1641,152 @@ export class FaresRacingEngine {
     const toMMX = (x: number) => (x - mapMinX) * mmScaleX;
     const toMMZ = (z: number) => (z - mapMinZ) * mmScaleZ;
 
-    // Egypt desert base + Sinai + Delta green triangle
-    mb.fillStyle = '#c89b60';
-    mb.fillRect(0, 0, MM, MM);
+    if (this.londonWorldActive) {
+      mb.fillStyle = '#24313b';
+      mb.fillRect(0, 0, MM, MM);
+      // Clean London street-grid schematic in the imported model's coordinate frame.
+      mb.strokeStyle = '#84939d';
+      mb.lineWidth = 1.25;
+      for (let x = -700; x <= 700; x += 100) {
+        mb.beginPath(); mb.moveTo(toMMX(x), 0); mb.lineTo(toMMX(x), MM); mb.stroke();
+      }
+      for (let z = -1400; z <= 500; z += 100) {
+        mb.beginPath(); mb.moveTo(0, toMMZ(z)); mb.lineTo(MM, toMMZ(z)); mb.stroke();
+      }
+      mb.strokeStyle = '#e7c66a';
+      mb.lineWidth = 3;
+      mb.beginPath(); mb.moveTo(toMMX(-760), toMMZ(-620)); mb.lineTo(toMMX(760), toMMZ(-620)); mb.stroke();
+      mb.fillStyle = '#f8fafc';
+      mb.font = 'bold 13px sans-serif';
+      mb.fillText('LONDON', 8, 17);
+      return;
+    }
 
-    // London West Urban Metro Patch
-    mb.fillStyle = '#18212b';
-    mb.fillRect(
-      toMMX(LONDON_MIN_X - 60),
-      toMMZ(LONDON_MIN_Z - 60),
-      (LONDON_MAX_X - LONDON_MIN_X + 120) * mmScaleX,
-      (LONDON_MAX_Z - LONDON_MIN_Z + 120) * mmScaleZ
-    );
-    // River Thames strip inside London
-    mb.fillStyle = '#0d4f73';
-    mb.fillRect(
-      toMMX(LONDON_MIN_X),
-      toMMZ(LONDON_OFFSET_Z - 672),
-      (LONDON_MAX_X - LONDON_MIN_X) * mmScaleX,
-      Math.max(1.5, 96 * mmScaleZ)
-    );
+    // Paint Egypt's physical geography via direct ImageData buffer (zero fillRect stalls)
+    const img = mb.createImageData(MM, MM);
+    const data = img.data;
+    const stepPx = 2;
+    for (let py = 0; py < MM; py += stepPx) {
+      const wz = WORLD_MIN_Z + (py + 1) / mmScaleZ;
+      for (let px = 0; px < MM; px += stepPx) {
+        const wx = WORLD_MIN_X + (px + 1) / mmScaleX;
+        let r = 54;
+        let g = 43;
+        let b = 29; // Sahara Desert
+        if (isWaterAt(wx, wz)) {
+          r = 13;
+          g = 110;
+          b = 158;
+        } else if (wx > 2050 && wz < -480) {
+          r = 86;
+          g = 57;
+          b = 37; // Sinai Mountains
+        } else if (
+          (wz < -1420 && wx > -960 && wx < 1120) ||
+          (wz >= -1420 && wx > -1500 && Math.abs(wx - getNileCenterX(wz)) < 190)
+        ) {
+          r = 30;
+          g = 82;
+          b = 46; // Nile Delta & Valley
+        } else if (wx > 960) {
+          r = 69;
+          g = 51;
+          b = 35; // Eastern Desert & Red Sea Hills
+        }
+        for (let dy = 0; dy < stepPx; dy++) {
+          const row = (py + dy) * MM;
+          for (let dx = 0; dx < stepPx; dx++) {
+            const o = (row + px + dx) * 4;
+            data[o] = r;
+            data[o + 1] = g;
+            data[o + 2] = b;
+            data[o + 3] = 255;
+          }
+        }
+      }
+    }
+    mb.putImageData(img, 0, 0);
 
-    // Nile Delta Green Triangle
-    mb.fillStyle = '#2d8a3e';
-    mb.beginPath();
-    mb.moveTo(toMMX(405), toMMZ(-1420));
-    for (let z = -1420; z >= -3820; z -= 180) {
-      mb.lineTo(toMMX(getDeltaRosettaX(z) - 90), toMMZ(z));
-    }
-    for (let z = -3820; z <= -1420; z += 180) {
-      mb.lineTo(toMMX(getDeltaDamiettaX(z) + 90), toMMZ(z));
-    }
-    mb.closePath();
-    mb.fill();
-
-    // Mediterranean Sea (North coast)
-    mb.fillStyle = '#0d567c';
-    mb.beginPath();
-    mb.moveTo(toMMX(-5700), 0);
-    mb.lineTo(MM, 0);
-    for (let x = 5200; x >= -5700; x -= 200) {
-      mb.lineTo(toMMX(x), toMMZ(getMedCoastZ(x)));
-    }
-    mb.closePath();
-    mb.fill();
-
-    // Red Sea & Gulf of Suez
-    mb.beginPath();
-    mb.moveTo(MM, toMMZ(-1160));
-    mb.lineTo(MM, MM);
-    for (let z = 5200; z >= -1160; z -= 200) {
-      mb.lineTo(toMMX(getRedSeaCoastX(z)), toMMZ(z));
-    }
-    mb.closePath();
-    mb.fill();
-
-    // Nile River & Delta branches & Suez Canal
-    mb.strokeStyle = '#1875a6';
-    mb.lineWidth = 2.0;
-    mb.beginPath();
-    for (let z = -1420; z <= 5000; z += 140) {
-      const nx = toMMX(getNileCenterX(z));
-      const nz = toMMZ(z);
-      if (z === -1420) mb.moveTo(nx, nz);
-      else mb.lineTo(nx, nz);
-    }
-    mb.stroke();
-    mb.lineWidth = 1.4;
-    mb.beginPath();
-    for (let z = -1420; z >= -3800; z -= 160) {
-      const rx = toMMX(getDeltaRosettaX(z));
-      const rz = toMMZ(z);
-      if (z === -1420) mb.moveTo(rx, rz);
-      else mb.lineTo(rx, rz);
-    }
-    for (let z = -1420; z >= -3800; z -= 160) {
-      const dx = toMMX(getDeltaDamiettaX(z));
-      const dz = toMMZ(z);
-      if (z === -1420) mb.moveTo(dx, dz);
-      else mb.lineTo(dx, dz);
-    }
-    for (let z = -3700; z <= -1160; z += 160) {
-      const sx = toMMX(getSuezCanalX(z));
-      const sz = toMMZ(z);
-      if (z === -3700) mb.moveTo(sx, sz);
-      else mb.lineTo(sx, sz);
-    }
-    mb.stroke();
-
-    // Draw unified London + Egypt highway network
-    for (const road of ALL_ROADS) {
-      mb.strokeStyle = '#0f172a';
-      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 2.4 : 1.6;
-      mb.beginPath();
-      mb.moveTo(toMMX(road.x1), toMMZ(road.z1));
-      mb.lineTo(toMMX(road.x2), toMMZ(road.z2));
-      mb.stroke();
-
+    // Draw all highways with crisp casing
+    for (const road of EGYPT_ROADS) {
       mb.strokeStyle =
-        road.kind === 'bridge'
-          ? '#fcd34d'
+        road.kind === 'coastal'
+          ? '#67e8f9'
           : road.kind === 'express'
+          ? '#facc15'
+          : road.kind === 'urban'
           ? '#f8fafc'
-          : road.kind === 'coastal'
-          ? '#7dd3fc'
-          : '#cbd5e1';
-      mb.lineWidth = road.kind === 'express' || road.kind === 'bridge' ? 1.3 : 0.85;
+          : '#94a3b8';
+      mb.lineWidth = road.kind === 'express' || road.kind === 'coastal' ? 2.1 : 1.4;
       mb.beginPath();
       mb.moveTo(toMMX(road.x1), toMMZ(road.z1));
       mb.lineTo(toMMX(road.x2), toMMZ(road.z2));
       mb.stroke();
     }
 
-    // London & Egypt urban hubs
-    for (const dist of LONDON_DISTRICTS) {
-      mb.fillStyle = '#38bdf8';
-      mb.beginPath();
-      mb.arc(toMMX(dist.x), toMMZ(dist.z), 1.6, 0, Math.PI * 2);
-      mb.fill();
-    }
+    // City hub dots
     for (const gov of EGYPT_GOVERNORATES) {
-      mb.fillStyle = gov.hubKind === 'capital' ? '#ffd24a' : '#f8fafc';
+      mb.fillStyle = gov.id === 'cairo' || gov.id === 'alexandria' ? '#38bdf8' : '#e2e8f0';
       mb.beginPath();
-      mb.arc(toMMX(gov.x), toMMZ(gov.z), gov.hubKind === 'capital' ? 2.5 : 1.7, 0, Math.PI * 2);
+      mb.arc(toMMX(gov.x), toMMZ(gov.z), gov.hubKind === 'capital' ? 3.2 : 2.0, 0, Math.PI * 2);
       mb.fill();
     }
 
-    // Fuel Stations (emerald markers) & Speed Radars (red/blue markers)
+    // Giza pyramid markers
+    mb.fillStyle = '#eab308';
+    for (const [px, pz, pr] of [
+      [-1330, -390, 5.5],
+      [-1680, 10, 5.0],
+      [-1990, 310, 4.0],
+    ]) {
+      const mx = toMMX(px);
+      const mz = toMMZ(pz);
+      mb.beginPath();
+      mb.moveTo(mx, mz - pr);
+      mb.lineTo(mx + pr, mz + pr * 0.8);
+      mb.lineTo(mx - pr, mz + pr * 0.8);
+      mb.closePath();
+      mb.fill();
+    }
+
+    // Street Race markers
+    mb.fillStyle = '#ffffff';
+    mb.fillRect(toMMX(STREET_RACE_X) - 8, toMMZ(STREET_RACE_END_Z) - 2, 16, 3.5);
+    mb.fillStyle = '#4ade80';
+    mb.fillRect(toMMX(STREET_RACE_X) - 8, toMMZ(STREET_RACE_START_Z) - 2, 16, 3.5);
+
+    // Fuel Stations (emerald markers) & Police Checkpoints (red/blue markers)
     for (const fs of this.city.fuelStations) {
       const fx = toMMX(fs.x);
       const fz = toMMZ(fs.z);
       mb.fillStyle = '#10b981';
+      mb.strokeStyle = '#ffffff';
+      mb.lineWidth = 1.0;
       mb.beginPath();
-      mb.arc(fx, fz, 2.2, 0, Math.PI * 2);
+      mb.arc(fx, fz, 2.8, 0, Math.PI * 2);
       mb.fill();
+      mb.stroke();
     }
     for (const cp of this.city.checkpoints) {
       const cx = toMMX(cp.x);
       const cz = toMMZ(cp.z);
       mb.fillStyle = '#ef4444';
-      mb.fillRect(cx - 1.8, cz - 1.2, 1.8, 2.4);
+      mb.fillRect(cx - 2.6, cz - 1.5, 2.6, 3.0);
       mb.fillStyle = '#3b82f6';
-      mb.fillRect(cx, cz - 1.2, 1.8, 2.4);
+      mb.fillRect(cx, cz - 1.5, 2.6, 3.0);
     }
-
-    // London Congestion Zones
-    for (const cz of LONDON_CONGESTION_ZONES) {
-      mb.fillStyle = 'rgba(245, 158, 11, 0.25)';
+    // Traffic Congestion Zones
+    for (const cz of CONGESTION_ZONES) {
+      const zx = toMMX(cz.x);
+      const zz = toMMZ(cz.z);
+      const zr = Math.max(3.5, cz.radius * mmScaleX);
+      mb.fillStyle = 'rgba(245, 158, 11, 0.28)';
+      mb.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      mb.lineWidth = 1.1;
       mb.beginPath();
-      mb.arc(toMMX(cz.x), toMMZ(cz.z), Math.max(2, cz.radius * mmScaleX), 0, Math.PI * 2);
+      mb.arc(zx, zz, zr, 0, Math.PI * 2);
       mb.fill();
+      mb.stroke();
     }
   }
 
@@ -1969,12 +1891,12 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.25 : q === 'high' ? 1.15 : q === 'medium' ? 1.0 : 1.0;
+      q === 'ultra' ? 1.65 : q === 'high' ? 1.45 : q === 'medium' ? 1.25 : 1.0;
     const desktopPixelCap =
       q === 'ultra' ? 1.85 : q === 'high' ? 1.6 : q === 'medium' ? 1.35 : 1.0;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 0.92 : this.adaptiveLevel === 1 ? 0.80 : 0.68
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.85 : 0.72
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
@@ -2053,8 +1975,7 @@ export class FaresRacingEngine {
         this.cam.updateProjectionMatrix();
       }
     }
-    this.londonCity?.setDrawDistance(effDraw);
-    this.egyptCity?.setDrawDistance(effDraw);
+    this.city?.setDrawDistance(effDraw);
   }
 
   private applyRendererQuality() {
@@ -2133,15 +2054,14 @@ export class FaresRacingEngine {
     }
 
     if (
-      (this.londonCity || this.egyptCity) &&
+      this.city &&
       (forceCityUpdate ||
         Math.abs(nb - this.lastCityLightNight) > 0.004 ||
         Math.abs(st.goldenBlend - this.lastCityLightGold) > 0.004)
     ) {
       this.lastCityLightNight = nb;
       this.lastCityLightGold = st.goldenBlend;
-      this.londonCity?.setDayNightState(nb, st.goldenBlend);
-      this.egyptCity?.setDayNightState(nb, st.goldenBlend);
+      this.city.setDayNightState(nb, st.goldenBlend);
     }
 
     const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
@@ -2165,8 +2085,7 @@ export class FaresRacingEngine {
 
     if (texChanged) {
       const aniso = this.getEffectiveAnisotropy();
-      this.londonCity?.setTextureAnisotropy(aniso);
-      this.egyptCity?.setTextureAnisotropy(aniso);
+      this.city?.setTextureAnisotropy(aniso);
       if (this.carAssets) {
         setSharedCarTextureAnisotropy(this.carAssets, aniso);
       }
@@ -2348,7 +2267,7 @@ export class FaresRacingEngine {
     this.shiftCutTimer = 0;
     this.downshiftBlip = 0;
     this.prevNitro = false;
-    const startY = this.sampleGroundHeight(x, z, isInsideLondonZone(x, z) && z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
+    const startY = getRoadElevationAt(x, z, 0, undefined, Boolean(labelAr && labelAr.includes('كوبري الدائري')));
     this.visualRideY = startY;
     this.dunePitch = 0;
     this.duneRoll = 0;
@@ -2567,10 +2486,7 @@ export class FaresRacingEngine {
     this.safePx = startWp.x;
     this.safePz = startWp.z;
     this.skidMarks.clearAll();
-    const startWpY = this.sampleGroundHeight(startWp.x, startWp.z, isInsideLondonZone(startWp.x, startWp.z) && startWp.z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
-    this.visualRideY = startWpY;
-    this.prevRideBaseY = startWpY;
-    this.playerCar.group.position.set(startWp.x, startWpY, startWp.z);
+    this.playerCar.group.position.set(startWp.x, 0, startWp.z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
@@ -2596,10 +2512,7 @@ export class FaresRacingEngine {
       r.nitroCooldown = 3.5 + idx * 1.4;
       r.distAlongTrack = 0;
       r.car.group.visible = true;
-      const rStartX = startWp.x + rxStart * r.x0;
-      const rStartZ = startWp.z + rzStart * r.x0;
-      const rStartY = this.sampleGroundHeight(rStartX, rStartZ, startWpY, true);
-      r.car.group.position.set(rStartX, rStartY, rStartZ);
+      r.car.group.position.set(startWp.x + rxStart * r.x0, 0, startWp.z + rzStart * r.x0);
       r.car.group.rotation.y = startHdg;
       r.car.bodyTiltGroup.rotation.set(0, 0, 0);
     });
@@ -2731,10 +2644,7 @@ export class FaresRacingEngine {
     this.safePx = sx;
     this.safePz = sz;
     this.skidMarks.clearAll();
-    const startY = this.sampleGroundHeight(sx, sz, isInsideLondonZone(sx, sz) && sz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
-    this.visualRideY = startY;
-    this.prevRideBaseY = startY;
-    this.playerCar.group.position.set(sx, startY, sz);
+    this.playerCar.group.position.set(sx, 0, sz);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
@@ -2866,10 +2776,7 @@ export class FaresRacingEngine {
     this.safePx = cp0.x;
     this.safePz = cp0.z;
     this.skidMarks.clearAll();
-    const startY = this.sampleGroundHeight(cp0.x, cp0.z, isInsideLondonZone(cp0.x, cp0.z) && cp0.z - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
-    this.visualRideY = startY;
-    this.prevRideBaseY = startY;
-    this.playerCar.group.position.set(cp0.x, startY, cp0.z);
+    this.playerCar.group.position.set(cp0.x, 0, cp0.z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, hdg, 0);
@@ -3089,8 +2996,8 @@ export class FaresRacingEngine {
     // Find closest road near player
     let bestRoadIdx = 0;
     let bestD = Infinity;
-    for (let i = 0; i < ALL_ROADS.length; i++) {
-      const r = ALL_ROADS[i];
+    for (let i = 0; i < EGYPT_ROADS.length; i++) {
+      const r = EGYPT_ROADS[i];
       const d = Math.hypot((r.x1 + r.x2) * 0.5 - px, (r.z1 + r.z2) * 0.5 - pz);
       if (d < bestD) {
         bestD = d;
@@ -3115,13 +3022,12 @@ export class FaresRacingEngine {
         const sideOffset = (activeNear % 2 === 0 ? -1 : 1) * 3.8;
         let sx = px - fx * behindOffset + Math.cos(this.heading) * sideOffset;
         let sz = pz - fz * behindOffset - Math.sin(this.heading) * sideOffset;
-        if (isUnifiedWaterAt(sx, sz) && getUnifiedMinRoadDistance(sx, sz).dist > 4) {
-          const r = ALL_ROADS[bestRoadIdx];
+        if (isWaterAt(sx, sz) && getMinRoadDistance(sx, sz).dist > 4) {
+          const r = EGYPT_ROADS[bestRoadIdx];
           sx = (r.x1 + r.x2) * 0.5;
           sz = (r.z1 + r.z2) * 0.5;
         }
-        const sy = this.sampleGroundHeight(sx, sz, this.visualRideY, true);
-        t.car.group.position.set(sx, sy, sz);
+        t.car.group.position.set(sx, 0, sz);
         t.heading = this.heading;
         t.targetHeading = this.heading;
         t.car.group.rotation.y = t.heading;
@@ -3250,21 +3156,39 @@ export class FaresRacingEngine {
   private placeTraffic(t: TrafficEntity) {
     const p = this.playerCar.group.position;
     const candidates: number[] = [];
+    const ringCandidates: number[] = [];
     const congestionCandidates: number[] = [];
-    for (let i = 0; i < ALL_ROADS.length; i++) {
-      const r = ALL_ROADS[i];
+    const desertRoadCandidates: number[] = [];
+    for (let i = 0; i < EGYPT_ROADS.length; i++) {
+      const r = EGYPT_ROADS[i];
       const mx = (r.x1 + r.x2) * 0.5;
       const mz = (r.z1 + r.z2) * 0.5;
       const near =
-        Math.hypot(p.x - mx, p.z - mz) < 950 ||
-        Math.hypot(p.x - r.x1, p.z - r.z1) < 850 ||
-        Math.hypot(p.x - r.x2, p.z - r.z2) < 850;
+        Math.hypot(p.x - mx, p.z - mz) < 1200 ||
+        Math.hypot(p.x - r.x1, p.z - r.z1) < 1000 ||
+        Math.hypot(p.x - r.x2, p.z - r.z2) < 1000;
       if (near) {
         candidates.push(i);
-        const czPool = isInsideLondonZone(mx, mz) ? LONDON_CONGESTION_ZONES : [];
-        for (let ci = 0; ci < czPool.length; ci++) {
-          const cz = czPool[ci];
-          if (distToSegment(cz.x, cz.z, r.x1, r.z1, r.x2, r.z2) <= cz.radius + 70) {
+        if (
+          r.kind === 'desert' ||
+          r.id.includes('giza') ||
+          r.id.includes('pyramids') ||
+          r.id.includes('siwa') ||
+          r.id.includes('sinai')
+        ) {
+          desertRoadCandidates.push(i);
+        }
+        if (
+          r.id.startsWith('ring_') ||
+          r.id === 'cairo_downtown_e' ||
+          r.id === 'cairo_downtown_w' ||
+          r.id === 'cairo_giza_axis'
+        ) {
+          ringCandidates.push(i);
+        }
+        for (let ci = 0; ci < CONGESTION_ZONES.length; ci++) {
+          const cz = CONGESTION_ZONES[ci];
+          if (distToSegment(cz.x, cz.z, r.x1, r.z1, r.x2, r.z2) <= cz.radius + 90) {
             congestionCandidates.push(i);
             break;
           }
@@ -3275,47 +3199,56 @@ export class FaresRacingEngine {
     let bz = 0;
     let chosenIdx = candidates.length
       ? candidates[Math.floor(Math.random() * candidates.length)]
-      : Math.floor(Math.random() * ALL_ROADS.length);
+      : Math.floor(Math.random() * EGYPT_ROADS.length);
     let chosenD: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
     let chosenT = 0.5;
     let chosenFx = 0;
     let chosenFz = -1;
 
+    let chosenRoadId = EGYPT_ROADS[chosenIdx].id;
+    // Most cars go on the streets right around the player so they feel crowded
     const localPool = candidates.filter((i) => {
-      const r = ALL_ROADS[i];
-      return distToSegment(p.x, p.z, r.x1, r.z1, r.x2, r.z2) < 150;
+      const r = EGYPT_ROADS[i];
+      return distToSegment(p.x, p.z, r.x1, r.z1, r.x2, r.z2) < 140;
     });
     for (let attempt = 0; attempt < 8; attempt++) {
-      const useCongestionPool = !t.isTruck && congestionCandidates.length > 0 && Math.random() < 0.35;
-      const useLocalPool = localPool.length > 0 && Math.random() < 0.78;
+      const useDesertPool = Boolean(t.spec.isBedouin4x4) && desertRoadCandidates.length > 0 && Math.random() < 0.72;
+      const useCongestionPool = !useDesertPool && !t.isTruck && congestionCandidates.length > 0 && Math.random() < 0.44;
+      const useRingPool = !useDesertPool && !useCongestionPool && ringCandidates.length > 0 && Math.random() < 0.55;
+      const useLocalPool = localPool.length > 0 && Math.random() < 0.8;
       const pool = useLocalPool
         ? localPool
+        : useDesertPool
+        ? desertRoadCandidates
         : useCongestionPool
         ? congestionCandidates
+        : useRingPool
+        ? ringCandidates
         : candidates;
       const roadIdx = pool.length
         ? pool[Math.floor(Math.random() * pool.length)]
-        : Math.floor(Math.random() * ALL_ROADS.length);
-      const road = ALL_ROADS[roadIdx];
+        : Math.floor(Math.random() * EGYPT_ROADS.length);
+      const road = EGYPT_ROADS[roadIdx];
       const g = ROAD_GRAPH[roadIdx];
       const d: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
       const rdx = road.x2 - road.x1;
       const rdz = road.z2 - road.z1;
       const nearT = ((p.x - road.x1) * rdx + (p.z - road.z1) * rdz) / (g.length * g.length || 1);
-      const along = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 220);
+      const along = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 260);
       const tVal = THREE.MathUtils.clamp(
         THREE.MathUtils.clamp(nearT, 0, 1) + along / Math.max(1, g.length),
-        0.04,
-        0.96
+        0.03,
+        0.97
       );
       const fx = g.ux * d;
       const fz = g.uz * d;
       const rx = -fz;
       const rz = fx;
-      const laneOffset = road.width * (t.laneTrack === 0 ? 0.16 : 0.30);
+      const laneOffset = road.width >= 30 ? (t.laneTrack === 0 ? road.width * 0.165 : road.width * 0.31) : (t.laneTrack === 0 ? road.width * 0.175 : road.width * 0.33);
       const cx = road.x1 + (road.x2 - road.x1) * tVal + rx * laneOffset;
       const cz = road.z1 + (road.z2 - road.z1) * tVal + rz * laneOffset;
       chosenIdx = roadIdx;
+      chosenRoadId = road.id;
       chosenD = d;
       chosenT = tVal;
       chosenFx = fx;
@@ -3326,18 +3259,18 @@ export class FaresRacingEngine {
       const crowded = this.traffic.some(
         (o) => o !== t && o.ready && Math.abs(o.car.group.position.x - cx) < 9 && Math.abs(o.car.group.position.z - cz) < 9
       );
-      if (distP > 38 && distP < 900 && !crowded) break;
+      if (distP > 40 && distP < 1100 && !crowded) break;
     }
 
     t.roadIdx = chosenIdx;
     t.d = chosenD;
     t.t = chosenT;
-    const spawnY = this.sampleGroundHeight(bx, bz, isInsideLondonZone(bx, bz) && bz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
+    const spawnY = getRoadElevationAt(bx, bz, 0, chosenRoadId);
     t.car.group.position.set(bx, spawnY, bz);
     t.heading = Math.atan2(-chosenFx, -chosenFz);
     t.targetHeading = t.heading;
     t.car.group.rotation.y = t.heading;
-    const spawnZone = getUnifiedCongestionAt(bx, bz);
+    const spawnZone = getCongestionAt(bx, bz);
     t.curSpeed = spawnZone ? Math.min(t.sp, spawnZone.maxSpeedMs) : t.sp;
     t.steer = 0;
     t.pitch = 0;
@@ -3547,9 +3480,7 @@ export class FaresRacingEngine {
           isDrifting: false,
           isNitroActive: false,
           speedFxOpacity: 0,
-          districtName: isInsideLondonZone(target.x, target.z)
-            ? getLondonLocationLabelAr(target.x, target.z)
-            : getLocationLabelAr(target.x, target.z, target.y),
+          districtName: getLocationLabelAr(target.x, target.z, this.visualRideY),
           bestRaceTime: this.bestRaceTime,
           wantedLevel: this.wantedLevel,
           pursuitCount: this.pursuitCount,
@@ -3580,7 +3511,7 @@ export class FaresRacingEngine {
           xp: this.xp,
           driverLevel: 1 + Math.floor(this.xp / 500),
           driverTitleAr:
-            this.xp >= 5000 ? 'أسطورة الطرق الدولية' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+            this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
           weatherLabelAr: this.weatherLabelAr,
           radioStation: this.audio.radioStation,
           helicopterActive: this.heliActive,
@@ -3595,7 +3526,7 @@ export class FaresRacingEngine {
       return;
     }
 
-    // Dynamic London Weather: Clear / Dawn Mist / Rain / Thick London Fog
+    // Dynamic Weather: Clear / Dawn Mist / Rain / Desert Sandstorm
     const weatherCycle = (now + 35) % 240;
     const targetRain =
       this.settings.weatherMode === 'rain'
@@ -3629,13 +3560,9 @@ export class FaresRacingEngine {
       const wetFloor = this.settings.weatherMode === 'rain' ? 0.85 : 0.0;
       this.roadWetness = Math.max(wetFloor, this.roadWetness - dt * 0.035);
     }
-    const inLondonForWeather = isInsideLondonZone(this.playerCar.group.position.x, this.playerCar.group.position.z);
-    if (this.sandIntensity > 0.05) {
-      this._cSandFog.setHex(inLondonForWeather ? 0x94a3b8 : 0xd2b484);
-    }
     this.weatherLabelAr =
       this.sandIntensity > 0.35
-        ? (inLondonForWeather ? 'ضباب لندن الكثيف' : 'عاصفة رملية')
+        ? 'عاصفة رملية'
         : this.rainIntensity > 0.35
           ? 'ممطر'
           : Math.abs(this.dayPhase - 0.28) < 0.06
@@ -3687,15 +3614,11 @@ export class FaresRacingEngine {
     this.vf = this.vx * fx + this.vz * fz;
     let vl = this.vx * rx + this.vz * rz;
 
-    const inLondonInit = isInsideLondonZone(px, pz);
-    const { dist: initRoadDist } = getUnifiedMinRoadDistance(px, pz);
-    const onRoadOrDeckInit =
-      inLondonInit && this.londonCity
-        ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY)
-        : initRoadDist < 3.5;
-    const onSandInit = !inLondonInit && !onRoadOrDeckInit && initRoadDist > 6.0;
-    const offRoad = !onRoadOrDeckInit && initRoadDist > 4.2;
-    const wetness = this.roadWetness;
+    const { dist: initRoadDist } = getMinRoadDistance(px, pz);
+    const flyInitY = getRoadElevationAt(px, pz, this.visualRideY);
+    const onSandInit = initRoadDist > 2.4 && flyInitY <= 0.05;
+    const offRoad = initRoadDist > 1.8;
+    const wetness = onSandInit ? 0 : this.roadWetness;
     const isAirborneNow = this.airHeight > 0.14;
 
     const effSpec = this.playerEffectiveSpec;
@@ -3908,35 +3831,7 @@ export class FaresRacingEngine {
     const carHalfW = this.playerSpec.width * 0.62 * CAR_SCALE;
     const carHalfLen = Math.max(1.4, getCarTargetLength(this.playerSpec) * 0.48 * CAR_SCALE);
 
-    // Realistic London GLB Building, Wall & Bridge Parapet Collision Resolution
-    if (this.londonCity && isInsideLondonZone(px, pz)) {
-      const colRes = this.londonCity.resolveCarCollision(
-        px,
-        pz,
-        this.visualRideY,
-        carHalfW,
-        carHalfLen,
-        this.heading,
-        this.vx,
-        this.vz
-      );
-      if (colRes.hit) {
-        px = colRes.px;
-        pz = colRes.pz;
-        this.vx = colRes.vx;
-        this.vz = colRes.vz;
-        if (colRes.impactMag > 4.2) {
-          this.heaveVel -= Math.min(1.5, colRes.impactMag * 0.06);
-          this.crash(Math.min(1.5, colRes.impactMag / 32 + 0.28), colRes.contactX, colRes.contactZ);
-        } else if (colRes.slideSpeed > 7 && now - this.lastScrapeTime > 0.09) {
-          this.lastScrapeTime = now;
-          this.emitImpactSparks(colRes.contactX, this.visualRideY + 0.72, colRes.contactZ, 4);
-          this.audio.playScrape(Math.min(1.1, colRes.slideSpeed / 26));
-        }
-      }
-    }
-
-    // Unified Building, Highway Guardrail, Fuel Island & Gateway Arch OBB Colliders
+    // Building collisions (2D SAT OBB vs building AABB across nearby grid cells)
     const cx0 = Math.floor(px / 80);
     const cz0 = Math.floor(pz / 80);
     this.seenBuildings.clear();
@@ -3948,6 +3843,8 @@ export class FaresRacingEngine {
           if (this.seenBuildings.has(b)) continue;
           this.seenBuildings.add(b);
           if (Math.abs(px - b.x) > b.hw + carHalfLen + 1 || Math.abs(pz - b.z) > b.hd + carHalfLen + 1) continue;
+          // Low rails do not reach cars up on a flyover
+          if (b.h <= 1 && this.visualRideY > 1.4) continue;
 
           const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, b.x, b.z, b.obb?.hw ?? b.hw, b.obb?.hl ?? b.hd, b.obb?.heading ?? 0);
           if (hit) {
@@ -3980,7 +3877,7 @@ export class FaresRacingEngine {
                 this.crash(Math.min(1.5, impactMag / 34 + 0.28), contactX, contactZ);
               } else if (Math.abs(vt) > 7 && now - this.lastScrapeTime > 0.09) {
                 this.lastScrapeTime = now;
-                this.emitImpactSparks(contactX, this.visualRideY + 0.75, contactZ, 4);
+                this.emitImpactSparks(contactX, 0.75, contactZ, 4);
                 this.audio.playScrape(Math.min(1.1, Math.abs(vt) / 26));
               }
             }
@@ -3989,71 +3886,122 @@ export class FaresRacingEngine {
       }
     }
 
-    // Knockable Street Lamps in Egypt
-    const inLondonNow = isInsideLondonZone(px, pz);
-    if (!inLondonNow && this.egyptCity) {
-      const lampRes = this.egyptCity.checkLampHit(px, pz, sv, this.vx, this.vz, (scale) => {
-        this.crash(scale, px, pz);
-      });
+    // Lamp collisions (ground level only; skip while cruising overhead on كوبري الدائري)
+    if (this.visualRideY < 3.2) {
+      let lampRes = this.city.checkLampHit(px, pz, sv, this.vx, this.vz, (s) => this.crash(s, px, pz));
+      if (!lampRes.hit && sv > 3) {
+        const bumperX = px + fx * (carHalfLen * 0.55);
+        const bumperZ = pz + fz * (carHalfLen * 0.55);
+        lampRes = this.city.checkLampHit(bumperX, bumperZ, sv, this.vx, this.vz, (s) => this.crash(s, bumperX, bumperZ));
+      }
       if (lampRes.hit) {
         this.vx = lampRes.vx;
         this.vz = lampRes.vz;
+        this.heaveVel -= 0.7;
+        this.say('💡 كسرت عمود إنارة!', 1500);
       }
     }
 
-    // Unified London + Egypt Open-World Outer Bounds (London East border is fully open into Egypt!)
-    if (px < UNIFIED_PLAY_MIN_X) {
-      px = UNIFIED_PLAY_MIN_X;
-      if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود العالم الغربي', 900);
-    } else if (px > UNIFIED_PLAY_MAX_X) {
-      px = UNIFIED_PLAY_MAX_X;
-      if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود العالم الشرقي', 900);
-    }
-    if (pz < UNIFIED_PLAY_MIN_Z) {
-      pz = UNIFIED_PLAY_MIN_Z;
-      if (this.vz < 0) this.vz *= -0.25;
-      this.say('البحر المتوسط — الحدود الشمالية', 900);
-    } else if (pz > UNIFIED_PLAY_MAX_Z) {
-      pz = UNIFIED_PLAY_MAX_Z;
-      if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود جنوب مصر', 900);
+    // Elevated Ring Road Flyover Jersey Parapet Guardrails (keep cars safely inside elevated viaduct deck)
+    if (this.visualRideY > 1.4) {
+      for (let fi = 0; fi < RING_FLYOVERS.length; fi++) {
+        const f = RING_FLYOVERS[fi];
+        const fRes = evalFlyoverDeckY(f, px, pz);
+        if (!fRes.onSpan || fRes.y <= 1.8) continue;
+        const maxPerp = f.width * 0.5 - carHalfW - 0.9;
+        if (fRes.perpDist > maxPerp) {
+          const coord = f.axis === 'x' ? pz : px;
+          const sign = coord >= f.fixedCoord ? 1 : -1;
+          const clamped = f.fixedCoord + sign * maxPerp;
+          if (f.axis === 'x') {
+            pz = clamped;
+            if (sign * this.vz > 0) {
+              if (Math.abs(this.vz) > 5) {
+                this.emitImpactSparks(px, this.visualRideY + 0.7, pz + sign * carHalfW, 5);
+                if (now - this.lastScrapeTime > 0.12) {
+                  this.lastScrapeTime = now;
+                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vz) / 22));
+                }
+              }
+              this.vz *= -0.28;
+            }
+          } else {
+            px = clamped;
+            if (sign * this.vx > 0) {
+              if (Math.abs(this.vx) > 5) {
+                this.emitImpactSparks(px + sign * carHalfW, this.visualRideY + 0.7, pz, 5);
+                if (now - this.lastScrapeTime > 0.12) {
+                  this.lastScrapeTime = now;
+                  this.audio.playScrape(Math.min(1.0, Math.abs(this.vx) / 22));
+                }
+              }
+              this.vx *= -0.28;
+            }
+          }
+        }
+      }
     }
 
-    // River Thames & Egyptian Waterways Guard (Bridges stay seamlessly drivable!)
-    const { dist: currRoadDist } = getUnifiedMinRoadDistance(px, pz);
-    const overRoadDeck = inLondonNow && this.londonCity ? this.londonCity.isOverRoadOrDeck(px, pz, this.visualRideY) : false;
-    const onPavedRoad = overRoadDeck || currRoadDist < 3.6;
-    const inWaterNow = isUnifiedWaterAt(px, pz);
-    if (!onPavedRoad && inWaterNow) {
+    // Map perimeter: London uses the imported asset's real horizontal bounds.
+    const worldMinX = this.londonWorldActive ? -790 : PLAY_MIN_X;
+    const worldMaxX = this.londonWorldActive ? 790 : PLAY_MAX_X;
+    const worldMinZ = this.londonWorldActive ? -1460 : PLAY_MIN_Z;
+    const worldMaxZ = this.londonWorldActive ? 560 : PLAY_MAX_Z;
+    if (px < worldMinX) {
+      px = worldMinX;
+      if (this.vx < 0) this.vx *= -0.25;
+      this.say('حدود خريطة مصر', 900);
+    } else if (px > worldMaxX) {
+      px = worldMaxX;
+      if (this.vx > 0) this.vx *= -0.25;
+      this.say('حدود خريطة مصر', 900);
+    }
+    if (pz < worldMinZ) {
+      pz = worldMinZ;
+      if (this.vz < 0) this.vz *= -0.25;
+      this.say('حدود خريطة مصر', 900);
+    } else if (pz > worldMaxZ) {
+      pz = worldMaxZ;
+      if (this.vz > 0) this.vz *= -0.25;
+      this.say('حدود خريطة مصر', 900);
+    }
+    // Coastal Sea & Nile River Water Guard (bridges over highways stay seamlessly drivable!)
+    const { dist: currRoadDist } = this.londonWorldActive ? { dist: 0 } : getMinRoadDistance(px, pz);
+    const onPavedRoad = this.londonWorldActive || currRoadDist < 2.5;
+    if (!this.londonWorldActive && !onPavedRoad && isWaterAt(px, pz)) {
       px = this.safePx;
       pz = this.safePz;
       this.vx *= -0.3;
       this.vz *= -0.3;
-      this.say(
-        inLondonNow ? '🌊 نهر التايمز — اعبر من جسر وستمنستر!' : '🌊 مياه عميقة — التزم بالطريق أو الكوبري!',
-        1400
-      );
-    } else if (!inWaterNow || onPavedRoad) {
+      this.say('🌊 منطقة مياه — اعبر من الكوبري أو الطريق الساحلي!', 1400);
+    } else if (this.londonWorldActive || !isWaterAt(px, pz) || onPavedRoad) {
       this.safePx = px;
       this.safePz = pz;
     }
 
-    // Unified 3D Elevation Tracking (London Bridges/Ramps + Egypt Dunes/Flyovers)
-    const rideBaseY = this.sampleGroundHeight(px, pz, this.visualRideY);
-    const onSand = !inLondonNow && !onPavedRoad && currRoadDist > 5.0;
-    if (Math.abs(rideBaseY - this.prevRideBaseY) > 0.35) {
+    // Smooth Egypt Terrain + Elevated Ring Road Flyover Height, Dune Airtime & Class-Tuned Suspension
+    const flyoverY = this.londonWorldActive ? 0 : getRoadElevationAt(px, pz, this.visualRideY);
+    const rideBaseY = this.londonWorldActive ? 0 : flyoverY > 0.05 ? flyoverY : onPavedRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(px, pz));
+    const onSand = !onPavedRoad && flyoverY <= 0.05;
+    const inDunes = onSand && getDuneFieldAt(px, pz) !== null;
+    if (inDunes && sv > 14 && flyoverY <= 0.05 && this.prevRideBaseY - rideBaseY > 0.09 && this.airHeight < 0.08) {
+      const crestLaunch = Math.min(4.8, (this.prevRideBaseY - rideBaseY) * 2.4 + (sv - 14) * 0.14);
+      this.airVelY = Math.max(this.airVelY, crestLaunch);
+    } else if (inDunes && sv > 22 && this.prevRideBaseY - rideBaseY > 0.12) {
+      this.heaveVel += Math.min(0.85, (this.prevRideBaseY - rideBaseY) * 2.4);
+    } else if (!inDunes && Math.abs(rideBaseY - this.prevRideBaseY) > 0.25 && flyoverY <= 0.05) {
       const stepDelta = rideBaseY - this.prevRideBaseY;
-      this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -0.9 : 0.7, -1.4, 1.4);
+      this.heaveVel += THREE.MathUtils.clamp(stepDelta > 0 ? -1.1 : 0.9, -1.6, 1.6);
     }
     this.prevRideBaseY = rideBaseY;
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 32, dt);
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, flyoverY > 0.05 ? 28 : inDunes ? 60 : 18, dt);
 
-    if (this.airHeight <= 0) {
-      this.airHeight = 0;
-      this.airVelY = 0;
-      this.wasAirborne = false;
+    if (!inDunes || flyoverY > 0.05) {
+      if (this.airHeight <= 0) {
+        this.airHeight = 0;
+        this.airVelY = 0;
+        this.wasAirborne = false;
+      }
     }
     if (this.airHeight > 0 || this.airVelY > 0) {
       this.airVelY -= 14.4 * dt;
@@ -4064,6 +4012,10 @@ export class FaresRacingEngine {
           this.heaveVel -= Math.min(2.1, landForce * 1.45);
           this.pitchVel += landForce * 0.24;
           this.audio.playSuspensionThump(landForce);
+          if (onSand) {
+            this.emitSandClumps(px - rx * 0.7, this.visualRideY, pz - rz * 0.7, this.vx, this.vz, -rx, -rz, fx, fz, 3, landForce);
+            this.emitSandClumps(px + rx * 0.7, this.visualRideY, pz + rz * 0.7, this.vx, this.vz, rx, rz, fx, fz, 3, landForce);
+          }
         }
         this.airHeight = 0;
         this.airVelY = 0;
@@ -4073,34 +4025,33 @@ export class FaresRacingEngine {
       }
     }
 
-    // Natural chassis pitch & roll along London ramps, Westminster Bridge, and Egypt desert dunes
-    let targetSlopePitch = 0;
-    let targetSlopeRoll = 0;
-    if ((inLondonNow || onSand || this.visualRideY > 0.4) && this.airHeight <= 0.1) {
+    // ميل العربية مع انحدار الرمل تحتها
+    let targetDunePitch = 0;
+    let targetDuneRoll = 0;
+    if (inDunes) {
       const fwdX = -Math.sin(this.heading);
       const fwdZ = -Math.cos(this.heading);
       const sideX = Math.cos(this.heading);
       const sideZ = -Math.sin(this.heading);
-      const halfL = carHalfLen * 0.85;
-      const yF = this.sampleGroundHeight(px + fwdX * halfL, pz + fwdZ * halfL, rideBaseY);
-      const yB = this.sampleGroundHeight(px - fwdX * halfL, pz - fwdZ * halfL, rideBaseY);
-      const yR = this.sampleGroundHeight(px + sideX * carHalfW, pz + sideZ * carHalfW, rideBaseY);
-      const yL = this.sampleGroundHeight(px - sideX * carHalfW, pz - sideZ * carHalfW, rideBaseY);
-      if (Math.abs(yF - yB) < 2.4) {
-        targetSlopePitch = THREE.MathUtils.clamp(Math.atan2(yF - yB, halfL * 2), -0.26, 0.26);
-      }
-      if (Math.abs(yR - yL) < 1.8) {
-        targetSlopeRoll = THREE.MathUtils.clamp(Math.atan2(yR - yL, carHalfW * 2), -0.22, 0.22);
-      }
+      const halfL = carHalfLen * 0.75;
+      const groundAt = (x: number, z: number) => Math.max(0, getEgyptTerrainHeight(x, z));
+      targetDunePitch = Math.atan2(
+        groundAt(px + fwdX * halfL, pz + fwdZ * halfL) - groundAt(px - fwdX * halfL, pz - fwdZ * halfL),
+        halfL * 2
+      );
+      targetDuneRoll = Math.atan2(
+        groundAt(px + sideX * carHalfW, pz + sideZ * carHalfW) - groundAt(px - sideX * carHalfW, pz - sideZ * carHalfW),
+        carHalfW * 2
+      );
     }
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetSlopePitch, 14, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetSlopeRoll, 14, dt);
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, this.airHeight > 0.14 ? 3 : 12, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, this.airHeight > 0.14 ? 3 : 12, dt);
 
     const roadTexture =
       this.airHeight <= 0.08 && sv > 4
         ? (Math.sin(now * 22 + px * 0.55 + pz * 0.55) * 0.65 + Math.sin(now * 36 + pz * 0.8) * 0.35) *
           Math.min(1, sv / 25) *
-          0.0038
+          (onSand ? (inDunes ? 0.026 : 0.021) : 0.0038)
         : 0;
 
     // Weight-calibrated & upgrade-responsive suspension parameters
@@ -4217,11 +4168,16 @@ export class FaresRacingEngine {
       if (this.airHeight > 0.08) {
         curbDelta = -Math.min(0.14, this.airHeight * 0.28);
       } else {
-        const wheelGroundY = this.sampleGroundHeight(wx, wz, this.visualRideY);
+        let wheelGroundY = 0;
+        if (this.visualRideY > 0.05 || currRoadDist > -1.8) {
+          const wOnRoad = currRoadDist < -1.8 ? true : getMinRoadDistance(wx, wz).dist < 2.5;
+          const wFlyY = this.visualRideY > 0.25 ? getRoadElevationAt(wx, wz, this.visualRideY) : 0;
+          wheelGroundY = wFlyY > 0.05 ? wFlyY : wOnRoad ? 0.0 : Math.max(0, getEgyptTerrainHeight(wx, wz));
+        }
         const slopeY =
           this.visualRideY +
           (-w.zLocal * Math.tan(this.dunePitch) + w.xLocal * Math.tan(this.duneRoll)) * CAR_SCALE;
-        curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.25, 0.25);
+        curbDelta = THREE.MathUtils.clamp((wheelGroundY - slopeY) / CAR_SCALE, -0.35, 0.35);
       }
       const cornerBump =
         this.airHeight <= 0.08 && sv > 4
@@ -4293,9 +4249,11 @@ export class FaresRacingEngine {
     const isDrifting = (slipSpeed > 2.6 && sv > 7) || (hb && sv > 8) || (isLaunchBurnout && sv > 1.2);
     const isOffroadDust = onSand && (sv > 3.2 || (gas && !locked && sv < 16));
 
-    // Accumulate light road dust only when driving off paved streets
-    if (!onPavedRoad && sv > 8) {
-      this.carDust = Math.min(100, this.carDust + dt * (1.8 + sv * 0.07));
+    // Accumulate desert dust when driving off-road or in a sandstorm
+    if (onSand && sv > 5) {
+      this.carDust = Math.min(100, this.carDust + dt * (3.2 + sv * 0.11));
+    } else if (this.sandIntensity > 0.25) {
+      this.carDust = Math.min(100, this.carDust + dt * 2.2 * this.sandIntensity);
     }
 
     // Engine Hood Smoke when heavily damaged (< 45%)
@@ -4349,17 +4307,18 @@ export class FaresRacingEngine {
     const frx = px + rx * hwRear + fx * frontDist;
     const frz = pz + rz * hwRear + fz * frontDist;
 
-    if (onSand && sv > 3.5 && this.airHeight <= 0.1) {
-      const sandInten = THREE.MathUtils.clamp((sv - 3) / 24, 0.25, 1.0);
-      this.skidMarks.emitSand(0, lx, this.visualRideY, lz, this.duneRoll, this.heading, sandInten);
-      this.skidMarks.emitSand(1, rxp, this.visualRideY, rzp, this.duneRoll, this.heading, sandInten);
-      this.skidMarks.emitSand(2, flx, this.visualRideY, flz, this.duneRoll, this.heading, sandInten * 0.65);
-      this.skidMarks.emitSand(3, frx, this.visualRideY, frz, this.duneRoll, this.heading, sandInten * 0.65);
-      this.sandSprayTimer -= dt;
-      if (this.sandSprayTimer <= 0) {
-        this.sandSprayTimer = 0.045;
-        this.emitSandClumps(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, fx, fz, 2, sandInten);
-        this.emitSandClumps(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, fx, fz, 2, sandInten);
+    // 3D Carved Tire Tracks directly on desert dunes & sand terrain
+    if (onSand && sv > 0.6) {
+      const groundH = (tx: number, tz: number) => Math.max(0, getEgyptTerrainHeight(tx, tz));
+      const trackInten = Math.min(1, 0.35 + slipSpeed * 0.08 + (inDunes ? 0.25 : 0));
+      this.skidMarks.emitSand(0, lx, groundH(lx, lz), lz, this.duneRoll, this.heading, trackInten);
+      this.skidMarks.emitSand(1, rxp, groundH(rxp, rzp), rzp, this.duneRoll, this.heading, trackInten);
+      if (Math.abs(this.steer) > 0.14 || slipSpeed > 1.2 || brk || inDunes) {
+        this.skidMarks.emitSand(2, flx, groundH(flx, flz), flz, this.duneRoll, this.heading, trackInten * 0.78);
+        this.skidMarks.emitSand(3, frx, groundH(frx, frz), frz, this.duneRoll, this.heading, trackInten * 0.78);
+      } else {
+        this.skidMarks.resetSandTrail(2);
+        this.skidMarks.resetSandTrail(3);
       }
     } else {
       this.skidMarks.resetSandTrail(0);
@@ -4371,25 +4330,36 @@ export class FaresRacingEngine {
     if (isDrifting || isFrontLockup || isOffroadDust) {
       const inten = Math.min(
         1,
-        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0)) / 15
+        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8) : 0)) /
+          15
       );
       if (isDrifting && onPavedRoad) {
-        this.skidMarks.emit(0, lx, lz, this.heading, inten, this.visualRideY + 0.04);
-        this.skidMarks.emit(1, rxp, rzp, this.heading, inten, this.visualRideY + 0.04);
+        this.skidMarks.emit(0, lx, lz, this.heading, inten);
+        this.skidMarks.emit(1, rxp, rzp, this.heading, inten);
       } else {
         this.skidMarks.resetTrail(0);
         this.skidMarks.resetTrail(1);
       }
       this.smokeTimer -= dt;
       if (this.smokeTimer <= 0) {
-        this.smokeTimer = 0.026;
+        this.smokeTimer = onSand ? (inDunes ? 0.022 : 0.028) : 0.026;
         if (isDrifting || isOffroadDust) {
-          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, isOffroadDust);
-          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, isOffroadDust);
+          this.emitTireSmoke(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, inten, onSand);
+          this.emitTireSmoke(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, inten, onSand);
         }
         if (isFrontLockup) {
-          this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, 0.38, false);
-          this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, 0.38, false);
+          this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, 0.38, onSand);
+          this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, 0.38, onSand);
+        }
+      }
+      if (onSand && (sv > 4.2 || isLaunchBurnout)) {
+        this.sandSprayTimer -= dt;
+        if (this.sandSprayTimer <= 0) {
+          this.sandSprayTimer = inDunes ? 0.024 : 0.032;
+          const sprayPower = Math.min(1, 0.25 + sv / 38 + (isLaunchBurnout ? 0.5 : 0) + slipSpeed * 0.08);
+          const count = sprayPower > 0.65 ? 3 : 2;
+          this.emitSandClumps(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, fx, fz, count, sprayPower);
+          this.emitSandClumps(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, fx, fz, count, sprayPower);
         }
       }
     } else {
@@ -4564,32 +4534,40 @@ export class FaresRacingEngine {
       }
     }
 
-    // Ballistic desert sand clumps physics pool
+    // Update 3D Ballistic Desert Sand Clumps & Rooster-Tail Spray
     if (this.sandClumpMesh) {
       let anySandAlive = false;
+      const drag = Math.exp(-dt * 1.8);
       for (let i = 0; i < this.sandClumpCount; i++) {
         const life = this.sandClumpLife[i];
         if (life > 0) {
           anySandAlive = true;
-          const nextLife = life - dt;
+          const nextLife = life - dt * 1.35;
           this.sandClumpLife[i] = nextLife;
-          if (nextLife <= 0) {
+          const p3 = i * 3;
+          this.sandClumpVel[p3] *= drag;
+          this.sandClumpVel[p3 + 1] -= 23.0 * dt;
+          this.sandClumpVel[p3 + 2] *= drag;
+
+          const nx = this.sandClumpPos[p3] + this.sandClumpVel[p3] * dt;
+          const ny = this.sandClumpPos[p3 + 1] + this.sandClumpVel[p3 + 1] * dt;
+          const nz = this.sandClumpPos[p3 + 2] + this.sandClumpVel[p3 + 2] * dt;
+          this.sandClumpPos[p3] = nx;
+          this.sandClumpPos[p3 + 1] = ny;
+          this.sandClumpPos[p3 + 2] = nz;
+
+          const floorY = Math.max(0, getEgyptTerrainHeight(nx, nz));
+          if (nextLife <= 0 || ny < floorY - 0.1) {
+            this.sandClumpLife[i] = 0;
             this.sandClumpDummy.scale.set(0, 0, 0);
-            this.sandClumpDummy.updateMatrix();
-            this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
           } else {
-            const p3 = i * 3;
-            this.sandClumpVel[p3 + 1] -= 18 * dt;
-            this.sandClumpPos[p3] += this.sandClumpVel[p3] * dt;
-            this.sandClumpPos[p3 + 1] += this.sandClumpVel[p3 + 1] * dt;
-            this.sandClumpPos[p3 + 2] += this.sandClumpVel[p3 + 2] * dt;
-            const sc = this.sandClumpScale[i] * Math.min(1, nextLife * 3);
-            this.sandClumpDummy.position.set(this.sandClumpPos[p3], this.sandClumpPos[p3 + 1], this.sandClumpPos[p3 + 2]);
-            this.sandClumpDummy.rotation.set(nextLife * 6, nextLife * 4, 0);
-            this.sandClumpDummy.scale.setScalar(sc);
-            this.sandClumpDummy.updateMatrix();
-            this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
+            const fade = Math.min(1, nextLife * 2.6);
+            this.sandClumpDummy.position.set(nx, ny, nz);
+            this.sandClumpDummy.rotation.set(nx * 2.1, nz * 1.7, ny * 2.4);
+            this.sandClumpDummy.scale.setScalar(this.sandClumpScale[i] * fade);
           }
+          this.sandClumpDummy.updateMatrix();
+          this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
         }
       }
       if (anySandAlive) {
@@ -4682,8 +4660,7 @@ export class FaresRacingEngine {
           const gz = a.z + (b.z - a.z) * alpha;
           const gh = a.h + wrapAngle(b.h - a.h) * alpha;
           this.ghostGroup.visible = true;
-          const gy = this.sampleGroundHeight(gx, gz, isInsideLondonZone(gx, gz) && gz - LONDON_OFFSET_Z < -540 ? -10 : 0, true);
-          this.ghostGroup.position.set(gx, gy + 0.05, gz);
+          this.ghostGroup.position.set(gx, 0.05, gz);
           this.ghostGroup.rotation.y = gh;
         } else if (this.ghostGroup) {
           this.ghostGroup.visible = false;
@@ -4807,8 +4784,8 @@ export class FaresRacingEngine {
         const rfz = -Math.cos(r.heading);
         r.car.group.position.x += (rfx * r.v + r.vxOff) * dt;
         r.car.group.position.z += (rfz * r.v) * dt;
-        const rTargetY = this.sampleGroundHeight(r.car.group.position.x, r.car.group.position.z, r.car.group.position.y);
-        r.car.group.position.y = THREE.MathUtils.damp(r.car.group.position.y, rTargetY, 22, dt);
+        const rTargetY = getRoadElevationAt(r.car.group.position.x, r.car.group.position.z, r.car.group.position.y);
+        r.car.group.position.y = THREE.MathUtils.damp(r.car.group.position.y, rTargetY, 18, dt);
 
         r.steer = THREE.MathUtils.damp(r.steer, THREE.MathUtils.clamp(turnStep * 0.25, -0.45, 0.45), 9, dt);
         r.pitch = THREE.MathUtils.damp(r.pitch, THREE.MathUtils.clamp(rAccel * 0.0024, -0.045, 0.045), 7, dt);
@@ -4984,8 +4961,7 @@ export class FaresRacingEngine {
       const relAng = wrapAngle(worldAng - this.heading);
 
       this.beaconGroup.visible = true;
-      const cpBeaconY = this.sampleGroundHeight(cp.x, cp.z, cp.z < -540 ? -10 : 0, true);
-      this.beaconGroup.position.set(cp.x, cpBeaconY, cp.z);
+      this.beaconGroup.position.set(cp.x, 0, cp.z);
       this.beaconRing.rotation.z = now * 1.8;
       const pulse = 0.92 + Math.sin(now * 5.2) * 0.14;
       this.beaconRing.scale.setScalar(pulse);
@@ -5050,8 +5026,7 @@ export class FaresRacingEngine {
       }
     } else if (this.raceStatus === 'go' && raceTargetX !== null && raceTargetZ !== null) {
       this.beaconGroup.visible = true;
-      const raceBeaconY = this.sampleGroundHeight(raceTargetX, raceTargetZ, raceTargetZ < -540 ? -10 : 0, true);
-      this.beaconGroup.position.set(raceTargetX, raceBeaconY, raceTargetZ);
+      this.beaconGroup.position.set(raceTargetX, 0, raceTargetZ);
       this.beaconRing.rotation.z = now * 2.2;
       const pulse = 0.94 + Math.sin(now * 6) * 0.14;
       this.beaconRing.scale.setScalar(pulse);
@@ -5073,7 +5048,7 @@ export class FaresRacingEngine {
           const gx = stWpG.x - Math.sin(stHdg) * 16;
           const gz = stWpG.z - Math.cos(stHdg) * 16;
           this.finishArchGroup.visible = true;
-          this.finishArchGroup.position.set(gx, this.sampleGroundHeight(gx, gz, gz < -540 ? -10 : 0, true), gz);
+          this.finishArchGroup.position.set(gx, getRoadElevationAt(gx, gz, 0), gz);
           this.finishArchGroup.rotation.y = stHdg;
           const litCount = this.raceStatus === 'cd' ? Math.max(0, Math.min(5, Math.ceil(4.2 - this.cd))) : 5;
           for (let li = 0; li < this.startLightMats.length; li++) {
@@ -5088,7 +5063,7 @@ export class FaresRacingEngine {
           const prevFinWp = waypoints[waypoints.length - 2];
           const finHdg = Math.atan2(-(finWpG.x - prevFinWp.x), -(finWpG.z - prevFinWp.z));
           this.finishArchGroup.visible = true;
-          this.finishArchGroup.position.set(finWpG.x, this.sampleGroundHeight(finWpG.x, finWpG.z, finWpG.z < -540 ? -10 : 0, true), finWpG.z);
+          this.finishArchGroup.position.set(finWpG.x, getRoadElevationAt(finWpG.x, finWpG.z, 0), finWpG.z);
           this.finishArchGroup.rotation.y = finHdg;
           for (let li = 0; li < this.startLightMats.length; li++) {
             this.startLightMats[li].color.setHex(0xfbbf24);
@@ -5101,7 +5076,7 @@ export class FaresRacingEngine {
           const cpPrev = waypoints[Math.max(0, this.playerWpIndex - 1)];
           const cpHdg = Math.atan2(-(cpCur.x - cpPrev.x), -(cpCur.z - cpPrev.z));
           this.raceArchGroup.visible = true;
-          this.raceArchGroup.position.set(cpCur.x, this.sampleGroundHeight(cpCur.x, cpCur.z, cpCur.z < -540 ? -10 : 0, true), cpCur.z);
+          this.raceArchGroup.position.set(cpCur.x, getRoadElevationAt(cpCur.x, cpCur.z, 0), cpCur.z);
           this.raceArchGroup.rotation.y = cpHdg;
           this.raceArchMat.opacity = 0.68 + Math.sin(now * 8) * 0.25;
         } else {
@@ -5137,27 +5112,29 @@ export class FaresRacingEngine {
     this.radarFlash = THREE.MathUtils.damp(this.radarFlash, 0, 7.5, dt);
 
     const playerSpeedKmh = sv * 3.6;
-    for (let cpi = 0; cpi < this.city.checkpoints.length; cpi++) {
-      const cp = this.city.checkpoints[cpi];
-      const dx = px - cp.x;
-      const dz = pz - cp.z;
-      if (dx * dx + dz * dz < 38 * 38) {
-        const prevHit = this.checkpointCooldowns.get(cpi) ?? -20;
-        if (now - prevHit > 11) {
-          this.checkpointCooldowns.set(cpi, now);
-          if (playerSpeedKmh > this.radarBestKmh) {
-            this.radarBestKmh = Math.round(playerSpeedKmh);
-            this.onRadarBest?.(this.radarBestKmh);
-            this.xp += 60;
-            this.onXpGain?.(60);
+    if (Math.abs(this.visualRideY) < 4.0) {
+      for (let cpi = 0; cpi < this.city.checkpoints.length; cpi++) {
+        const cp = this.city.checkpoints[cpi];
+        const dx = px - cp.x;
+        const dz = pz - cp.z;
+        if (dx * dx + dz * dz < 38 * 38) {
+          const prevHit = this.checkpointCooldowns.get(cpi) ?? -20;
+          if (now - prevHit > 11) {
+            this.checkpointCooldowns.set(cpi, now);
+            if (playerSpeedKmh > this.radarBestKmh) {
+              this.radarBestKmh = Math.round(playerSpeedKmh);
+              this.onRadarBest?.(this.radarBestKmh);
+              this.xp += 60;
+              this.onXpGain?.(60);
+            }
+            if (playerSpeedKmh > cp.speedLimit) {
+              this.triggerPolicePursuit('radar', playerSpeedKmh, cp.nameAr);
+            } else {
+              this.say(`🚓 ${cp.nameAr} · مرور آمن ✓`, 1900);
+            }
           }
-          if (playerSpeedKmh > cp.speedLimit) {
-            this.triggerPolicePursuit('radar', playerSpeedKmh, cp.nameAr);
-          } else {
-            this.say(`🚓 ${cp.nameAr} · مرور آمن ✓`, 1900);
-          }
+          break;
         }
-        break;
       }
     }
 
@@ -5223,10 +5200,10 @@ export class FaresRacingEngine {
         const farDt = dt * 3;
         if (
           q > 430 * 430 ||
-          p.x < UNIFIED_PLAY_MIN_X ||
-          p.x > UNIFIED_PLAY_MAX_X ||
-          p.z < UNIFIED_PLAY_MIN_Z ||
-          p.z > UNIFIED_PLAY_MAX_Z
+          p.x < PLAY_MIN_X ||
+          p.x > PLAY_MAX_X ||
+          p.z < PLAY_MIN_Z ||
+          p.z > PLAY_MAX_Z
         ) {
           this.placeTraffic(t);
         } else {
@@ -5236,11 +5213,14 @@ export class FaresRacingEngine {
             t.t = THREE.MathUtils.clamp(t.t, 0.02, 0.98);
             t.d = (t.d === 1 ? -1 : 1) as 1 | -1;
           }
-          const curRoad = ALL_ROADS[t.roadIdx];
+          const curRoad = EGYPT_ROADS[t.roadIdx];
           const segFx = g.ux * t.d;
           const segFz = g.uz * t.d;
           t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.0, farDt);
-          const laneOffset = curRoad.width * (0.16 + t.laneBlend * 0.14);
+          const laneOffset =
+            curRoad.width >= 30
+              ? curRoad.width * (0.165 + t.laneBlend * 0.145)
+              : curRoad.width * (0.175 + t.laneBlend * 0.155);
           p.x = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
           p.z = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
         }
@@ -5269,7 +5249,7 @@ export class FaresRacingEngine {
           const behind = 68 + activeChasers * 18;
           const sx = px - fx * behind + rx * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
           const sz = pz - fz * behind + rz * ((activeChasers % 2 === 0 ? -1 : 1) * 3.8);
-          if (!isUnifiedWaterAt(sx, sz) || getUnifiedMinRoadDistance(sx, sz).dist < 4) {
+          if (!isWaterAt(sx, sz) || getMinRoadDistance(sx, sz).dist < 4) {
             p.set(sx, this.visualRideY, sz);
             t.heading = this.heading;
             t.curSpeed = THREE.MathUtils.clamp(sv * 0.52, 15, 25);
@@ -5309,7 +5289,8 @@ export class FaresRacingEngine {
 
         p.x += (tBaseVx + t.knockVx) * dt;
         p.z += (tBaseVz + t.knockVz) * dt;
-        p.y = this.sampleGroundHeight(p.x, p.z, p.y);
+        const pFlyY = getRoadElevationAt(p.x, p.z, p.y);
+        p.y = pFlyY > 0.05 ? pFlyY : getMinRoadDistance(p.x, p.z).dist < 3.5 ? 0 : Math.max(0, getEgyptTerrainHeight(p.x, p.z));
 
         t.steer = THREE.MathUtils.damp(t.steer, THREE.MathUtils.clamp(turnRate * 0.25, -0.45, 0.45), 11, dt);
         t.pitch = THREE.MathUtils.damp(t.pitch, THREE.MathUtils.clamp(tAccel * 0.0028, -0.048, 0.048), 8, dt);
@@ -5327,7 +5308,7 @@ export class FaresRacingEngine {
         let czMaxSpeed = t.cachedCzMaxSpeed ?? 0;
 
         if (doAiScan) {
-          const cz = getUnifiedCongestionAt(p.x, p.z);
+          const cz = getCongestionAt(p.x, p.z);
           czMaxSpeed = cz ? cz.maxSpeedMs : 0;
           desiredSpeed = t.sp;
           hazard = false;
@@ -5381,9 +5362,9 @@ export class FaresRacingEngine {
         }
         const czActive = czMaxSpeed > 0;
 
-        const road = ALL_ROADS[t.roadIdx];
+        const road = EGYPT_ROADS[t.roadIdx];
         // Smooth overtaking lane change when catching slower traffic or blocked on multi-lane roads
-        if (hazard && !t.isTruck && t.laneSwitchCooldown <= 0 && !czActive && road.width >= 14) {
+        if (hazard && !t.isTruck && t.laneSwitchCooldown <= 0 && !czActive && road.width >= 20) {
           const otherLane = t.laneTrack === 0 ? 1 : 0;
           let otherClear = true;
           const rg = ROAD_GRAPH[t.roadIdx];
@@ -5399,7 +5380,7 @@ export class FaresRacingEngine {
             }
           }
           if (otherClear && distSqToPlayer < 900) {
-            const latShift = (otherLane - t.laneTrack) * (road.width * 0.14);
+            const latShift = (otherLane - t.laneTrack) * (road.width * 0.145);
             const pShiftLat = (dxToPlayer * -tfz + dzToPlayer * tfx) - latShift;
             const pShiftFwd = dxToPlayer * tfx + dzToPlayer * tfz;
             if (Math.abs(pShiftLat) < 3.2 && pShiftFwd > -12 && pShiftFwd < 22) {
@@ -5415,7 +5396,7 @@ export class FaresRacingEngine {
         const g = ROAD_GRAPH[t.roadIdx];
         t.t += (t.curSpeed * dt * t.d) / g.length;
 
-        // Junction transition onto connected road in London or Egypt
+        // Junction transition onto connected Egyptian highway
         if (t.t >= 0.99 || t.t <= 0.01) {
           const atEnd1 = t.t >= 0.99;
           const jx = atEnd1 ? road.x2 : road.x1;
@@ -5423,7 +5404,7 @@ export class FaresRacingEngine {
           const neighbors = atEnd1 ? g.end1Neighbors : g.end0Neighbors;
           if (neighbors.length > 0 && t.turnCooldown <= 0) {
             const nextIdx = neighbors[Math.floor(Math.random() * neighbors.length)];
-            const nr = ALL_ROADS[nextIdx];
+            const nr = EGYPT_ROADS[nextIdx];
             const ng = ROAD_GRAPH[nextIdx];
             const dEnd0 = Math.hypot(nr.x1 - jx, nr.z1 - jz);
             const dEnd1 = Math.hypot(nr.x2 - jx, nr.z2 - jz);
@@ -5445,7 +5426,7 @@ export class FaresRacingEngine {
           }
         }
 
-        const curRoad = ALL_ROADS[t.roadIdx];
+        const curRoad = EGYPT_ROADS[t.roadIdx];
         const curG = ROAD_GRAPH[t.roadIdx];
         const segFx = curG.ux * t.d;
         const segFz = curG.uz * t.d;
@@ -5461,9 +5442,12 @@ export class FaresRacingEngine {
         const turnRate = THREE.MathUtils.clamp(hdgErr * 3.8, -1.75, 1.75) * Math.min(1, t.curSpeed / 5);
         t.heading = wrapAngle(t.heading + turnRate * dt);
 
-        // Multi-lane target coordinate across London streets & Westminster Bridge
+        // Multi-lane target coordinate across wide 44-52m Ring Road & Egyptian expressways
         t.laneBlend = THREE.MathUtils.damp(t.laneBlend, t.laneTrack, 3.2, dt);
-        const laneOffset = curRoad.width * (0.16 + t.laneBlend * 0.14);
+        const laneOffset =
+          curRoad.width >= 30
+            ? curRoad.width * (0.165 + t.laneBlend * 0.145)
+            : curRoad.width * (0.175 + t.laneBlend * 0.155);
         const laneTargetX = curRoad.x1 + (curRoad.x2 - curRoad.x1) * t.t + -segFz * laneOffset;
         const laneTargetZ = curRoad.z1 + (curRoad.z2 - curRoad.z1) * t.t + segFx * laneOffset;
 
@@ -5475,7 +5459,7 @@ export class FaresRacingEngine {
 
         p.x += (laneTargetX - p.x) * Math.min(1, dt * 6.5) + t.knockVx * dt;
         p.z += (laneTargetZ - p.z) * Math.min(1, dt * 6.5) + t.knockVz * dt;
-        p.y = this.sampleGroundHeight(p.x, p.z, p.y);
+        p.y = getRoadElevationAt(p.x, p.z, p.y, curRoad.id);
         tBaseVx = segFx * t.curSpeed;
         tBaseVz = segFz * t.curSpeed;
 
@@ -5736,15 +5720,21 @@ export class FaresRacingEngine {
       this.roadWetness
     );
 
-    // Detect driving under an overpass or upper London bridge span for exhaust echo
-    const overheadDeckY = this.londonCity ? this.londonCity.getOverheadDeckY(px, pz, this.visualRideY) : 0;
-    this.inTunnel = overheadDeckY > this.visualRideY + 2.8;
+    // Detect driving under an elevated flyover/bridge deck for exhaust reverb echo
+    let overheadDeckY = 0;
+    for (let fi = 0; fi < RING_FLYOVERS.length; fi++) {
+      const res = evalFlyoverDeckY(RING_FLYOVERS[fi], px, pz);
+      if (res.onSpan && res.y > overheadDeckY) {
+        overheadDeckY = res.y;
+      }
+    }
+    this.inTunnel = overheadDeckY > 4.2 && this.visualRideY < overheadDeckY - 2.5;
     this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 1.0 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
 
     // Urban Speed Bumps (physical suspension heave jolt & deep damper thump)
     if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
-    else if (this.city.speedBumps && sv > 5) {
+    else if (this.city.speedBumps && sv > 5 && this.visualRideY < 1.2) {
       for (let bi = 0; bi < this.city.speedBumps.length; bi++) {
         const b = this.city.speedBumps[bi];
         const bdx = px - b.x;
@@ -5771,7 +5761,7 @@ export class FaresRacingEngine {
         }
         const gdx = px - g.x;
         const gdz = pz - g.z;
-        if (gdx * gdx + gdz * gdz < 12 * 12) {
+        if (gdx * gdx + gdz * gdz < 11 * 11 && this.visualRideY < 2.2) {
           if (g.kind === 'speed' && speedKmh >= g.targetVal) {
             this.gateCooldowns.set(g.id, 18);
             const bonus = 1500 + Math.round((speedKmh - g.targetVal) * 20);
@@ -5831,11 +5821,10 @@ export class FaresRacingEngine {
     }
     this.remoteRacers.forEach((entry) => this.seatCar(entry.car, dt));
 
-    // Both London & Egypt city worlds update (London auto-culls deep inside Egypt; Egypt culls by sector)
+    // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
-    this.londonCity?.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
-    this.egyptCity?.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
-    this.coins ||= createCoinTrail(this.scene, (x, z, curY) => this.sampleGroundHeight(x, z, curY, true));
+    this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
     if (coinsGot > 0) {
       const amount = coinsGot * COIN_VALUE_EGP;
@@ -5844,6 +5833,9 @@ export class FaresRacingEngine {
       this.audio.playCheckpointChime();
       this.say(`🪙 +${amount} ج.م`, 900);
     }
+    this.clutter?.update(px, pz);
+    this.horizon?.update(px, pz);
+    this.palms?.update(px, pz);
     const texelWorldStep =
       this.sunLight.castShadow && this.currentShadowMapSize > 0
         ? (this.sunLight.shadow.camera.right * 2) / this.currentShadowMapSize
@@ -5934,12 +5926,10 @@ export class FaresRacingEngine {
       this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 7.0));
     }
 
-    // External camera ground floor guard above road geometry
-    if (this.camMode === 0 || this.camMode === 3) {
-      const floorY = this.sampleGroundHeight(this.cam.position.x, this.cam.position.z, this.visualRideY) + 1.1;
-      if (this.cam.position.y < floorY && floorY - this.visualRideY < 4.5) {
-        this.cam.position.y = floorY;
-      }
+    // الكاميرا الخارجية لا تدخل داخل الكثيب
+    if ((this.camMode === 0 || this.camMode === 3) && getDuneFieldAt(this.cam.position.x, this.cam.position.z)) {
+      const floorY = getEgyptTerrainHeight(this.cam.position.x, this.cam.position.z) + 1.1;
+      if (this.cam.position.y < floorY) this.cam.position.y = floorY;
     }
 
     // Zero screen shake / zero road-buzz camera jitter for crystal-stable driving view
@@ -6003,13 +5993,14 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update 3D London Misty Fog Particles (Zero-GC)
+    // Update 3D Desert Sandstorm & Dune Wind-Blown Sand Wisps (Zero-GC)
     if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
-      const effectiveFog = this.sandIntensity;
-      const showSand = effectiveFog > 0.04;
+      const inDunesCam = getDuneFieldAt(this.cam.position.x, this.cam.position.z) !== null;
+      const effectiveSand = Math.max(this.sandIntensity, inDunesCam ? 0.32 : 0);
+      const showSand = effectiveSand > 0.04;
       this.sandPoints.visible = showSand;
       if (showSand) {
-        this.sandMat.opacity = effectiveFog * 0.28;
+        this.sandMat.opacity = effectiveSand * 0.42;
         const sArr = this.sandPosAttr.array as Float32Array;
         const cx = this.cam.position.x;
         const cy = this.cam.position.y;
@@ -6032,9 +6023,10 @@ export class FaresRacingEngine {
       }
     }
 
-    // Update atmospheric sky dome, drifting volumetric clouds & flying Boeing 747 jet
+    // Update atmospheric sky dome, drifting volumetric clouds, flying Boeing 747 jet & living world
     this.skySystem.update(now, this.cam.position);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
+    this.worldLife?.update(dt, now, this.cam.position.x, this.cam.position.z);
 
     // Desktop uses single-pass Clarity + Filmic Color Grading; mobile/software GL stays direct MSAA
     this.renderSceneFrame();
@@ -6046,10 +6038,10 @@ export class FaresRacingEngine {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
-      const mapMinX = UNIFIED_MAP_MIN_X;
-      const mapMaxX = UNIFIED_MAP_MAX_X;
-      const mapMinZ = UNIFIED_MAP_MIN_Z;
-      const mapMaxZ = UNIFIED_MAP_MAX_Z;
+      const mapMinX = this.londonWorldActive ? -820 : WORLD_MIN_X;
+      const mapMaxX = this.londonWorldActive ? 820 : WORLD_MAX_X;
+      const mapMinZ = this.londonWorldActive ? -1490 : WORLD_MIN_Z;
+      const mapMaxZ = this.londonWorldActive ? 590 : WORLD_MAX_Z;
       const mmScaleX = MM / (mapMaxX - mapMinX);
       const mmScaleZ = MM / (mapMaxZ - mapMinZ);
       mg.drawImage(this.minimapBase, 0, 0);
@@ -6110,10 +6102,8 @@ export class FaresRacingEngine {
     // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
     if (perfNow - this.lastHudEmit > 80) {
       this.lastHudEmit = perfNow;
-      const distName = isInsideLondonZone(px, pz)
-        ? getLondonLocationLabelAr(px, pz)
-        : getLocationLabelAr(px, pz, this.visualRideY);
-      const czNow = getUnifiedCongestionAt(px, pz);
+      const distName = getLocationLabelAr(px, pz, this.visualRideY);
+      const czNow = getCongestionAt(px, pz);
       let speedLimitKmh = czNow ? Math.max(60, Math.round(czNow.maxSpeedMs * 3.6 + 15)) : 120;
       for (let cpi = 0; cpi < this.city.checkpoints.length; cpi++) {
         const cp = this.city.checkpoints[cpi];
@@ -6185,7 +6175,7 @@ export class FaresRacingEngine {
         xp: this.xp,
         driverLevel: 1 + Math.floor(this.xp / 500),
         driverTitleAr:
-          this.xp >= 5000 ? 'أسطورة الطرق الدولية' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
+          this.xp >= 5000 ? 'أسطورة مصر' : this.xp >= 2500 ? 'ملك الطرق السريعة' : this.xp >= 1000 ? 'سائق محترف' : 'سائق جديد',
         weatherLabelAr: this.weatherLabelAr,
         radioStation: this.audio.radioStation,
         helicopterActive: this.heliActive,
@@ -6205,6 +6195,9 @@ export class FaresRacingEngine {
 
   public dispose() {
     this.coins?.dispose();
+    this.clutter?.dispose();
+    this.horizon?.dispose();
+    this.palms?.dispose();
     this.destroyed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
@@ -6213,8 +6206,8 @@ export class FaresRacingEngine {
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
-    this.londonCity?.dispose();
-    this.egyptCity?.dispose();
+    this.worldLife?.dispose();
+    this.city?.dispose();
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
     this.playerCar?.dispose();
