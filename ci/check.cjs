@@ -117,6 +117,21 @@ const { chromium } = require('playwright');
         console.log('CAR', id, 'tyre bottom:', info);
         await page.screenshot({ path: `/tmp/out/car-${id}.jpg`, type: 'jpeg', quality: 88, timeout: 180000 });
         await page.evaluate(() => { window.__side = null; });
+        if (id === 'chevrolet_camaro_1le' || id === 'toyota_hiace_microbus') {
+          await page.evaluate(() => window.__dbg.teleportTo(445, -900, 'test', 0));
+          await page.waitForTimeout(3000);
+          await page.keyboard.down('ArrowUp'); await page.keyboard.down('ArrowLeft'); await page.waitForTimeout(9000);
+          const drive = await page.evaluate(() => {
+            const e = window.__dbg;
+            const low = (car) => { car.group.updateMatrixWorld(true); const V = e.cam.position.constructor;
+              return car.wheels.map((w) => { const p = new V(); w.spinGroup.getWorldPosition(p);
+                return +(p.y - (w.actualRadius || 0.34) - e.roadSurfaceAt(p.x, p.z, car.group.position.y)).toFixed(3); }).join(' '); };
+            return 'player ' + low(e.playerCar) + ' | tilt ' + e.playerCar.bodyTiltGroup.rotation.z.toFixed(3) +
+              ' | traffic ' + e.traffic.filter((t) => t.car.group.visible).slice(0, 5).map((t) => '[' + low(t.car) + ']').join(' ');
+          });
+          console.log('CAR', id, 'driving, gap to road:', drive);
+          await page.keyboard.up('ArrowUp'); await page.keyboard.up('ArrowLeft');
+        }
       } catch (err) { console.log('FAILED', id, err.message.split('\n')[0]); }
     }
     await page.close();

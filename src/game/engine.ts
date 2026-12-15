@@ -1568,10 +1568,14 @@ export class FaresRacingEngine {
     return w.actualRadius ? THREE.MathUtils.clamp(w.actualRadius * 1.004 - w.baseY, -0.08, 0.12) : 0;
   }
 
-  /** How far body heave, pitch and roll move the point where this wheel is mounted. */
-  private bodyShiftAt(car: BuiltCar, w: BuiltCar['wheels'][number], heave: number) {
+  /**
+   * How far the body moves the point where this wheel is mounted. Most wheels hang from the car
+   * root and do not move with it; extra axles and three-wheelers may hang from the tilting body.
+   */
+  private bodyShiftAt(car: BuiltCar, w: BuiltCar['wheels'][number]) {
+    if (w.steerPivot.parent !== car.bodyTiltGroup) return 0;
     const tilt = car.bodyTiltGroup.rotation;
-    return heave + w.xLocal * Math.sin(tilt.z) - w.zLocal * Math.sin(tilt.x);
+    return car.bodyTiltGroup.position.y + w.xLocal * Math.sin(tilt.z) - w.zLocal * Math.sin(tilt.x);
   }
 
   private seatCar(car: BuiltCar, dt: number) {
@@ -1581,7 +1585,7 @@ export class FaresRacingEngine {
     car.bodyTiltGroup.position.y = lift;
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
-      w.suspPivot.position.y = this.wheelFit(w) - this.bodyShiftAt(car, w, 0);
+      w.suspPivot.position.y = lift + this.wheelFit(w) - this.bodyShiftAt(car, w);
     }
   }
 
@@ -3951,8 +3955,7 @@ export class FaresRacingEngine {
       this.suspOffsets[idx] = nextSusp;
       // The tyre rides on the painted surface while the body squats, dives and rolls above it
       const surface = this.roadSurfaceAt(wx, wz, this.visualRideY);
-      w.suspPivot.position.y =
-        nextSusp + surface - rideLift + this.wheelFit(w) - this.bodyShiftAt(this.playerCar, w, this.heave + roadTexture);
+      w.suspPivot.position.y = nextSusp + surface + this.wheelFit(w) - this.bodyShiftAt(this.playerCar, w);
     }
 
     // Animated cockpit steering wheel

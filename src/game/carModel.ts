@@ -2934,6 +2934,9 @@ export function attachCarModel(
         const savedRx = bodyTiltGroup.rotation.x;
         const savedRy = bodyTiltGroup.rotation.y;
         const savedRz = bodyTiltGroup.rotation.z;
+        // Wheel parts are re-parented below, so the body must also be at rest height while we do it
+        const savedY = bodyTiltGroup.position.y;
+        bodyTiltGroup.position.y = 0;
         bodyTiltGroup.rotation.set(0, 0, 0);
         bodyTiltGroup.add(carScene);
 
@@ -3001,6 +3004,7 @@ export function attachCarModel(
         }
 
         bodyTiltGroup.rotation.set(savedRx, savedRy, savedRz);
+        bodyTiltGroup.position.y = savedY;
         applySurfaceSheen();
         root.updateMatrixWorld(true);
         onReady?.(root);
