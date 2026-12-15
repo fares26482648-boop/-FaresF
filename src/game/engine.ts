@@ -51,8 +51,6 @@ import {
   buildOpenArenaWorld,
   CITY_ROADS,
   CityWorld,
-  CURVED_PARKWAY_HALF_LEN,
-  CURVED_PARKWAY_XS,
   getLocationLabelAr,
   getMinRoadDistance,
   getRoadElevationAt,
@@ -1354,7 +1352,7 @@ export class FaresRacingEngine {
       mb.stroke();
     }
 
-    // Draw straight city highways, beltway, avenues, connectors & curved scenic parkways
+    // Draw Egypt-style city express highways, ring road & urban boulevards
     for (const r of CITY_ROADS) {
       mb.strokeStyle =
         r.tier === 'highway'
@@ -1363,7 +1361,7 @@ export class FaresRacingEngine {
           ? '#64748b'
           : '#475569';
       mb.lineWidth =
-        r.tier === 'highway' ? 3.2 : r.tier === 'beltway' ? 2.4 : 1.6;
+        r.tier === 'highway' ? 3.5 : r.tier === 'beltway' ? 2.8 : 1.8;
       mb.beginPath();
       if (r.orientation === 'ns') {
         mb.moveTo(toMMX(r.coord), toMMZ(r.min));
@@ -1372,14 +1370,6 @@ export class FaresRacingEngine {
         mb.moveTo(toMMX(r.min), toMMZ(r.coord));
         mb.lineTo(toMMX(r.max), toMMZ(r.coord));
       }
-      mb.stroke();
-    }
-    for (const px of CURVED_PARKWAY_XS) {
-      mb.strokeStyle = '#6ee7b7';
-      mb.lineWidth = 1.6;
-      mb.beginPath();
-      mb.moveTo(toMMX(px), toMMZ(-CURVED_PARKWAY_HALF_LEN));
-      mb.lineTo(toMMX(px), toMMZ(CURVED_PARKWAY_HALF_LEN));
       mb.stroke();
     }
 

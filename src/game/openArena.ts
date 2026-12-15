@@ -1,7 +1,15 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+import {
+  createAsphaltTextures,
+  createCurbPaintTexture,
+  createGravelShoulderTextures,
+  createGuardrailSteelTextures,
+  createSoftGlowTexture,
+  createVolumetricBeamTexture,
+  createWeatheredConcreteTextures,
+} from './textures';
 
 // Expanded city-scale arena bounds (6.4 km x 6.4 km playable area)
 export const WORLD_MIN_X = -3200;
@@ -14,7 +22,7 @@ export const PLAY_MAX_X = 3160;
 export const PLAY_MIN_Z = -3160;
 export const PLAY_MAX_Z = 3160;
 
-export type CityRoadTier = 'highway' | 'beltway' | 'avenue' | 'connector';
+export type CityRoadTier = 'highway' | 'beltway' | 'avenue';
 
 export interface CityRoadSegment {
   orientation: 'ns' | 'ew';
@@ -22,48 +30,46 @@ export interface CityRoadSegment {
   min: number; // start z for 'ns', start x for 'ew'
   max: number; // end z for 'ns', end x for 'ew'
   width: number; // asphalt width in meters
-  sidewalk: number; // sidewalk width per side in meters
-  grass: number; // grass shoulder width per side in meters
+  kind: 'express' | 'urban';
   tier: CityRoadTier;
   labelAr: string;
 }
 
-// Complete straight city road layout built from the exact textures/materials of the user's GitHub road asset.
-// All coordinates are in meters, centered at (0, 0) so spawn lands right on the grand central highway.
+// Egypt-style wide multi-lane road layout:
+// - Grand central express highways (44 m wide, Jersey medians, W-beam guardrails, cat's-eyes, swan-neck lamps)
+// - Outer Ring Road / الدائري (42 m wide, 4.8 km x 4.8 km loop)
+// - Urban city boulevards (32 m wide, painted curbs, traffic signals, roundabout intersection discs)
 export const CITY_ROADS: CityRoadSegment[] = [
-  // Grand central straight highways crossing the entire 6.4 km world
+  // Grand central express highways crossing the entire 6.4 km city
   {
     orientation: 'ns',
     coord: 0,
     min: -3180,
     max: 3180,
-    width: 30,
-    sidewalk: 6.5,
-    grass: 15,
+    width: 44,
+    kind: 'express',
     tier: 'highway',
-    labelAr: 'الطريق السريع المركزي (شمال - جنوب)',
+    labelAr: 'المحور السريع المركزي (شمال - جنوب)',
   },
   {
     orientation: 'ew',
     coord: 0,
     min: -3180,
     max: 3180,
-    width: 30,
-    sidewalk: 6.5,
-    grass: 15,
+    width: 44,
+    kind: 'express',
     tier: 'highway',
-    labelAr: 'الطريق السريع المركزي (شرق - غرب)',
+    labelAr: 'المحور السريع المركزي (شرق - غرب)',
   },
 
-  // Outer straight ring beltway (4.8 km x 4.8 km loop)
+  // Outer Ring Road (الدائري) — 4.8 km x 4.8 km loop
   {
     orientation: 'ns',
     coord: -2400,
     min: -2400,
     max: 2400,
-    width: 26,
-    sidewalk: 6,
-    grass: 13,
+    width: 42,
+    kind: 'express',
     tier: 'beltway',
     labelAr: 'الطريق الدائري الغربي',
   },
@@ -72,809 +78,137 @@ export const CITY_ROADS: CityRoadSegment[] = [
     coord: 2400,
     min: -2400,
     max: 2400,
-    width: 26,
-    sidewalk: 6,
-    grass: 13,
+    width: 42,
+    kind: 'express',
     tier: 'beltway',
     labelAr: 'الطريق الدائري الشرقي',
   },
   {
     orientation: 'ew',
     coord: -2400,
-    min: -2830,
-    max: 2830,
-    width: 26,
-    sidewalk: 6,
-    grass: 13,
+    min: -2400,
+    max: 2400,
+    width: 42,
+    kind: 'express',
     tier: 'beltway',
     labelAr: 'الطريق الدائري الشمالي',
   },
   {
     orientation: 'ew',
     coord: 2400,
-    min: -2830,
-    max: 2830,
-    width: 26,
-    sidewalk: 6,
-    grass: 13,
+    min: -2400,
+    max: 2400,
+    width: 42,
+    kind: 'express',
     tier: 'beltway',
     labelAr: 'الطريق الدائري الجنوبي',
   },
 
-  // North-South City Avenues (creates clean buildable blocks across the city)
+  // North-South Urban Boulevards (forming 6 x 6 large buildable city blocks)
   ...[-1600, -800, 800, 1600].map(
     (x): CityRoadSegment => ({
       orientation: 'ns',
       coord: x,
       min: -2400,
       max: 2400,
-      width: 22,
-      sidewalk: 5,
-      grass: 11,
+      width: 32,
+      kind: 'urban',
       tier: 'avenue',
       labelAr: 'شارع المدينة الرئيسي',
     })
   ),
 
-  // East-West City Avenues
+  // East-West Urban Boulevards
   ...[-1600, -800, 800, 1600].map(
     (z): CityRoadSegment => ({
       orientation: 'ew',
       coord: z,
       min: -2400,
       max: 2400,
-      width: 22,
-      sidewalk: 5,
-      grass: 11,
+      width: 32,
+      kind: 'urban',
       tier: 'avenue',
       labelAr: 'شارع المدينة الرئيسي',
     })
   ),
-
-  // Outer connectors linking the ring beltway to the East & West curved scenic parkways
-  ...[-1200, 1200].flatMap((z): CityRoadSegment[] => [
-    {
-      orientation: 'ew',
-      coord: z,
-      min: -2830,
-      max: -2400,
-      width: 20,
-      sidewalk: 4.5,
-      grass: 10,
-      tier: 'connector',
-      labelAr: 'وصلة الطريق المنحني الغربي',
-    },
-    {
-      orientation: 'ew',
-      coord: z,
-      min: 2400,
-      max: 2830,
-      width: 20,
-      sidewalk: 4.5,
-      grass: 10,
-      tier: 'connector',
-      labelAr: 'وصلة الطريق المنحني الشرقي',
-    },
-  ]),
 ];
 
-// East & West scenic parkways rendered with the original curved GitHub american_road.glb model
-export const CURVED_PARKWAY_XS = [-2800, 2800];
-export const CURVED_PARKWAY_HALF_LEN = 2400;
-
-// The supplied road asset from the user's GitHub repository.
-const arenaRoadLoader = new GLTFLoader();
-let arenaRoadLoad: Promise<GLTF> | null = null;
-
-function loadArenaRoad(): Promise<GLTF> {
-  if (!arenaRoadLoad) {
-    arenaRoadLoad = arenaRoadLoader.loadAsync(
-      'https://raw.githubusercontent.com/fares26482648-boop/-FaresF/main/assets/american_road.glb'
-    );
-    arenaRoadLoad.catch(() => {
-      arenaRoadLoad = null;
-    });
-  }
-  return arenaRoadLoad;
+interface RoadJunction {
+  x: number;
+  z: number;
+  r: number;
 }
 
-// Scale multipliers applied on top of the GLB's native scale for the curved scenic parkways:
-// - WIDTH_SCALE = 0.075 => ~21.3 m asphalt, ~31 m with sidewalks, ~54 m with grass shoulders
-// - LENGTH_SCALE = 0.04 => ~400 m per section; 12 chained sections => ~4.8 km per parkway
-const CURVED_WIDTH_SCALE = 0.075;
-const CURVED_LENGTH_SCALE = 0.04;
-const CURVED_CHAIN_COUNT = 12;
-
-// Layered Y heights (strictly separated to prevent Z-fighting at any distance)
-const Y_CURVED_GRASS = 0.048;
-const Y_GRASS_NS = 0.052;
-const Y_GRASS_EW = 0.056;
-const Y_CURVED_SIDEWALK = 0.068;
-const Y_SIDEWALK_NS = 0.072;
-const Y_SIDEWALK_EW = 0.076;
-const Y_CURVED_ROAD = 0.090;
-const Y_ROAD_NS = 0.094;
-const Y_ROAD_EW = 0.098;
-const Y_INTERSECTION = 0.105;
-
-interface RoadMaterialsBundle {
-  roadNS: THREE.MeshStandardMaterial;
-  roadEW: THREE.MeshStandardMaterial;
-  sidewalkNS: THREE.MeshStandardMaterial;
-  sidewalkEW: THREE.MeshStandardMaterial;
-  grassNS: THREE.MeshStandardMaterial;
-  grassEW: THREE.MeshStandardMaterial;
-  intersection: THREE.MeshStandardMaterial;
-}
-
-function getCurvedLayerY(matName: string): number {
-  const n = matName.toLowerCase();
-  if (n.includes('road')) return Y_CURVED_ROAD;
-  if (n.includes('sidewalk')) return Y_CURVED_SIDEWALK;
-  return Y_CURVED_GRASS;
-}
-
-function configureRoadMaterial(
-  sourceMat: THREE.MeshStandardMaterial,
-  anisotropy: number,
-  polygonOffsetFactor: number,
-  polygonOffsetUnits: number,
-  doubleSide: boolean
-): THREE.MeshStandardMaterial {
-  const mat = sourceMat.clone();
-  mat.side = doubleSide ? THREE.DoubleSide : THREE.FrontSide;
-  mat.polygonOffset = true;
-  mat.polygonOffsetFactor = polygonOffsetFactor;
-  mat.polygonOffsetUnits = polygonOffsetUnits;
-
-  const maxAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
-  for (const map of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
-    if (map) {
-      map.wrapS = THREE.RepeatWrapping;
-      map.wrapT = THREE.RepeatWrapping;
-      map.anisotropy = maxAniso;
-      map.needsUpdate = true;
+const CITY_JUNCTIONS: RoadJunction[] = (() => {
+  const ns = CITY_ROADS.filter((r) => r.orientation === 'ns');
+  const ew = CITY_ROADS.filter((r) => r.orientation === 'ew');
+  const map = new Map<string, RoadJunction>();
+  for (const a of ns) {
+    for (const b of ew) {
+      if (b.min <= a.coord && a.coord <= b.max && a.min <= b.coord && b.coord <= a.max) {
+        const key = `${a.coord},${b.coord}`;
+        const maxW = Math.max(a.width, b.width);
+        map.set(key, { x: a.coord, z: b.coord, r: maxW * 0.76 });
+      }
     }
   }
-  if (mat.map) {
-    mat.map.colorSpace = THREE.SRGBColorSpace;
+  return Array.from(map.values());
+})();
+
+function isNearJunction(x: number, z: number, extraMargin: number): boolean {
+  for (let i = 0; i < CITY_JUNCTIONS.length; i++) {
+    const j = CITY_JUNCTIONS[i];
+    const limit = j.r + extraMargin;
+    const dx = x - j.x;
+    const dz = z - j.z;
+    if (dx * dx + dz * dz < limit * limit) return true;
   }
-  return mat;
+  return false;
+}
+
+type GeoEntry = [THREE.BufferGeometry, THREE.Matrix4];
+
+function mat4(x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): THREE.Matrix4 {
+  const m = new THREE.Matrix4();
+  m.compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz)
+  );
+  return m;
 }
 
 /**
- * Extracts a clean, line-free asphalt patch directly from the loaded GLB RoadLines albedo image
- * so intersection squares match the exact color, tone, and grain of the user's road texture.
+ * Merges heterogeneous geometries (indexed or non-indexed) safely by baking transforms
+ * and normalizing to non-indexed [position, normal, uv] attribute layouts.
  */
-function createCleanAsphaltMaterialFromRoad(
-  roadMat: THREE.MeshStandardMaterial,
-  anisotropy: number
-): THREE.MeshStandardMaterial {
-  const maxAniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
-  const fallback = new THREE.MeshStandardMaterial({
-    color: 0x2b2f36,
-    roughness: roadMat.roughness ?? 0.9,
-    metalness: 0.03,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -5,
-  });
-
-  try {
-    const img = roadMat.map?.image as CanvasImageSource | undefined;
-    if (!img) return fallback;
-
-    const sampleW = 128;
-    const sampleH = 128;
-    const sampleCanvas = document.createElement('canvas');
-    sampleCanvas.width = sampleW;
-    sampleCanvas.height = sampleH;
-    const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    if (!sCtx) return fallback;
-    sCtx.drawImage(img, 0, 0, sampleW, sampleH);
-    const data = sCtx.getImageData(0, 0, sampleW, sampleH).data;
-
-    // Score each column inside [0.12..0.88] by darkness + low saturation + low vertical variance
-    // so we pick pure asphalt and automatically avoid yellow/white painted lane markings.
-    let bestCol = Math.floor(sampleW * 0.3);
-    let bestScore = Infinity;
-    const minCol = Math.floor(sampleW * 0.14);
-    const maxCol = Math.floor(sampleW * 0.86);
-
-    for (let x = minCol; x < maxCol - 10; x++) {
-      let lumSum = 0;
-      let lumSq = 0;
-      let satSum = 0;
-      let n = 0;
-      for (let y = 0; y < sampleH; y += 2) {
-        for (let dx = 0; dx < 10; dx += 2) {
-          const idx = (y * sampleW + (x + dx)) * 4;
-          const r = data[idx];
-          const g = data[idx + 1];
-          const b = data[idx + 2];
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          const maxC = Math.max(r, g, b);
-          const minC = Math.min(r, g, b);
-          const sat = maxC - minC;
-          lumSum += lum;
-          lumSq += lum * lum;
-          satSum += sat;
-          n++;
-        }
-      }
-      const mean = lumSum / n;
-      const variance = Math.max(0, lumSq / n - mean * mean);
-      const meanSat = satSum / n;
-      // Strongly penalize bright markings, color saturation, and painted dashes
-      const score = mean * 0.7 + meanSat * 4.0 + Math.sqrt(variance) * 3.5;
-      if (score < bestScore) {
-        bestScore = score;
-        bestCol = x;
+function mergeGeoList(entries: GeoEntry[]): THREE.BufferGeometry {
+  const prepared: THREE.BufferGeometry[] = [];
+  for (const [raw, matrix] of entries) {
+    const cloned = raw.index ? raw.toNonIndexed() : raw.clone();
+    cloned.applyMatrix4(matrix);
+    if (!cloned.getAttribute('normal')) cloned.computeVertexNormals();
+    if (!cloned.getAttribute('uv')) {
+      const count = cloned.getAttribute('position').count;
+      cloned.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    // Keep strictly [position, normal, uv] so mergeGeometries never fails
+    for (const key of Object.keys(cloned.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+        cloned.deleteAttribute(key);
       }
     }
-
-    // Tile the chosen clean asphalt strip cleanly onto a 256x256 texture
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = 256;
-    outCanvas.height = 256;
-    const oCtx = outCanvas.getContext('2d');
-    if (!oCtx) return fallback;
-
-    const stripW = 12;
-    const tileW = 32;
-    for (let tx = 0; tx < 256; tx += tileW) {
-      oCtx.save();
-      if (((tx / tileW) | 0) % 2 === 1) {
-        oCtx.translate(tx + tileW, 0);
-        oCtx.scale(-1, 1);
-        oCtx.drawImage(sampleCanvas, bestCol, 0, stripW, sampleH, 0, 0, tileW, 256);
-      } else {
-        oCtx.drawImage(sampleCanvas, bestCol, 0, stripW, sampleH, tx, 0, tileW, 256);
-      }
-      oCtx.restore();
-    }
-
-    const asphaltTex = new THREE.CanvasTexture(outCanvas);
-    asphaltTex.colorSpace = THREE.SRGBColorSpace;
-    asphaltTex.wrapS = THREE.RepeatWrapping;
-    asphaltTex.wrapT = THREE.RepeatWrapping;
-    asphaltTex.anisotropy = maxAniso;
-    asphaltTex.needsUpdate = true;
-
-    fallback.dispose();
-    const mat = new THREE.MeshStandardMaterial({
-      map: asphaltTex,
-      color: 0xffffff,
-      roughness: 0.9,
-      metalness: 0.03,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -5,
-    });
-    addRoadGrain(mat);
-    return mat;
-  } catch {
-    return fallback;
+    prepared.push(cloned);
+    raw.dispose();
   }
-}
-
-/**
- * Builds an upward-facing (+Y normal, CCW winding) flat rectangular strip with exact UV tiling.
- * For 'ns': runs along Z from [min..max], centered at x = coord spanning [offsetMin..offsetMax].
- * For 'ew': runs along X from [min..max], centered at z = coord spanning [offsetMin..offsetMax].
- */
-function createFlatStripGeometry(
-  orientation: 'ns' | 'ew',
-  coord: number,
-  min: number,
-  max: number,
-  offsetMin: number,
-  offsetMax: number,
-  y: number,
-  u0: number,
-  u1: number,
-  vTileMeters: number
-): THREE.BufferGeometry {
-  const len = max - min;
-  const vMax = len / Math.max(1, vTileMeters);
-  const geo = new THREE.BufferGeometry();
-
-  let positions: Float32Array;
-  let uvs: Float32Array;
-
-  if (orientation === 'ns') {
-    const x0 = coord + offsetMin;
-    const x1 = coord + offsetMax;
-    const z0 = min;
-    const z1 = max;
-    // CCW when viewed from +Y: (x0,z0) -> (x0,z1) -> (x1,z1) -> (x1,z0)
-    positions = new Float32Array([
-      x0, y, z0,
-      x0, y, z1,
-      x1, y, z1,
-      x1, y, z0,
-    ]);
-    uvs = new Float32Array([
-      u0, 0,
-      u0, vMax,
-      u1, vMax,
-      u1, 0,
-    ]);
-  } else {
-    const x0 = min;
-    const x1 = max;
-    const z0 = coord + offsetMin;
-    const z1 = coord + offsetMax;
-    // CCW when viewed from +Y: (x0,z0) -> (x0,z1) -> (x1,z1) -> (x1,z0)
-    positions = new Float32Array([
-      x0, y, z0,
-      x0, y, z1,
-      x1, y, z1,
-      x1, y, z0,
-    ]);
-    // Rotate UVs 90° so lane markings run smoothly along the X axis
-    uvs = new Float32Array([
-      u0, 0,
-      u1, 0,
-      u1, vMax,
-      u0, vMax,
-    ]);
+  const merged = mergeGeometries(prepared, false);
+  prepared.forEach((g) => g.dispose());
+  if (!merged) {
+    throw new Error('Failed to merge road geometries');
   }
-
-  const normals = new Float32Array([
-    0, 1, 0,
-    0, 1, 0,
-    0, 1, 0,
-    0, 1, 0,
-  ]);
-  const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
-
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setIndex(new THREE.BufferAttribute(indices, 1));
-  return geo;
-}
-
-function createCapQuad(
-  cx: number,
-  cz: number,
-  halfX: number,
-  halfZ: number,
-  y: number,
-  tileMeters = 18
-): THREE.BufferGeometry {
-  const x0 = cx - halfX;
-  const x1 = cx + halfX;
-  const z0 = cz - halfZ;
-  const z1 = cz + halfZ;
-  const uMax = (halfX * 2) / tileMeters;
-  const vMax = (halfZ * 2) / tileMeters;
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute(
-    'position',
-    new THREE.BufferAttribute(
-      new Float32Array([
-        x0, y, z0,
-        x0, y, z1,
-        x1, y, z1,
-        x1, y, z0,
-      ]),
-      3
-    )
-  );
-  geo.setAttribute(
-    'normal',
-    new THREE.BufferAttribute(
-      new Float32Array([
-        0, 1, 0,
-        0, 1, 0,
-        0, 1, 0,
-        0, 1, 0,
-      ]),
-      3
-    )
-  );
-  geo.setAttribute(
-    'uv',
-    new THREE.BufferAttribute(
-      new Float32Array([
-        0, 0,
-        0, vMax,
-        uMax, vMax,
-        uMax, 0,
-      ]),
-      2
-    )
-  );
-  geo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
-  return geo;
-}
-
-function buildMergedMesh(
-  parts: THREE.BufferGeometry[],
-  material: THREE.Material,
-  name: string,
-  outGeometries: THREE.BufferGeometry[]
-): THREE.Mesh | null {
-  if (parts.length === 0) return null;
-  const merged = mergeGeometries(parts, false);
-  parts.forEach((p) => p.dispose());
-  if (!merged) return null;
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
-  outGeometries.push(merged);
-  const mesh = new THREE.Mesh(merged, material);
-  mesh.name = name;
-  mesh.castShadow = false;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function buildStraightCityNetwork(
-  target: THREE.Group,
-  mats: RoadMaterialsBundle,
-  geometries: THREE.BufferGeometry[]
-): void {
-  const roadNSGeos: THREE.BufferGeometry[] = [];
-  const roadEWGeos: THREE.BufferGeometry[] = [];
-  const sidewalkNSGeos: THREE.BufferGeometry[] = [];
-  const sidewalkEWGeos: THREE.BufferGeometry[] = [];
-  const grassNSGeos: THREE.BufferGeometry[] = [];
-  const grassEWGeos: THREE.BufferGeometry[] = [];
-  const intersectionGeos: THREE.BufferGeometry[] = [];
-
-  for (const r of CITY_ROADS) {
-    const hw = r.width * 0.5;
-    const sw = r.sidewalk;
-    const gw = r.grass;
-
-    // Native GLB UV aspect ratios:
-    // - RoadLines: 1 V cycle per ~0.93 * asphaltWidth
-    // - Sidewalk01: 1 V cycle per ~1.42 * sidewalkWidth
-    // - Grass02: 1 V cycle per ~0.61 * grassWidth
-    const roadVTile = r.width * 0.93;
-    const swVTile = sw * 1.42;
-    const gwVTile = gw * 0.61;
-
-    if (r.orientation === 'ns') {
-      roadNSGeos.push(
-        createFlatStripGeometry('ns', r.coord, r.min, r.max, -hw, hw, Y_ROAD_NS, 0, 1, roadVTile)
-      );
-      sidewalkNSGeos.push(
-        createFlatStripGeometry(
-          'ns',
-          r.coord,
-          r.min,
-          r.max,
-          -(hw + sw),
-          -(hw - 0.8),
-          Y_SIDEWALK_NS,
-          0,
-          1,
-          swVTile
-        ),
-        createFlatStripGeometry(
-          'ns',
-          r.coord,
-          r.min,
-          r.max,
-          hw - 0.8,
-          hw + sw,
-          Y_SIDEWALK_NS,
-          0,
-          1,
-          swVTile
-        )
-      );
-      grassNSGeos.push(
-        createFlatStripGeometry(
-          'ns',
-          r.coord,
-          r.min,
-          r.max,
-          -(hw + sw + gw),
-          -(hw - 1.5),
-          Y_GRASS_NS,
-          0,
-          1,
-          gwVTile
-        ),
-        createFlatStripGeometry(
-          'ns',
-          r.coord,
-          r.min,
-          r.max,
-          hw - 1.5,
-          hw + sw + gw,
-          Y_GRASS_NS,
-          0,
-          1,
-          gwVTile
-        )
-      );
-    } else {
-      roadEWGeos.push(
-        createFlatStripGeometry('ew', r.coord, r.min, r.max, -hw, hw, Y_ROAD_EW, 0, 1, roadVTile)
-      );
-      sidewalkEWGeos.push(
-        createFlatStripGeometry(
-          'ew',
-          r.coord,
-          r.min,
-          r.max,
-          -(hw + sw),
-          -(hw - 0.8),
-          Y_SIDEWALK_EW,
-          0,
-          1,
-          swVTile
-        ),
-        createFlatStripGeometry(
-          'ew',
-          r.coord,
-          r.min,
-          r.max,
-          hw - 0.8,
-          hw + sw,
-          Y_SIDEWALK_EW,
-          0,
-          1,
-          swVTile
-        )
-      );
-      grassEWGeos.push(
-        createFlatStripGeometry(
-          'ew',
-          r.coord,
-          r.min,
-          r.max,
-          -(hw + sw + gw),
-          -(hw - 1.5),
-          Y_GRASS_EW,
-          0,
-          1,
-          gwVTile
-        ),
-        createFlatStripGeometry(
-          'ew',
-          r.coord,
-          r.min,
-          r.max,
-          hw - 1.5,
-          hw + sw + gw,
-          Y_GRASS_EW,
-          0,
-          1,
-          gwVTile
-        )
-      );
-    }
-  }
-
-  // Seamless asphalt caps at every straight NS x EW intersection
-  const nsRoads = CITY_ROADS.filter((r) => r.orientation === 'ns');
-  const ewRoads = CITY_ROADS.filter((r) => r.orientation === 'ew');
-  for (const ns of nsRoads) {
-    for (const ew of ewRoads) {
-      if (ew.min <= ns.coord && ns.coord <= ew.max && ns.min <= ew.coord && ew.coord <= ns.max) {
-        intersectionGeos.push(
-          createCapQuad(
-            ns.coord,
-            ew.coord,
-            ns.width * 0.5 + 1.0,
-            ew.width * 0.5 + 1.0,
-            Y_INTERSECTION,
-            18
-          )
-        );
-      }
-    }
-  }
-
-  // Clean junction pads where E-W highways/beltway/connectors meet the East & West curved parkways
-  for (const px of CURVED_PARKWAY_XS) {
-    for (const ew of ewRoads) {
-      if (ew.min <= px && px <= ew.max) {
-        intersectionGeos.push(
-          createCapQuad(px, ew.coord, 14, ew.width * 0.5 + 1.5, Y_INTERSECTION, 18)
-        );
-      }
-    }
-  }
-
-  const meshes = [
-    buildMergedMesh(grassNSGeos, mats.grassNS, 'CityGrassNS', geometries),
-    buildMergedMesh(grassEWGeos, mats.grassEW, 'CityGrassEW', geometries),
-    buildMergedMesh(sidewalkNSGeos, mats.sidewalkNS, 'CitySidewalkNS', geometries),
-    buildMergedMesh(sidewalkEWGeos, mats.sidewalkEW, 'CitySidewalkEW', geometries),
-    buildMergedMesh(roadNSGeos, mats.roadNS, 'CityRoadsNS', geometries),
-    buildMergedMesh(roadEWGeos, mats.roadEW, 'CityRoadsEW', geometries),
-    buildMergedMesh(intersectionGeos, mats.intersection, 'CityIntersections', geometries),
-  ];
-  for (const m of meshes) {
-    if (m) target.add(m);
-  }
-}
-
-interface CurvedRoadSpec {
-  prototype: THREE.Group;
-  stepZ: number;
-  sourceMaterials: {
-    road: THREE.MeshStandardMaterial;
-    sidewalk: THREE.MeshStandardMaterial;
-    grass: THREE.MeshStandardMaterial;
-  };
-}
-
-/**
- * Builds the chord-aligned curved scenic prototype from the user's real GitHub american_road.glb
- * and extracts its exact 3 PBR materials so the straight highways & city grid match seamlessly.
- */
-function buildCurvedRoadPrototype(
-  gltf: GLTF,
-  anisotropy: number,
-  geometries: THREE.BufferGeometry[],
-  materials: THREE.Material[]
-): CurvedRoadSpec {
-  const source = gltf.scene.clone(true);
-  source.updateMatrixWorld(true);
-
-  const baked: Array<{
-    geometry: THREE.BufferGeometry;
-    material: THREE.MeshStandardMaterial;
-    matName: string;
-  }> = [];
-
-  let roadMinZ = Infinity;
-  let roadMaxZ = -Infinity;
-  let roadMat: THREE.MeshStandardMaterial | null = null;
-  let sidewalkMat: THREE.MeshStandardMaterial | null = null;
-  let grassMat: THREE.MeshStandardMaterial | null = null;
-
-  source.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    const geometry = mesh.geometry.clone();
-    geometry.applyMatrix4(mesh.matrixWorld);
-    const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-    if (!mat) return;
-    const matName = mat.name || '';
-    const lower = matName.toLowerCase();
-    baked.push({ geometry, material: mat, matName });
-
-    if (lower.includes('road')) {
-      if (!roadMat) roadMat = mat;
-      const pos = geometry.getAttribute('position');
-      if (pos) {
-        for (let i = 0; i < pos.count; i++) {
-          const z = pos.getZ(i);
-          if (z < roadMinZ) roadMinZ = z;
-          if (z > roadMaxZ) roadMaxZ = z;
-        }
-      }
-    } else if (lower.includes('sidewalk')) {
-      if (!sidewalkMat) sidewalkMat = mat;
-    } else if (lower.includes('grass')) {
-      if (!grassMat) grassMat = mat;
-    }
-  });
-
-  if (baked.length === 0 || !Number.isFinite(roadMinZ) || !roadMat) {
-    throw new Error('American road GLB contains no renderable road meshes');
-  }
-
-  // Compute road endpoints & midpoint so we can align the overall chord strictly North-South
-  // while keeping its graceful natural S-curve intact!
-  const midZ = (roadMinZ + roadMaxZ) * 0.5;
-  const band = (roadMaxZ - roadMinZ) * 0.025;
-  let startSumX = 0;
-  let startSumZ = 0;
-  let startCount = 0;
-  let endSumX = 0;
-  let endSumZ = 0;
-  let endCount = 0;
-  let midSumX = 0;
-  let midCount = 0;
-
-  for (const item of baked) {
-    if (!item.matName.toLowerCase().includes('road')) continue;
-    const pos = item.geometry.getAttribute('position');
-    if (!pos) continue;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      if (Math.abs(z - midZ) <= band) {
-        midSumX += x;
-        midCount++;
-      }
-      if (z <= roadMinZ + band) {
-        startSumX += x;
-        startSumZ += z;
-        startCount++;
-      }
-      if (z >= roadMaxZ - band) {
-        endSumX += x;
-        endSumZ += z;
-        endCount++;
-      }
-    }
-  }
-
-  const startX = startCount > 0 ? startSumX / startCount : 0;
-  const startZ = startCount > 0 ? startSumZ / startCount : roadMinZ;
-  const endX = endCount > 0 ? endSumX / endCount : 0;
-  const endZ = endCount > 0 ? endSumZ / endCount : roadMaxZ;
-  const centerX = midCount > 0 ? midSumX / midCount : (startX + endX) * 0.5;
-  const centerZ = midZ;
-
-  // Rotation angle in XZ after applying width/length scale to make endpoints align on X = 0
-  const scaledDx = (endX - startX) * CURVED_WIDTH_SCALE;
-  const scaledDz = (endZ - startZ) * CURVED_LENGTH_SCALE;
-  const yawAlign = -Math.atan2(scaledDx, scaledDz);
-  const cosA = Math.cos(yawAlign);
-  const sinA = Math.sin(yawAlign);
-  const stepZ = Math.hypot(scaledDx, scaledDz);
-
-  const prototype = new THREE.Group();
-  for (const item of baked) {
-    const geometry = item.geometry;
-    const position = geometry.getAttribute('position');
-    const layerY = getCurvedLayerY(item.matName);
-    if (position) {
-      for (let i = 0; i < position.count; i++) {
-        const sx = (position.getX(i) - centerX) * CURVED_WIDTH_SCALE;
-        const sz = (position.getZ(i) - centerZ) * CURVED_LENGTH_SCALE;
-        const rx = sx * cosA - sz * sinA;
-        const rz = sx * sinA + sz * cosA;
-        position.setXYZ(i, rx, layerY, rz);
-      }
-      position.needsUpdate = true;
-    }
-
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    geometries.push(geometry);
-
-    const lower = item.matName.toLowerCase();
-    const factor = lower.includes('road') ? -2 : lower.includes('sidewalk') ? -1 : 0;
-    const units = lower.includes('road') ? -2 : lower.includes('sidewalk') ? -1 : 0;
-    const mat = configureRoadMaterial(item.material, anisotropy, factor, units, true);
-    materials.push(mat);
-
-    const mesh = new THREE.Mesh(geometry, mat);
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = true;
-    prototype.add(mesh);
-  }
-
-  return {
-    prototype,
-    stepZ,
-    sourceMaterials: {
-      road: roadMat,
-      sidewalk: sidewalkMat ?? roadMat,
-      grass: grassMat ?? roadMat,
-    },
-  };
-}
-
-function addCurvedParkways(target: THREE.Group, spec: CurvedRoadSpec): void {
-  const half = Math.floor(CURVED_CHAIN_COUNT / 2);
-  const dz = spec.stepZ * 0.995; // subtle overlap to seal every joint cleanly
-  for (const parkwayX of CURVED_PARKWAY_XS) {
-    const group = new THREE.Group();
-    group.name = parkwayX < 0 ? 'WestCurvedParkway' : 'EastCurvedParkway';
-    for (let i = -half; i < half; i++) {
-      const seg = spec.prototype.clone(true);
-      seg.position.set(parkwayX, 0, (i + 0.5) * dz);
-      group.add(seg);
-    }
-    target.add(group);
-  }
+  return merged;
 }
 
 export interface SolidBox {
@@ -950,16 +284,12 @@ export interface CityWorld {
 
 export function getLocationLabelAr(x: number, z: number, _y = 0): string {
   for (const r of CITY_ROADS) {
-    const hw = r.width * 0.5 + r.sidewalk;
+    const hw = r.width * 0.5 + 5;
     if (r.orientation === 'ns') {
       if (Math.abs(x - r.coord) <= hw && z >= r.min && z <= r.max) return r.labelAr;
     } else {
       if (Math.abs(z - r.coord) <= hw && x >= r.min && x <= r.max) return r.labelAr;
     }
-  }
-  if (Math.abs(z) <= CURVED_PARKWAY_HALF_LEN) {
-    if (Math.abs(x - 2800) <= 55) return 'الطريق المنحني الشرقي';
-    if (Math.abs(x + 2800) <= 55) return 'الطريق المنحني الغربي';
   }
   return 'أراضي المدينة المفتوحة';
 }
@@ -968,8 +298,17 @@ export function getRoadElevationAt(_x: number, _z: number, _curY = 0): number {
   return 0;
 }
 
-export function getRoadSurfaceY(_x: number, _z: number): number {
-  return Y_INTERSECTION;
+export function getRoadSurfaceY(x: number, z: number): number {
+  for (let i = 0; i < CITY_JUNCTIONS.length; i++) {
+    const j = CITY_JUNCTIONS[i];
+    const dx = x - j.x;
+    const dz = z - j.z;
+    if (dx * dx + dz * dz < j.r * j.r) return 0.1;
+  }
+  const { dist } = getMinRoadDistance(x, z);
+  if (dist <= 0) return 0.08;
+  if (dist > 3.8) return 0;
+  return Math.max(0, 0.055 - (dist + 0.25) * 0.072);
 }
 
 export function getMinRoadDistance(x: number, z: number): { dist: number } {
@@ -987,17 +326,6 @@ export function getMinRoadDistance(x: number, z: number): { dist: number } {
       const d = Math.hypot(dx, dz);
       if (d < minD) minD = d;
     }
-  }
-  for (const px of CURVED_PARKWAY_XS) {
-    const dz =
-      z < -CURVED_PARKWAY_HALF_LEN
-        ? -CURVED_PARKWAY_HALF_LEN - z
-        : z > CURVED_PARKWAY_HALF_LEN
-        ? z - CURVED_PARKWAY_HALF_LEN
-        : 0;
-    const dx = Math.max(0, Math.abs(x - px) - 24);
-    const d = Math.hypot(dx, dz);
-    if (d < minD) minD = d;
   }
   return { dist: Number.isFinite(minD) ? minD : 0 };
 }
@@ -1021,8 +349,8 @@ function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
       g.fillRect(x, y, 2, 2);
     }
 
-    // Subtle ground grid lines matching city blocks
-    g.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    // Subtle city block grid lines
+    g.strokeStyle = 'rgba(148, 163, 184, 0.09)';
     g.lineWidth = 2;
     g.strokeRect(0, 0, 512, 512);
     g.strokeStyle = 'rgba(148, 163, 184, 0.035)';
@@ -1049,58 +377,711 @@ function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
 
 export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWorld {
   const root = new THREE.Group();
+  root.name = 'EgyptStyleCityRoads';
   scene.add(root);
-  let disposed = false;
-  const roadGeometries: THREE.BufferGeometry[] = [];
-  const roadMaterials: THREE.Material[] = [];
-  const ownedRoadTextures: THREE.Texture[] = [];
-  const roadRoot = new THREE.Group();
-  roadRoot.name = 'AmericanCityRoadNetwork';
-  root.add(roadRoot);
 
-  loadArenaRoad()
-    .then((gltf) => {
-      if (disposed) return;
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+  const anisoTex: THREE.Texture[] = [];
 
-      const curvedSpec = buildCurvedRoadPrototype(gltf, anisotropy, roadGeometries, roadMaterials);
-      addCurvedParkways(roadRoot, curvedSpec);
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T, scaleAniso = true): T => {
+    textures.push(t);
+    if (scaleAniso) anisoTex.push(t);
+    return t;
+  };
 
-      const { road, sidewalk, grass } = curvedSpec.sourceMaterials;
-      const intersectionMat = createCleanAsphaltMaterialFromRoad(road, anisotropy);
-      if (intersectionMat.map) {
-        ownedRoadTextures.push(intersectionMat.map);
-      }
-      const mats: RoadMaterialsBundle = {
-        grassNS: configureRoadMaterial(grass, anisotropy, -1, -1, false),
-        grassEW: configureRoadMaterial(grass, anisotropy, -1, -2, false),
-        sidewalkNS: configureRoadMaterial(sidewalk, anisotropy, -2, -2, false),
-        sidewalkEW: configureRoadMaterial(sidewalk, anisotropy, -2, -3, false),
-        roadNS: configureRoadMaterial(road, anisotropy, -3, -3, false),
-        roadEW: configureRoadMaterial(road, anisotropy, -3, -4, false),
-        intersection: intersectionMat,
-      };
-      roadMaterials.push(
-        mats.grassNS,
-        mats.grassEW,
-        mats.sidewalkNS,
-        mats.sidewalkEW,
-        mats.roadNS,
-        mats.roadEW,
-        mats.intersection
-      );
+  // === 1. Exact Egypt Road PBR Textures ===
+  const {
+    map: roadMapBase,
+    roughnessMap: roadRoughBase,
+    normalMap: roadNormalBase,
+    intersectionMap,
+  } = createAsphaltTextures(anisotropy);
+  trackTex(roadMapBase);
+  trackTex(roadRoughBase);
+  trackTex(roadNormalBase);
+  trackTex(intersectionMap);
 
-      buildStraightCityNetwork(roadRoot, mats, roadGeometries);
+  const { map: concreteMap, normalMap: concreteNorm } = createWeatheredConcreteTextures(anisotropy);
+  trackTex(concreteMap);
+  trackTex(concreteNorm);
+
+  const curbPaintMap = trackTex(createCurbPaintTexture(anisotropy));
+
+  const {
+    map: guardrailMap,
+    roughnessMap: guardrailRough,
+    normalMap: guardrailNorm,
+  } = createGuardrailSteelTextures(anisotropy);
+  trackTex(guardrailMap);
+  trackTex(guardrailRough);
+  trackTex(guardrailNorm);
+
+  const { map: shoulderMap, normalMap: shoulderNorm } = createGravelShoulderTextures(anisotropy);
+  trackTex(shoulderMap);
+  trackTex(shoulderNorm);
+
+  const softGlowTex = trackTex(createSoftGlowTexture(), false);
+  const beamTex = trackTex(createVolumetricBeamTexture(), false);
+
+  const roadMap = trackTex(roadMapBase.clone());
+  roadMap.repeat.set(1, 1);
+  roadMap.needsUpdate = true;
+  const roadRough = trackTex(roadRoughBase.clone());
+  roadRough.repeat.set(1, 1);
+  roadRough.needsUpdate = true;
+  const roadNormal = trackTex(roadNormalBase.clone());
+  roadNormal.repeat.set(1, 1);
+  roadNormal.needsUpdate = true;
+
+  // Main multi-lane highway asphalt material (exact match to cityBuilder.ts)
+  const roadMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: roadMap,
+      roughnessMap: roadRough,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(0.92, 0.92),
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.24,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     })
-    .catch((error) => console.warn('American road asset failed to load', error));
+  );
+  addRoadGrain(roadMat);
 
-  const tex = createArenaGridTexture(anisotropy);
-  const groundGeo = new THREE.PlaneGeometry(12800, 12800);
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: tex,
-    color: 0xffffff,
-    roughness: 0.88,
-    metalness: 0.03,
-  });
+  const shoulderMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: shoulderMap,
+      normalMap: shoulderNorm,
+      normalScale: new THREE.Vector2(1.9, 1.9),
+      roughness: 0.92,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    })
+  );
+
+  const curbConcreteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: concreteMap,
+      normalMap: concreteNorm,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 0.82,
+      metalness: 0.04,
+    })
+  );
+
+  const curbPaintedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: curbPaintMap,
+      normalMap: concreteNorm,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughness: 0.72,
+      metalness: 0.05,
+    })
+  );
+
+  const juncMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: intersectionMap,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughness: 0.58,
+      metalness: 0.08,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
+  // === 2. Road Surfaces, Gravel Shoulders & Painted Urban Curbs ===
+  const roadGeos: GeoEntry[] = [];
+  const shoulderGeos: GeoEntry[] = [];
+  const curbGeos: GeoEntry[] = [];
+
+  const jerseyTransforms: [number, number, number][] = [];
+  const guardrailTransforms: [number, number, number, 1 | -1][] = [];
+  const lampTransforms: { x: number; z: number; rot: number }[] = [];
+  const centerStudMatrices: THREE.Matrix4[] = [];
+  const edgeStudMatrices: THREE.Matrix4[] = [];
+  const trafficLightSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
+
+  const makeShoulderRibbon = (halfW: number, segLen: number, side: 1 | -1) => {
+    const g = new THREE.PlaneGeometry(3.8, segLen + 2.0);
+    g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const lx = p.getX(i);
+      const isOuter = (side > 0 && lx > 0) || (side < 0 && lx < 0);
+      p.setY(i, isOuter ? -0.18 : 0.055);
+    }
+    g.translate(side * (halfW + 1.65), 0, 0);
+    g.computeVertexNormals();
+    const uv = g.attributes.uv;
+    const repY = Math.max(1, segLen / 18);
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
+    return g;
+  };
+
+  const tmpM = new THREE.Matrix4();
+  const tmpQ = new THREE.Quaternion();
+  const tmpY = new THREE.Vector3(0, 1, 0);
+  const tmpS = new THREE.Vector3(1, 1, 1);
+  const tmpP = new THREE.Vector3();
+
+  for (const r of CITY_ROADS) {
+    const x1 = r.orientation === 'ns' ? r.coord : r.min;
+    const z1 = r.orientation === 'ns' ? r.min : r.coord;
+    const x2 = r.orientation === 'ns' ? r.coord : r.max;
+    const z2 = r.orientation === 'ns' ? r.max : r.coord;
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) continue;
+
+    const ux = dx / len;
+    const uz = dz / len;
+    const nx = uz;
+    const nz = -ux;
+    const angle = Math.atan2(dx, dz);
+    const hw = r.width * 0.5;
+
+    // Slight Y offset between NS and EW asphalt prevents any coplanar flicker
+    const roadY = r.orientation === 'ns' ? 0.08 : 0.084;
+    const subSegs = Math.max(1, Math.ceil(len / 400));
+    const subLen = len / subSegs;
+
+    for (let s = 0; s < subSegs; s++) {
+      const tMid = (s + 0.5) / subSegs;
+      const mx = x1 + dx * tMid;
+      const mz = z1 + dz * tMid;
+
+      // Wide multi-lane asphalt plane (exact Egypt road UV scaling)
+      const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+      g.rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv;
+      const repY = subLen / 16;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
+      roadGeos.push([g, mat4(mx, roadY, mz, 0, angle, 0)]);
+
+      // Sloped gravel shoulders along both sides
+      shoulderGeos.push([makeShoulderRibbon(hw, subLen, 1), mat4(mx, 0, mz, 0, angle, 0)]);
+      shoulderGeos.push([makeShoulderRibbon(hw, subLen, -1), mat4(mx, 0, mz, 0, angle, 0)]);
+    }
+
+    // Split urban curbs cleanly between intersections so junctions stay 100% open
+    if (r.kind === 'urban') {
+      const curbStep = 800;
+      for (let d = 0; d < len; d += curbStep) {
+        const segStart = d + 48;
+        const segEnd = Math.min(len, d + curbStep) - 48;
+        const curbLen = segEnd - segStart;
+        if (curbLen < 24) continue;
+        const mid = (segStart + segEnd) * 0.5;
+        const cx = x1 + ux * mid;
+        const cz = z1 + uz * mid;
+        curbGeos.push([
+          new THREE.BoxGeometry(0.36, 0.24, curbLen),
+          mat4(cx - nx * (hw + 0.18), 0.14, cz - nz * (hw + 0.18), 0, angle, 0),
+        ]);
+        curbGeos.push([
+          new THREE.BoxGeometry(0.36, 0.24, curbLen),
+          mat4(cx + nx * (hw + 0.18), 0.14, cz + nz * (hw + 0.18), 0, angle, 0),
+        ]);
+      }
+    }
+
+    // Retroreflective Cat's-Eye Highway Studs (white center, amber edges)
+    tmpQ.setFromAxisAngle(tmpY, angle);
+    const studStep = r.kind === 'express' ? 42 : 36;
+    const halfEdge = r.width * 0.44;
+    for (let d = 28; d < len - 28; d += studStep) {
+      const cx = x1 + ux * d;
+      const cz = z1 + uz * d;
+      if (isNearJunction(cx, cz, 12)) continue;
+      tmpP.set(cx, 0.15, cz);
+      tmpM.compose(tmpP, tmpQ, tmpS);
+      centerStudMatrices.push(tmpM.clone());
+
+      if (r.kind === 'express') {
+        tmpP.set(cx + nx * halfEdge, 0.14, cz + nz * halfEdge);
+        tmpM.compose(tmpP, tmpQ, tmpS);
+        edgeStudMatrices.push(tmpM.clone());
+        tmpP.set(cx - nx * halfEdge, 0.14, cz - nz * halfEdge);
+        tmpM.compose(tmpP, tmpQ, tmpS);
+        edgeStudMatrices.push(tmpM.clone());
+      }
+    }
+
+    // Center Concrete F-Shape Jersey Median Barriers on Expressways & Ring Road
+    // (leaves wide U-turn crossover gaps and keeps every intersection completely clear)
+    if (r.kind === 'express') {
+      for (let d = 80; d < len - 80; d += 22) {
+        if (Math.floor(d / 22) % 9 === 0) continue; // crossover gap every ~198m
+        const px = x1 + ux * d;
+        const pz = z1 + uz * d;
+        if (isNearJunction(px, pz, 48)) continue;
+        jerseyTransforms.push([px, pz, angle]);
+      }
+
+      // Composite W-beam galvanized steel guardrails along outer highway shoulders
+      for (let d = 72; d < len - 72; d += 24) {
+        if (Math.floor(d / 24) % 10 === 0) continue;
+        const px = x1 + ux * d;
+        const pz = z1 + uz * d;
+        if (isNearJunction(px, pz, 42)) continue;
+        for (const sgn of [-1, 1] as const) {
+          const gx = px + nx * sgn * (hw + 1.45);
+          const gz = pz + nz * sgn * (hw + 1.45);
+          guardrailTransforms.push([gx, gz, angle, sgn]);
+        }
+      }
+    }
+
+    // Ornamental Egypt Swan-Neck Street Lamps alternating along both edges
+    const lampStep = r.kind === 'express' ? 110 : 120;
+    for (let d = 64; d < len - 64; d += lampStep) {
+      const px = x1 + ux * d;
+      const pz = z1 + uz * d;
+      const side = ((Math.round(d / lampStep) % 2) * 2 - 1) as 1 | -1;
+      const lx = px + nx * side * (hw + 0.9);
+      const lz = pz + nz * side * (hw + 0.9);
+      if (isNearJunction(lx, lz, 28)) continue;
+      // Rotate local +X arm inward toward the road center (-nx * side, -nz * side)
+      const rot = Math.atan2(nz * side, -nx * side);
+      lampTransforms.push({ x: lx, z: lz, rot });
+    }
+  }
+
+  // Urban Intersection Traffic Signal spots (clean corners around every boulevard crossing)
+  for (const j of CITY_JUNCTIONS) {
+    // Skip central spawn roundabout so the starting hero view is majestic & unobstructed
+    if (j.x === 0 && j.z === 0) continue;
+    const isOuterRing = Math.abs(j.x) === 2400 || Math.abs(j.z) === 2400;
+    if (isOuterRing && (Math.abs(j.x) === 2400 && Math.abs(j.z) === 2400)) continue;
+    const cornerOff = j.r * 0.78;
+    trafficLightSpots.push({ x: j.x + cornerOff, z: j.z + cornerOff, rot: 0, phaseB: false });
+    trafficLightSpots.push({ x: j.x - cornerOff, z: j.z - cornerOff, rot: Math.PI, phaseB: true });
+  }
+
+  // Add merged asphalt roads, sloped gravel shoulders & painted urban curbs
+  const roadMesh = new THREE.Mesh(trackGeo(mergeGeoList(roadGeos)), roadMat);
+  roadMesh.receiveShadow = true;
+  root.add(roadMesh);
+
+  const shoulderMesh = new THREE.Mesh(trackGeo(mergeGeoList(shoulderGeos)), shoulderMat);
+  shoulderMesh.receiveShadow = true;
+  root.add(shoulderMesh);
+
+  if (curbGeos.length) {
+    const curbMesh = new THREE.Mesh(trackGeo(mergeGeoList(curbGeos)), curbPaintedMat);
+    curbMesh.receiveShadow = true;
+    root.add(curbMesh);
+  }
+
+  // === 3. Smooth Asphalt Roundabout Junction Discs ===
+  {
+    const juncGeos: GeoEntry[] = [];
+    for (const j of CITY_JUNCTIONS) {
+      const disc = new THREE.CircleGeometry(1, 32);
+      disc.rotateX(-Math.PI / 2);
+      juncGeos.push([disc, mat4(j.x, 0.1, j.z, 0, 0, 0, j.r, 1, j.r)]);
+    }
+    if (juncGeos.length) {
+      const jm = new THREE.Mesh(trackGeo(mergeGeoList(juncGeos)), juncMat);
+      jm.receiveShadow = true;
+      root.add(jm);
+    }
+  }
+
+  // === 4. Retroreflective Cat's-Eye Studs ===
+  const studCenterMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xe6f6ff, transparent: true, opacity: 0.42 })
+  );
+  const studEdgeMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xffaa22, transparent: true, opacity: 0.36 })
+  );
+  {
+    const studGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.05, 0.28));
+    if (centerStudMatrices.length > 0) {
+      const cInst = new THREE.InstancedMesh(studGeo, studCenterMat, centerStudMatrices.length);
+      centerStudMatrices.forEach((m, idx) => cInst.setMatrixAt(idx, m));
+      cInst.instanceMatrix.needsUpdate = true;
+      cInst.computeBoundingSphere();
+      root.add(cInst);
+    }
+    if (edgeStudMatrices.length > 0) {
+      const eInst = new THREE.InstancedMesh(studGeo, studEdgeMat, edgeStudMatrices.length);
+      edgeStudMatrices.forEach((m, idx) => eInst.setMatrixAt(idx, m));
+      eInst.instanceMatrix.needsUpdate = true;
+      eInst.computeBoundingSphere();
+      root.add(eInst);
+    }
+  }
+
+  // === 5. Precast Concrete F-Shape Jersey Median Barriers ===
+  if (jerseyTransforms.length) {
+    const jShape = new THREE.Shape();
+    jShape.moveTo(-0.36, 0);
+    jShape.lineTo(0.36, 0);
+    jShape.lineTo(0.36, 0.1);
+    jShape.lineTo(0.18, 0.34);
+    jShape.lineTo(0.12, 0.86);
+    jShape.lineTo(-0.12, 0.86);
+    jShape.lineTo(-0.18, 0.34);
+    jShape.lineTo(-0.36, 0.1);
+    jShape.closePath();
+
+    const jerseyGeo = trackGeo(
+      new THREE.ExtrudeGeometry(jShape, { depth: 11.8, bevelEnabled: false })
+    );
+    jerseyGeo.translate(0, 0, -5.9);
+    jerseyGeo.computeVertexNormals();
+
+    const jCapGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.06, 11.6).translate(0, 0.88, 0));
+    const jCapMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.32,
+        roughness: 0.36,
+      })
+    );
+
+    const jInst = new THREE.InstancedMesh(jerseyGeo, curbConcreteMat, jerseyTransforms.length);
+    const jCapInst = new THREE.InstancedMesh(jCapGeo, jCapMat, jerseyTransforms.length);
+    const obj = new THREE.Object3D();
+    jerseyTransforms.forEach(([bx, bz, ba], idx) => {
+      obj.position.set(bx, 0.06, bz);
+      obj.rotation.set(0, ba, 0);
+      obj.updateMatrix();
+      jInst.setMatrixAt(idx, obj.matrix);
+      jCapInst.setMatrixAt(idx, obj.matrix);
+    });
+    jInst.instanceMatrix.needsUpdate = true;
+    jCapInst.instanceMatrix.needsUpdate = true;
+    jInst.computeBoundingSphere();
+    jCapInst.computeBoundingSphere();
+    root.add(jInst, jCapInst);
+  }
+
+  // === 6. Composite W-Beam Galvanized Steel Highway Guardrails ===
+  if (guardrailTransforms.length) {
+    const wShape = new THREE.Shape();
+    const profPts: [number, number][] = [
+      [-0.025, 0.39],
+      [0.015, 0.42],
+      [0.068, 0.47],
+      [0.082, 0.52],
+      [0.062, 0.56],
+      [-0.008, 0.6],
+      [-0.018, 0.63],
+      [-0.008, 0.66],
+      [0.062, 0.7],
+      [0.082, 0.74],
+      [0.068, 0.79],
+      [0.015, 0.84],
+      [-0.025, 0.87],
+    ];
+    wShape.moveTo(profPts[0][0], profPts[0][1]);
+    for (let i = 1; i < profPts.length; i++) wShape.lineTo(profPts[i][0], profPts[i][1]);
+    const thick = 0.022;
+    for (let i = profPts.length - 1; i >= 0; i--) {
+      wShape.lineTo(profPts[i][0] - thick, profPts[i][1]);
+    }
+    wShape.closePath();
+
+    const beamLen = 24.16;
+    const beamGeo = trackGeo(
+      new THREE.ExtrudeGeometry(wShape, { depth: beamLen, bevelEnabled: false, curveSegments: 1 })
+    );
+    beamGeo.translate(0, 0, -beamLen * 0.5);
+    {
+      const pos = beamGeo.attributes.position;
+      const uvAttr = beamGeo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        uvAttr.setXY(i, (pos.getZ(i) + beamLen * 0.5) / 12.0, (pos.getY(i) - 0.39) / 0.48);
+      }
+      uvAttr.needsUpdate = true;
+    }
+    beamGeo.computeVertexNormals();
+
+    const postParts: GeoEntry[] = [];
+    for (let pz = -10; pz <= 10; pz += 4) {
+      postParts.push([new THREE.BoxGeometry(0.14, 1.02, 0.028), mat4(-0.18, 0.43, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.24, 0.43, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.12, 0.43, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.12, 0.34, 0.11), mat4(-0.075, 0.63, pz)]);
+      postParts.push([new THREE.BoxGeometry(0.28, 0.06, 0.28), mat4(-0.18, 0.015, pz)]);
+    }
+    const postGeo = trackGeo(mergeGeoList(postParts));
+
+    const reflParts: GeoEntry[] = [];
+    for (const rz of [-8, 0, 8]) {
+      reflParts.push([new THREE.BoxGeometry(0.045, 0.16, 0.11), mat4(0.035, 0.9, rz)]);
+    }
+    const reflGeo = trackGeo(mergeGeoList(reflParts));
+
+    const beamMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: guardrailMap,
+        roughnessMap: guardrailRough,
+        normalMap: guardrailNorm,
+        normalScale: new THREE.Vector2(1.4, 1.4),
+        roughness: 0.42,
+        metalness: 0.8,
+      })
+    );
+    const postMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6b7480,
+        normalMap: guardrailNorm,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.58,
+        metalness: 0.65,
+      })
+    );
+    const reflAmberMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd24a,
+        emissive: 0xff9f1a,
+        emissiveIntensity: 1.05,
+        roughness: 0.2,
+        metalness: 0.35,
+      })
+    );
+
+    const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, guardrailTransforms.length);
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, guardrailTransforms.length);
+    const reflInst = new THREE.InstancedMesh(reflGeo, reflAmberMat, guardrailTransforms.length);
+    const obj = new THREE.Object3D();
+    guardrailTransforms.forEach(([gx, gz, angle, sgn], idx) => {
+      obj.position.set(gx, 0, gz);
+      obj.rotation.set(0, angle + (sgn > 0 ? Math.PI : 0), 0);
+      obj.updateMatrix();
+      beamInst.setMatrixAt(idx, obj.matrix);
+      postInst.setMatrixAt(idx, obj.matrix);
+      reflInst.setMatrixAt(idx, obj.matrix);
+    });
+    beamInst.instanceMatrix.needsUpdate = true;
+    postInst.instanceMatrix.needsUpdate = true;
+    reflInst.instanceMatrix.needsUpdate = true;
+    beamInst.computeBoundingSphere();
+    postInst.computeBoundingSphere();
+    reflInst.computeBoundingSphere();
+    root.add(beamInst, postInst, reflInst);
+  }
+
+  // === 7. Ornamental Egypt Swan-Neck Street Lamps + Night Light Pools & Volumetric Cones ===
+  const lampArmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 7.6, 0),
+    new THREE.Vector3(0.45, 8.38, 0),
+    new THREE.Vector3(1.25, 8.66, 0),
+    new THREE.Vector3(2.05, 8.54, 0),
+  ]);
+  const rearArmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 6.7, 0),
+    new THREE.Vector3(-0.35, 7.25, 0),
+    new THREE.Vector3(-0.95, 7.35, 0),
+  ]);
+  const poleGeo = trackGeo(
+    mergeGeoList([
+      [new THREE.CylinderGeometry(0.34, 0.42, 0.3, 8), mat4(0, 0.15, 0)],
+      [new THREE.CylinderGeometry(0.2, 0.3, 1.0, 8), mat4(0, 0.8, 0)],
+      [new THREE.TorusGeometry(0.21, 0.05, 6, 10).rotateX(Math.PI / 2), mat4(0, 1.32, 0)],
+      [new THREE.CylinderGeometry(0.075, 0.14, 7.2, 10), mat4(0, 4.9, 0)],
+      [new THREE.TorusGeometry(0.12, 0.035, 6, 10).rotateX(Math.PI / 2), mat4(0, 3.6, 0)],
+      [new THREE.TorusGeometry(0.1, 0.035, 6, 10).rotateX(Math.PI / 2), mat4(0, 7.5, 0)],
+      [new THREE.ConeGeometry(0.1, 0.55, 8), mat4(0, 8.72, 0)],
+      [new THREE.TubeGeometry(lampArmCurve, 12, 0.055, 6, false), mat4(0, 0, 0)],
+      [new THREE.TorusGeometry(0.42, 0.028, 5, 14, Math.PI * 1.6), mat4(0.55, 7.92, 0, 0, 0, 2.2)],
+      [new THREE.ConeGeometry(0.46, 0.34, 8), mat4(2.12, 8.63, 0)],
+      [new THREE.SphereGeometry(0.08, 8, 6), mat4(2.12, 8.86, 0)],
+      [new THREE.TubeGeometry(rearArmCurve, 8, 0.035, 5, false), mat4(0, 0, 0)],
+      [new THREE.SphereGeometry(0.17, 10, 8), mat4(-0.95, 7.15, 0)],
+    ])
+  );
+  const headGeo = trackGeo(new THREE.BoxGeometry(0.82, 0.05, 0.3).translate(2.12, 8.42, 0));
+  const poolGeo = trackGeo(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2));
+  const coneGeo = trackGeo(new THREE.CylinderGeometry(0.35, 4.0, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
+
+  const poleMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.4, metalness: 0.72 })
+  );
+  const headMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x22262e }));
+  const poolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: softGlowTex,
+      color: 0xffb060,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const coneMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: beamTex,
+      color: 0xffc680,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+
+  let poolInst: THREE.InstancedMesh | null = null;
+  let coneInst: THREE.InstancedMesh | null = null;
+
+  if (lampTransforms.length > 0) {
+    const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampTransforms.length);
+    const headInst = new THREE.InstancedMesh(headGeo, headMat, lampTransforms.length);
+    poolInst = new THREE.InstancedMesh(poolGeo, poolMat, lampTransforms.length);
+    coneInst = new THREE.InstancedMesh(coneGeo, coneMat, lampTransforms.length);
+    poolInst.visible = false;
+    coneInst.visible = false;
+
+    const obj = new THREE.Object3D();
+    lampTransforms.forEach((l, idx) => {
+      obj.position.set(l.x, 0, l.z);
+      obj.rotation.set(0, l.rot, 0);
+      obj.updateMatrix();
+      poleInst.setMatrixAt(idx, obj.matrix);
+      headInst.setMatrixAt(idx, obj.matrix);
+      coneInst!.setMatrixAt(idx, obj.matrix);
+
+      const gx = l.x + Math.cos(l.rot) * 2.05;
+      const gz = l.z - Math.sin(l.rot) * 2.05;
+      obj.position.set(gx, 0.14, gz);
+      obj.rotation.set(0, 0, 0);
+      obj.updateMatrix();
+      poolInst!.setMatrixAt(idx, obj.matrix);
+    });
+    poleInst.instanceMatrix.needsUpdate = true;
+    headInst.instanceMatrix.needsUpdate = true;
+    poolInst.instanceMatrix.needsUpdate = true;
+    coneInst.instanceMatrix.needsUpdate = true;
+    poleInst.computeBoundingSphere();
+    headInst.computeBoundingSphere();
+    poolInst.computeBoundingSphere();
+    coneInst.computeBoundingSphere();
+    root.add(poleInst, headInst, poolInst, coneInst);
+  }
+
+  // === 8. Animated Urban Intersection Traffic Signals ===
+  const tlRedMatA = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1e22, emissiveIntensity: 3.4, roughness: 0.25 })
+  );
+  const tlAmberMatA = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b2404, emissive: 0xffaa00, emissiveIntensity: 0.1, roughness: 0.25 })
+  );
+  const tlGreenMatA = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 0.1, roughness: 0.25 })
+  );
+  const tlRedMatB = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1e22, emissiveIntensity: 0.1, roughness: 0.25 })
+  );
+  const tlAmberMatB = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b2404, emissive: 0xffaa00, emissiveIntensity: 0.1, roughness: 0.25 })
+  );
+  const tlGreenMatB = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 3.4, roughness: 0.25 })
+  );
+
+  if (trafficLightSpots.length > 0) {
+    const tlMastMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.42, metalness: 0.78 })
+    );
+    const tlMastGeo = trackGeo(
+      mergeGeoList([
+        [new THREE.CylinderGeometry(0.14, 0.19, 6.2, 7), mat4(0, 3.1, 0)],
+        [new THREE.CylinderGeometry(0.09, 0.11, 4.4, 6), mat4(-2.0, 5.95, 0, 0, 0, Math.PI / 2)],
+        [new THREE.BoxGeometry(0.55, 1.48, 0.46), mat4(-3.4, 5.42, 0)],
+        [new THREE.BoxGeometry(0.42, 0.85, 0.34), mat4(0, 3.3, 0)],
+      ])
+    );
+    const bulbGeo = trackGeo(new THREE.SphereGeometry(0.145, 8, 6));
+    const obj = new THREE.Object3D();
+    const tlMastInst = new THREE.InstancedMesh(tlMastGeo, tlMastMat, trafficLightSpots.length);
+    trafficLightSpots.forEach((s, idx) => {
+      obj.position.set(s.x, 0, s.z);
+      obj.rotation.set(0, s.rot, 0);
+      obj.updateMatrix();
+      tlMastInst.setMatrixAt(idx, obj.matrix);
+    });
+    tlMastInst.instanceMatrix.needsUpdate = true;
+    tlMastInst.computeBoundingSphere();
+    root.add(tlMastInst);
+
+    const addPhaseBulbs = (
+      spots: typeof trafficLightSpots,
+      rMat: THREE.MeshStandardMaterial,
+      aMat: THREE.MeshStandardMaterial,
+      gMat: THREE.MeshStandardMaterial
+    ) => {
+      if (!spots.length) return;
+      const rI = new THREE.InstancedMesh(bulbGeo, rMat, spots.length);
+      const aI = new THREE.InstancedMesh(bulbGeo, aMat, spots.length);
+      const gI = new THREE.InstancedMesh(bulbGeo, gMat, spots.length);
+      spots.forEach((s, idx) => {
+        const cos = Math.cos(s.rot);
+        const sin = Math.sin(s.rot);
+        const wx = s.x - 3.4 * cos + 0.24 * sin;
+        const wz = s.z + 3.4 * sin + 0.24 * cos;
+        const place = (inst: THREE.InstancedMesh, ly: number) => {
+          obj.position.set(wx, ly, wz);
+          obj.rotation.set(0, s.rot, 0);
+          obj.updateMatrix();
+          inst.setMatrixAt(idx, obj.matrix);
+        };
+        place(rI, 5.84);
+        place(aI, 5.42);
+        place(gI, 5.0);
+      });
+      [rI, aI, gI].forEach((inst) => {
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        root.add(inst);
+      });
+    };
+    addPhaseBulbs(
+      trafficLightSpots.filter((s) => !s.phaseB),
+      tlRedMatA,
+      tlAmberMatA,
+      tlGreenMatA
+    );
+    addPhaseBulbs(
+      trafficLightSpots.filter((s) => s.phaseB),
+      tlRedMatB,
+      tlAmberMatB,
+      tlGreenMatB
+    );
+  }
+
+  // === 9. Base Ground Plane & Low Perimeter Curb ===
+  const groundTex = trackTex(createArenaGridTexture(anisotropy));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(12800, 12800));
+  const groundMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: groundTex,
+      color: 0xffffff,
+      roughness: 0.88,
+      metalness: 0.03,
+    })
+  );
   addRoadGrain(groundMat);
 
   const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -1109,15 +1090,16 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   ground.receiveShadow = false;
   root.add(ground);
 
-  // Low outer perimeter curb marking the expanded 6.4 km x 6.4 km city bounds
   const worldSpan = WORLD_MAX_X - WORLD_MIN_X;
-  const curbMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.75,
-    metalness: 0.1,
-  });
-  const wallN = new THREE.BoxGeometry(worldSpan, 0.9, 2.0);
-  const wallE = new THREE.BoxGeometry(2.0, 0.9, worldSpan);
+  const curbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.75,
+      metalness: 0.1,
+    })
+  );
+  const wallN = trackGeo(new THREE.BoxGeometry(worldSpan, 0.9, 2.0));
+  const wallE = trackGeo(new THREE.BoxGeometry(2.0, 0.9, worldSpan));
 
   const nMesh = new THREE.Mesh(wallN, curbMat);
   nMesh.position.set(0, 0.45, WORLD_MIN_Z);
@@ -1128,6 +1110,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const eMesh = new THREE.Mesh(wallE, curbMat);
   eMesh.position.set(WORLD_MAX_X, 0.45, 0);
   root.add(nMesh, sMesh, wMesh, eMesh);
+
+  let lastTlPhase = -1;
 
   return {
     fuelStations: [],
@@ -1141,37 +1125,47 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       vz,
     }),
     setDrawDistance: () => {},
-    setDayNightState: () => {},
+    setDayNightState: (nightBlend: number, goldenBlend: number) => {
+      const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
+      const showLamps = nightGlow > 0.03;
+      if (poolInst) poolInst.visible = showLamps;
+      if (coneInst) coneInst.visible = showLamps;
+      poolMat.opacity = nightGlow * 0.36;
+      coneMat.opacity = nightGlow * 0.075;
+      headMat.color.setHex(showLamps ? 0xffe8ba : 0x22262e);
+      studCenterMat.opacity = 0.28 + nightGlow * 0.55;
+      studEdgeMat.opacity = 0.24 + nightGlow * 0.52;
+    },
     setTextureAnisotropy: (a: number) => {
       const clamped = Math.max(1, Math.min(16, Math.round(a)));
-      tex.anisotropy = clamped;
-      tex.needsUpdate = true;
-      for (const m of roadMaterials) {
-        const sm = m as THREE.MeshStandardMaterial;
-        for (const map of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap, sm.aoMap]) {
-          if (map) {
-            map.anisotropy = clamped;
-            map.needsUpdate = true;
-          }
-        }
+      for (const t of anisoTex) {
+        t.anisotropy = clamped;
+        t.needsUpdate = true;
       }
     },
-    update: () => {},
+    update: (_dt: number, now: number) => {
+      // Smooth traffic light cycling (12-second cycle matching Egypt city intersections)
+      const cycle = ((now * 0.001) % 12) | 0;
+      const phase = cycle < 5 ? 0 : cycle < 6 ? 1 : cycle < 11 ? 2 : 3;
+      if (phase !== lastTlPhase) {
+        lastTlPhase = phase;
+        tlRedMatA.emissiveIntensity = phase === 2 || phase === 3 ? 3.4 : 0.1;
+        tlAmberMatA.emissiveIntensity = phase === 1 ? 3.4 : 0.1;
+        tlGreenMatA.emissiveIntensity = phase === 0 ? 3.4 : 0.1;
+        tlRedMatB.emissiveIntensity = phase === 0 || phase === 1 ? 3.4 : 0.1;
+        tlAmberMatB.emissiveIntensity = phase === 3 ? 3.4 : 0.1;
+        tlGreenMatB.emissiveIntensity = phase === 2 ? 3.4 : 0.1;
+      }
+    },
     dispose: () => {
-      disposed = true;
       scene.remove(root);
-      roadGeometries.forEach((g) => g.dispose());
-      roadGeometries.length = 0;
-      roadMaterials.forEach((m) => m.dispose());
-      roadMaterials.length = 0;
-      ownedRoadTextures.forEach((t) => t.dispose());
-      ownedRoadTextures.length = 0;
-      groundGeo.dispose();
-      groundMat.dispose();
-      tex.dispose();
-      curbMat.dispose();
-      wallN.dispose();
-      wallE.dispose();
+      geos.forEach((g) => g.dispose());
+      geos.length = 0;
+      mats.forEach((m) => m.dispose());
+      mats.length = 0;
+      textures.forEach((t) => t.dispose());
+      textures.length = 0;
+      anisoTex.length = 0;
     },
   };
 }

@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   CITY_ROADS,
-  CURVED_PARKWAY_HALF_LEN,
-  CURVED_PARKWAY_XS,
   getLocationLabelAr,
   WORLD_MAX_X,
   WORLD_MAX_Z,
@@ -124,12 +122,12 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Complete City Road Network (straight highways, beltway, avenues, connectors & curved scenic parkways)
+    // Egypt-style City Road Network (express highways, ring road & urban boulevards)
     const pxPerMeter = mapPixelSize / WORLD_SPAN;
-    // Grass shoulders outer silhouette
+    // Gravel shoulders silhouette
     for (const r of CITY_ROADS) {
-      const totalW = Math.max(3, (r.width + r.sidewalk * 2 + r.grass * 1.2) * pxPerMeter);
-      ctx.strokeStyle = 'rgba(34, 84, 52, 0.45)';
+      const totalW = Math.max(3, (r.width + 8) * pxPerMeter);
+      ctx.strokeStyle = 'rgba(154, 137, 112, 0.35)';
       ctx.lineWidth = totalW;
       ctx.lineCap = 'butt';
       ctx.beginPath();
@@ -142,18 +140,9 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       }
       ctx.stroke();
     }
-    // Curved East & West scenic parkways
-    for (const px of CURVED_PARKWAY_XS) {
-      ctx.strokeStyle = 'rgba(34, 84, 52, 0.5)';
-      ctx.lineWidth = Math.max(4, 50 * pxPerMeter);
-      ctx.beginPath();
-      ctx.moveTo(toSX(px), toSY(-CURVED_PARKWAY_HALF_LEN));
-      ctx.lineTo(toSX(px), toSY(CURVED_PARKWAY_HALF_LEN));
-      ctx.stroke();
-    }
     // Asphalt road surfaces
     for (const r of CITY_ROADS) {
-      const roadPx = Math.max(2, r.width * pxPerMeter);
+      const roadPx = Math.max(2.2, r.width * pxPerMeter);
       ctx.strokeStyle =
         r.tier === 'highway'
           ? '#64748b'
@@ -171,9 +160,9 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       }
       ctx.stroke();
 
-      // Subtle centerline on main straight highways & beltway
-      if (r.tier === 'highway' || r.tier === 'beltway') {
-        ctx.strokeStyle = r.tier === 'highway' ? 'rgba(251, 191, 36, 0.72)' : 'rgba(226, 232, 240, 0.4)';
+      // Subtle center median line on express highways & ring road
+      if (r.kind === 'express') {
+        ctx.strokeStyle = r.tier === 'highway' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(226, 232, 240, 0.45)';
         ctx.lineWidth = Math.max(0.8, roadPx * 0.14);
         ctx.beginPath();
         if (r.orientation === 'ns') {
@@ -186,16 +175,19 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
         ctx.stroke();
       }
     }
-    // Curved scenic parkway asphalt centerline
-    for (const px of CURVED_PARKWAY_XS) {
-      ctx.strokeStyle = '#52627a';
-      ctx.lineWidth = Math.max(2, 22 * pxPerMeter);
-      ctx.setLineDash([8, 4]);
-      ctx.beginPath();
-      ctx.moveTo(toSX(px), toSY(-CURVED_PARKWAY_HALF_LEN));
-      ctx.lineTo(toSX(px), toSY(CURVED_PARKWAY_HALF_LEN));
-      ctx.stroke();
-      ctx.setLineDash([]);
+    // Roundabout junction discs
+    const nsRoads = CITY_ROADS.filter((r) => r.orientation === 'ns');
+    const ewRoads = CITY_ROADS.filter((r) => r.orientation === 'ew');
+    ctx.fillStyle = '#475569';
+    for (const ns of nsRoads) {
+      for (const ew of ewRoads) {
+        if (ew.min <= ns.coord && ns.coord <= ew.max && ns.min <= ew.coord && ew.coord <= ns.max) {
+          const jr = Math.max(2.5, Math.max(ns.width, ew.width) * 0.7 * pxPerMeter);
+          ctx.beginPath();
+          ctx.arc(toSX(ns.coord), toSY(ew.coord), jr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // Perimeter border
