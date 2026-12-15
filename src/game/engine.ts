@@ -1858,7 +1858,7 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / viewWidth,
       (maxViewport?.[1] || 4096) / viewHeight
     );
-    const mobilePixelCap = mobileViewport ? 1.75 : 2.0;
+    const mobilePixelCap = mobileViewport ? 2.0 : 2.0;
     const adaptiveScale = mobileViewport
       ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.72
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.9 : 0.8;
