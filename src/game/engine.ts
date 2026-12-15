@@ -939,6 +939,11 @@ export class FaresRacingEngine {
       // Start at zero; do not rely on this temporary value.
       londonCity.position.set(0, 0, 0);
       londonCity.updateMatrixWorld(true);
+      // Collect road-like and broad flat surfaces before calculating the model offset.
+      // These arrays must exist before traverse; otherwise loading throws and the
+      // catch block incorrectly replaces London with the Egyptian fallback city.
+      const namedRoadHeights: number[] = [];
+      const broadFlatHeights: number[] = [];
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh || !mesh.geometry) return;
