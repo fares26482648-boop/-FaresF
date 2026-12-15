@@ -62,7 +62,7 @@ import { createSeaWaves } from './seaWaves';
 import { createModelSpot, updateModelSpots, MODEL_EXTENT, type ModelName, type ModelSpot } from './worldModels';
 import { palmBillboardGeometry, palmBillboardMaterial } from './palmTree';
 import { buildHeritageCities } from './heritage';
-import { createFuelStationTemplate, FUEL_ISLANDS } from './fuelStation';
+
 import { buildParkedCars, buildPopularQuarters } from './alleys';
 import { buildBalloons, buildNewLandmarks } from './landmarks';
 import { createSharedFeluccaAssets, buildEgyptianFelucca } from './feluccaBuilder';
@@ -1983,30 +1983,7 @@ export function buildCityWorld(
       tBoardB.rotation.y = Math.PI;
       grp.add(tBoardB);
 
-      // Shoulder toll booths at ±26.0m (clear of widened 44-48m highways)
-      for (const sx of [-26.0, 26.0]) {
-        const island = new THREE.Mesh(track(new THREE.CylinderGeometry(1.55, 1.75, 0.42, 8)), tollBoothMat);
-        island.scale.set(1, 1, 2.9);
-        island.position.set(sx, 0.21, 0);
-        grp.add(island);
-        const pillar = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 5.9, 6.4)), tollBoothMat);
-        pillar.position.set(sx, 3.25, 0);
-        pillar.castShadow = true;
-        pillar.receiveShadow = true;
-        grp.add(pillar);
-        const boothCap = new THREE.Mesh(track(new THREE.BoxGeometry(2.8, 0.55, 7.1)), tollBlueMat);
-        boothCap.position.set(sx, 5.9, 0);
-        grp.add(boothCap);
-        const boothGlass = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 1.65, 4.6)), tollGlassMat);
-        boothGlass.position.set(sx, 2.8, 0);
-        grp.add(boothGlass);
-        for (const bz of [-4.1, 4.1]) {
-          const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.18, 1.15, 10)), tollGoldMat);
-          bollard.position.set(sx, 0.58, bz);
-          grp.add(bollard);
-        }
-      }
-      scene.add(freezeStatic(grp));
+        scene.add(freezeStatic(grp));
     }
 
     const resolveRoadPoint = (roadId: string, tVal: number) => {
@@ -2025,7 +2002,6 @@ export function buildCityWorld(
 
     // 28 Illuminated Roadside Fuel & Service Stations across Egypt
 
-    const stationTemplate = createFuelStationTemplate({ anisotropy, lightweight: lightweightMode, track, merge: mergeGeos });
     const stationBlockedSpots: [number, number][] = [];
 
     for (const fs of FUEL_SPECS) {
@@ -2037,27 +2013,13 @@ export function buildCityWorld(
       if (isWaterAt(sx, sz)) continue;
 
       const srot = rp.angle + (fs.side < 0 ? Math.PI : 0);
-      const stGrp = stationTemplate.clone();
-      stGrp.position.set(sx, 0, sz);
-      stGrp.rotation.y = srot;
-      for (const [ix, iz, hw, hl] of FUEL_ISLANDS) {
-        registerWall(sx + Math.cos(srot) * ix + Math.sin(srot) * iz, sz - Math.sin(srot) * ix + Math.cos(srot) * iz, hl, hw, srot, 2.5);
-      }
-      keepClear.push([sx, sz, 26]);
-
-      scene.add(freezeStatic(stGrp));
-      distanceGroups.push({ obj: stGrp, x: sx, z: sz });
-
+      // Fuel-station building and canopy visuals are disabled; keep the refuelling trigger below.
       // World position of the drive-through emerald refuel bay (shoulder-adjacent)
       const padWorldX = rp.cx + rp.nx * fs.side * (rp.r.width * 0.5 + 4.5);
       const padWorldZ = rp.cz + rp.nz * fs.side * (rp.r.width * 0.5 + 4.5);
       fuelStations.push({ x: padWorldX, z: padWorldZ, radius: 19, nameAr: fs.nameAr });
       stationBlockedSpots.push([sx, sz]);
 
-      // Collider strictly around back shop building & columns so driving onto refuel bay is seamless!
-      const storeWorldX = sx + Math.cos(srot) * 7.0;
-      const storeWorldZ = sz - Math.sin(srot) * 7.0;
-      registerBuildingCollider(storeWorldX, storeWorldZ, 5.2, 9.0, 5.5);
     }
 
     // 26 Police Checkpoints & Speed Radars across Egypt
@@ -2236,45 +2198,7 @@ export function buildCityWorld(
         grp.add(flood);
       }
 
-      // Detailed Composite Egyptian Police Guardhouse Booth (plinth, livery, panoramic windows, canopy, A/C, lightbar)
-      const shoulderBoothX = halfSpan + 3.6;
-      const bPlinth = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.38, 5.6)), jerseyMat);
-      bPlinth.position.set(shoulderBoothX, 0.19, 0);
-      grp.add(bPlinth);
-      const booth = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 3.05, 4.8)), policeWhiteMat);
-      booth.position.set(shoulderBoothX, 1.90, 0);
-      booth.castShadow = booth.receiveShadow = true;
-      grp.add(booth);
-      const liveryStripe = new THREE.Mesh(track(new THREE.BoxGeometry(3.88, 0.44, 4.88)), policeNavyMat);
-      liveryStripe.position.set(shoulderBoothX, 1.15, 0);
-      grp.add(liveryStripe);
-      const boothGlass = new THREE.Mesh(track(new THREE.BoxGeometry(3.92, 1.18, 4.92)), policeGlassMat);
-      boothGlass.position.set(shoulderBoothX, 2.25, 0);
-      grp.add(boothGlass);
-      // Corner aluminum window mullions
-      for (const mx of [-1.96, 1.96]) {
-        for (const mz of [-2.46, 2.46]) {
-          const mul = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 1.24, 0.14)), policeSilverMat);
-          mul.position.set(shoulderBoothX + mx, 2.25, mz);
-          grp.add(mul);
-        }
-      }
-      // Cantilevered overhanging roof canopy + rooftop A/C condenser + police beacon bar
-      const boothRoof = new THREE.Mesh(track(new THREE.BoxGeometry(4.85, 0.46, 6.0)), policeNavyMat);
-      boothRoof.position.set(shoulderBoothX, 3.65, 0);
-      grp.add(boothRoof);
-      const roofRim = new THREE.Mesh(track(new THREE.BoxGeometry(4.92, 0.14, 6.08)), policeSilverMat);
-      roofRim.position.set(shoulderBoothX, 3.92, 0);
-      grp.add(roofRim);
-      const acUnit = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 0.52, 0.85)), policeSilverMat);
-      acUnit.position.set(shoulderBoothX + 0.85, 4.18, -1.2);
-      grp.add(acUnit);
-      const boothBeaconR = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.24, 0.34)), policeBeaconRedMat);
-      boothBeaconR.position.set(shoulderBoothX - 0.35, 4.10, 1.8);
-      grp.add(boothBeaconR);
-      const boothBeaconB = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.24, 0.34)), policeBeaconBlueMat);
-      boothBeaconB.position.set(shoulderBoothX + 0.35, 4.10, 1.8);
-      grp.add(boothBeaconB);
+      // Police guardhouse booth removed; overhead gantry, radar, signs and road safety props remain.
 
       // Composite Radar Speed Camera Mast (concrete footing, tapered mast, junction box, dual-lens radar head, solar panel)
       const rX = -halfSpan - 2.3;
@@ -2356,10 +2280,6 @@ export function buildCityWorld(
       checkpoints.push({ x: rp.cx, z: rp.cz, nameAr: cp.nameAr, speedLimit: cp.limit });
       stationBlockedSpots.push([rp.cx, rp.cz]);
 
-      const boothWorldX = rp.cx + Math.cos(rp.angle) * shoulderBoothX;
-      const boothWorldZ = rp.cz - Math.sin(rp.angle) * shoulderBoothX;
-      registerBuildingCollider(boothWorldX, boothWorldZ, 2.6, 3.0, 4.2);
-      keepClear.push([boothWorldX, boothWorldZ, 14]);
     }
 
     // Large Illuminated Highway Billboards across Egypt
