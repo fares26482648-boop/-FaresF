@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -913,6 +914,19 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
+    let roadTemplate: THREE.Object3D | undefined;
+    try {
+      const roadLoader = new GLTFLoader();
+      const roadUrl = new URL('../../assets/american_road.glb', import.meta.url).href;
+      const roadGltf = await roadLoader.loadAsync(roadUrl);
+      roadTemplate = roadGltf.scene;
+      roadTemplate.updateMatrixWorld(true);
+    } catch (error) {
+      // Keep the existing procedural road renderer as a safe fallback.
+      console.warn('American road model could not be loaded; using procedural roads.', error);
+    }
+    if (this.destroyed || isAborted?.()) return;
+
     const findCar = (id: string) => CARS_CATALOG.find((c) => c.id === id) || CARS_CATALOG[0];
     this.city = buildCityWorld(
       this.scene,
@@ -925,7 +939,8 @@ export class FaresRacingEngine {
           withLights: false,
           lightweightPaint: true,
         }),
-      true
+      true,
+      roadTemplate
     );
     if (!this.isSoftwareGl && this.settings.quality !== 'low') {
       this.clutter = new GroundClutter(this.scene);
