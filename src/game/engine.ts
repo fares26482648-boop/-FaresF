@@ -3372,7 +3372,7 @@ export class FaresRacingEngine {
           this.qualityDrops++;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= (this.isMobileViewport() ? 10 : 8) && this.adaptiveLevel > 0 && this.qualityDrops < 3) {
+        } else if (this.adaptiveGoodTimer >= (this.isMobileViewport() ? 10 : 8) && this.adaptiveLevel > 0) {
           this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
