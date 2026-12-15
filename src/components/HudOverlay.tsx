@@ -849,7 +849,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[68px] h-[68px] sm:w-[88px] sm:h-[88px] md:w-[136px] md:h-[136px] block"
+            className="w-[76px] h-[76px] sm:w-[96px] sm:h-[96px] md:w-[136px] md:h-[136px] block"
           />
           <span className="hidden md:block absolute bottom-1 left-1 right-1 text-[9px] font-bold text-center text-sky-200 bg-black/60 rounded py-0.5 opacity-85 group-hover:opacity-100">
             خريطة العالم ↗
