@@ -720,9 +720,9 @@ export function createAsphaltTextures(anisotropy: number) {
     1024,
     (g, actualW, actualH) => {
       // Rich crisp dark asphalt base
-      g.fillStyle = '#2b2b2d';
+      g.fillStyle = '#303237';
       g.fillRect(0, 0, actualW, actualH);
-      addMicroNoise(g, actualW, actualH, 60000, 0.12, 1);
+      addMicroNoise(g, actualW, actualH, 72000, 0.14, 1);
 
       // Sharp quartz, calcite & basalt mineral flecks embedded across surface
       for (let i = 0; i < 2600; i++) {
@@ -757,6 +757,39 @@ export function createAsphaltTextures(anisotropy: number) {
         bg.addColorStop(1, 'rgba(38,41,46,0)');
         g.fillStyle = bg;
         g.fillRect(bx - br, by - br, br * 2, br * 2);
+      }
+
+      // Weathered asphalt resurfacing patches: shallow irregular overlays with tar-sealed edges.
+      // Kept subtle so lane paint and existing road markings remain fully readable.
+      for (let pi = 0; pi < 18; pi++) {
+        const px = 190 + ((pi * 379) % 1660);
+        const py = 150 + ((pi * 557) % 1720);
+        const pw = 54 + ((pi * 47) % 86);
+        const ph = 72 + ((pi * 61) % 118);
+        const rot = ((pi % 5) - 2) * 0.035;
+        g.save();
+        g.translate(px, py);
+        g.rotate(rot);
+        const patch = new Path2D();
+        patch.moveTo(-pw * 0.48, -ph * 0.36);
+        patch.lineTo(-pw * 0.30, -ph * 0.51);
+        patch.lineTo(pw * 0.28, -ph * 0.47);
+        patch.lineTo(pw * 0.49, -ph * 0.22);
+        patch.lineTo(pw * 0.45, ph * 0.31);
+        patch.lineTo(pw * 0.19, ph * 0.49);
+        patch.lineTo(-pw * 0.34, ph * 0.43);
+        patch.lineTo(-pw * 0.50, ph * 0.12);
+        patch.closePath();
+        g.fillStyle = 'rgba(7,9,13,0.24)';
+        g.lineWidth = 5;
+        g.strokeStyle = 'rgba(8,9,12,0.34)';
+        g.stroke(patch);
+        g.fillStyle = pi % 3 === 0 ? 'rgba(66,69,73,0.20)' : 'rgba(13,16,20,0.19)';
+        g.fill(patch);
+        g.strokeStyle = 'rgba(132,126,111,0.10)';
+        g.lineWidth = 1.4;
+        g.stroke(patch);
+        g.restore();
       }
 
       // Subtle longitudinal paving machine seam & bitumen expansion joints

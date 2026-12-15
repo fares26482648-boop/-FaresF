@@ -326,6 +326,7 @@ export function buildDetailedCar(
     taxiLivery?: boolean;
     lightweightPaint?: boolean;
     upgrades?: CarUpgrades;
+    onReady?: (group: THREE.Group) => void;
   } = {}
 ): BuiltCar {
   const disposables: { dispose: () => void }[] = [];
@@ -560,6 +561,7 @@ export function buildDetailedCar(
   );
   shadowPlane.rotation.x = -Math.PI / 2;
   shadowPlane.position.y = 0.08;
+  shadowPlane.userData.contactShadow = true;
   root.add(shadowPlane);
 
   const underglowHex =
@@ -680,7 +682,8 @@ export function buildDetailedCar(
     assets.tireTex.anisotropy || 8,
     Boolean(opts.lightweightPaint),
     assets,
-    opts.rimFinish ?? 'silver'
+    opts.rimFinish ?? 'silver',
+    opts.onReady
   );
   disposables.push(model);
 

@@ -595,6 +595,31 @@ export function getRoadElevationAt(
   return 0;
 }
 
+let junctionDiscs: [number, number, number][] | null = null;
+
+/**
+ * Height of the painted road surface above the ground, matching the meshes built in cityBuilder:
+ * highways 8 cm, village lanes 6 cm, junction caps 10 cm and a sloping shoulder. 0 away from roads.
+ */
+export function getRoadSurfaceY(x: number, z: number): number {
+  const { dist, road } = getMinRoadDistance(x, z);
+  if (dist > 3.6) return 0;
+  if (!junctionDiscs) {
+    junctionDiscs = EGYPT_ROADS.flatMap((r): [number, number, number][] => [
+      [r.x1, r.z1, r.width * 0.72],
+      [r.x2, r.z2, r.width * 0.72],
+    ]);
+  }
+  for (let i = 0; i < junctionDiscs.length; i++) {
+    const [jx, jz, jr] = junctionDiscs[i];
+    const dx = x - jx;
+    const dz = z - jz;
+    if (dx * dx + dz * dz < jr * jr) return 0.1;
+  }
+  if (dist <= 0) return road.width <= 16 ? 0.06 : 0.08;
+  return Math.max(0, 0.055 - (dist + 0.25) * 0.072);
+}
+
 /**
  * Egyptian coastal, Nile, desert and city highways
  */

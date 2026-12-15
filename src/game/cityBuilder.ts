@@ -631,10 +631,10 @@ export function buildCityWorld(
     new THREE.MeshStandardMaterial({
       map: roadMap,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      roughness: 0.9,
+      normalScale: new THREE.Vector2(1.28, 1.28),
+      roughness: 0.91,
       metalness: 0.0,
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.38,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -645,10 +645,14 @@ export function buildCityWorld(
   // طرق القرى: أسفلت سادة بلا حارات مرسومة
   const localRoadMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x47474a,
+      map: roadMap,
+      roughnessMap: roadRough,
+      normalMap: roadNormal,
+      color: 0xe2e5e9,
+      normalScale: new THREE.Vector2(1.18, 1.18),
       roughness: 0.93,
       metalness: 0,
-      envMapIntensity: 0.4,
+      envMapIntensity: 0.32,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -4413,6 +4417,8 @@ export function buildCityWorld(
     });
   }
 
+  let spotFrameCheck = 0;
+
   return {
     solids,
     fuelStations,
@@ -4451,7 +4457,9 @@ export function buildCityWorld(
         }
       }
       seaWaves.update(now, camX, camZ);
-      updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+      if ((spotFrameCheck = (spotFrameCheck + 1) & 7) === 0) {
+        updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+      }
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
       beaconMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(now * 2.2));

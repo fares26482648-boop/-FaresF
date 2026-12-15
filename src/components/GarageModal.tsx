@@ -58,6 +58,11 @@ interface GarageModalProps {
     rimFinish: 'silver' | 'black' | 'gold',
     upgrades: CarUpgrades
   ) => void;
+  onPreviewCar?: (
+    carId: string,
+    colorHex: string,
+    rimFinish: 'silver' | 'black' | 'gold'
+  ) => void;
   onClose: () => void;
   onOrbitShowroom?: (dyaw: number, dpitch: number) => void;
 }
@@ -74,6 +79,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   onBuyCar,
   onBuyUpgrade,
   onSelect,
+  onPreviewCar,
   onClose,
   onOrbitShowroom,
 }) => {
@@ -135,10 +141,12 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   };
 
   const handleChooseCar = (car: CarSpec) => {
+    const nextColor = car.id === selectedCarId ? selectedColor : car.defaultColor;
     setPreviewId(car.id);
-    setColor(car.id === selectedCarId ? selectedColor : car.defaultColor);
+    setColor(nextColor);
     setUpgrades(equippedUpgradesByCar[car.id] || { ...DEFAULT_CAR_UPGRADES });
     setShopMsg('');
+    onPreviewCar?.(car.id, nextColor, rim);
   };
 
   const handlePurchaseCar = () => {
@@ -706,7 +714,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           <button
                             key={p.hex}
                             type="button"
-                            onClick={() => setColor(p.hex)}
+                            onClick={() => {
+                              setColor(p.hex);
+                              onPreviewCar?.(activeSpec.id, p.hex, rim);
+                            }}
                             className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all cursor-pointer ${
                               active
                                 ? 'border-[#38bdf8] bg-[#0e324a] text-white'
@@ -735,7 +746,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         <button
                           key={r.id}
                           type="button"
-                          onClick={() => setRim(r.id)}
+                          onClick={() => {
+                            setRim(r.id);
+                            onPreviewCar?.(activeSpec.id, color, r.id);
+                          }}
                           className={`px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                             rim === r.id
                               ? 'border-[#38bdf8] bg-[#0e324a] text-white'

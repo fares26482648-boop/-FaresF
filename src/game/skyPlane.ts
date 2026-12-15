@@ -102,6 +102,9 @@ export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPla
       planeScene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
+        if (mesh.geometry && !mesh.geometry.boundingSphere) {
+          mesh.geometry.computeBoundingSphere();
+        }
         mesh.castShadow = false;
         mesh.receiveShadow = false;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -114,7 +117,6 @@ export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPla
               const tex = m[key] as THREE.Texture | null | undefined;
               if (tex && tex.anisotropy !== targetAniso) {
                 tex.anisotropy = targetAniso;
-                tex.needsUpdate = true;
               }
             }
             m.side = THREE.DoubleSide;
@@ -124,7 +126,6 @@ export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPla
             m.metalness = Math.min(m.metalness, 0.58);
             m.roughness = Math.max(m.roughness, 0.28);
             m.envMapIntensity = 1.45;
-            m.needsUpdate = true;
           }
           return m;
         });
