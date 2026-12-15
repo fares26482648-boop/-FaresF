@@ -6,7 +6,7 @@ import type { BuiltCar, SharedCarAssets } from './carBuilder';
  * Downloaded 3D models (see public/models/CREDITS.md).
  * Every file is normalised: centred on X/Z, base at y=0, longest horizontal side = 1.
  */
-export type ModelName = 'mosque-grand' | 'mosque-city' | 'mosque-nabawi' | 'brick-building' | 'hiace';
+export type ModelName = 'mosque-grand' | 'mosque-city' | 'mosque-nabawi' | 'brick-building' | 'hiace' | 'brooklyn_street_building_low_poly' | 'building_apartment_13' | 'panelka' | 'realistic_building';
 
 /** Width (x), height (y) and depth (z) of each model at size 1. */
 export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
@@ -15,6 +15,11 @@ export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   'mosque-nabawi': [1, 0.654, 0.729],
   'brick-building': [1, 0.437, 0.761],
   hiace: [0.447, 0.42, 1],
+  // User-uploaded building models; approximate normalized footprint for placement/collision.
+  brooklyn_street_building_low_poly: [1, 1.15, 1],
+  building_apartment_13: [0.82, 1.35, 1],
+  panelka: [0.88, 1.2, 1],
+  realistic_building: [1, 1.25, 1],
 };
 
 const cache = new Map<ModelName, Promise<GLTF>>();
@@ -34,7 +39,8 @@ function getWorldLoader(): GLTFLoader {
 export function loadModel(name: ModelName): Promise<GLTF> {
   let p = cache.get(name);
   if (!p) {
-    p = getWorldLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then((gltf) => {
+    const folder = ['brooklyn_street_building_low_poly', 'building_apartment_13', 'panelka', 'realistic_building'].includes(name) ? 'assets' : 'models';
+    p = getWorldLoader().loadAsync(`${import.meta.env.BASE_URL}${folder}/${name}.glb`).then((gltf) => {
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
