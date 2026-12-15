@@ -924,165 +924,21 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري تحميل مدينة لندن ثلاثية الأبعاد...');
+    onProgress?.(38, 'جاري تجهيز خريطة مصر...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Replace the complete Egyptian procedural world with the uploaded London city.
-    // Align the imported model's lowest world-space point with the game's Y=0 ground
-    // plane instead of assuming a fixed GLB vertical offset.
-    try {
-      const londonLoader = new GLTFLoader();
-      const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
-      if (this.destroyed || isAborted?.()) return;
-      const londonCity = londonGltf.scene;
-      // The final road alignment below applies the actual city height.
-      // Start at zero; do not rely on this temporary value.
-      londonCity.position.set(0, 0, 0);
-      londonCity.updateMatrixWorld(true);
-      // Align to the actual drivable street surface at the player's spawn.
-      // The GLB also contains a large, perfectly flat sea plane; selecting the
-      // largest thin horizontal mesh mistakenly aligned the city to the sea.
-      const roadHeights: number[] = [];
-      londonCity.updateMatrixWorld(true);
-      const spawnX = 152;
-      const spawnZ = -880;
-      londonCity.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry) return;
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const materialNames = materials.map((material) => material?.name || '').join(' ').toLowerCase();
-        // Use the actual street material only; exclude its lightmap copy and sea.
-        if (!materialNames.includes('street') || materialNames.includes('lightmap')) return;
-        const position = mesh.geometry.getAttribute('position');
-        if (!position) return;
-        const index = mesh.geometry.index;
-        const vertexCount = index ? index.count : position.count;
-        const a = new THREE.Vector3();
-        const b = new THREE.Vector3();
-        const c = new THREE.Vector3();
-        const ab = new THREE.Vector3();
-        const ac = new THREE.Vector3();
-        const normal = new THREE.Vector3();
-        for (let i = 0; i + 2 < vertexCount; i += 3) {
-          const ia = index ? index.getX(i) : i;
-          const ib = index ? index.getX(i + 1) : i + 1;
-          const ic = index ? index.getX(i + 2) : i + 2;
-          a.fromBufferAttribute(position, ia).applyMatrix4(mesh.matrixWorld);
-          b.fromBufferAttribute(position, ib).applyMatrix4(mesh.matrixWorld);
-          c.fromBufferAttribute(position, ic).applyMatrix4(mesh.matrixWorld);
-          const minY = Math.min(a.y, b.y, c.y);
-          const maxY = Math.max(a.y, b.y, c.y);
-          if (maxY - minY > 0.2) continue;
-          ab.subVectors(b, a);
-          ac.subVectors(c, a);
-          normal.crossVectors(ab, ac);
-          if (normal.lengthSq() < 1e-10) continue;
-          normal.normalize();
-          if (Math.abs(normal.y) < 0.94) continue;
-          const centerX = (a.x + b.x + c.x) / 3;
-          const centerZ = (a.z + b.z + c.z) / 3;
-          if (Math.abs(centerX - spawnX) > 70 || Math.abs(centerZ - spawnZ) > 70) continue;
-          roadHeights.push((a.y + b.y + c.y) / 3);
-        }
-      });
-      if (roadHeights.length) {
-        roadHeights.sort((a, b) => a - b);
-        const roadY = roadHeights[Math.floor(roadHeights.length / 2)];
-        londonCity.position.y = -roadY;
-        console.info('London spawn road aligned to Y=0:', roadY, 'offset:', londonCity.position.y);
-      } else {
-        // Never align to the sea or a rooftop if no road is found.
-        londonCity.position.y = 0;
-        console.warn('No street triangles found around London spawn; model origin kept unchanged.');
-      }
-      londonCity.updateMatrixWorld(true);
-
-      // Build real collision volumes from the imported building meshes. The
-      // previous London setup used an empty solids map, so cars could pass
-      // through every imported wall/building despite the collision solver.
-      const londonSolids: Record<string, BuildingCollider[]> = {};
-      const colliderKeys = new Set<string>();
-      const addLondonCollider = (box: THREE.Box3) => {
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        // Ignore roads, ground sheets, distant skyline shells and oversized
-        // merged city blocks; retain bounded building/structure meshes.
-        if (size.y < 5 || size.x < 5 || size.z < 5 ||
-            size.x > 420 || size.z > 420 || size.y > 420) return;
-        const key = [center.x, center.z, size.x, size.z]
-          .map((v) => Math.round(v / 2)).join(':');
-        if (colliderKeys.has(key)) return;
-        colliderKeys.add(key);
-        const collider: BuildingCollider = {
-          x: center.x, z: center.z,
-          hw: Math.max(1, size.x * 0.5),
-          hd: Math.max(1, size.z * 0.5),
-          h: size.y,
-        };
-        const minCellX = Math.floor((center.x - collider.hw) / 80);
-        const maxCellX = Math.floor((center.x + collider.hw) / 80);
-        const minCellZ = Math.floor((center.z - collider.hd) / 80);
-        const maxCellZ = Math.floor((center.z + collider.hd) / 80);
-        for (let gx = minCellX; gx <= maxCellX; gx++) {
-          for (let gz = minCellZ; gz <= maxCellZ; gz++) {
-            const cellKey = `${gx},${gz}`;
-            (londonSolids[cellKey] ||= []).push(collider);
-          }
-        }
-      };
-      londonCity.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry) return;
-        const bounds = new THREE.Box3().setFromObject(mesh);
-        addLondonCollider(bounds);
-        mesh.castShadow = false;
-        mesh.receiveShadow = true;
-        mesh.frustumCulled = true;
-      });
-      this.scene.add(londonCity);
-      this.londonWorldActive = true;
-
-      // Keep gameplay systems active and feed the collision solver London data.
-      this.city = {
-        solids: londonSolids,
-        fuelStations: [],
-        checkpoints: [],
-        speedBumps: [],
-        challengeGates: [],
-        update: () => {},
-        checkLampHit: (_px, _pz, _sv, vx, vz) => ({ vx, vz, hit: false }),
-        setDayNightState: () => {},
-        setDrawDistance: () => {},
-        setTextureAnisotropy: () => {},
-        dispose: () => {
-          londonCity.traverse((object) => {
-            const mesh = object as THREE.Mesh;
-            if (!mesh.isMesh) return;
-            mesh.geometry?.dispose();
-          });
-        },
-      };
-      this.clutter = null;
-      this.horizon = null;
-      this.palms = null;
-      this.city.setDrawDistance(this.settings.drawDistance);
-      onProgress?.(52, 'تم تحميل مدينة لندن وتجهيز الشوارع...');
-    } catch (error) {
-      if (this.destroyed || isAborted?.()) return;
-      console.error('تعذر تحميل مدينة لندن؛ سيتم تشغيل المدينة الاحتياطية:', error);
-      onProgress?.(48, 'تعذر تحميل لندن، جاري تجهيز مدينة بديلة...');
-      this.londonWorldActive = false;
-      this.city = buildCityWorld(
-        this.scene,
-        softGlow,
-        initAniso,
-        undefined,
-        mobile || this.isSoftwareGl
-      );
-      this.city.setDrawDistance(this.settings.drawDistance);
-      onProgress?.(52, 'تم تجهيز المدينة الاحتياطية بنجاح...');
-    }
+    // Restore the original Egyptian procedural world and disable the imported London GLB.
+    this.londonWorldActive = false;
+    this.city = buildCityWorld(
+      this.scene,
+      softGlow,
+      initAniso,
+      undefined,
+      mobile || this.isSoftwareGl
+    );
+    this.city.setDrawDistance(this.settings.drawDistance);
+    onProgress?.(52, 'تم تجهيز خريطة مصر بنجاح...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
