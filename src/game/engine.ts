@@ -935,10 +935,10 @@ export class FaresRacingEngine {
       const londonGltf = await londonLoader.loadAsync(`${import.meta.env.BASE_URL}assets/london_city.glb`);
       if (this.destroyed || isAborted?.()) return;
       const londonCity = londonGltf.scene;
-      // The GLB road surface is authored at Y=-20; align it with the
-      // vehicle ground plane at Y=0. Whole-model bounds include deep
-      // decorative meshes, so they must not determine road elevation.
-      londonCity.position.y = 20;
+      // The GLB road surface is authored at Y=-20. Lower the city by one
+      // world unit so the road sits slightly closer to the vehicle ground plane.
+      // Avoid whole-model bounds because deep decorative meshes distort the offset.
+      londonCity.position.y = 19;
       londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
