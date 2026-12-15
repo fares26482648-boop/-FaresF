@@ -944,17 +944,16 @@ export class FaresRacingEngine {
       // catch block incorrectly replaces London with the Egyptian fallback city.
       const namedRoadHeights: number[] = [];
       const broadFlatHeights: number[] = [];
+      londonCity.updateMatrixWorld(true);
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh || !mesh.geometry) return;
         mesh.geometry.computeBoundingBox();
-        const localBounds = mesh.geometry.boundingBox;
-        if (!localBounds) return;
+        if (!mesh.geometry.boundingBox) return;
         const bounds = new THREE.Box3().setFromObject(mesh);
         const size = bounds.getSize(new THREE.Vector3());
-        const horizontalArea = size.x * size.z;
         const isBroadFlatSurface =
-          size.x > 8 && size.z > 8 && horizontalArea > 100 && size.y < 2.5;
+          size.x > 8 && size.z > 8 && size.x * size.z > 100 && size.y < 2.5;
         if (!isBroadFlatSurface) return;
         const topY = bounds.max.y;
         const label = `${mesh.name} ${object.parent?.name || ''}`.toLowerCase();
@@ -964,6 +963,8 @@ export class FaresRacingEngine {
           broadFlatHeights.push(topY);
         }
       });
+      // The uploaded London asset has an actual thin road deck. Align its top
+      // surface with the driving world's Y=0 plane; never add a guessed offset.
       const roadHeights = namedRoadHeights.length ? namedRoadHeights : broadFlatHeights;
       if (roadHeights.length) {
         roadHeights.sort((a, b) => a - b);
@@ -971,25 +972,60 @@ export class FaresRacingEngine {
         const roadLevel = roadHeights.length % 2
           ? roadHeights[middle]
           : (roadHeights[middle - 1] + roadHeights[middle]) * 0.5;
-        // Lower the aligned street by an additional 10 world units.
-        londonCity.position.y = -roadLevel - 10;
+        londonCity.position.y = -roadLevel;
       } else {
-        // Fallback also uses the lower offset to bring the street closer to the car.
-        londonCity.position.y = 10;
+        console.warn('London GLB has no detectable road surface; keeping model origin unchanged.');
+        londonCity.position.y = 0;
       }
       londonCity.updateMatrixWorld(true);
+
+      // Build real collision volumes from the imported building meshes. The
+      // previous London setup used an empty solids map, so cars could pass
+      // through every imported wall/building despite the collision solver.
+      const londonSolids: Record<string, BuildingCollider[]> = {};
+      const colliderKeys = new Set<string>();
+      const addLondonCollider = (box: THREE.Box3) => {
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        // Ignore roads, ground sheets, distant skyline shells and oversized
+        // merged city blocks; retain bounded building/structure meshes.
+        if (size.y < 5 || size.x < 5 || size.z < 5 ||
+            size.x > 420 || size.z > 420 || size.y > 420) return;
+        const key = [center.x, center.z, size.x, size.z]
+          .map((v) => Math.round(v / 2)).join(':');
+        if (colliderKeys.has(key)) return;
+        colliderKeys.add(key);
+        const collider: BuildingCollider = {
+          x: center.x, z: center.z,
+          hw: Math.max(1, size.x * 0.5),
+          hd: Math.max(1, size.z * 0.5),
+          h: size.y,
+        };
+        const minCellX = Math.floor((center.x - collider.hw) / 80);
+        const maxCellX = Math.floor((center.x + collider.hw) / 80);
+        const minCellZ = Math.floor((center.z - collider.hd) / 80);
+        const maxCellZ = Math.floor((center.z + collider.hd) / 80);
+        for (let gx = minCellX; gx <= maxCellX; gx++) {
+          for (let gz = minCellZ; gz <= maxCellZ; gz++) {
+            const cellKey = `${gx},${gz}`;
+            (londonSolids[cellKey] ||= []).push(collider);
+          }
+        }
+      };
       londonCity.traverse((object) => {
         const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        const bounds = new THREE.Box3().setFromObject(mesh);
+        addLondonCollider(bounds);
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         mesh.frustumCulled = true;
       });
       this.scene.add(londonCity);
 
-      // Keep the gameplay interface stable while the London world is active.
+      // Keep gameplay systems active and feed the collision solver London data.
       this.city = {
-        solids: {},
+        solids: londonSolids,
         fuelStations: [],
         checkpoints: [],
         speedBumps: [],
