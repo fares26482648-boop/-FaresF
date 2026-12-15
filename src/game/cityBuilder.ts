@@ -285,7 +285,7 @@ export function buildCityWorld(
   // Batch static meshes inside each world sector by shared material. This pass
   // deliberately ignores animated, transparent, skinned, instanced, and custom
   // render-hook meshes so vehicle/world behavior and visual ordering stay intact.
-  const batchStaticSectorMeshes = (group: THREE.Group): THREE.BufferGeometry[] => {
+  const batchStaticSectorMeshes = (group: THREE.Group): number => {
     type Batch = {
       material: THREE.Material;
       meshes: THREE.Mesh[];
@@ -302,7 +302,8 @@ export function buildCityWorld(
         .sort()
         .map((name) => {
           const attr = geometry.attributes[name];
-          return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${attr.array.constructor.name}`;
+          const arrayType = 'array' in attr ? attr.array.constructor.name : attr.data.array.constructor.name;
+          return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${arrayType}`;
         })
         .join('|');
 
@@ -424,7 +425,7 @@ export function buildCityWorld(
       });
     }
 
-    return [];
+    return reducedMeshCount;
   };
 
   const distanceGroups: { obj: THREE.Object3D; x: number; z: number }[] = [];
