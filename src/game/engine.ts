@@ -960,24 +960,14 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري تحميل مدينتي لندن ومصر...');
+    onProgress?.(48, 'جاري بناء مدينة مصر والطرق...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.londonWorldActive = true;
-    this.londonCity = await buildLondonCityWorld(
-      this.scene,
-      softGlow,
-      initAniso,
-      mobile || this.isSoftwareGl,
-      onProgress
-    );
-    if (this.destroyed || isAborted?.()) return;
-
-    onProgress?.(54, 'جاري بناء مدينة مصر والطرق السريعة الدولية...');
-    await yieldFrame();
-    if (this.destroyed || isAborted?.()) return;
-
+    // Egypt is the active world. Do not construct the unused London scene:
+    // building both large worlds doubled startup work and GPU memory pressure.
+    this.londonWorldActive = false;
+    this.londonCity = null;
     this.egyptCity = buildCityWorld(
       this.scene,
       softGlow,
@@ -986,26 +976,11 @@ export class FaresRacingEngine {
       mobile || this.isSoftwareGl
     );
     this.city = this.egyptCity;
+    this.city.setDrawDistance(this.settings.drawDistance);
+    onProgress?.(62, 'تم تجهيز مدينة مصر والطرق الرئيسية...');
+    await yieldFrame();
+    if (this.destroyed || isAborted?.()) return;
 
-    // Merge London POIs & border arch / fuel-island colliders into the unified city catalog
-    this.city.fuelStations = [...this.londonCity.fuelStations, ...this.egyptCity.fuelStations];
-    this.city.checkpoints = [...this.londonCity.checkpoints, ...this.egyptCity.checkpoints];
-    this.city.speedBumps = [
-      ...(this.londonCity.speedBumps ?? []),
-      ...(this.egyptCity.speedBumps ?? []),
-    ];
-    this.city.challengeGates = [
-      ...(this.londonCity.challengeGates ?? []),
-      ...(this.egyptCity.challengeGates ?? []),
-    ];
-    for (const k of Object.keys(this.londonCity.solids)) {
-      if (!this.city.solids[k]) this.city.solids[k] = [];
-      this.city.solids[k].push(...this.londonCity.solids[k]);
-    }
-
-    this.londonCity.setDrawDistance(this.settings.drawDistance);
-    this.egyptCity.setDrawDistance(this.settings.drawDistance);
-    onProgress?.(62, 'تم دمج مدينتي لندن ومصر وفتح الطريق الدولي...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -1994,12 +1969,12 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.65 : q === 'high' ? 1.45 : q === 'medium' ? 1.25 : 1.0;
+      q === 'ultra' ? 1.25 : q === 'high' ? 1.15 : q === 'medium' ? 1.0 : 1.0;
     const desktopPixelCap =
       q === 'ultra' ? 1.85 : q === 'high' ? 1.6 : q === 'medium' ? 1.35 : 1.0;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.85 : 0.72
+      ? this.adaptiveLevel === 0 ? 0.92 : this.adaptiveLevel === 1 ? 0.80 : 0.68
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
