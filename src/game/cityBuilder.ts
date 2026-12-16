@@ -933,6 +933,8 @@ export function buildCityWorld(
   const chevronPostTransforms: [number, number, number][] = [];
 
   const LP: LampItem[] = [];
+  // GLB street furniture is streamed only near the camera to keep the large map efficient.
+  const streetFurnitureSpots: ModelSpot[] = [];
   const LG: Record<string, number[]> = {};
   const sectorLampIndices: number[][] = Array.from({ length: TOTAL_SECTORS }, () => []);
 
@@ -1324,6 +1326,14 @@ export function buildCityWorld(
       const bulbGeo = track(new THREE.SphereGeometry(0.145, 8, 6));
       const tlObj = new THREE.Object3D();
       const tlMastI = new THREE.InstancedMesh(tlMastGeo, tlMastMat, tlSpots.length);
+      // Replace the procedural mast with the repository's detailed traffic-signal GLB.
+      tlMastI.visible = false;
+      tlSpots.forEach((s) => {
+        const y = getEgyptTerrainHeight(s.x, s.z) - 0.04;
+        const spot = createModelSpot('traffic-light', s.x, y, s.z, s.rot, 6.2, 980);
+        scene.add(spot.holder);
+        streetFurnitureSpots.push(spot);
+      });
       tlMastI.castShadow = false;
       const phaseASpots = tlSpots.filter((s) => !s.phaseB);
       const phaseBSpots = tlSpots.filter((s) => s.phaseB);
@@ -3671,6 +3681,9 @@ export function buildCityWorld(
 
     const pI = new THREE.InstancedMesh(poleGeo, poleMat, idxs.length);
     const hI = new THREE.InstancedMesh(headGeo, headMat, idxs.length);
+    // Hide the old generated pole and stream the replacement GLB models nearby.
+    pI.visible = false;
+    hI.visible = false;
     const plI = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
     const cnI = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
     const lgp = new Float32Array(idxs.length * 3);
@@ -3678,6 +3691,11 @@ export function buildCityWorld(
 
     idxs.forEach((gi, loc) => {
       const l = LP[gi];
+      const poleSpot = createModelSpot(
+        'street-light-pole', l.x, getEgyptTerrainHeight(l.x, l.z) - 0.04, l.z, l.rot, 9.0, 900
+      );
+      scene.add(poleSpot.holder);
+      streetFurnitureSpots.push(poleSpot);
       LQ.setFromAxisAngle(LU, l.rot);
       LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
       pI.setMatrixAt(loc, LM);
@@ -4768,6 +4786,7 @@ export function buildCityWorld(
       seaWaves.update(now, camX, camZ);
       if ((spotFrameCheck = (spotFrameCheck + 1) & 7) === 0) {
         updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+        updateModelSpots(streetFurnitureSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
       }
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
@@ -4919,6 +4938,9 @@ export function buildCityWorld(
       }
     },
     dispose: () => {
+      for (const spot of [...modelSpots, ...streetFurnitureSpots]) {
+        scene.remove(spot.holder);
+      }
       disposables.forEach((d) => d.dispose());
     },
   };
