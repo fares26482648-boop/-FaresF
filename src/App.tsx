@@ -1519,7 +1519,8 @@ export default function App() {
           drawDistance: 'short',
           motionBlur: false,
           ambientOcclusion: false,
-          targetFps: 30,
+          // Keep input/render cadence responsive; adaptive resolution handles slower GPUs.
+          targetFps: 60,
           adaptiveQuality: true,
         }
       : initialPrefs.current.settings;
