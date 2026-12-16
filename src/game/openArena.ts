@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
 import { buildGizaPlateau, getGizaPyramids, isInsideGizaPlateau } from './gizaPlateau';
-import { buildEgyptianDistricts, type EgyptianDistrictWorld } from './egyptDistricts';
+import { buildCityBlocks } from './cityBlocks';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
 // Cached loader for the user's original road asset in their GitHub repository.
@@ -561,7 +561,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   scene.add(root);
   let disposed = false;
   const giza = buildGizaPlateau(scene, anisotropy);
-  const egyptDistricts: EgyptianDistrictWorld = buildEgyptianDistricts(scene, mobile, (x, z) => getMinRoadDistance(x, z).dist);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -1547,6 +1546,13 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       }
     }
   };
+  // Dense Egyptian city blocks for every governorate, from the repository's real building models
+  const cityBlocks = buildCityBlocks(
+    scene,
+    mobile,
+    (x, z) => getMinRoadDistance(x, z).dist,
+    (c) => registerWall(c.x, c.z, c.halfAlong, c.halfThick, c.heading, c.h)
+  );
   // The steel beam is 24.16 m long on 24 m centres: overlapping, no squeezing between sections.
   for (const [gx, gz, ga] of guardrailTransforms) registerWall(gx, gz, 12.1, 0.55, ga, 1.0);
   for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
@@ -1566,8 +1572,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     fuelStations: [],
     checkpoints: [],
     solids,
-    ready: Promise.all([roadReady, giza.ready]).then(() => undefined),
-    prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); egyptDistricts.update(px, pz, 1.6); },
+    ready: Promise.all([roadReady, giza.ready, cityBlocks.ready]).then(() => undefined),
+    prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); cityBlocks.update(px, pz, 1.6); },
     speedBumps: [],
     challengeGates: [],
     checkLampHit: (_px: number, _pz: number, _speedMs: number, vx: number, vz: number) => ({
@@ -1601,7 +1607,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       // Recheck at 15 Hz; camera/player motion remains full-rate and rendering is unchanged.
       if (++spotTick % 4 === 0) {
         updateModelSpots(modelSpots, px, pz, drawScale, root);
-        egyptDistricts.update(px, pz, drawScale);
+        cityBlocks.update(px, pz, drawScale);
         for (let i = 0; i < cullTiles.length; i++) {
           const t = cullTiles[i];
           const dx = t.x - px;
@@ -1627,7 +1633,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     dispose: () => {
       disposed = true;
       scene.remove(root);
-      egyptDistricts.dispose();
+      cityBlocks.dispose();
       giza.dispose();
       geos.forEach((g) => g.dispose());
       geos.length = 0;
