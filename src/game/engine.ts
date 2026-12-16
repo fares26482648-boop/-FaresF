@@ -1484,7 +1484,7 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 1.8 : q === 'medium' ? 1.45 : 1.1;
+      q === 'ultra' ? 1.25 : q === 'high' ? 1.2 : q === 'medium' ? 1.1 : 1.0; // phones: light on purpose, no lag
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;

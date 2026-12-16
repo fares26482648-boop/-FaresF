@@ -206,7 +206,8 @@ export function updateModelSpots(
   spots: ModelSpot[],
   camX: number,
   camZ: number,
-  rangeScale = 1
+  rangeScale = 1,
+  parent?: THREE.Object3D
 ): void {
   for (let i = 0; i < spots.length; i++) {
     const spot = spots[i];
@@ -215,8 +216,14 @@ export function updateModelSpots(
     const dz = spot.z - camZ;
     const inRange = dx * dx + dz * dz <= r * r;
     if (!inRange) {
+      // Far spots are taken out of the scene entirely so thousands of them cost nothing per frame
+      if (parent && spot.holder.parent === parent) parent.remove(spot.holder);
       if (spot.holder.visible) spot.holder.visible = false;
       continue;
+    }
+    if (parent && spot.holder.parent !== parent) parent.add(spot.holder);
+    if (!spot.loaded && (spot.name === 'street-light-pole' || spot.name === 'street-light-cctv' || spot.name === 'traffic-light')) {
+      spot.holder.visible = true;
     }
     if (spot.loaded) {
       if (!spot.holder.visible) spot.holder.visible = true;

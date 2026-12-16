@@ -178,16 +178,16 @@ import {
   createWeatheredConcreteTextures,
 } from './textures';
 
-// Huge open Egyptian-desert arena (16 km x 16 km playable area)
-export const WORLD_MIN_X = -8000;
-export const WORLD_MAX_X = 8000;
-export const WORLD_MIN_Z = -8000;
-export const WORLD_MAX_Z = 8000;
+// Huge open Egyptian-desert arena (24 km x 24 km playable area)
+export const WORLD_MIN_X = -12000;
+export const WORLD_MAX_X = 12000;
+export const WORLD_MIN_Z = -12000;
+export const WORLD_MAX_Z = 12000;
 
-export const PLAY_MIN_X = -7960;
-export const PLAY_MAX_X = 7960;
-export const PLAY_MIN_Z = -7960;
-export const PLAY_MAX_Z = 7960;
+export const PLAY_MIN_X = -11960;
+export const PLAY_MAX_X = 11960;
+export const PLAY_MIN_Z = -11960;
+export const PLAY_MAX_Z = 11960;
 
 export type CityRoadTier = 'highway' | 'beltway' | 'avenue';
 
@@ -203,13 +203,13 @@ export interface CityRoadSegment {
 }
 
 // Egypt-style wide multi-lane road layout (no buildings, only roads, lamps and palms):
-// - Two grand central express highways, 15.9 km long each (52 m wide)
-// - Outer Ring Road / الدائري (50 m wide, 11.2 km x 11.2 km loop)
-// - Middle Ring Road / الدائري الأوسط (46 m wide, 7.2 km x 7.2 km loop)
+// - Two grand central express highways, 23.9 km long each (52 m wide)
+// - Outer Ring Road / الدائري (50 m wide, 18 km x 18 km loop)
+// - Middle Ring Road / الدائري الأوسط (46 m wide, 10.8 km x 10.8 km loop)
 // - Long urban boulevards (38 m wide, painted curbs, traffic signals, roundabout discs)
-const RING_OUTER = 5600;
-const RING_MID = 3600;
-const HIGHWAY_HALF = 7950;
+const RING_OUTER = 9000;
+const RING_MID = 5400;
+const HIGHWAY_HALF = 11950;
 
 export const CITY_ROADS: CityRoadSegment[] = [
   {
@@ -246,7 +246,7 @@ export const CITY_ROADS: CityRoadSegment[] = [
   { orientation: 'ew', coord: RING_MID, min: -RING_MID, max: RING_MID, width: 46, kind: 'express', tier: 'beltway', labelAr: 'الدائري الأوسط الجنوبي' },
 
   // Long north-south urban boulevards
-  ...[-4800, -2400, -1600, -800, 800, 1600, 2400, 4800].map(
+  ...[-7200, -3600, -2400, -1600, -800, 800, 1600, 2400, 3600, 7200].map(
     (x): CityRoadSegment => ({
       orientation: 'ns',
       coord: x,
@@ -260,7 +260,7 @@ export const CITY_ROADS: CityRoadSegment[] = [
   ),
 
   // Long east-west urban boulevards
-  ...[-4800, -2400, -1600, -800, 800, 1600, 2400, 4800].map(
+  ...[-7200, -3600, -2400, -1600, -800, 800, 1600, 2400, 3600, 7200].map(
     (z): CityRoadSegment => ({
       orientation: 'ew',
       coord: z,
@@ -544,7 +544,7 @@ function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(350, 350);
+  tex.repeat.set(530, 530);
   tex.anisotropy = Math.max(1, Math.min(16, Math.round(anisotropy)));
   return tex;
 }
@@ -874,7 +874,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         const dd = d + (palmRand() - 0.5) * 14;
         const px = x1 + ux * dd + nx * sgn * (palmOff + (palmRand() - 0.5) * 3);
         const pz = z1 + uz * dd + nz * sgn * (palmOff + (palmRand() - 0.5) * 3);
-        if (Math.abs(px) > 7900 || Math.abs(pz) > 7900) continue;
+        if (Math.abs(px) > 11900 || Math.abs(pz) > 11900) continue;
         if (isNearJunction(px, pz, 40)) continue;
         palmSpots.push({ x: px, z: pz, sc: 0.85 + palmRand() * 0.35 });
       }
@@ -1081,6 +1081,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   // cull distance, so a 16 km world with hundreds of km of road stays light.
   const TILE = 480;
   const cullTiles: { g: THREE.Group; x: number; z: number; r: number }[] = [];
+  // Draw-distance scale: 'short' 0.45, 'medium' 0.7, 'far' 1. Phones start on 'medium'.
+  let drawScale = typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 900px), (pointer: coarse)').matches ?? false) ? 0.7 : 1;
   const addTiled = <I,>(
     items: I[],
     posOf: (it: I) => [number, number],
@@ -1100,8 +1102,10 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     buckets.forEach((list, k) => {
       const [tx, tz] = k.split(',').map(Number);
       const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
       for (const L of layers) {
         const m = new THREE.InstancedMesh(L.geo, L.mat, list.length);
+        m.matrixAutoUpdate = false;
         m.castShadow = !!L.cast;
         m.receiveShadow = !!L.recv;
         list.forEach((it, i) => {
@@ -1307,7 +1311,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     lampTransforms.forEach((l, idx) => {
       const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 300);
       modelSpots.push(spot);
-      root.add(spot.holder);
       // Light head position: pole base + arm reach along the arm direction
       const hx = l.x + Math.sin(l.yaw) * l.reach;
       const hz = l.z + Math.cos(l.yaw) * l.reach;
@@ -1350,7 +1353,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   for (const t of trafficLightSpots) {
     const spot = createModelSpot('traffic-light', t.x, 0, t.z, t.rot, 8, 360);
     modelSpots.push(spot);
-    root.add(spot.holder);
   }
 
   // Date palms (the user's palm picture, camera-facing billboards)
@@ -1369,7 +1371,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   // === 9. Base Ground Plane & Low Perimeter Curb ===
   const groundTex = trackTex(createArenaGridTexture(anisotropy));
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(20000, 20000));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(30000, 30000));
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: groundTex,
@@ -1408,6 +1410,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   root.add(nMesh, sMesh, wMesh, eMesh);
 
   let lastTlPhase = -1;
+  let spotTick = 0;
 
   // === 10. Solid collision for guardrails, jersey barriers, lamp poles and signal masts ===
   const solids: Record<string, SolidBox[]> = {};
@@ -1446,7 +1449,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       vx,
       vz,
     }),
-    setDrawDistance: () => {},
+    setDrawDistance: (dist: string | number) => {
+      drawScale = dist === 'short' ? 0.45 : dist === 'medium' ? 0.7 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
+    },
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
       const showLamps = nightGlow > 0.03;
@@ -1466,12 +1471,14 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       }
     },
     update: (_dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
-      updateModelSpots(modelSpots, px, pz);
+      // Throttled: spots are checked every 5th frame; only nearby lamps/signals stay in the scene.
+      if (++spotTick % 5 === 0) updateModelSpots(modelSpots, px, pz, drawScale, root);
       for (let i = 0; i < cullTiles.length; i++) {
         const t = cullTiles[i];
         const dx = t.x - px;
         const dz = t.z - pz;
-        const vis = dx * dx + dz * dz < t.r * t.r;
+        const rr = (t.r - TILE) * drawScale + TILE;
+        const vis = dx * dx + dz * dz < rr * rr;
         if (t.g.visible !== vis) t.g.visible = vis;
       }
       // Smooth traffic light cycling (12-second cycle matching Egypt city intersections)
