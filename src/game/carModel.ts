@@ -3565,6 +3565,13 @@ export function attachCarModel(
   onReady?: (group: THREE.Group) => void
 ) {
   const paint = { value: new THREE.Color(colorHex) };
+  const enrichPaintSaturation = (color: THREE.Color) => {
+    const hsl = { h: 0, s: 0, l: 0 };
+    color.getHSL(hsl);
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.28), hsl.l);
+    return color;
+  };
+  enrichPaintSaturation(paint.value);
   const tailGlow = { value: 0.14 };
   const paintMaterials: THREE.MeshStandardMaterial[] = [];
   const tailMaterials: THREE.MeshStandardMaterial[] = [];
@@ -4017,6 +4024,7 @@ export function attachCarModel(
   return {
     setPaintColor: (hex: string) => {
       paint.value.set(hex);
+      enrichPaintSaturation(paint.value);
       paintMaterials.forEach((m) => {
         if ((!spec.preserveOriginalMaterials || spec.id === 'toyota_hiace_microbus') && m instanceof THREE.MeshStandardMaterial) {
           m.color.copy(paint.value);
