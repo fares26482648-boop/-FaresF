@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
 // Cached loader for the user's original road asset in their GitHub repository.
 const repoRoadLoader = new GLTFLoader();
@@ -712,7 +713,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   const jerseyTransforms: [number, number, number][] = [];
   const guardrailTransforms: [number, number, number, 1 | -1][] = [];
-  const lampTransforms: { x: number; z: number; rot: number }[] = [];
+  const lampTransforms: { x: number; z: number; yaw: number; reach: number; model: ModelName }[] = [];
   const centerStudMatrices: THREE.Matrix4[] = [];
   const edgeStudMatrices: THREE.Matrix4[] = [];
   const trafficLightSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
@@ -861,8 +862,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     // Center Concrete F-Shape Jersey Median Barriers on Expressways & Ring Road
     // (leaves wide U-turn crossover gaps and keeps every intersection completely clear)
     if (r.kind === 'express') {
-      for (let d = 80; d < len - 80; d += 22) {
-        if (Math.floor(d / 22) % 9 === 0) continue; // crossover gap every ~198m
+      // Sections are 11.8 m long and placed every 11.6 m: a continuous, overlapping concrete wall.
+      for (let d = 80; d < len - 80; d += 11.6) {
         const px = x1 + ux * d;
         const pz = z1 + uz * d;
         if (isNearJunction(px, pz, 48)) continue;
@@ -871,7 +872,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
       // Composite W-beam galvanized steel guardrails along outer highway shoulders
       for (let d = 72; d < len - 72; d += 24) {
-        if (Math.floor(d / 24) % 10 === 0) continue;
         const px = x1 + ux * d;
         const pz = z1 + uz * d;
         if (isNearJunction(px, pz, 42)) continue;
@@ -883,18 +883,32 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       }
     }
 
-    // Ornamental Egypt Swan-Neck Street Lamps alternating along both edges
+    // Street lamps from the repository GLB models, alternating sides and models along both edges
     const lampStep = r.kind === 'express' ? 110 : 120;
     for (let d = 64; d < len - 64; d += lampStep) {
       const px = x1 + ux * d;
       const pz = z1 + uz * d;
-      const side = ((Math.round(d / lampStep) % 2) * 2 - 1) as 1 | -1;
-      const lx = px + nx * side * (hw + 0.9);
-      const lz = pz + nz * side * (hw + 0.9);
+      const lampIdx = Math.round(d / lampStep);
+      const side = ((lampIdx % 2) * 2 - 1) as 1 | -1;
+      const useCctv = ((lampIdx >> 1) & 1) === 1;
+      // Express roads carry a guardrail at hw + 1.45, so the pole stands behind it.
+      const off = r.kind === 'express' ? hw + 2.7 : hw + 0.9;
+      const lx = px + nx * side * off;
+      const lz = pz + nz * side * off;
       if (isNearJunction(lx, lz, 28)) continue;
-      // Rotate local +X arm inward toward the road center (-nx * side, -nz * side)
-      const rot = Math.atan2(nz * side, -nx * side);
-      lampTransforms.push({ x: lx, z: lz, rot });
+      if (useCctv) {
+        // Twin-arm CCTV post: its crossbar runs along the road.
+        lampTransforms.push({ x: lx, z: lz, yaw: Math.atan2(-uz, ux), reach: 0, model: 'street-light-cctv' });
+      } else {
+        // Single-arm pole: the arm (local +Z) reaches over the carriageway.
+        lampTransforms.push({
+          x: lx,
+          z: lz,
+          yaw: Math.atan2(-nx * side, -nz * side),
+          reach: 4.3,
+          model: 'street-light-pole',
+        });
+      }
     }
   }
 
@@ -1225,49 +1239,10 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     root.add(beamInst, postInst, reflInst);
   }
 
-  // === 7. Ornamental Egypt Swan-Neck Street Lamps + Night Light Pools & Volumetric Cones ===
-  const lampArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 7.6, 0),
-    new THREE.Vector3(0.45, 8.38, 0),
-    new THREE.Vector3(1.25, 8.66, 0),
-    new THREE.Vector3(2.05, 8.54, 0),
-  ]);
-  const rearArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 6.7, 0),
-    new THREE.Vector3(-0.35, 7.25, 0),
-    new THREE.Vector3(-0.95, 7.35, 0),
-  ]);
-  const poleGeo = trackGeo(
-    mergeGeoList([
-      // Hero-proportioned base & fluted plinth that stays sharp & readable from far down the highway
-      [new THREE.CylinderGeometry(0.42, 0.52, 0.36, 10), mat4(0, 0.18, 0)],
-      [new THREE.CylinderGeometry(0.28, 0.38, 1.15, 10), mat4(0, 0.92, 0)],
-      [new THREE.TorusGeometry(0.29, 0.065, 8, 12).rotateX(Math.PI / 2), mat4(0, 1.52, 0)],
-      [new THREE.CylinderGeometry(0.13, 0.22, 7.6, 12), mat4(0, 5.1, 0)],
-      [new THREE.TorusGeometry(0.19, 0.048, 8, 12).rotateX(Math.PI / 2), mat4(0, 3.8, 0)],
-      [new THREE.TorusGeometry(0.16, 0.048, 8, 12).rotateX(Math.PI / 2), mat4(0, 7.6, 0)],
-      [new THREE.ConeGeometry(0.15, 0.65, 10), mat4(0, 9.05, 0)],
-      [new THREE.TubeGeometry(lampArmCurve, 14, 0.088, 8, false), mat4(0, 0, 0)],
-      [new THREE.TorusGeometry(0.46, 0.042, 6, 16, Math.PI * 1.6), mat4(0.55, 7.95, 0, 0, 0, 2.2)],
-      [new THREE.ConeGeometry(0.60, 0.42, 10), mat4(2.12, 8.68, 0)],
-      [new THREE.SphereGeometry(0.11, 10, 8), mat4(2.12, 8.94, 0)],
-      [new THREE.TubeGeometry(rearArmCurve, 10, 0.056, 6, false), mat4(0, 0, 0)],
-      [new THREE.SphereGeometry(0.22, 10, 8), mat4(-0.95, 7.15, 0)],
-    ])
-  );
-  const headGeo = trackGeo(new THREE.BoxGeometry(1.12, 0.1, 0.42).translate(2.12, 8.42, 0));
+  // === 7. Street lamps (repository GLB models) + night light pools & volumetric cones ===
+  const modelSpots: ModelSpot[] = [];
   const poolGeo = trackGeo(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2));
-  const coneGeo = trackGeo(new THREE.CylinderGeometry(0.45, 4.4, 8.2, 12, 1, true).translate(2.05, 4.2, 0));
-
-  const poleMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.32,
-      metalness: 0.8,
-      envMapIntensity: 1.4,
-    })
-  );
-  const headMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x2a303a }));
+  const coneGeo = trackGeo(new THREE.CylinderGeometry(0.45, 4.4, 8.6, 12, 1, true).translate(0, 4.4, 0));
   const poolMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: softGlowTex,
@@ -1294,40 +1269,31 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   let coneInst: THREE.InstancedMesh | null = null;
 
   if (lampTransforms.length > 0) {
-    const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampTransforms.length);
-    const headInst = new THREE.InstancedMesh(headGeo, headMat, lampTransforms.length);
-    poleInst.castShadow = true;
-    poleInst.receiveShadow = true;
     poolInst = new THREE.InstancedMesh(poolGeo, poolMat, lampTransforms.length);
     coneInst = new THREE.InstancedMesh(coneGeo, coneMat, lampTransforms.length);
     poolInst.visible = false;
     coneInst.visible = false;
-
     const obj = new THREE.Object3D();
     lampTransforms.forEach((l, idx) => {
-      obj.position.set(l.x, 0, l.z);
-      obj.rotation.set(0, l.rot, 0);
-      obj.updateMatrix();
-      poleInst.setMatrixAt(idx, obj.matrix);
-      headInst.setMatrixAt(idx, obj.matrix);
-      coneInst!.setMatrixAt(idx, obj.matrix);
-
-      const gx = l.x + Math.cos(l.rot) * 2.05;
-      const gz = l.z - Math.sin(l.rot) * 2.05;
-      obj.position.set(gx, 0.16, gz);
+      const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 300);
+      modelSpots.push(spot);
+      root.add(spot.holder);
+      // Light head position: pole base + arm reach along the arm direction
+      const hx = l.x + Math.sin(l.yaw) * l.reach;
+      const hz = l.z + Math.cos(l.yaw) * l.reach;
+      obj.position.set(hx, 0, hz);
       obj.rotation.set(0, 0, 0);
+      obj.updateMatrix();
+      coneInst!.setMatrixAt(idx, obj.matrix);
+      obj.position.set(hx, 0.16, hz);
       obj.updateMatrix();
       poolInst!.setMatrixAt(idx, obj.matrix);
     });
-    poleInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
     poolInst.instanceMatrix.needsUpdate = true;
     coneInst.instanceMatrix.needsUpdate = true;
-    poleInst.computeBoundingSphere();
-    headInst.computeBoundingSphere();
     poolInst.computeBoundingSphere();
     coneInst.computeBoundingSphere();
-    root.add(poleInst, headInst, poolInst, coneInst);
+    root.add(poolInst, coneInst);
   }
 
   // === 8. Animated Urban Intersection Traffic Signals ===
@@ -1350,81 +1316,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 3.4, roughness: 0.25 })
   );
 
-  if (trafficLightSpots.length > 0) {
-    const tlMastMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.36,
-        metalness: 0.8,
-        envMapIntensity: 1.35,
-      })
-    );
-    const tlMastGeo = trackGeo(
-      mergeGeoList([
-        [new THREE.CylinderGeometry(0.14, 0.19, 6.2, 7), mat4(0, 3.1, 0)],
-        [new THREE.CylinderGeometry(0.09, 0.11, 4.4, 6), mat4(-2.0, 5.95, 0, 0, 0, Math.PI / 2)],
-        [new THREE.BoxGeometry(0.55, 1.48, 0.46), mat4(-3.4, 5.42, 0)],
-        [new THREE.BoxGeometry(0.42, 0.85, 0.34), mat4(0, 3.3, 0)],
-      ])
-    );
-    const bulbGeo = trackGeo(new THREE.SphereGeometry(0.145, 8, 6));
-    const obj = new THREE.Object3D();
-    const tlMastInst = new THREE.InstancedMesh(tlMastGeo, tlMastMat, trafficLightSpots.length);
-    tlMastInst.castShadow = true;
-    tlMastInst.receiveShadow = true;
-    trafficLightSpots.forEach((s, idx) => {
-      obj.position.set(s.x, 0, s.z);
-      obj.rotation.set(0, s.rot, 0);
-      obj.updateMatrix();
-      tlMastInst.setMatrixAt(idx, obj.matrix);
-    });
-    tlMastInst.instanceMatrix.needsUpdate = true;
-    tlMastInst.computeBoundingSphere();
-    root.add(tlMastInst);
-
-    const addPhaseBulbs = (
-      spots: typeof trafficLightSpots,
-      rMat: THREE.MeshStandardMaterial,
-      aMat: THREE.MeshStandardMaterial,
-      gMat: THREE.MeshStandardMaterial
-    ) => {
-      if (!spots.length) return;
-      const rI = new THREE.InstancedMesh(bulbGeo, rMat, spots.length);
-      const aI = new THREE.InstancedMesh(bulbGeo, aMat, spots.length);
-      const gI = new THREE.InstancedMesh(bulbGeo, gMat, spots.length);
-      spots.forEach((s, idx) => {
-        const cos = Math.cos(s.rot);
-        const sin = Math.sin(s.rot);
-        const wx = s.x - 3.4 * cos + 0.24 * sin;
-        const wz = s.z + 3.4 * sin + 0.24 * cos;
-        const place = (inst: THREE.InstancedMesh, ly: number) => {
-          obj.position.set(wx, ly, wz);
-          obj.rotation.set(0, s.rot, 0);
-          obj.updateMatrix();
-          inst.setMatrixAt(idx, obj.matrix);
-        };
-        place(rI, 5.84);
-        place(aI, 5.42);
-        place(gI, 5.0);
-      });
-      [rI, aI, gI].forEach((inst) => {
-        inst.instanceMatrix.needsUpdate = true;
-        inst.computeBoundingSphere();
-        root.add(inst);
-      });
-    };
-    addPhaseBulbs(
-      trafficLightSpots.filter((s) => !s.phaseB),
-      tlRedMatA,
-      tlAmberMatA,
-      tlGreenMatA
-    );
-    addPhaseBulbs(
-      trafficLightSpots.filter((s) => s.phaseB),
-      tlRedMatB,
-      tlAmberMatB,
-      tlGreenMatB
-    );
+  // Traffic signals use the repository GLB (mast arm reaches toward the junction along local -X)
+  for (const t of trafficLightSpots) {
+    const spot = createModelSpot('traffic-light', t.x, 0, t.z, t.rot, 8, 360);
+    modelSpots.push(spot);
+    root.add(spot.holder);
   }
 
   // === 9. Base Ground Plane & Low Perimeter Curb ===
@@ -1469,10 +1365,35 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   let lastTlPhase = -1;
 
+  // === 10. Solid collision for guardrails, jersey barriers, lamp poles and signal masts ===
+  const solids: Record<string, SolidBox[]> = {};
+  const registerWall = (x: number, z: number, halfAlong: number, halfThick: number, heading: number, h: number) => {
+    const c = Math.abs(Math.cos(heading));
+    const sn = Math.abs(Math.sin(heading));
+    const box: SolidBox = {
+      x,
+      z,
+      hw: c * halfThick + sn * halfAlong,
+      hd: sn * halfThick + c * halfAlong,
+      h,
+      obb: { hw: halfThick, hl: halfAlong, heading },
+    };
+    for (let cx = Math.floor((x - box.hw) / 80); cx <= Math.floor((x + box.hw) / 80); cx++) {
+      for (let cz = Math.floor((z - box.hd) / 80); cz <= Math.floor((z + box.hd) / 80); cz++) {
+        (solids[`${cx},${cz}`] ||= []).push(box);
+      }
+    }
+  };
+  // The steel beam is 24.16 m long on 24 m centres: overlapping, no squeezing between sections.
+  for (const [gx, gz, ga] of guardrailTransforms) registerWall(gx, gz, 12.1, 0.55, ga, 1.0);
+  for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
+  for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
+  for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
+
   return {
     fuelStations: [],
     checkpoints: [],
-    solids: {},
+    solids,
     speedBumps: [],
     challengeGates: [],
     checkLampHit: (_px: number, _pz: number, _speedMs: number, vx: number, vz: number) => ({
@@ -1488,7 +1409,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       if (coneInst) coneInst.visible = showLamps;
       poolMat.opacity = nightGlow * 0.36;
       coneMat.opacity = nightGlow * 0.075;
-      headMat.color.setHex(showLamps ? 0xffe8ba : 0x22262e);
       studCenterMat.opacity = 0.28 + nightGlow * 0.55;
       studEdgeMat.opacity = 0.24 + nightGlow * 0.52;
     },
@@ -1499,7 +1419,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         t.needsUpdate = true;
       }
     },
-    update: (_dt: number, now: number) => {
+    update: (_dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
+      updateModelSpots(modelSpots, px, pz);
       // Smooth traffic light cycling (12-second cycle matching Egypt city intersections)
       const cycle = ((now * 0.001) % 12) | 0;
       const phase = cycle < 5 ? 0 : cycle < 6 ? 1 : cycle < 11 ? 2 : 3;

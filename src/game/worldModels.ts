@@ -46,6 +46,13 @@ const MODEL_PATHS: Record<ModelName, string> = {
   'traffic-light': 'assets/worned_out_traffic_light.glb',
 };
 
+/** Pole-base position (unscaled model XZ). Models listed here stand on this point instead of being centred. */
+const MODEL_ANCHOR: Partial<Record<ModelName, [number, number]>> = {
+  'street-light-pole': [-0.05, -0.16],
+  'street-light-cctv': [0, 0.01],
+  'traffic-light': [1.53, -0.16],
+};
+
 export interface ModelSpot {
   name: ModelName;
   holder: THREE.Group;
@@ -63,8 +70,8 @@ const cache = new Map<ModelName, Promise<GLTF>>();
 // if a remote GLB request is delayed or fails; the detailed GLB replaces it on load.
 const fallbackLampPoleGeo = new THREE.CylinderGeometry(0.095, 0.15, 7.6, 10);
 const fallbackLampBaseGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.22, 10);
-const fallbackLampArmGeo = new THREE.BoxGeometry(1.55, 0.12, 0.14);
-const fallbackLampHeadGeo = new THREE.BoxGeometry(0.62, 0.18, 0.38);
+const fallbackLampArmGeo = new THREE.BoxGeometry(0.14, 0.12, 1.55);
+const fallbackLampHeadGeo = new THREE.BoxGeometry(0.38, 0.18, 0.62);
 const fallbackLampMetal = new THREE.MeshStandardMaterial({ color: 0x59636b, metalness: 0.72, roughness: 0.42 });
 const fallbackLampLight = new THREE.MeshStandardMaterial({ color: 0xffe6a1, emissive: 0xffc45a, emissiveIntensity: 1.1, roughness: 0.3 });
 function addFallbackStreetLamp(holder: THREE.Group): void {
@@ -75,9 +82,9 @@ function addFallbackStreetLamp(holder: THREE.Group): void {
   const base = new THREE.Mesh(fallbackLampBaseGeo, fallbackLampMetal);
   base.position.y = 0.11;
   const arm = new THREE.Mesh(fallbackLampArmGeo, fallbackLampMetal);
-  arm.position.set(0.78, 7.48, 0);
+  arm.position.set(0, 7.48, 0.78);
   const head = new THREE.Mesh(fallbackLampHeadGeo, fallbackLampLight);
-  head.position.set(1.48, 7.4, 0);
+  head.position.set(0, 7.4, 1.48);
   fallback.add(pole, base, arm, head);
   fallback.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -229,10 +236,11 @@ export function updateModelSpots(
         const maxDim = Math.max(dims.x, dims.y, dims.z, 0.001);
         const scale = spot.size / maxDim;
         clone.scale.setScalar(scale);
+        const anchor = MODEL_ANCHOR[spot.name];
         clone.position.set(
-          -center.x * scale,
+          -(anchor ? anchor[0] : center.x) * scale,
           -box.min.y * scale,
-          -center.z * scale
+          -(anchor ? anchor[1] : center.z) * scale
         );
         const fallback = spot.holder.getObjectByName('__streetLampFallback');
         if (fallback) spot.holder.remove(fallback);
