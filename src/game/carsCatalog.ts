@@ -420,8 +420,8 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.41,
     targetLengthM: 5.35,
     preserveOriginalMaterials: true,
-    modelUrl:
-      'https://raw.githubusercontent.com/fares26482648-boop/-FaresF/main/public/cars/2020_jeep_gladiator.glb',
+    // Use the detailed native Gladiator/Rubicon procedural body. The referenced GLB
+    // is not present in public/cars, so avoid a failed download and proxy swap.
     isBedouin4x4: true,
     bedouinStyle: 'pickup',
     desertGripBonus: 0.35,
