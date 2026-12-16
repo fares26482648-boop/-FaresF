@@ -1781,7 +1781,7 @@ function hardenAndCloneGlbMaterial(
     if ('clearcoat' in phys) {
       phys.clearcoat = 1.0;
       phys.clearcoatRoughness = 0.03;
-      phys.envMapIntensity = 2.15;
+      phys.envMapIntensity = 2.3;
     }
   } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
     // Keep the Jeep's original livery and decals, with rich metallic flake clearcoat.
@@ -1857,9 +1857,9 @@ function hardenAndCloneGlbMaterial(
     if ('clearcoat' in phys) {
       phys.clearcoat = 1.0;
       phys.clearcoatRoughness = isTukTukTrim ? 0.09 : 0.035;
-      phys.envMapIntensity = 2.3;
+      phys.envMapIntensity = 2.5;
     } else {
-      mat.envMapIntensity = 1.9;
+      mat.envMapIntensity = 2.05;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
