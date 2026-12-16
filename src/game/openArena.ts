@@ -1569,7 +1569,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       vz,
     }),
     setDrawDistance: (dist: string | number) => {
-      drawScale = mobile ? 0.48 : dist === 'short' ? 0.55 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
+      drawScale = mobile ? 0.56 : dist === 'short' ? 0.55 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
     },
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
