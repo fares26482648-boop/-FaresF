@@ -1048,7 +1048,7 @@ export function buildCityWorld(
     }
 
     // Highway Steel Guardrails, Chevron Posts & Street Lamps
-    const lampStep = lightweightMode ? 190 : 108;
+    const lampStep = lightweightMode ? 130 : 72;
     for (let d = 52; d < len - 52; d += lampStep) {
       const px = r.x1 + (dx / len) * d;
       const pz = r.z1 + (dz / len) * d;
