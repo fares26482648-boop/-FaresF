@@ -80,38 +80,38 @@ const KEYFRAMES: SkyKeyframe[] = [
   },
   {
     phase: 0.37, // Morning Crisp Blue (08:53)
-    zenith: new THREE.Color(0x0874e8),
-    mid: new THREE.Color(0x39a2ff),
-    horizon: new THREE.Color(0xc5eaff),
+    zenith: new THREE.Color(0x0068df),
+    mid: new THREE.Color(0x258ff5),
+    horizon: new THREE.Color(0xc0e6ff),
     groundFade: new THREE.Color(0xd7efff),
     sunCore: new THREE.Color(0xffffff),
     sunGlow: new THREE.Color(0xfff2cc),
     cirrusLit: new THREE.Color(0xffffff),
     cirrusShade: new THREE.Color(0x8abce9),
     cloudTop: new THREE.Color(0xffffff),
-    cloudMid: new THREE.Color(0xeaf6ff),
-    cloudBase: new THREE.Color(0x688dbd),
+    cloudMid: new THREE.Color(0xf1f8ff),
+    cloudBase: new THREE.Color(0x91a9c5),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xc9eaff),
+    fogColor: new THREE.Color(0xc4e5ff),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(240, 265, -185).normalize(),
   },
   {
     phase: 0.50, // High Noon (12:00)
-    zenith: new THREE.Color(0x0870e5),
-    mid: new THREE.Color(0x329aff),
-    horizon: new THREE.Color(0xc0e8ff),
+    zenith: new THREE.Color(0x0064d8),
+    mid: new THREE.Color(0x258cf0),
+    horizon: new THREE.Color(0xbce3ff),
     groundFade: new THREE.Color(0xd2edff),
     sunCore: new THREE.Color(0xffffff),
     sunGlow: new THREE.Color(0xfff7e0),
     cirrusLit: new THREE.Color(0xffffff),
     cirrusShade: new THREE.Color(0x87b9e6),
     cloudTop: new THREE.Color(0xffffff),
-    cloudMid: new THREE.Color(0xeaf6ff),
-    cloudBase: new THREE.Color(0x6389bb),
+    cloudMid: new THREE.Color(0xf2f8ff),
+    cloudBase: new THREE.Color(0x91a9c5),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xc5e9ff),
+    fogColor: new THREE.Color(0xc1e3ff),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(60, 420, -170).normalize(),
@@ -128,7 +128,7 @@ const KEYFRAMES: SkyKeyframe[] = [
     cirrusShade: new THREE.Color(0x9abbe0),
     cloudTop: new THREE.Color(0xffffff),
     cloudMid: new THREE.Color(0xe2eefc),
-    cloudBase: new THREE.Color(0x5b769e),
+    cloudBase: new THREE.Color(0x849dbb),
     cloudRim: new THREE.Color(0xffe7b8),
     fogColor: new THREE.Color(0xb5e0ff),
     starVisibility: 0.0,
@@ -600,7 +600,7 @@ export class SkyCloudSystem {
 
     const rand = seededRandom(20260417);
     const clusterCount = 8;
-    const puffsPerCluster = 3;
+    const puffsPerCluster = 4;
     const totalPuffs = clusterCount * puffsPerCluster;
 
     this.puffGeom = new THREE.PlaneGeometry(1, 1);
@@ -614,18 +614,18 @@ export class SkyCloudSystem {
       const gz = Math.floor(c / 4) / 4;
       const cx = (gx - 0.5 + (rand() - 0.5) * 0.16) * 5000;
       const cz = (gz - 0.5 + (rand() - 0.5) * 0.16) * 5000;
-      const baseY = 195 + rand() * 200;
+      const baseY = 220 + rand() * 210;
       const clusterScale = 0.95 + rand() * 0.9;
 
       for (let p = 0; p < puffsPerCluster; p++) {
         const isCrown = p >= 3;
         const angle = (p / puffsPerCluster) * Math.PI * 2 + rand() * 0.7;
-        const spreadR = isCrown ? (25 + rand() * 95) * clusterScale : (45 + rand() * 130) * clusterScale;
+        const spreadR = isCrown ? (35 + rand() * 105) * clusterScale : (55 + rand() * 145) * clusterScale;
         const px = cx + Math.cos(angle) * spreadR;
         const pz = cz + Math.sin(angle) * spreadR * 0.82;
         const py = baseY + (isCrown ? (52 + rand() * 88) * clusterScale : rand() * 24);
 
-        const width = (isCrown ? 260 + rand() * 170 : 320 + rand() * 195) * clusterScale;
+        const width = (isCrown ? 290 + rand() * 190 : 350 + rand() * 210) * clusterScale;
         const height = width * (isCrown ? 0.68 + rand() * 0.2 : 0.50 + rand() * 0.16);
 
         centers[idx * 3 + 0] = px;

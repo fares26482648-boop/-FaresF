@@ -681,13 +681,13 @@ export class FaresRacingEngine {
     this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
-    this.hemiLight = new THREE.HemisphereLight(0x7cc8ff, 0x7a6342, 1.22);
+    this.hemiLight = new THREE.HemisphereLight(0x82caff, 0x75634e, 1.34);
     this.scene.add(this.hemiLight);
-    this.sunLight = new THREE.DirectionalLight(0xfffdf2, 3.0);
+    this.sunLight = new THREE.DirectionalLight(0xfff8e8, 3.45);
     this.sunLight.castShadow = false;
     this.scene.add(this.sunLight, this.sunLight.target);
     if (!this.isSoftwareGl && !this.isMobileViewport()) {
-      this.rimLight = new THREE.DirectionalLight(0x8ec8ff, 0.95);
+      this.rimLight = new THREE.DirectionalLight(0x8ecfff, 1.05);
       this.scene.add(this.rimLight, this.rimLight.target);
     }
 
@@ -1658,17 +1658,17 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.18 * db + 0.92 * gb + 0.34 * nb;
+    this.hemiLight.intensity = 1.32 * db + 0.98 * gb + 0.38 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.0 * db + 2.35 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.24);
+    this.sunLight.intensity = (3.45 * db + 2.55 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.20);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.78 * db + 0.48 * gb + 0.12 * nb;
+      this.rimLight.intensity = 0.88 * db + 0.52 * gb + 0.12 * nb;
     }
 
-    this.scene.environmentIntensity = 0.92 * db + 0.62 * gb + 0.22 * nb;
-    this.renderer.toneMappingExposure = 0.88 * db + 0.86 * gb + 0.78 * nb;
+    this.scene.environmentIntensity = 1.02 * db + 0.68 * gb + 0.22 * nb;
+    this.renderer.toneMappingExposure = 0.94 * db + 0.88 * gb + 0.80 * nb;
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
