@@ -752,12 +752,18 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Generate studio/sky IBL inside initAsync after first progress paint so UI never stalls at 5%.
-    try {
-      this.envTex = createOutdoorEnvironment(this.renderer);
-      this.scene.environment = this.envTex;
-    } catch {
+    // Mobile startup skips the expensive PMREM reflection bake; phone preset has reflections disabled.
+    // Desktop keeps the full environment map.
+    if (!this.isMobileViewport()) {
+      try {
+        this.envTex = createOutdoorEnvironment(this.renderer);
+        this.scene.environment = this.envTex;
+      } catch {
+        this.envTex = null;
+      }
+    } else {
       this.envTex = null;
+      this.scene.environment = null;
     }
 
     await yieldFrame();
@@ -809,7 +815,7 @@ export class FaresRacingEngine {
     this.scene.fog = new THREE.Fog(0x9bd3ff, 2800, 14500);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
     this.skySystem.setQuality(!this.isSoftwareGl && !mobile && (qInit === 'high' || qInit === 'ultra'), true);
-    this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
+    this.skyPlane = mobile ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
     onProgress?.(42, 'جاري بناء الطريق والمدينة...');
