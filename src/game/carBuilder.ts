@@ -738,10 +738,10 @@ export function buildDetailedCar(
     root.add(lens);
     headBeams.push(lens);
 
-    const spot = new THREE.SpotLight(0xfff5e5, 0, 148, 0.34, 0.8, 1.45);
+    const spot = new THREE.SpotLight(0xfff5e5, 0, 190, 0.31, 0.86, 1.35);
     spot.position.set(lampX, lampY, lampZ - 0.02);
     spot.castShadow = false;
-    spot.target.position.set(lampX * 0.92, 0.10, lampZ - 60);
+    spot.target.position.set(lampX * 0.92, 0.10, lampZ - 82);
     root.add(spot, spot.target);
     headSpots.push(spot);
   }
@@ -802,8 +802,8 @@ export function buildDetailedCar(
     },
     setNightBeamIntensity: (factor: number) => {
       const amount = THREE.MathUtils.clamp(factor, 0, 1);
-      for (const spot of headSpots) spot.intensity = amount * 255;
-      headBeamMat.emissiveIntensity = amount * 6.2;
+      for (const spot of headSpots) spot.intensity = amount * 320;
+      headBeamMat.emissiveIntensity = amount * 7.0;
       headBeamMat.color.setRGB(0.82 + amount * 0.12, 0.88 + amount * 0.08, 1);
     },
     setInteriorView: (active: boolean) => {
