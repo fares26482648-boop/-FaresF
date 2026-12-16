@@ -717,82 +717,15 @@ export function buildDetailedCar(
   underglow.renderOrder = 2;
   root.add(underglow);
 
-  // Night headlight volumetric beams & ground light pools
-  const beamColor =
-    upg.headlightTint === 'ice_blue'
-      ? 0x7fd8ff
-      : upg.headlightTint === 'amber_gt'
-        ? 0xffc84a
-        : 0xfff8e6;
+  // Keep only the vehicle's original front lamp lenses.
+  // The synthetic beam cones and ground pools are intentionally removed:
+  // their mesh orientation could make the headlight effect render behind the car.
   const headSpots: THREE.SpotLight[] = [];
   const headBeams: THREE.Mesh[] = [];
   const headGroundPools: THREE.Mesh[] = [];
-  const headBeamMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: assets.volBeamTex,
-      color: beamColor,
-      transparent: true,
-      opacity: 0.08,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const headGroundMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: assets.softGlowTex,
-      color: beamColor,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    })
-  );
-  let tailGroundGlow: THREE.Mesh | null = null;
-
-  if (opts.withLights) {
-    for (const s of [-1, 1]) {
-      const beamGeo = trackGeo(new THREE.CylinderGeometry(0.1, 1.35, 12, 14, 1, true));
-      beamGeo.translate(0, -6, 0);
-      beamGeo.rotateX(-Math.PI / 2 + 0.055);
-      const beam = new THREE.Mesh(beamGeo, headBeamMat);
-      beam.position.set(s * (halfW * 0.62), 0.58, zFront + 0.05);
-      bodyTiltGroup.add(beam);
-      headBeams.push(beam);
-
-      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 10.2)), headGroundMat);
-      pool.rotation.x = -Math.PI / 2;
-      pool.position.set(s * (halfW * 0.56), 0.145, zFront - 5.2);
-      pool.renderOrder = 3;
-      pool.visible = false;
-      root.add(pool);
-      headGroundPools.push(pool);
-    }
-
-    tailGroundGlow = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(halfW * 2.8, 2.85)),
-      trackMat(
-        new THREE.MeshBasicMaterial({
-          map: assets.softGlowTex,
-          color: 0xff1e24,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        })
-      )
-    );
-    tailGroundGlow.rotation.x = -Math.PI / 2;
-    tailGroundGlow.position.set(0, 0.148, zRear + 0.9);
-    tailGroundGlow.renderOrder = 3;
-    root.add(tailGroundGlow);
-  }
+  const headBeamMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+  const headGroundMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+  const tailGroundGlow: THREE.Mesh | null = null;
 
   // Telemetry material handles forwarded cleanly to the GLB controller
   const paintMaterial = trackMat(
@@ -847,16 +780,8 @@ export function buildDetailedCar(
     setEnvMap: (env: THREE.Texture | null) => {
       model.setEnvMap(Boolean(env));
     },
-    setNightBeamIntensity: (factor: number) => {
-      headBeamMat.opacity = factor * 0.19;
-      headBeams.forEach((b) => {
-        b.visible = factor > 0.02;
-      });
-      headGroundMat.opacity = factor * 0.17;
-      headGroundPools.forEach((gp) => {
-        gp.visible = factor > 0.02;
-      });
-    },
+    // Synthetic headlight beams are disabled; retain only the model's front lamp lenses.
+    setNightBeamIntensity: (_factor: number) => {},
     setInteriorView: (active: boolean) => {
       cockpitGroup.visible = active;
       model.setInteriorView(active);
