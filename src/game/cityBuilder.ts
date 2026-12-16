@@ -3691,8 +3691,10 @@ export function buildCityWorld(
 
     idxs.forEach((gi, loc) => {
       const l = LP[gi];
+      // Alternate the two uploaded street-light models so both are used across the city.
+      const poleModel: ModelName = gi % 2 === 0 ? 'street-light-pole' : 'street-light-cctv';
       const poleSpot = createModelSpot(
-        'street-light-pole', l.x, getEgyptTerrainHeight(l.x, l.z) - 0.04, l.z, l.rot, 9.0, 900
+        poleModel, l.x, getEgyptTerrainHeight(l.x, l.z) - 0.04, l.z, l.rot, 9.0, 900
       );
       scene.add(poleSpot.holder);
       streetFurnitureSpots.push(poleSpot);
