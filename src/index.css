@@ -514,3 +514,124 @@ button.hud-surface:active {
   }
   .hud-telemetry-extra { display: none !important; }
 }
+
+
+/* Compact mobile HUD: keep the driving view open and controls reachable. */
+@media (max-width: 760px), (max-height: 520px) {
+  .hud-top-right,
+  .hud-top-left {
+    transform: scale(.68) !important;
+    max-width: 42vw !important;
+  }
+  .hud-top-right { transform-origin: top right !important; }
+  .hud-top-left { transform-origin: top left !important; }
+
+  .hud-top-right .hud-surface,
+  .hud-top-left .hud-surface {
+    padding: 4px 6px !important;
+    border-radius: 9px !important;
+  }
+
+  .hud-top-left button,
+  .hud-top-right button {
+    min-height: 28px !important;
+    padding: 3px 6px !important;
+    font-size: 10px !important;
+  }
+
+  .hud-minimap-btn canvas {
+    width: 66px !important;
+    height: 66px !important;
+  }
+  .hud-minimap-btn {
+    border-width: 2px !important;
+  }
+
+  .hud-bottom-controls {
+    left: 5px !important;
+    right: 5px !important;
+    bottom: max(4px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .game-btn--steer {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  .game-btn--steer svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+  .game-btn--nitro,
+  .game-btn--drift {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    font-size: 7px !important;
+  }
+  .game-btn--nitro svg,
+  .game-btn--drift svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .game-btn--brake {
+    width: 48px !important;
+    height: 58px !important;
+    min-width: 48px !important;
+    min-height: 58px !important;
+    border-width: 2px !important;
+    border-radius: 13px !important;
+  }
+  .game-btn--gas {
+    width: 56px !important;
+    height: 68px !important;
+    min-width: 56px !important;
+    min-height: 68px !important;
+    border-width: 2px !important;
+    border-radius: 15px !important;
+  }
+  .game-btn--brake svg,
+  .game-btn--gas svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .game-btn--brake span,
+  .game-btn--gas span {
+    font-size: 8px !important;
+  }
+  .hud-right-controls {
+    gap: 4px !important;
+  }
+}
+
+/* Extra-short landscape screens: shrink HUD again to expose more road. */
+@media (max-width: 950px) and (orientation: landscape) and (max-height: 430px) {
+  .hud-top-right,
+  .hud-top-left {
+    transform: scale(.58) !important;
+  }
+  .hud-minimap-btn canvas {
+    width: 54px !important;
+    height: 54px !important;
+  }
+  .game-btn--steer {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .game-btn--brake {
+    width: 43px !important;
+    height: 52px !important;
+    min-width: 43px !important;
+    min-height: 52px !important;
+  }
+  .game-btn--gas {
+    width: 50px !important;
+    height: 60px !important;
+    min-width: 50px !important;
+    min-height: 60px !important;
+  }
+}
