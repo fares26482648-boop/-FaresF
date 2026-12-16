@@ -504,9 +504,9 @@ export function getMinRoadDistance(x: number, z: number): { dist: number } {
   return { dist: Number.isFinite(minD) ? minD : 0 };
 }
 
-function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
-  // Egyptian desert sand: warm tan with soft wind-blown patches and fine grain (tiles seamlessly)
-  const S = 512;
+function createArenaGridTexture(anisotropy: number, mobile = false): THREE.CanvasTexture {
+  // Lower texture memory on phones while preserving the same seamless sand pattern.
+  const S = mobile ? 256 : 512;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -552,7 +552,7 @@ function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWorld {
+export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile = false): CityWorld {
   const root = new THREE.Group();
   root.name = 'EgyptStyleCityRoads';
   scene.add(root);
@@ -746,7 +746,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
     // Wider Y separation between NS and EW surfaces prevents far-distance depth shimmering
     const roadY = r.orientation === 'ns' ? 0.11 : 0.122;
-    const subSegs = Math.max(1, Math.ceil(len / 400));
+    const subSegs = Math.max(1, Math.ceil(len / (mobile ? 1200 : 400)));
     const subLen = len / subSegs;
 
     for (let s = 0; s < subSegs; s++) {
@@ -762,6 +762,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repY);
       roadGeos.push([g, mat4(mx, roadY, mz, 0, angle, 0)]);
 
+      if (!mobile) {
       // Repo american_road.glb UV-matched road ribbon (1 V cycle per ~0.93 * asphaltWidth)
       const rg = new THREE.PlaneGeometry(r.width, subLen + 2.5);
       rg.rotateX(-Math.PI / 2);
@@ -795,6 +796,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         gg.translate(side * (hw + sw + gw * 0.5 - 1.2), 0, 0);
         repoGrassGeos.push([gg, mat4(mx, gwY, mz, 0, angle, 0)]);
       }
+      }
 
       // Sloped gravel shoulders along both sides (shown instantaneously before GLB finishes loading)
       shoulderGeos.push([makeShoulderRibbon(hw, subLen, 1), mat4(mx, 0, mz, 0, angle, 0)]);
@@ -825,7 +827,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
     // Retroreflective Cat's-Eye Highway Studs (white center, amber edges)
     tmpQ.setFromAxisAngle(tmpY, angle);
-    const studStep = r.kind === 'express' ? 42 : 36;
+    const studStep = mobile ? (r.kind === 'express' ? 84 : 72) : (r.kind === 'express' ? 42 : 36);
     const halfEdge = r.width * 0.44;
     for (let d = 28; d < len - 28; d += studStep) {
       const cx = x1 + ux * d;
@@ -870,7 +872,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     }
 
     // Street lamps from the repository GLB models, alternating sides and models along both edges
-    const lampStep = r.kind === 'express' ? 110 : 120;
+    const lampStep = mobile ? (r.kind === 'express' ? 210 : 230) : (r.kind === 'express' ? 110 : 120);
     for (let d = 64; d < len - 64; d += lampStep) {
       const px = x1 + ux * d;
       const pz = z1 + uz * d;
@@ -947,7 +949,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   }
 
   // Upgrade the entire Egypt-style city road network surfaces onto the user's real GitHub american_road.glb PBR textures
-  const roadReady: Promise<void> = loadRepoRoad()
+  const roadReady: Promise<void> = mobile ? Promise.resolve() : loadRepoRoad()
     .then((gltf) => {
       if (disposed) return;
       let roadSrc: THREE.MeshStandardMaterial | null = null;
@@ -1068,10 +1070,10 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
 
   // Tiled instancing: big road furniture sets are split into 480 m tiles that are hidden beyond the
   // cull distance, so a 16 km world with hundreds of km of road stays light.
-  const TILE = 480;
+  const TILE = mobile ? 720 : 480;
   const cullTiles: { g: THREE.Group; x: number; z: number; r: number }[] = [];
   // Draw-distance scale: 'short' 0.45, 'medium' 0.7, 'far' 1. Phones start on 'medium'.
-  let drawScale = 1; // Keep roadside structures visible at the full selected draw distance on phones.
+  let drawScale = mobile ? 0.48 : 1; // Fewer distant props on phones; full detail remains close to the player.
   const addTiled = <I,>(
     items: I[],
     posOf: (it: I) => [number, number],
@@ -1383,7 +1385,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     const hwr = r.width * 0.5;
     const place = (d: number, lat: number): [number, number] =>
       horizontal ? [r.min + d, r.coord + lat] : [r.coord + lat, r.min + d];
-    for (let d = 60; d < len - 60; d += 70) {
+    for (let d = 60; d < len - 60; d += mobile ? 170 : 70) {
       for (const sgn of [-1, 1] as const) {
         const roll = palmRand();
         const lat = sgn * (hwr + 14 + palmRand() * 70);
@@ -1479,7 +1481,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   }
 
   // === 9. Base Ground Plane & Low Perimeter Curb ===
-  const groundTex = trackTex(createArenaGridTexture(anisotropy));
+  const groundTex = trackTex(createArenaGridTexture(anisotropy, mobile));
   const groundGeo = trackGeo(new THREE.PlaneGeometry(30000, 30000));
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1567,7 +1569,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       vz,
     }),
     setDrawDistance: (dist: string | number) => {
-      drawScale = dist === 'short' ? 0.55 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
+      drawScale = mobile ? 0.48 : dist === 'short' ? 0.55 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
     },
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
