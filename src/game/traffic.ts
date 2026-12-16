@@ -11,6 +11,7 @@ interface TrafficCar {
   speed: number;
   along: number;
   wheels: THREE.Object3D[];
+  roadY: number;
 }
 
 const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
@@ -34,6 +35,7 @@ export class AmbientTrafficSystem {
   private root = new THREE.Group();
   private disposed = false;
   private loadGeneration = 0;
+  private updateAccumulator = 0;
 
   constructor(private scene: THREE.Scene, density: 'low' | 'medium' | 'high', mobile: boolean) {
     this.root.name = 'AmbientTrafficRealCars';
@@ -59,6 +61,7 @@ export class AmbientTrafficSystem {
       speed: 25 + (index % 8) * 1.8,
       along,
       wheels: [],
+      roadY: getRoadSurfaceY(road.orientation === 'ns' ? road.coord + lane : along, road.orientation === 'ns' ? along : road.coord + lane),
     };
     this.root.add(group);
     this.cars.push(car);
@@ -126,7 +129,11 @@ export class AmbientTrafficSystem {
 
   update(dt: number, playerX: number, playerZ: number) {
     if (this.disposed) return;
-    const step = Math.min(dt, 0.05);
+    // Ambient traffic updates at a steady 30 Hz; rendering remains independent.
+    this.updateAccumulator += Math.min(dt, 0.05);
+    if (this.updateAccumulator < 1 / 30) return;
+    const step = Math.min(this.updateAccumulator, 0.1);
+    this.updateAccumulator = 0;
     for (const car of this.cars) {
       car.along += car.speed * step * car.direction;
       if (car.along > car.road.max - 30) car.along = car.road.min + 30;
@@ -141,6 +148,9 @@ export class AmbientTrafficSystem {
         car.lane = road.width * 0.16 * (car.direction === 1 ? 1 : -1);
         const center = road.orientation === 'ns' ? playerZ : playerX;
         car.along = THREE.MathUtils.clamp(center + (Math.random() - 0.5) * 900, road.min + 40, road.max - 40);
+        const roadX = road.orientation === 'ns' ? road.coord + car.lane : car.along;
+        const roadZ = road.orientation === 'ns' ? car.along : road.coord + car.lane;
+        car.roadY = getRoadSurfaceY(roadX, roadZ);
       }
       this.placeCar(car);
     }
