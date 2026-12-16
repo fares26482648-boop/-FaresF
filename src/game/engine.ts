@@ -1501,14 +1501,14 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     // Entry-level Android GPUs benefit from a modest sub-native render scale; keep road textures detailed while reducing fragment cost.
-    const mobilePixelCap = 0.78; // Prioritize stable frame pacing over native-resolution pixel fill on phones.
+    const mobilePixelCap = 0.92; // Clearer distant detail while the adaptive levels still protect weaker phones.
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     // Phones begin crisp, then lower render cost only if measured frame pacing drops.
     // This adaptive pixel scale is less destructive than permanently lowering texture detail.
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.82 : 0.68
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.74
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
@@ -1593,7 +1593,7 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
       const targetFar = this.isMobileViewport()
-        ? (this.adaptiveLevel >= 2 ? 2600 : this.adaptiveLevel === 1 ? 3200 : 3800)
+        ? (this.adaptiveLevel >= 2 ? 3400 : this.adaptiveLevel === 1 ? 4300 : 5200)
         : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 14500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
@@ -2864,7 +2864,7 @@ export class FaresRacingEngine {
       }
       if (this.adaptiveCheckTimer >= (this.isMobileViewport() ? 0.8 : 1.2)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = this.isMobileViewport() ? 0.96 : 0.8;
+        const dropThreshold = this.isMobileViewport() ? 0.92 : 0.8;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
