@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+import { palmBillboardGeometry, palmBillboardMaterial, setPalmDaylight } from './palmTree';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
 // Cached loader for the user's original road asset in their GitHub repository.
@@ -177,16 +178,16 @@ import {
   createWeatheredConcreteTextures,
 } from './textures';
 
-// Expanded city-scale arena bounds (6.4 km x 6.4 km playable area)
-export const WORLD_MIN_X = -3200;
-export const WORLD_MAX_X = 3200;
-export const WORLD_MIN_Z = -3200;
-export const WORLD_MAX_Z = 3200;
+// Huge open Egyptian-desert arena (16 km x 16 km playable area)
+export const WORLD_MIN_X = -8000;
+export const WORLD_MAX_X = 8000;
+export const WORLD_MIN_Z = -8000;
+export const WORLD_MAX_Z = 8000;
 
-export const PLAY_MIN_X = -3160;
-export const PLAY_MAX_X = 3160;
-export const PLAY_MIN_Z = -3160;
-export const PLAY_MAX_Z = 3160;
+export const PLAY_MIN_X = -7960;
+export const PLAY_MAX_X = 7960;
+export const PLAY_MIN_Z = -7960;
+export const PLAY_MAX_Z = 7960;
 
 export type CityRoadTier = 'highway' | 'beltway' | 'avenue';
 
@@ -201,18 +202,22 @@ export interface CityRoadSegment {
   labelAr: string;
 }
 
-// Egypt-style wide multi-lane road layout:
-// - Grand central express highways (44 m wide, Jersey medians, W-beam guardrails, cat's-eyes, swan-neck lamps)
-// - Outer Ring Road / الدائري (42 m wide, 4.8 km x 4.8 km loop)
-// - Urban city boulevards (32 m wide, painted curbs, traffic signals, roundabout intersection discs)
+// Egypt-style wide multi-lane road layout (no buildings, only roads, lamps and palms):
+// - Two grand central express highways, 15.9 km long each (52 m wide)
+// - Outer Ring Road / الدائري (50 m wide, 11.2 km x 11.2 km loop)
+// - Middle Ring Road / الدائري الأوسط (46 m wide, 7.2 km x 7.2 km loop)
+// - Long urban boulevards (38 m wide, painted curbs, traffic signals, roundabout discs)
+const RING_OUTER = 5600;
+const RING_MID = 3600;
+const HIGHWAY_HALF = 7950;
+
 export const CITY_ROADS: CityRoadSegment[] = [
-  // Grand central express highways crossing the entire 6.4 km city
   {
     orientation: 'ns',
     coord: 0,
-    min: -3180,
-    max: 3180,
-    width: 44,
+    min: -HIGHWAY_HALF,
+    max: HIGHWAY_HALF,
+    width: 52,
     kind: 'express',
     tier: 'highway',
     labelAr: 'المحور السريع المركزي (شمال - جنوب)',
@@ -220,78 +225,48 @@ export const CITY_ROADS: CityRoadSegment[] = [
   {
     orientation: 'ew',
     coord: 0,
-    min: -3180,
-    max: 3180,
-    width: 44,
+    min: -HIGHWAY_HALF,
+    max: HIGHWAY_HALF,
+    width: 52,
     kind: 'express',
     tier: 'highway',
     labelAr: 'المحور السريع المركزي (شرق - غرب)',
   },
 
-  // Outer Ring Road (الدائري) — 4.8 km x 4.8 km loop
-  {
-    orientation: 'ns',
-    coord: -2400,
-    min: -2400,
-    max: 2400,
-    width: 42,
-    kind: 'express',
-    tier: 'beltway',
-    labelAr: 'الطريق الدائري الغربي',
-  },
-  {
-    orientation: 'ns',
-    coord: 2400,
-    min: -2400,
-    max: 2400,
-    width: 42,
-    kind: 'express',
-    tier: 'beltway',
-    labelAr: 'الطريق الدائري الشرقي',
-  },
-  {
-    orientation: 'ew',
-    coord: -2400,
-    min: -2400,
-    max: 2400,
-    width: 42,
-    kind: 'express',
-    tier: 'beltway',
-    labelAr: 'الطريق الدائري الشمالي',
-  },
-  {
-    orientation: 'ew',
-    coord: 2400,
-    min: -2400,
-    max: 2400,
-    width: 42,
-    kind: 'express',
-    tier: 'beltway',
-    labelAr: 'الطريق الدائري الجنوبي',
-  },
+  // Outer Ring Road (الدائري)
+  { orientation: 'ns', coord: -RING_OUTER, min: -RING_OUTER, max: RING_OUTER, width: 50, kind: 'express', tier: 'beltway', labelAr: 'الطريق الدائري الغربي' },
+  { orientation: 'ns', coord: RING_OUTER, min: -RING_OUTER, max: RING_OUTER, width: 50, kind: 'express', tier: 'beltway', labelAr: 'الطريق الدائري الشرقي' },
+  { orientation: 'ew', coord: -RING_OUTER, min: -RING_OUTER, max: RING_OUTER, width: 50, kind: 'express', tier: 'beltway', labelAr: 'الطريق الدائري الشمالي' },
+  { orientation: 'ew', coord: RING_OUTER, min: -RING_OUTER, max: RING_OUTER, width: 50, kind: 'express', tier: 'beltway', labelAr: 'الطريق الدائري الجنوبي' },
 
-  // North-South Urban Boulevards (forming 6 x 6 large buildable city blocks)
-  ...[-1600, -800, 800, 1600].map(
+  // Middle Ring Road (الدائري الأوسط)
+  { orientation: 'ns', coord: -RING_MID, min: -RING_MID, max: RING_MID, width: 46, kind: 'express', tier: 'beltway', labelAr: 'الدائري الأوسط الغربي' },
+  { orientation: 'ns', coord: RING_MID, min: -RING_MID, max: RING_MID, width: 46, kind: 'express', tier: 'beltway', labelAr: 'الدائري الأوسط الشرقي' },
+  { orientation: 'ew', coord: -RING_MID, min: -RING_MID, max: RING_MID, width: 46, kind: 'express', tier: 'beltway', labelAr: 'الدائري الأوسط الشمالي' },
+  { orientation: 'ew', coord: RING_MID, min: -RING_MID, max: RING_MID, width: 46, kind: 'express', tier: 'beltway', labelAr: 'الدائري الأوسط الجنوبي' },
+
+  // Long north-south urban boulevards
+  ...[-4800, -2400, -1600, -800, 800, 1600, 2400, 4800].map(
     (x): CityRoadSegment => ({
       orientation: 'ns',
       coord: x,
-      min: -2400,
-      max: 2400,
-      width: 32,
+      min: -RING_OUTER,
+      max: RING_OUTER,
+      width: 38,
       kind: 'urban',
       tier: 'avenue',
       labelAr: 'شارع المدينة الرئيسي',
     })
   ),
 
-  // East-West Urban Boulevards
-  ...[-1600, -800, 800, 1600].map(
+  // Long east-west urban boulevards
+  ...[-4800, -2400, -1600, -800, 800, 1600, 2400, 4800].map(
     (z): CityRoadSegment => ({
       orientation: 'ew',
       coord: z,
-      min: -2400,
-      max: 2400,
-      width: 32,
+      min: -RING_OUTER,
+      max: RING_OUTER,
+      width: 38,
       kind: 'urban',
       tier: 'avenue',
       labelAr: 'شارع المدينة الرئيسي',
@@ -527,46 +502,49 @@ export function getMinRoadDistance(x: number, z: number): { dist: number } {
 }
 
 function createArenaGridTexture(anisotropy: number): THREE.CanvasTexture {
+  // Egyptian desert sand: warm tan with soft wind-blown patches and fine grain (tiles seamlessly)
+  const S = 512;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = S;
+  c.height = S;
   const g = c.getContext('2d');
   if (g) {
-    g.fillStyle = '#242933';
-    g.fillRect(0, 0, 512, 512);
-
-    // Subtle aggregate variation
-    for (let i = 0; i < 1800; i++) {
-      const rx = (Math.sin(i * 12.9898) * 43758.5453) % 1;
-      const ry = (Math.sin(i * 78.233) * 43758.5453) % 1;
-      const x = Math.abs(rx) * 512;
-      const y = Math.abs(ry) * 512;
-      g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.04)';
-      g.fillRect(x, y, 2, 2);
+    g.fillStyle = '#b99b6b';
+    g.fillRect(0, 0, S, S);
+    const rnd = (i: number) => {
+      const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    // Soft patches (drawn with wrap-around so the tile has no seams)
+    for (let i = 0; i < 70; i++) {
+      const x = rnd(i * 3 + 1) * S;
+      const y = rnd(i * 3 + 2) * S;
+      const r = 26 + rnd(i * 3 + 3) * 70;
+      const light = i % 2 === 0;
+      for (const ox of [-S, 0, S]) {
+        for (const oy of [-S, 0, S]) {
+          const grd = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          grd.addColorStop(0, light ? 'rgba(232,208,160,0.16)' : 'rgba(120,92,56,0.14)');
+          grd.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = grd;
+          g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+        }
+      }
     }
-
-    // Subtle city block grid lines
-    g.strokeStyle = 'rgba(148, 163, 184, 0.09)';
-    g.lineWidth = 2;
-    g.strokeRect(0, 0, 512, 512);
-    g.strokeStyle = 'rgba(148, 163, 184, 0.035)';
-    g.lineWidth = 1;
-    for (let p = 128; p < 512; p += 128) {
-      g.beginPath();
-      g.moveTo(p, 0);
-      g.lineTo(p, 512);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(0, p);
-      g.lineTo(512, p);
-      g.stroke();
+    // Fine grains and tiny pebbles
+    for (let i = 0; i < 5200; i++) {
+      const x = Math.floor(rnd(i * 5 + 11) * S);
+      const y = Math.floor(rnd(i * 5 + 12) * S);
+      const k = rnd(i * 5 + 13);
+      g.fillStyle = k < 0.45 ? 'rgba(255,240,205,0.16)' : k < 0.9 ? 'rgba(90,66,38,0.14)' : 'rgba(70,58,46,0.32)';
+      g.fillRect(x, y, k > 0.93 ? 3 : 2, k > 0.93 ? 2 : 2);
     }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(224, 224);
+  tex.repeat.set(350, 350);
   tex.anisotropy = Math.max(1, Math.min(16, Math.round(anisotropy)));
   return tex;
 }
@@ -717,6 +695,12 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const centerStudMatrices: THREE.Matrix4[] = [];
   const edgeStudMatrices: THREE.Matrix4[] = [];
   const trafficLightSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
+  const palmSpots: { x: number; z: number; sc: number }[] = [];
+  let palmSeed = 20261216;
+  const palmRand = () => {
+    palmSeed = (palmSeed * 1664525 + 1013904223) >>> 0;
+    return palmSeed / 4294967296;
+  };
 
   const makeShoulderRibbon = (halfW: number, segLen: number, side: 1 | -1) => {
     const g = new THREE.PlaneGeometry(3.8, segLen + 2.0);
@@ -883,6 +867,19 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       }
     }
 
+    // Date palms lining both sides of every road (the Egyptian avenue look)
+    const palmOff = r.kind === 'express' ? hw + 9 : hw + 6.5;
+    for (let d = 40; d < len - 40; d += 46) {
+      for (const sgn of [-1, 1] as const) {
+        const dd = d + (palmRand() - 0.5) * 14;
+        const px = x1 + ux * dd + nx * sgn * (palmOff + (palmRand() - 0.5) * 3);
+        const pz = z1 + uz * dd + nz * sgn * (palmOff + (palmRand() - 0.5) * 3);
+        if (Math.abs(px) > 7900 || Math.abs(pz) > 7900) continue;
+        if (isNearJunction(px, pz, 40)) continue;
+        palmSpots.push({ x: px, z: pz, sc: 0.85 + palmRand() * 0.35 });
+      }
+    }
+
     // Street lamps from the repository GLB models, alternating sides and models along both edges
     const lampStep = r.kind === 'express' ? 110 : 120;
     for (let d = 64; d < len - 64; d += lampStep) {
@@ -916,8 +913,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   for (const j of CITY_JUNCTIONS) {
     // Skip central spawn roundabout so the starting hero view is majestic & unobstructed
     if (j.x === 0 && j.z === 0) continue;
-    const isOuterRing = Math.abs(j.x) === 2400 || Math.abs(j.z) === 2400;
-    if (isOuterRing && (Math.abs(j.x) === 2400 && Math.abs(j.z) === 2400)) continue;
+    // Ring-road corners are left clear of signals
+    if (Math.abs(j.x) === RING_OUTER && Math.abs(j.z) === RING_OUTER) continue;
+    if (Math.abs(j.x) === RING_MID && Math.abs(j.z) === RING_MID) continue;
     const cornerOff = j.r * 0.78;
     trafficLightSpots.push({ x: j.x + cornerOff, z: j.z + cornerOff, rot: 0, phaseB: false });
     trafficLightSpots.push({ x: j.x - cornerOff, z: j.z - cornerOff, rot: Math.PI, phaseB: true });
@@ -1079,6 +1077,50 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     }
   }
 
+  // Tiled instancing: big road furniture sets are split into 480 m tiles that are hidden beyond the
+  // cull distance, so a 16 km world with hundreds of km of road stays light.
+  const TILE = 480;
+  const cullTiles: { g: THREE.Group; x: number; z: number; r: number }[] = [];
+  const addTiled = <I,>(
+    items: I[],
+    posOf: (it: I) => [number, number],
+    layers: { geo: THREE.BufferGeometry; mat: THREE.Material; cast?: boolean; recv?: boolean }[],
+    write: (it: I, o: THREE.Object3D) => void,
+    cullR: number
+  ) => {
+    const buckets = new Map<string, I[]>();
+    for (const it of items) {
+      const [x, z] = posOf(it);
+      const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      const arr = buckets.get(k);
+      if (arr) arr.push(it);
+      else buckets.set(k, [it]);
+    }
+    const o = new THREE.Object3D();
+    buckets.forEach((list, k) => {
+      const [tx, tz] = k.split(',').map(Number);
+      const g = new THREE.Group();
+      for (const L of layers) {
+        const m = new THREE.InstancedMesh(L.geo, L.mat, list.length);
+        m.castShadow = !!L.cast;
+        m.receiveShadow = !!L.recv;
+        list.forEach((it, i) => {
+          o.position.set(0, 0, 0);
+          o.rotation.set(0, 0, 0);
+          o.scale.set(1, 1, 1);
+          write(it, o);
+          o.updateMatrix();
+          m.setMatrixAt(i, o.matrix);
+        });
+        m.instanceMatrix.needsUpdate = true;
+        m.computeBoundingSphere();
+        g.add(m);
+      }
+      root.add(g);
+      cullTiles.push({ g, x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, r: cullR + TILE });
+    });
+  };
+
   // === 5. Precast Concrete F-Shape Jersey Median Barriers ===
   if (jerseyTransforms.length) {
     const jShape = new THREE.Shape();
@@ -1108,23 +1150,19 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       })
     );
 
-    const jInst = new THREE.InstancedMesh(jerseyGeo, curbConcreteMat, jerseyTransforms.length);
-    const jCapInst = new THREE.InstancedMesh(jCapGeo, jCapMat, jerseyTransforms.length);
-    jInst.castShadow = true;
-    jInst.receiveShadow = true;
-    const obj = new THREE.Object3D();
-    jerseyTransforms.forEach(([bx, bz, ba], idx) => {
-      obj.position.set(bx, 0.08, bz);
-      obj.rotation.set(0, ba, 0);
-      obj.updateMatrix();
-      jInst.setMatrixAt(idx, obj.matrix);
-      jCapInst.setMatrixAt(idx, obj.matrix);
-    });
-    jInst.instanceMatrix.needsUpdate = true;
-    jCapInst.instanceMatrix.needsUpdate = true;
-    jInst.computeBoundingSphere();
-    jCapInst.computeBoundingSphere();
-    root.add(jInst, jCapInst);
+    addTiled(
+      jerseyTransforms,
+      (t) => [t[0], t[1]],
+      [
+        { geo: jerseyGeo, mat: curbConcreteMat, cast: true, recv: true },
+        { geo: jCapGeo, mat: jCapMat },
+      ],
+      ([bx, bz, ba], o) => {
+        o.position.set(bx, 0.08, bz);
+        o.rotation.set(0, ba, 0);
+      },
+      1800
+    );
   }
 
   // === 6. Composite W-Beam Galvanized Steel Highway Guardrails ===
@@ -1215,28 +1253,20 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       })
     );
 
-    const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, guardrailTransforms.length);
-    const postInst = new THREE.InstancedMesh(postGeo, postMat, guardrailTransforms.length);
-    const reflInst = new THREE.InstancedMesh(reflGeo, reflAmberMat, guardrailTransforms.length);
-    beamInst.castShadow = true;
-    beamInst.receiveShadow = true;
-    postInst.castShadow = true;
-    const obj = new THREE.Object3D();
-    guardrailTransforms.forEach(([gx, gz, angle, sgn], idx) => {
-      obj.position.set(gx, 0, gz);
-      obj.rotation.set(0, angle + (sgn > 0 ? Math.PI : 0), 0);
-      obj.updateMatrix();
-      beamInst.setMatrixAt(idx, obj.matrix);
-      postInst.setMatrixAt(idx, obj.matrix);
-      reflInst.setMatrixAt(idx, obj.matrix);
-    });
-    beamInst.instanceMatrix.needsUpdate = true;
-    postInst.instanceMatrix.needsUpdate = true;
-    reflInst.instanceMatrix.needsUpdate = true;
-    beamInst.computeBoundingSphere();
-    postInst.computeBoundingSphere();
-    reflInst.computeBoundingSphere();
-    root.add(beamInst, postInst, reflInst);
+    addTiled(
+      guardrailTransforms,
+      (t) => [t[0], t[1]],
+      [
+        { geo: beamGeo, mat: beamMat, cast: true, recv: true },
+        { geo: postGeo, mat: postMat, cast: true },
+        { geo: reflGeo, mat: reflAmberMat },
+      ],
+      ([gx, gz, angle, sgn], o) => {
+        o.position.set(gx, 0, gz);
+        o.rotation.set(0, angle + (sgn > 0 ? Math.PI : 0), 0);
+      },
+      1800
+    );
   }
 
   // === 7. Street lamps (repository GLB models) + night light pools & volumetric cones ===
@@ -1323,9 +1353,23 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     root.add(spot.holder);
   }
 
+  // Date palms (the user's palm picture, camera-facing billboards)
+  if (palmSpots.length) {
+    addTiled(
+      palmSpots,
+      (t) => [t.x, t.z],
+      [{ geo: palmBillboardGeometry(), mat: palmBillboardMaterial() }],
+      (t, o) => {
+        o.position.set(t.x, 0, t.z);
+        o.scale.set(t.sc, t.sc, t.sc);
+      },
+      2600
+    );
+  }
+
   // === 9. Base Ground Plane & Low Perimeter Curb ===
   const groundTex = trackTex(createArenaGridTexture(anisotropy));
-  const groundGeo = trackGeo(new THREE.PlaneGeometry(12800, 12800));
+  const groundGeo = trackGeo(new THREE.PlaneGeometry(20000, 20000));
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: groundTex,
@@ -1389,6 +1433,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
   for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
   for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
+  for (const p of palmSpots) registerWall(p.x, p.z, 0.4, 0.4, 0, 12);
 
   return {
     fuelStations: [],
@@ -1405,6 +1450,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
       const showLamps = nightGlow > 0.03;
+      setPalmDaylight(1 - nightGlow * 0.85);
       if (poolInst) poolInst.visible = showLamps;
       if (coneInst) coneInst.visible = showLamps;
       poolMat.opacity = nightGlow * 0.36;
@@ -1421,6 +1467,13 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     },
     update: (_dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
       updateModelSpots(modelSpots, px, pz);
+      for (let i = 0; i < cullTiles.length; i++) {
+        const t = cullTiles[i];
+        const dx = t.x - px;
+        const dz = t.z - pz;
+        const vis = dx * dx + dz * dz < t.r * t.r;
+        if (t.g.visible !== vis) t.g.visible = vis;
+      }
       // Smooth traffic light cycling (12-second cycle matching Egypt city intersections)
       const cycle = ((now * 0.001) % 12) | 0;
       const phase = cycle < 5 ? 0 : cycle < 6 ? 1 : cycle < 11 ? 2 : 3;
