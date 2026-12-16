@@ -1067,9 +1067,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         juncMesh.material = repoJuncMat;
       }
 
-      shoulderMesh.visible = false;
+      if (!mobile) shoulderMesh.visible = false;
 
-      if (sidewalkSrc) {
+      if (!mobile && sidewalkSrc) {
         const repoSidewalkMat = trackMat(
           configureRepoRoadMaterial(sidewalkSrc, anisotropy, 0, 0, {
             roughness: 0.9,
@@ -1091,7 +1091,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         root.add(swMesh);
       }
 
-      if (grassSrc) {
+      if (!mobile && grassSrc) {
         const repoGrassMat = trackMat(
           configureRepoRoadMaterial(grassSrc, anisotropy, 1, 1, {
             roughness: 0.95,
