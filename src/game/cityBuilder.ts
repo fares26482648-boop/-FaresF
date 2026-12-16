@@ -3575,8 +3575,8 @@ export function buildCityWorld(
   // 6. Street lighting effects only. Physical poles are supplied exclusively
   // by the two GLB street-light models added to streetFurnitureSpots above.
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-  const poolGeo = track(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
-  const coneGeo = track(new THREE.CylinderGeometry(0.35, 3.8, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
+  const poolGeo = track(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2));
+  const coneGeo = track(new THREE.CylinderGeometry(0.35, 4.8, 9.2, 12, 1, true).translate(2.3, 4.7, 0));
   const beamTex = track(createVolumetricBeamTexture());
   const poolMat = track(new THREE.MeshBasicMaterial({
     map: softGlowTex, color: 0xffb060, transparent: true, opacity: 0.38,
@@ -3606,13 +3606,13 @@ export function buildCityWorld(
     const glowAttr = new THREE.BufferAttribute(glowPositions, 3);
     idxs.forEach((globalIndex, localIndex) => {
       const lamp = LP[globalIndex];
-      pools.setMatrixAt(localIndex, mat4(lamp.hx, 0.14, lamp.hz));
+      pools.setMatrixAt(localIndex, mat4(lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 0.14, lamp.hz));
       const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), lamp.rot);
       const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(lamp.x, 0.1, lamp.z), rotation, new THREE.Vector3(1, 1, 1)
+        new THREE.Vector3(lamp.x, getEgyptTerrainHeight(lamp.x, lamp.z) + 0.1, lamp.z), rotation, new THREE.Vector3(1, 1, 1)
       );
       cones.setMatrixAt(localIndex, matrix);
-      glowPositions.set([lamp.hx, 8.32, lamp.hz], localIndex * 3);
+      glowPositions.set([lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 8.32, lamp.hz], localIndex * 3);
     });
     for (const mesh of [pools, cones]) {
       mesh.instanceMatrix.needsUpdate = true;
@@ -4580,9 +4580,9 @@ export function buildCityWorld(
   // This lights the asphalt and nearby buildings, unlike the glow sprites alone.
   // Keep the pool deliberately small on lightweight devices to protect frame time.
   const roadLampLights: THREE.PointLight[] = Array.from(
-    { length: lightweightMode ? 4 : 7 },
+    { length: lightweightMode ? 5 : 8 },
     () => {
-      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 104 : 132, 2);
+      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 126 : 154, 2);
       light.castShadow = false;
       light.visible = false;
       scene.add(light);
@@ -4651,7 +4651,7 @@ export function buildCityWorld(
           const found = nearest[i];
           if (found) {
             const lamp = LP[found.index];
-            light.position.set(lamp.hx, 7.4, lamp.hz);
+            light.position.set(lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 7.6, lamp.hz);
             light.visible = true;
           } else {
             light.visible = false;
@@ -4707,8 +4707,8 @@ export function buildCityWorld(
       poolMat.opacity = nb * 0.98 + gb * 0.34;
       coneMat.opacity = nb * 0.46 + gb * 0.16;
       lgPMat.opacity = nb * 1.0 + gb * 0.42;
-      lgPMat.size = 5.8 + nb * 2.0;
-      const roadLampIntensity = (lightweightMode ? 122 : 158) * nightGlow;
+      lgPMat.size = 6.8 + nb * 2.4;
+      const roadLampIntensity = (lightweightMode ? 176 : 210) * nightGlow;
       roadLampLights.forEach((light) => {
         light.intensity = roadLampIntensity;
         light.visible = showLamps;
