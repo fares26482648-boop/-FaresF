@@ -807,7 +807,7 @@ export class FaresRacingEngine {
         ].filter((u) => Boolean(u) && !immediateSet.has(u))
       )
     );
-    preloadCarModels(immediateUrls, deferredUrls);
+    preloadCarModels(immediateUrls, mobile ? [] : deferredUrls);
 
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
@@ -1408,10 +1408,12 @@ export class FaresRacingEngine {
   private isMobileViewport(): boolean {
     if (typeof window === 'undefined') return false;
     // Treat compact touch devices as phones; keep tablets on their normal layout/render path.
-    return (
+    const compactTouchScreen =
       (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
-      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches
-    );
+      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
+    const deviceMemory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
+    const lowPowerHardware = (navigator.hardwareConcurrency || 8) <= 4 || (deviceMemory > 0 && deviceMemory <= 4);
+    return compactTouchScreen || lowPowerHardware;
   }
 
   private setupComposer(viewW: number, viewH: number) {
