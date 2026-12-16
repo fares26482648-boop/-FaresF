@@ -1404,10 +1404,10 @@ export class FaresRacingEngine {
 
   private isMobileViewport(): boolean {
     if (typeof window === 'undefined') return false;
+    // Treat compact touch devices as phones; keep tablets on their normal layout/render path.
     return (
-      window.matchMedia('(max-width: 900px), (pointer: coarse)').matches ||
-      'ontouchstart' in window ||
-      navigator.maxTouchPoints > 0
+      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches
     );
   }
 
