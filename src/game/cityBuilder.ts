@@ -4576,6 +4576,20 @@ export function buildCityWorld(
 
   let spotFrameCheck = 0;
 
+  // A small pooled set of real point lights follows the nearest street lamps.
+  // This lights the asphalt and nearby buildings, unlike the glow sprites alone.
+  // Keep the pool deliberately small on lightweight devices to protect frame time.
+  const roadLampLights: THREE.PointLight[] = Array.from(
+    { length: lightweightMode ? 3 : 5 },
+    () => {
+      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 56 : 72, 2);
+      light.castShadow = false;
+      light.visible = false;
+      scene.add(light);
+      return light;
+    }
+  );
+
   return {
     solids,
     fuelStations,
@@ -4617,6 +4631,32 @@ export function buildCityWorld(
       if ((spotFrameCheck = (spotFrameCheck + 1) & 7) === 0) {
         updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
         updateModelSpots(streetFurnitureSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+
+        // Relocate the small dynamic-light pool to the nearest lamps around the car.
+        const nearest: { index: number; distSq: number }[] = [];
+        const maxLampDistSq = 260 * 260;
+        for (let i = 0; i < LP.length; i++) {
+          const dx = LP[i].x - camX;
+          const dz = LP[i].z - camZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq > maxLampDistSq) continue;
+          let at = nearest.length;
+          while (at > 0 && nearest[at - 1].distSq > distSq) at--;
+          if (at >= roadLampLights.length) continue;
+          nearest.splice(at, 0, { index: i, distSq });
+          if (nearest.length > roadLampLights.length) nearest.pop();
+        }
+        for (let i = 0; i < roadLampLights.length; i++) {
+          const light = roadLampLights[i];
+          const found = nearest[i];
+          if (found) {
+            const lamp = LP[found.index];
+            light.position.set(lamp.hx, 7.4, lamp.hz);
+            light.visible = true;
+          } else {
+            light.visible = false;
+          }
+        }
       }
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
@@ -4664,10 +4704,15 @@ export function buildCityWorld(
 
       // Brighter warm pools and visible lamp halos, while keeping them as
       // instanced materials so the extra night lighting stays GPU-friendly.
-      poolMat.opacity = nb * 0.58 + gb * 0.18;
-      coneMat.opacity = nb * 0.19 + gb * 0.065;
-      lgPMat.opacity = nb * 0.88 + gb * 0.3;
-      lgPMat.size = 3.8 + nb * 1.0;
+      poolMat.opacity = nb * 0.72 + gb * 0.22;
+      coneMat.opacity = nb * 0.24 + gb * 0.08;
+      lgPMat.opacity = nb * 0.96 + gb * 0.34;
+      lgPMat.size = 4.2 + nb * 1.2;
+      const roadLampIntensity = (lightweightMode ? 58 : 82) * nightGlow;
+      roadLampLights.forEach((light) => {
+        light.intensity = roadLampIntensity;
+        light.visible = showLamps;
+      });
       if (pyramidGlowMat) pyramidGlowMat.opacity = nb * 0.44 + gb * 0.22;
 
       coneSecs.forEach((c) => {
@@ -4706,6 +4751,9 @@ export function buildCityWorld(
     dispose: () => {
       for (const spot of [...modelSpots, ...streetFurnitureSpots]) {
         scene.remove(spot.holder);
+      }
+      for (const light of roadLampLights) {
+        scene.remove(light);
       }
       disposables.forEach((d) => d.dispose());
     },
