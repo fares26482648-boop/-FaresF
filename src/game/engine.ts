@@ -783,7 +783,7 @@ export class FaresRacingEngine {
       this.isSoftwareGl
         ? 0.5
         : mobile
-          ? 0.62
+          ? 0.72
           : tq === 'low'
             ? 0.85
             : 1.0;

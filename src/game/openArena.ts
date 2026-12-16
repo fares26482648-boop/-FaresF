@@ -631,7 +631,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       map: roadMap,
       roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(0.92, 0.92),
+      normalScale: new THREE.Vector2(1.12, 1.12),
       roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.24,
@@ -679,7 +679,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     new THREE.MeshStandardMaterial({
       map: intersectionMap,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.1, 1.1),
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughness: 0.58,
       metalness: 0.08,
       polygonOffset: true,
