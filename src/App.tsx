@@ -1486,11 +1486,11 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
-    // Tablets (Android & iPadOS) have larger screen pixel counts paired with mobile GPU/RAM limits;
-    // boot cleanly in lightweight direct-render mode with compact textures & low traffic so WebGL never stalls or crashes.
-    const tabletLikeDevice =
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
-      Math.min(window.screen.width, window.screen.height) >= 600;
+    // Mobile browsers can terminate a tab when a large 3D scene allocates too much GPU memory.
+    // Keep the full detailed world and vivid color grade, but use a phone-safe render budget.
+    const mobileDevice =
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0) ||
+      window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
     let lastStartFailed = false;
     try {
       lastStartFailed = localStorage.getItem('fares_boot_pending') === '1';
@@ -1501,16 +1501,16 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    const startupSettings: GraphicsSettings = tabletLikeDevice && lastStartFailed
+    const mobileSafeSettings: GraphicsSettings = mobileDevice
       ? {
           ...initialPrefs.current.settings,
-          quality: 'low',
+          quality: lastStartFailed ? 'medium' : 'high',
           shadowQuality: 'off',
           shadows: false,
-          reflectionQuality: 'off',
-          reflections: false,
-          lightingQuality: 'low',
-          textureQuality: 'low',
+          reflectionQuality: lastStartFailed ? 'off' : 'medium',
+          reflections: !lastStartFailed,
+          lightingQuality: 'high',
+          textureQuality: lastStartFailed ? 'low' : 'medium',
           trafficDensity: 'low',
           drawDistance: 'medium',
           motionBlur: false,
@@ -1518,6 +1518,7 @@ export default function App() {
           adaptiveQuality: true,
         }
       : initialPrefs.current.settings;
+    const startupSettings: GraphicsSettings = mobileSafeSettings;
 
     void (async () => {
       // Let initial Firestore connection probe finish before heavy WebGL/world construction monopolizes the main thread
