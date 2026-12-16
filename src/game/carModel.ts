@@ -3580,18 +3580,18 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp(0.11 - w * 0.04 + d * 0.28, 0.05, 0.5);
+      m.roughness = THREE.MathUtils.clamp(0.22 - w * 0.035 + d * 0.26, 0.16, 0.58);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = 1.0 - d * 0.48;
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.032 - w * 0.016 + d * 0.22, 0.018, 0.35);
-        phys.envMapIntensity = envEnabled ? 2.45 : 0;
+        phys.clearcoat = 0.72 - d * 0.32;
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.11 - w * 0.025 + d * 0.18, 0.075, 0.38);
+        phys.envMapIntensity = envEnabled ? 0.82 : 0;
       }
     }
     for (const tMat of tireMaterials) {
       const baseR = tMat.roughnessMap ? 0.88 : 0.68;
       tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.26 + d * 0.12, 0.36, 0.94);
-      tMat.envMapIntensity = envEnabled ? 0.68 + w * 0.52 : 0;
+      tMat.envMapIntensity = envEnabled ? 0.42 + w * 0.22 : 0;
     }
   };
 
