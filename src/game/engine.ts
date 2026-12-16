@@ -2824,7 +2824,12 @@ export class FaresRacingEngine {
     this.elapsedSec += dt;
     this.frameCounter++;
     const now = this.elapsedSec;
-    this.traffic?.update(dt, this.playerCar?.group.position.x ?? 0, this.playerCar?.group.position.z ?? 0);
+    this.traffic?.update(
+      dt,
+      this.playerCar?.group.position.x ?? 0,
+      this.playerCar?.group.position.z ?? 0,
+      this.dayCycleNightBlend
+    );
 
     const rivalBuildLimit = this.isMobileViewport() ? 1 : 4;
     if (this.pendingRivalIdx < rivalBuildLimit) {
