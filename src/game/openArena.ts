@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+import { buildEgyptianDistricts, type EgyptianDistrictWorld } from './egyptDistricts';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
 // Cached loader for the user's original road asset in their GitHub repository.
@@ -557,6 +558,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   root.name = 'EgyptStyleCityRoads';
   scene.add(root);
   let disposed = false;
+  const egyptDistricts: EgyptianDistrictWorld = buildEgyptianDistricts(scene, mobile, (x, z) => getMinRoadDistance(x, z).dist);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -1560,7 +1562,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     checkpoints: [],
     solids,
     ready: roadReady,
-    prewarm: (px: number, pz: number) => updateModelSpots(modelSpots, px, pz, 2.2, root),
+    prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); egyptDistricts.update(px, pz, 1.6); },
     speedBumps: [],
     challengeGates: [],
     checkLampHit: (_px: number, _pz: number, _speedMs: number, vx: number, vz: number) => ({
@@ -1593,6 +1595,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       // Recheck at 15 Hz; camera/player motion remains full-rate and rendering is unchanged.
       if (++spotTick % 4 === 0) {
         updateModelSpots(modelSpots, px, pz, drawScale, root);
+        egyptDistricts.update(px, pz, drawScale);
         for (let i = 0; i < cullTiles.length; i++) {
           const t = cullTiles[i];
           const dx = t.x - px;
@@ -1618,6 +1621,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     dispose: () => {
       disposed = true;
       scene.remove(root);
+      egyptDistricts.dispose();
       geos.forEach((g) => g.dispose());
       geos.length = 0;
       mats.forEach((m) => m.dispose());
