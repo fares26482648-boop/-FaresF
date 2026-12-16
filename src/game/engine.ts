@@ -1495,7 +1495,7 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.4 : q === 'high' ? 1.3 : q === 'medium' ? 1.2 : 1.05; // high clarity without oversized mobile framebuffers
+      q === 'ultra' ? 1.0 : q === 'high' ? 0.9 : q === 'medium' ? 0.85 : 0.82; // conservative phone framebuffer budget
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -1508,7 +1508,7 @@ export class FaresRacingEngine {
       : mobileViewport
         // Phones may have very tall high-DPI screens; render below CSS resolution if needed
         // to avoid GPU out-of-memory exits while keeping crisp UI and full scene geometry.
-        ? Math.min(requestedPixelRatio * adaptiveScale, 1.0, hardwarePixelRatioCap)
+        ? Math.min(requestedPixelRatio * adaptiveScale, mobilePixelCap, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
@@ -2829,7 +2829,7 @@ export class FaresRacingEngine {
     const now = this.elapsedSec;
     this.traffic?.update(dt, this.playerCar?.group.position.x ?? 0, this.playerCar?.group.position.z ?? 0);
 
-    const rivalBuildLimit = this.isMobileViewport() ? 2 : 4;
+    const rivalBuildLimit = this.isMobileViewport() ? 1 : 4;
     if (this.pendingRivalIdx < rivalBuildLimit) {
       this.processBackgroundBuildQueue(rawDt);
     }
