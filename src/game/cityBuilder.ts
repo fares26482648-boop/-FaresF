@@ -107,15 +107,6 @@ export interface LampItem {
   loc: number;
 }
 
-interface FallingLamp {
-  i: number;
-  t: number;
-  fx: number;
-  fz: number;
-  landed: number;
-  on: boolean;
-}
-
 export interface FuelStationZone {
   x: number;
   z: number;
@@ -3574,233 +3565,63 @@ export function buildCityWorld(
   );
   scene.add(freezeStatic(new THREE.Points(beaconGeo, beaconMat)));
 
-  // 6. Street Lamps across Egyptian Highways & Governorates (Destructible + Sparks + Pools + Volumetric Cones)
-  const ON_COLOR = new THREE.Color(1, 0.92, 0.76);
-  const OFF_COLOR = new THREE.Color(0.05, 0.05, 0.05);
+  // 6. Street lighting effects only. Physical poles are supplied exclusively
+  // by the two GLB street-light models added to streetFurnitureSpots above.
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-  const LF: FallingLamp[] = [];
-
-  const lampArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 7.6, 0),
-    new THREE.Vector3(0.45, 8.38, 0),
-    new THREE.Vector3(1.25, 8.66, 0),
-    new THREE.Vector3(2.05, 8.54, 0),
-  ]);
-  const rearArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 6.7, 0),
-    new THREE.Vector3(-0.35, 7.25, 0),
-    new THREE.Vector3(-0.95, 7.35, 0),
-  ]);
-  const part = (g: THREE.BufferGeometry, x: number, y: number, rz = 0): [THREE.BufferGeometry, THREE.Matrix4] => [g, mat4(x, y, 0, 0, 0, rz)];
-  const poleGeo = track(
-    mergeGeos([
-      // stepped octagonal plinth and fluted base
-      part(new THREE.CylinderGeometry(0.34, 0.42, 0.3, 8), 0, 0.15),
-      part(new THREE.CylinderGeometry(0.2, 0.3, 1.0, 8), 0, 0.8),
-      part(new THREE.TorusGeometry(0.21, 0.05, 6, 10).rotateX(Math.PI / 2), 0, 1.32),
-      // tapered shaft with collar rings and finial
-      part(new THREE.CylinderGeometry(0.075, 0.14, 7.2, 10), 0, 4.9),
-      part(new THREE.TorusGeometry(0.12, 0.035, 6, 10).rotateX(Math.PI / 2), 0, 3.6),
-      part(new THREE.TorusGeometry(0.1, 0.035, 6, 10).rotateX(Math.PI / 2), 0, 7.5),
-      part(new THREE.ConeGeometry(0.1, 0.55, 8), 0, 8.72),
-      // main swan-neck arm with scroll brace
-      part(new THREE.TubeGeometry(lampArmCurve, 12, 0.055, 6, false), 0, 0),
-      part(new THREE.TorusGeometry(0.42, 0.028, 5, 14, Math.PI * 1.6), 0.55, 7.92, 2.2),
-      // lantern hood over the light
-      part(new THREE.ConeGeometry(0.46, 0.34, 8), 2.12, 8.63),
-      part(new THREE.SphereGeometry(0.08, 8, 6), 2.12, 8.86),
-      // small rear arm with hanging globe
-      part(new THREE.TubeGeometry(rearArmCurve, 8, 0.035, 5, false), 0, 0),
-      part(new THREE.SphereGeometry(0.17, 10, 8), -0.95, 7.15),
-    ])
-  );
-  const headGeo = track(new THREE.BoxGeometry(0.82, 0.05, 0.30).translate(2.12, 8.42, 0));
   const poolGeo = track(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
   const coneGeo = track(new THREE.CylinderGeometry(0.35, 3.8, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
   const beamTex = track(createVolumetricBeamTexture());
-
-  const poleMat = track(new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.4, metalness: 0.72 }));
-  const headMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const poolMat = track(
-    new THREE.MeshBasicMaterial({
-      map: softGlowTex,
-      color: 0xffb060,
-      transparent: true,
-      opacity: 0.38,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  const coneMat = track(
-    new THREE.MeshBasicMaterial({
-      map: beamTex,
-      color: 0xffc680,
-      transparent: true,
-      opacity: 0.075,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  const lgPMat = track(
-    new THREE.PointsMaterial({
-      map: softGlowTex,
-      color: 0xffa850,
-      size: 3.1,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-
-  const poleSecs: (THREE.InstancedMesh | null)[] = [];
-  const headSecs: (THREE.InstancedMesh | null)[] = [];
+  const poolMat = track(new THREE.MeshBasicMaterial({
+    map: softGlowTex, color: 0xffb060, transparent: true, opacity: 0.38,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  const coneMat = track(new THREE.MeshBasicMaterial({
+    map: beamTex, color: 0xffc680, transparent: true, opacity: 0.075,
+    depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  }));
+  const lgPMat = track(new THREE.PointsMaterial({
+    map: softGlowTex, color: 0xffa850, size: 3.1, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
   const poolSecs: (THREE.InstancedMesh | null)[] = [];
   const coneSecs: (THREE.InstancedMesh | null)[] = [];
   const lgPSecs: (THREE.Points | null)[] = [];
   const lgASecs: (THREE.BufferAttribute | null)[] = [];
-
-  const LQ = new THREE.Quaternion();
-  const LQ2 = new THREE.Quaternion();
-  const LM = new THREE.Matrix4();
-  const LS = new THREE.Vector3(1, 1, 1);
-  const LU = new THREE.Vector3(0, 1, 0);
-  const LV = new THREE.Vector3();
-
-  for (let s = 0; s < TOTAL_SECTORS; s++) {
-    const idxs = sectorLampIndices[s];
+  for (let sec = 0; sec < TOTAL_SECTORS; sec++) {
+    const idxs = sectorLampIndices[sec];
     if (!idxs.length) {
-      poleSecs.push(null);
-      headSecs.push(null);
-      poolSecs.push(null);
-      coneSecs.push(null);
-      lgPSecs.push(null);
-      lgASecs.push(null);
+      poolSecs.push(null); coneSecs.push(null); lgPSecs.push(null); lgASecs.push(null);
       continue;
     }
-
-    const pI = new THREE.InstancedMesh(poleGeo, poleMat, idxs.length);
-    const hI = new THREE.InstancedMesh(headGeo, headMat, idxs.length);
-    // Hide the old generated pole and stream the replacement GLB models nearby.
-    pI.visible = false;
-    hI.visible = false;
-    const plI = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
-    const cnI = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
-    const lgp = new Float32Array(idxs.length * 3);
-    const lgA = new THREE.BufferAttribute(lgp, 3);
-
-    idxs.forEach((gi, loc) => {
-      const l = LP[gi];
-      // Alternate the two uploaded street-light models so both are used across the city.
-      const poleModel: ModelName = gi % 2 === 0 ? 'street-light-pole' : 'street-light-cctv';
-      const poleSpot = createModelSpot(
-        poleModel, l.x, getEgyptTerrainHeight(l.x, l.z) - 0.04, l.z, l.rot, 9.0, 900
+    const pools = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
+    const cones = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
+    const glowPositions = new Float32Array(idxs.length * 3);
+    const glowAttr = new THREE.BufferAttribute(glowPositions, 3);
+    idxs.forEach((globalIndex, localIndex) => {
+      const lamp = LP[globalIndex];
+      pools.setMatrixAt(localIndex, mat4(lamp.hx, 0.14, lamp.hz));
+      const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), lamp.rot);
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(lamp.x, 0.1, lamp.z), rotation, new THREE.Vector3(1, 1, 1)
       );
-      scene.add(poleSpot.holder);
-      streetFurnitureSpots.push(poleSpot);
-      LQ.setFromAxisAngle(LU, l.rot);
-      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-      pI.setMatrixAt(loc, LM);
-      hI.setMatrixAt(loc, LM);
-      cnI.setMatrixAt(loc, LM);
-      plI.setMatrixAt(loc, mat4(l.hx, 0.14, l.hz));
-      hI.setColorAt(loc, ON_COLOR);
-      lgp.set([l.hx, 8.32, l.hz], loc * 3);
+      cones.setMatrixAt(localIndex, matrix);
+      glowPositions.set([lamp.hx, 8.32, lamp.hz], localIndex * 3);
     });
-
-    [pI, hI, plI, cnI].forEach((inst) => {
-      inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingSphere();
-      if (inst.boundingSphere) inst.boundingSphere.radius += 14;
-      inst.frustumCulled = true;
-      sectorGroups[s].add(freezeStatic(inst));
-    });
-
-    const lgG = track(new THREE.BufferGeometry());
-    lgG.setAttribute('position', lgA);
-    lgG.computeBoundingSphere();
-    if (lgG.boundingSphere) lgG.boundingSphere.radius += 14;
-    const lgP = new THREE.Points(lgG, lgPMat);
-    lgP.frustumCulled = true;
-    sectorGroups[s].add(freezeStatic(lgP));
-
-    poleSecs.push(pI);
-    headSecs.push(hI);
-    poolSecs.push(plI);
-    coneSecs.push(cnI);
-    lgPSecs.push(lgP);
-    lgASecs.push(lgA);
+    for (const mesh of [pools, cones]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere) mesh.boundingSphere.radius += 14;
+      mesh.frustumCulled = true;
+      sectorGroups[sec].add(freezeStatic(mesh));
+    }
+    const glowGeometry = track(new THREE.BufferGeometry());
+    glowGeometry.setAttribute('position', glowAttr);
+    glowGeometry.computeBoundingSphere();
+    const glowPoints = new THREE.Points(glowGeometry, lgPMat);
+    glowPoints.frustumCulled = true;
+    sectorGroups[sec].add(freezeStatic(glowPoints));
+    poolSecs.push(pools); coneSecs.push(cones); lgPSecs.push(glowPoints); lgASecs.push(glowAttr);
   }
-
-  const setLamp = (i: number, ang: number, fx: number, fz: number) => {
-    const l = LP[i];
-    const pI = poleSecs[l.sec];
-    const hI = headSecs[l.sec];
-    const cnI = coneSecs[l.sec];
-    if (!pI || !hI || !cnI) return;
-    LQ.setFromAxisAngle(LU, l.rot);
-    if (ang) {
-      LQ2.setFromAxisAngle(LV.set(fz, 0, -fx), ang);
-      LQ.premultiply(LQ2);
-    }
-    LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-    pI.setMatrixAt(l.loc, LM);
-    hI.setMatrixAt(l.loc, LM);
-    if (!ang) cnI.setMatrixAt(l.loc, LM);
-  };
-
-  const sparks = Array.from({ length: 64 }, () => {
-    const s = new THREE.Sprite(
-      track(
-        new THREE.SpriteMaterial({
-          map: softGlowTex,
-          color: 0xffc060,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      )
-    );
-    s.visible = false;
-    s.userData = { life: 0, vel: new THREE.Vector3() };
-    scene.add(s);
-    return s;
-  });
-  let spk = 0;
-  const emitSparks = (x: number, y: number, z: number, n: number) => {
-    for (let i = 0; i < n; i++) {
-      const s = sparks[spk++ % sparks.length];
-      s.position.set(x, y, z);
-      s.userData.vel.set((Math.random() - 0.5) * 9, 2 + Math.random() * 7, (Math.random() - 0.5) * 9);
-      s.userData.life = 1;
-      s.visible = true;
-      s.scale.setScalar(0.55);
-    }
-  };
-
-  const setLampLightState = (i: number, on: boolean) => {
-    const l = LP[i];
-    const hI = headSecs[l.sec];
-    const plI = poolSecs[l.sec];
-    const cnI = coneSecs[l.sec];
-    const lgA = lgASecs[l.sec];
-    if (!hI || !plI || !cnI || !lgA) return;
-    hI.setColorAt(l.loc, on ? ON_COLOR : OFF_COLOR);
-    if (hI.instanceColor) hI.instanceColor.needsUpdate = true;
-    lgA.setY(l.loc, on ? 8.32 : -100);
-    lgA.needsUpdate = true;
-    plI.setMatrixAt(l.loc, on ? mat4(l.hx, 0.14, l.hz) : zeroM);
-    plI.instanceMatrix.needsUpdate = true;
-    if (on) {
-      LQ.setFromAxisAngle(LU, l.rot);
-      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-      cnI.setMatrixAt(l.loc, LM);
-    } else {
-      cnI.setMatrixAt(l.loc, zeroM);
-    }
-    cnI.instanceMatrix.needsUpdate = true;
-  };
-
   // 7. Egyptian Date Palms, Nile Acacias & Red Sea Coastal Groves
   for (let z = -3720; z <= 4700; z += lightweightMode ? 245 : 145) {
     const nx = z < -1420 ? getDeltaRosettaX(z) : getNileCenterX(z);
@@ -4824,77 +4645,10 @@ export function buildCityWorld(
         }
       }
 
-      for (let k = LF.length - 1; k >= 0; k--) {
-        const f = LF[k];
-        const l = LP[f.i];
-        const t = (f.t += dt);
-        const ang =
-          t < 0.8
-            ? 1.5 * Math.pow(t / 0.8, 2)
-            : 1.5 - 0.14 * Math.exp(-(t - 0.8) * 7) * Math.abs(Math.sin((t - 0.8) * 16));
-        setLamp(f.i, ang, f.fx, f.fz);
-        const pI = poleSecs[l.sec];
-        const hI = headSecs[l.sec];
-        if (pI) pI.instanceMatrix.needsUpdate = true;
-        if (hI) hI.instanceMatrix.needsUpdate = true;
-        if (!f.landed && t >= 0.8) {
-          f.landed = 1;
-          emitSparks(l.x + f.fx * 7.5, 0.6, l.z + f.fz * 7.5, 24);
-        }
-        const on = t < 0.25 ? true : t < 1.2 ? Math.sin(t * 45) > 0.3 : false;
-        if (on !== f.on) {
-          f.on = on;
-          setLampLightState(f.i, on);
-        }
-        if (t > 2.5) {
-          setLamp(f.i, 1.5, f.fx, f.fz);
-          LF.splice(k, 1);
-        }
-      }
 
-      for (const s of sparks) {
-        if (s.userData.life > 0) {
-          s.userData.life -= dt * 1.5;
-          s.userData.vel.y -= 18 * dt;
-          s.position.addScaledVector(s.userData.vel, dt);
-          if (s.position.y < 0.1) {
-            s.position.y = 0.1;
-            s.userData.vel.y *= -0.3;
-          }
-          (s.material as THREE.SpriteMaterial).opacity = Math.max(0, s.userData.life);
-          if (s.userData.life <= 0) s.visible = false;
-        }
-      }
+
     },
-    checkLampHit: (px, pz, sv, vx, vz, onImpact) => {
-      if (sv < 3) return { vx, vz, hit: false };
-      let hit = false;
-      const kx = Math.floor(px / 30);
-      const kz = Math.floor(pz / 30);
-      for (let a = -1; a <= 1; a++) {
-        for (let b = -1; b <= 1; b++) {
-          const cell = LG[`${kx + a},${kz + b}`];
-          if (!cell) continue;
-          for (const i of cell) {
-            const l = LP[i];
-            if (l.st) continue;
-            const dx = px - l.x;
-            const dz = pz - l.z;
-            if (dx * dx + dz * dz < 6.2) {
-              const vv = Math.hypot(vx, vz) || 1;
-              l.st = 1;
-              LF.push({ i, t: 0, fx: vx / vv, fz: vz / vv, landed: 0, on: true });
-              emitSparks(l.x, 1.3, l.z, 22);
-              vx *= 0.82;
-              vz *= 0.82;
-              onImpact(0.75);
-              hit = true;
-            }
-          }
-        }
-      }
-      return { vx, vz, hit };
-    },
+    checkLampHit: (_px, _pz, _sv, vx, vz, _onImpact) => ({ vx, vz, hit: false }),
     setDayNightState: (nightBlend, goldenBlend) => {
       const nb = THREE.MathUtils.clamp(nightBlend, 0, 1);
       const gb = THREE.MathUtils.clamp(goldenBlend, 0, 1);
