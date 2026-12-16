@@ -1504,8 +1504,7 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / viewWidth,
       (maxViewport?.[1] || 4096) / viewHeight
     );
-    const mobilePixelCap =
-      q === 'ultra' ? 0.72 : q === 'high' ? 0.72 : q === 'medium' ? 0.68 : 0.65; // lower phone framebuffer cost for sustained frame pacing
+    const mobilePixelCap = 1.0; // Never render the mobile 3D scene below CSS resolution; this was the source of persistent blur.
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
