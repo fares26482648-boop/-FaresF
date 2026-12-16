@@ -1848,18 +1848,18 @@ function hardenAndCloneGlbMaterial(
       mat.color.copy(paint.value);
     }
     // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection.
-    mat.roughness = isTukTukTrim ? 0.26 : 0.18;
-    mat.metalness = isTukTukTrim ? 0.34 : 0.48;
+    mat.roughness = isTukTukTrim ? 0.25 : 0.16;
+    mat.metalness = isTukTukTrim ? 0.36 : 0.52;
     if (!mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
       mat.normalScale = new THREE.Vector2(0.16, 0.16);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.1 : 0.05;
-      phys.envMapIntensity = 2.05;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.09 : 0.035;
+      phys.envMapIntensity = 2.3;
     } else {
-      mat.envMapIntensity = 1.75;
+      mat.envMapIntensity = 1.9;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
