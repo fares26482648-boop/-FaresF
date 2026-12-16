@@ -1505,13 +1505,15 @@ export default function App() {
     const mobileSafeSettings: GraphicsSettings = mobileDevice
       ? {
           ...initialPrefs.current.settings,
-          quality: lastStartFailed ? 'medium' : 'high',
+          // Prioritize stable startup on phones: keep the full city geometry and color,
+          // but disable expensive GPU effects and reduce texture/traffic memory pressure.
+          quality: 'medium',
           shadowQuality: 'off',
           shadows: false,
-          reflectionQuality: lastStartFailed ? 'off' : 'medium',
-          reflections: !lastStartFailed,
+          reflectionQuality: 'off',
+          reflections: false,
           lightingQuality: 'high',
-          textureQuality: lastStartFailed ? 'low' : 'medium',
+          textureQuality: 'low',
           trafficDensity: 'low',
           drawDistance: 'medium',
           motionBlur: false,
@@ -1591,6 +1593,11 @@ export default function App() {
         .catch((err) => {
           if (aborted) return;
           console.error('Failed to initialize 3D engine:', err);
+          try {
+            localStorage.removeItem('fares_boot_pending');
+          } catch {
+            // storage unavailable
+          }
           const reason = err instanceof Error ? err.message : String(err);
           setEngineError(
             `تعذر تشغيل اللعبة. سبب الخطأ: ${reason || 'خطأ غير معروف'}. افتح اللعبة في متصفح Chrome محدّث وتأكد من تفعيل تسريع الرسومات.`
