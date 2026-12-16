@@ -108,10 +108,10 @@ export class AmbientTrafficSystem {
   private placeCar(car: TrafficCar) {
     const { road, along, lane, direction, group } = car;
     if (road.orientation === 'ns') {
-      group.position.set(road.coord + lane, getRoadSurfaceY(road.coord + lane, along), along);
+      group.position.set(road.coord + lane, car.roadY, along);
       group.rotation.y = direction === 1 ? Math.PI : 0;
     } else {
-      group.position.set(along, getRoadSurfaceY(along, road.coord + lane), road.coord + lane);
+      group.position.set(along, car.roadY, road.coord + lane);
       group.rotation.y = direction === 1 ? -Math.PI / 2 : Math.PI / 2;
     }
   }
