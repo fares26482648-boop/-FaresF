@@ -253,7 +253,7 @@ export class FaresRacingEngine {
   private rainMat: THREE.LineBasicMaterial | null = null;
   private rainPosAttr: THREE.BufferAttribute | null = null;
   private rainSeeds: Float32Array | null = null;
-  private readonly rainCount = 340;
+  private readonly rainCount = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches ? 90 : 340;
   private rainIntensity = 0;
   private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
@@ -262,16 +262,16 @@ export class FaresRacingEngine {
   private sandMat: THREE.PointsMaterial | null = null;
   private sandPosAttr: THREE.BufferAttribute | null = null;
   private sandSeeds: Float32Array | null = null;
-  private readonly sandCount = 260;
+  private readonly sandCount = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches ? 80 : 260;
   private sandIntensity = 0;
   private sandClumpMesh: THREE.InstancedMesh | null = null;
   private sandClumpGeo: THREE.BufferGeometry | null = null;
   private sandClumpMat: THREE.MeshStandardMaterial | null = null;
-  private readonly sandClumpCount = 160;
-  private sandClumpPos = new Float32Array(160 * 3);
-  private sandClumpVel = new Float32Array(160 * 3);
-  private sandClumpLife = new Float32Array(160);
-  private sandClumpScale = new Float32Array(160);
+  private readonly sandClumpCount = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches ? 40 : 160;
+  private sandClumpPos = new Float32Array(this.sandClumpCount * 3);
+  private sandClumpVel = new Float32Array(this.sandClumpCount * 3);
+  private sandClumpLife = new Float32Array(this.sandClumpCount);
+  private sandClumpScale = new Float32Array(this.sandClumpCount);
   private sandClumpCursor = 0;
   private sandClumpDummy = new THREE.Object3D();
   private sandSprayTimer = 0;
@@ -423,7 +423,7 @@ export class FaresRacingEngine {
   private windPosAttr: THREE.BufferAttribute | null = null;
   private windMat: THREE.LineBasicMaterial | null = null;
   private windSeeds: Float32Array = new Float32Array(0);
-  private readonly windCount = 46;
+  private readonly windCount = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches ? 14 : 46;
 
   // Near-miss combo tracking
   private lastNearMissAt = -5;
@@ -812,7 +812,7 @@ export class FaresRacingEngine {
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(38, 'جاري تجهيز الساحة المفتوحة...');
+    onProgress?.(42, 'جاري بناء الطريق والمدينة...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -820,7 +820,7 @@ export class FaresRacingEngine {
     this.city.setDrawDistance(this.settings.drawDistance);
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
-    onProgress?.(44, 'جاري تحميل الطريق والأعمدة والإشارات بأعلى جودة...');
+    onProgress?.(48, 'جاري تجهيز تفاصيل الطريق القريبة...');
     // On phones, do not block the first playable frame on optional street props.
     // The procedural road is already available; the GLB road material can finish in the background.
     const streetPropsLoad = mobile
@@ -847,7 +847,7 @@ export class FaresRacingEngine {
     this.skidMarks = new SkidMarkSystem(this.scene, initAniso);
 
     // Pooled 3D Collision Sparks (64) + Turbulent Tire Smoke (96) + Exhaust (44) + Wake (48)
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < (mobile ? 20 : 64); i++) {
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.carAssets.softGlowTex,
@@ -864,7 +864,7 @@ export class FaresRacingEngine {
       this.fxSparks.push(sp);
     }
 
-    for (let i = 0; i < 96; i++) {
+    for (let i = 0; i < (mobile ? 24 : 96); i++) {
       const sm = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.carAssets.smokePuffTex,
@@ -880,7 +880,7 @@ export class FaresRacingEngine {
       this.fxSmoke.push(sm);
     }
 
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < (mobile ? 12 : 44); i++) {
       const ex = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.carAssets.smokePuffTex,
@@ -896,7 +896,7 @@ export class FaresRacingEngine {
       this.fxExhaust.push(ex);
     }
 
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < (mobile ? 12 : 48); i++) {
       const wk = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: this.carAssets.smokePuffTex,
