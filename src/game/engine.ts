@@ -639,10 +639,12 @@ export class FaresRacingEngine {
     this.onHudUpdate = onHudUpdate;
 
     try {
+      const mobileBoot = this.isMobileViewport();
       this.renderer = new THREE.WebGLRenderer({
-        antialias:
-          this.settings.quality !== 'low',
-        powerPreference: 'high-performance',
+        // MSAA can multiply framebuffer memory on phones; crisp resolution is provided by DPR scaling.
+        antialias: !mobileBoot && this.settings.quality !== 'low',
+        powerPreference: mobileBoot ? 'default' : 'high-performance',
+        failIfMajorPerformanceCaveat: false,
       });
     } catch {
       try {
@@ -1493,7 +1495,7 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.75 : q === 'high' ? 1.6 : q === 'medium' ? 1.35 : 1.1; // sharp, but the adaptive scaler still drops it if frames get slow
+      q === 'ultra' ? 1.4 : q === 'high' ? 1.3 : q === 'medium' ? 1.2 : 1.05; // high clarity without oversized mobile framebuffers
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
