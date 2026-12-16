@@ -3047,9 +3047,9 @@ export function buildCityWorld(
   };
   // المساجد (مجسمات ثلاثية الأبعاد) تُحجز أماكنها قبل باقي المباني
   const modelSpots: ModelSpot[] = [];
-  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true, stretch: [number, number, number] = [1, 1, 1]) => {
+  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true, stretch: [number, number, number] = [1, 1, 1], tint = 0xffffff) => {
     const y = getEgyptTerrainHeight(x, z) - 0.05;
-    const spot = createModelSpot(name, x, y, z, yaw, size, range, stretch);
+    const spot = createModelSpot(name, x, y, z, yaw, size, range, stretch, tint);
     scene.add(spot.holder);
     modelSpots.push(spot);
     if (solid) {
@@ -3138,7 +3138,9 @@ export function buildCityWorld(
         0.92 + rand() * 0.42,
         0.86 + rand() * 0.30,
       ];
-      placeModel(modelName, spot.x, spot.z, yaw, size, 1150, true, stretch);
+      const buildingTints = [0xfff0d8, 0xe7edf0, 0xe9c9aa, 0xd8d4c8, 0xf0d8d0, 0xd9e1d0, 0xe8dfc9];
+      const tint = buildingTints[Math.floor(rand() * buildingTints.length)];
+      placeModel(modelName, spot.x, spot.z, yaw, size, 1150, true, stretch, tint);
       placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.78 });
     }
   });
@@ -3497,7 +3499,11 @@ export function buildCityWorld(
         const tx = rv.x + Math.cos(ta) * tr;
         const tz = rv.z + Math.sin(ta) * tr;
         if (!canPlaceAt(tx, tz, 7.5)) continue;
-        placeModel('brick-building', tx, tz, Math.floor(rand() * 4) * (Math.PI / 2), 11, 420);
+        const villageModel = uploadedBuildingModels[(Math.floor(Math.abs(rv.x + rv.z)) + bricks * 3) % uploadedBuildingModels.length];
+        const villageStretch: [number, number, number] = [0.88 + rand() * 0.24, 0.92 + rand() * 0.30, 0.88 + rand() * 0.24];
+        const villageTints = [0xffedcf, 0xe6dfd2, 0xe8c9a7, 0xd9e2e6, 0xe5d1c8, 0xd8d5c9];
+        const villageTint = villageTints[Math.floor(rand() * villageTints.length)];
+        placeModel(villageModel, tx, tz, Math.floor(rand() * 4) * (Math.PI / 2), 11 + rand() * 5, 520, true, villageStretch, villageTint);
         placedBuildings.push({ x: tx, z: tz, r: 7.5 });
         bricks++;
       }

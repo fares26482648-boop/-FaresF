@@ -66,6 +66,7 @@ export interface ModelSpot {
   z: number;
   size: number;
   stretch: [number, number, number];
+  tint: number;
   range: number;
   loaded: boolean;
   loading: boolean;
@@ -188,7 +189,8 @@ export function createModelSpot(
   yaw: number,
   size: number,
   range: number,
-  stretch: [number, number, number] = [1, 1, 1]
+  stretch: [number, number, number] = [1, 1, 1],
+  tint = 0xffffff
 ): ModelSpot {
   const holder = new THREE.Group();
   holder.position.set(x, y, z);
@@ -205,6 +207,7 @@ export function createModelSpot(
     z,
     size,
     stretch,
+    tint,
     range,
     loaded: false,
     loading: false,
@@ -281,7 +284,25 @@ export function updateModelSpots(
         const clone = gltf.scene.clone(true);
         const tpl = getSpotTemplate(spot.name, spot.size, gltf);
         clone.scale.set(tpl.scale * spot.stretch[0], tpl.scale * spot.stretch[1], tpl.scale * spot.stretch[2]);
-        clone.position.set(tpl.ox, tpl.oy, tpl.oz);
+        clone.position.set(
+          tpl.ox * spot.stretch[0],
+          tpl.oy * spot.stretch[1],
+          tpl.oz * spot.stretch[2]
+        );
+        // Give each placed copy its own materials so tinting never changes the shared GLB source.
+        const tintColor = new THREE.Color(spot.tint);
+        clone.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.material) return;
+          const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const tintedMaterials = sourceMaterials.map((source) => {
+            const material = source.clone();
+            const colored = material as THREE.MeshStandardMaterial;
+            if (colored.color) colored.color.lerp(tintColor, 0.22);
+            return material;
+          });
+          mesh.material = Array.isArray(mesh.material) ? tintedMaterials : tintedMaterials[0];
+        });
         const fallback = spot.holder.getObjectByName('__streetLampFallback');
         if (fallback) spot.holder.remove(fallback);
         spot.holder.add(clone);
