@@ -1505,9 +1505,8 @@ export default function App() {
     const mobileSafeSettings: GraphicsSettings = mobileDevice
       ? {
           ...initialPrefs.current.settings,
-          // Prioritize stable startup on phones: keep the full city geometry and color,
-          // but disable expensive GPU effects and reduce texture/traffic memory pressure.
-          quality: 'low',
+          // Balanced mobile preset: retain crisp high-detail textures and long visibility without costly real-time effects.
+          quality: 'medium',
           shadowQuality: 'off',
           shadows: false,
           reflectionQuality: 'off',
@@ -1516,7 +1515,7 @@ export default function App() {
           // Medium textures restore clear roads, buildings and car details; traffic stays reduced for mobile performance.
           textureQuality: 'high',
           trafficDensity: 'low',
-          drawDistance: 'short',
+          drawDistance: 'far',
           motionBlur: false,
           ambientOcclusion: false,
           // Keep input/render cadence responsive; adaptive resolution handles slower GPUs.
