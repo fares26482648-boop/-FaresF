@@ -1418,8 +1418,11 @@ export default function App() {
     // Compact phones use a balanced mobile preset instead of forcing Ultra on weak GPUs.
     // This keeps the road and player car detailed while disabling the most expensive optional passes.
     const compactPhone =
-      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
-      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
+      ((navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+        window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches) ||
+      (navigator.hardwareConcurrency || 8) <= 4 ||
+      (Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) > 0 &&
+        Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) <= 4);
     const mobileSafeSettings: GraphicsSettings = compactPhone
       ? {
           ...getGraphicsPresetOverrides('low'),
