@@ -11,13 +11,13 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
     fragmentShader: `varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
-        vec3 sky = mix(vec3(1.06, 1.12, 1.18), vec3(0.06, 0.36, 0.96), pow(max(d.y, 0.0), 0.52));
-        vec3 ground = mix(vec3(0.24, 0.27, 0.32), vec3(0.09, 0.11, 0.14), pow(max(-d.y, 0.0), 0.45));
+        vec3 sky = mix(vec3(0.008, 0.012, 0.026), vec3(0.012, 0.035, 0.105), pow(max(d.y, 0.0), 0.62));
+        vec3 ground = mix(vec3(0.018, 0.021, 0.028), vec3(0.035, 0.042, 0.055), pow(max(-d.y, 0.0), 0.52));
         vec3 c = d.y > 0.0 ? sky : ground;
         float s = max(dot(d, normalize(vec3(0.5, 0.65, 0.35))), 0.0);
-        c += vec3(1.0, 0.94, 0.80) * (pow(s, 720.0) * 5.8 + pow(s, 16.0) * 0.28);
+        c += vec3(0.32, 0.42, 0.68) * (pow(s, 420.0) * 0.32 + pow(s, 24.0) * 0.018);
         float band = smoothstep(0.58, 0.98, sin(d.x * 7.0 + d.z * 3.0) * sin(d.z * 9.0 - d.x * 2.0));
-        c += vec3(0.58) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
+        c += vec3(0.018, 0.026, 0.045) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
