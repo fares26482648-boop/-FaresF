@@ -786,14 +786,14 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, tq === 'low' ? 768 : 1536)
+        ? Math.min(maxGpuTex, tq === 'low' ? 1024 : 1536)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
     const texScale =
       this.isSoftwareGl
         ? 0.55
         : tq === 'low'
-          ? 0.72
+          ? 0.85
           : 1.0;
     setTextureDetailScale(texScale);
 
@@ -1510,15 +1510,14 @@ export class FaresRacingEngine {
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.9 : 0.78
+      ? 1.0 // Adapt mobile workload, not render resolution, so the image stays sharp.
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
       : mobileViewport
-        // Phones may have very tall high-DPI screens; render below CSS resolution if needed
-        // to avoid GPU out-of-memory exits while keeping crisp UI and full scene geometry.
-        ? Math.min(requestedPixelRatio * adaptiveScale, mobilePixelCap, hardwarePixelRatioCap)
+        // Render phones at native CSS resolution to prevent the entire 3D scene becoming blurry.
+        ? Math.min(requestedPixelRatio, mobilePixelCap, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
