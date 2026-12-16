@@ -1031,9 +1031,9 @@ export function buildCityWorld(
 
     // Center Concrete Jersey Median Barriers along inter-city desert & coastal highways (clear of race lane & urban hubs)
     if (r.kind === 'desert' || r.kind === 'coastal') {
-      for (let d = 120; d < len - 120; d += 22) {
-        // Leave clean periodic crossover openings every ~198m
-        if (Math.floor(d / 22) % 9 === 0) continue;
+      // Overlapping 11.8m concrete sections create a continuous physical median.
+      // Crossings are left only where another road / station is detected below.
+      for (let d = 120; d < len - 120; d += 10.6) {
         const px = r.x1 + (dx / len) * d;
         const pz = r.z1 + (dz / len) * d;
         if (overWater(px, pz)) continue;
@@ -1099,8 +1099,6 @@ export function buildCityWorld(
     if (r.kind !== 'urban') {
       const railStep = 24;
       for (let d = 96; d < len - 96; d += railStep) {
-        // Periodic emergency / side-track openings near crossover gaps
-        if (Math.floor(d / railStep) % 10 === 0) continue;
         const px = r.x1 + (dx / len) * d;
         const pz = r.z1 + (dz / len) * d;
         const { gov, dist: gDist } = getNearestGovernorate(px, pz);
@@ -1478,7 +1476,7 @@ export function buildCityWorld(
 
     // Heavy galvanized I-beam support posts + offset spacer blockouts + base footing collars (every 4m)
     const postParts: GeoList = [];
-    for (let pz = -10; pz <= 10; pz += 4) {
+    for (let pz = -10; pz <= 10; pz += 3) {
       // I-beam web + twin flanges planted firmly into road shoulder
       postParts.push([new THREE.BoxGeometry(0.14, 1.02, 0.028), mat4(-0.18, 0.43, pz)]);
       postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.24, 0.43, pz)]);
@@ -1736,11 +1734,12 @@ export function buildCityWorld(
   const fuelStations: FuelStationZone[] = [];
   // Rails and median barriers are solid: cars hit them instead of passing through
   for (const [gx, gz, ga, sgn] of guardrailTransforms) {
-    // Collider leans away from the road so a fast car cannot slip through
+    // Wider, overlapping collision volume follows the full steel beam, not just its posts.
     const out = 0.35 * sgn;
-    registerWall(gx + Math.cos(ga) * out, gz - Math.sin(ga) * out, 12.1, 0.55, ga, 1);
+    registerWall(gx + Math.cos(ga) * out, gz - Math.sin(ga) * out, 12.35, 0.95, ga, 1.25);
   }
-  for (const [bx, bz, ba] of jerseyBarrierTransforms) registerWall(bx, bz, 5.9, 0.42, ba, 1);
+  // Concrete median sections overlap visually and physically; vehicles cannot squeeze between them.
+  for (const [bx, bz, ba] of jerseyBarrierTransforms) registerWall(bx, bz, 5.95, 0.72, ba, 1.15);
   const checkpoints: CheckpointZone[] = [];
   const policeBeaconRedMat = track(
     new THREE.MeshStandardMaterial({
