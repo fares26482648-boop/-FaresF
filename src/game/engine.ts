@@ -1505,7 +1505,11 @@ export class FaresRacingEngine {
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
-      : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
+      : mobileViewport
+        // Phones may have very tall high-DPI screens; render below CSS resolution if needed
+        // to avoid GPU out-of-memory exits while keeping crisp UI and full scene geometry.
+        ? Math.min(requestedPixelRatio * adaptiveScale, 1.0, hardwarePixelRatioCap)
+        : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
     // Real-time PCFSoftShadowMap sun shadows on desktop Medium/High/Ultra (disabled automatically on mobile/SoftwareGL/adaptive drop)
