@@ -1513,7 +1513,8 @@ export default function App() {
           reflectionQuality: 'off',
           reflections: false,
           lightingQuality: 'high',
-          textureQuality: 'low',
+          // Medium textures restore clearer road/building/car surfaces while staying below high-memory presets.
+          textureQuality: 'medium',
           trafficDensity: 'low',
           drawDistance: 'medium',
           motionBlur: false,
