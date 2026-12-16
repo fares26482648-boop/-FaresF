@@ -1513,8 +1513,8 @@ export default function App() {
           reflectionQuality: 'off',
           reflections: false,
           lightingQuality: 'high',
-          // Low texture memory preset keeps detailed geometry while avoiding phone GPU memory spikes.
-          textureQuality: 'low',
+          // Medium textures restore clear roads, buildings and car details; traffic stays reduced for mobile performance.
+          textureQuality: 'medium',
           trafficDensity: 'low',
           drawDistance: 'short',
           motionBlur: false,
