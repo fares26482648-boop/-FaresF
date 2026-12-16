@@ -4580,9 +4580,9 @@ export function buildCityWorld(
   // This lights the asphalt and nearby buildings, unlike the glow sprites alone.
   // Keep the pool deliberately small on lightweight devices to protect frame time.
   const roadLampLights: THREE.PointLight[] = Array.from(
-    { length: lightweightMode ? 3 : 5 },
+    { length: lightweightMode ? 4 : 7 },
     () => {
-      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 68 : 86, 2);
+      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 104 : 132, 2);
       light.castShadow = false;
       light.visible = false;
       scene.add(light);
@@ -4634,7 +4634,7 @@ export function buildCityWorld(
 
         // Relocate the small dynamic-light pool to the nearest lamps around the car.
         const nearest: { index: number; distSq: number }[] = [];
-        const maxLampDistSq = 260 * 260;
+        const maxLampDistSq = 360 * 360;
         for (let i = 0; i < LP.length; i++) {
           const dx = LP[i].x - camX;
           const dz = LP[i].z - camZ;
@@ -4704,11 +4704,11 @@ export function buildCityWorld(
 
       // Brighter warm pools and visible lamp halos, while keeping them as
       // instanced materials so the extra night lighting stays GPU-friendly.
-      poolMat.opacity = nb * 0.84 + gb * 0.28;
-      coneMat.opacity = nb * 0.32 + gb * 0.12;
+      poolMat.opacity = nb * 0.98 + gb * 0.34;
+      coneMat.opacity = nb * 0.46 + gb * 0.16;
       lgPMat.opacity = nb * 1.0 + gb * 0.42;
-      lgPMat.size = 4.8 + nb * 1.5;
-      const roadLampIntensity = (lightweightMode ? 78 : 108) * nightGlow;
+      lgPMat.size = 5.8 + nb * 2.0;
+      const roadLampIntensity = (lightweightMode ? 122 : 158) * nightGlow;
       roadLampLights.forEach((light) => {
         light.intensity = roadLampIntensity;
         light.visible = showLamps;
