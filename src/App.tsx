@@ -1519,7 +1519,7 @@ export default function App() {
           drawDistance: 'short',
           motionBlur: false,
           ambientOcclusion: false,
-          targetFps: 30,
+          targetFps: 60,
           adaptiveQuality: true,
         }
       : initialPrefs.current.settings;
