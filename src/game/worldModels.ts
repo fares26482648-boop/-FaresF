@@ -11,7 +11,9 @@ export type ModelName =
   | 'brooklyn_street_building_low_poly'
   | 'building_apartment_13'
   | 'panelka'
-  | 'realistic_building';
+  | 'realistic_building'
+  | 'street-light-pole'
+  | 'traffic-light';
 
 export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   hiace: [0.447, 0.42, 1],
@@ -23,6 +25,8 @@ export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   building_apartment_13: [0.82, 1, 0.82],
   panelka: [1, 0.95, 0.55],
   realistic_building: [0.85, 1, 0.85],
+  'street-light-pole': [0.12, 1, 0.12],
+  'traffic-light': [0.35, 1, 0.35],
 };
 
 const MODEL_PATHS: Record<ModelName, string> = {
@@ -35,6 +39,8 @@ const MODEL_PATHS: Record<ModelName, string> = {
   building_apartment_13: 'assets/building_apartment_13.glb',
   panelka: 'assets/panelka.glb',
   realistic_building: 'assets/realistic_building.glb',
+  'street-light-pole': 'assets/street_light_pole__low_poly__game_ready__free.glb',
+  'traffic-light': 'assets/worned_out_traffic_light.glb',
 };
 
 export interface ModelSpot {
