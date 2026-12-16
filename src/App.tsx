@@ -179,36 +179,6 @@ const DEFAULT_SETTINGS: GraphicsSettings = {
   steeringUi: 'buttons',
 };
 
-type DeviceProfile = 'phone' | 'tablet' | 'pc';
-
-function detectDeviceProfile(): DeviceProfile {
-  if (typeof window === 'undefined') return 'phone';
-  const ua = navigator.userAgent || '';
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  const shortSide = Math.min(window.screen.width || window.innerWidth, window.screen.height || window.innerHeight);
-  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (coarse && shortSide >= 600)) return 'tablet';
-  if (/Android/i.test(ua) && !/Mobile/i.test(ua)) return 'tablet';
-  if (/Mobi|Android|iPhone|iPod/i.test(ua) || (coarse && shortSide < 600)) return 'phone';
-  return 'pc';
-}
-
-function getDeviceProfileSettings(profile: DeviceProfile): GraphicsSettings {
-  const memory = typeof navigator !== 'undefined'
-    ? Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0)
-    : 0;
-  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 0 : 0;
-  const capable = memory >= 8 || cores >= 8;
-  const quality: GraphicsSettings['quality'] =
-    profile === 'phone' ? (memory > 0 && memory <= 3 ? 'low' : 'medium')
-    : profile === 'tablet' ? (memory > 0 && memory <= 4 ? 'medium' : 'high')
-    : capable ? 'ultra' : 'high';
-  return {
-    ...getGraphicsPresetOverrides(quality),
-    weatherMode: 'auto',
-    steeringUi: 'buttons',
-  };
-}
-
 function getStarterCar() {
   return CARS_CATALOG.find((c) => c.id === STARTER_CAR_ID) || CARS_CATALOG[0];
 }
@@ -638,35 +608,6 @@ export default function App() {
   );
 
   const hasAccount = Boolean(racerName.trim() && playerId);
-  const [deviceSetupOpen, setDeviceSetupOpen] = useState(false);
-  const [deviceProfile, setDeviceProfile] = useState<DeviceProfile>(() => detectDeviceProfile());
-
-  useEffect(() => {
-    if (authReady && hasAccount && !accountBanned) {
-      setDeviceProfile(detectDeviceProfile());
-      setDeviceSetupOpen(true);
-    }
-  }, [authReady, hasAccount, accountBanned]);
-
-  const applyDeviceProfile = (profile: DeviceProfile) => {
-    const nextSettings = getDeviceProfileSettings(profile);
-    const nextControls: ControlSettings = {
-      ...DEFAULT_CONTROL_SETTINGS,
-      buttonScale: profile === 'phone' ? 1.12 : profile === 'tablet' ? 1.22 : 1,
-      wheelSensitivity: profile === 'phone' ? 0.95 : 1,
-    };
-    setDeviceProfile(profile);
-    setSettings(nextSettings);
-    setControlSettings(nextControls);
-    engineRef.current?.updateSettings(nextSettings);
-    engineRef.current?.setWheelSensitivity(nextControls.wheelSensitivity);
-    try {
-      localStorage.setItem('fares_device_profile_v1', profile);
-    } catch {
-      // ignore storage errors
-    }
-    setDeviceSetupOpen(false);
-  };
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePresenceDoc[]>([]);
   const [incomingInvites, setIncomingInvites] = useState<RaceInviteDoc[]>([]);
   const [invitedUids, setInvitedUids] = useState<string[]>([]);
@@ -2382,48 +2323,6 @@ export default function App() {
               className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold cursor-pointer"
             >
               دخول الإدارة لفك الحظر
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Device profile selection shown after player registration/account restore */}
-      {deviceSetupOpen && hasAccount && !accountBanned && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-[#030914f2] p-4" dir="rtl">
-          <div className="w-full max-w-lg rounded-3xl border border-sky-400/35 bg-[#091827] p-5 sm:p-7 shadow-[0_24px_90px_rgba(0,0,0,.65)] space-y-5">
-            <div className="text-center space-y-2">
-              <div className="text-4xl">🖥️</div>
-              <h2 className="text-xl sm:text-2xl font-black text-white">اللعب على أي جهاز؟</h2>
-              <p className="text-xs sm:text-sm text-slate-300">اختر نوع جهازك وسنضبط الرسومات والتحكم والأداء تلقائيًا.</p>
-              <p className="text-[11px] text-sky-300">اقتراحنا لجهازك: {deviceProfile === 'phone' ? 'هاتف' : deviceProfile === 'tablet' ? 'تابلت' : 'كمبيوتر'}</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {([
-                { id: 'phone' as const, icon: '📱', title: 'هاتف', desc: 'تحكم لمس وأداء مناسب للموبايل' },
-                { id: 'tablet' as const, icon: '📲', title: 'تابلت', desc: 'واجهة أوسع ورسومات متوازنة' },
-                { id: 'pc' as const, icon: '🖥️', title: 'كمبيوتر', desc: 'رسومات وتفاصيل أعلى' },
-              ]).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setDeviceProfile(item.id)}
-                  className={`min-w-0 rounded-2xl border p-3 sm:p-4 text-center transition cursor-pointer ${deviceProfile === item.id ? 'border-sky-300 bg-sky-400/15 ring-2 ring-sky-400/30' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}
-                >
-                  <span className="block text-3xl mb-2">{item.icon}</span>
-                  <span className="block text-sm font-black text-white">{item.title}</span>
-                  <span className="mt-1 block text-[10px] leading-relaxed text-slate-400">{item.desc}</span>
-                </button>
-              ))}
-            </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-[11px] leading-relaxed text-slate-300">
-              سيتم ضبط جودة الرسومات، كثافة السيارات، مسافة الرؤية وحجم أزرار التحكم تلقائيًا. ويمكنك تعديل الجودة لاحقًا من الإعدادات.
-            </div>
-            <button
-              type="button"
-              onClick={() => applyDeviceProfile(deviceProfile)}
-              className="w-full rounded-xl bg-gradient-to-l from-sky-500 to-cyan-400 py-3.5 text-sm font-black text-slate-950 shadow-lg shadow-sky-500/20 transition hover:brightness-110 cursor-pointer"
-            >
-              تأكيد وتجهيز اللعبة
             </button>
           </div>
         </div>

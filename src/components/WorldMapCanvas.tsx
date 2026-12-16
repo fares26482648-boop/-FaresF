@@ -1,13 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
-import {
-  CITY_ROADS,
-  getLocationLabelAr,
-  WORLD_MAX_X,
-  WORLD_MAX_Z,
-  WORLD_MIN_X,
-  WORLD_MIN_Z,
-} from '../game/openArena';
+import { WORLD_MAX_X, WORLD_MAX_Z, WORLD_MIN_X, WORLD_MIN_Z } from '../game/openArena';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -106,10 +99,10 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     ctx.fillStyle = '#141e2e';
     ctx.fillRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Subtle block coordinate grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    // Coordinate grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
     ctx.lineWidth = 1;
-    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 800) {
+    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 250) {
       const sx = toSX(g);
       const sy = toSY(g);
       ctx.beginPath();
@@ -122,83 +115,15 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Egypt-style City Road Network (express highways, ring road & urban boulevards)
-    const pxPerMeter = mapPixelSize / WORLD_SPAN;
-    // Gravel shoulders silhouette
-    for (const r of CITY_ROADS) {
-      const totalW = Math.max(3, (r.width + 8) * pxPerMeter);
-      ctx.strokeStyle = 'rgba(154, 137, 112, 0.35)';
-      ctx.lineWidth = totalW;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      if (r.orientation === 'ns') {
-        ctx.moveTo(toSX(r.coord), toSY(r.min));
-        ctx.lineTo(toSX(r.coord), toSY(r.max));
-      } else {
-        ctx.moveTo(toSX(r.min), toSY(r.coord));
-        ctx.lineTo(toSX(r.max), toSY(r.coord));
-      }
-      ctx.stroke();
-    }
-    // Asphalt road surfaces
-    for (const r of CITY_ROADS) {
-      const roadPx = Math.max(2.2, r.width * pxPerMeter);
-      ctx.strokeStyle =
-        r.tier === 'highway'
-          ? '#64748b'
-          : r.tier === 'beltway'
-          ? '#475569'
-          : '#334155';
-      ctx.lineWidth = roadPx;
-      ctx.beginPath();
-      if (r.orientation === 'ns') {
-        ctx.moveTo(toSX(r.coord), toSY(r.min));
-        ctx.lineTo(toSX(r.coord), toSY(r.max));
-      } else {
-        ctx.moveTo(toSX(r.min), toSY(r.coord));
-        ctx.lineTo(toSX(r.max), toSY(r.coord));
-      }
-      ctx.stroke();
-
-      // Subtle center median line on express highways & ring road
-      if (r.kind === 'express') {
-        ctx.strokeStyle = r.tier === 'highway' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(226, 232, 240, 0.45)';
-        ctx.lineWidth = Math.max(0.8, roadPx * 0.14);
-        ctx.beginPath();
-        if (r.orientation === 'ns') {
-          ctx.moveTo(toSX(r.coord), toSY(r.min));
-          ctx.lineTo(toSX(r.coord), toSY(r.max));
-        } else {
-          ctx.moveTo(toSX(r.min), toSY(r.coord));
-          ctx.lineTo(toSX(r.max), toSY(r.coord));
-        }
-        ctx.stroke();
-      }
-    }
-    // Roundabout junction discs
-    const nsRoads = CITY_ROADS.filter((r) => r.orientation === 'ns');
-    const ewRoads = CITY_ROADS.filter((r) => r.orientation === 'ew');
-    ctx.fillStyle = '#475569';
-    for (const ns of nsRoads) {
-      for (const ew of ewRoads) {
-        if (ew.min <= ns.coord && ns.coord <= ew.max && ns.min <= ew.coord && ew.coord <= ns.max) {
-          const jr = Math.max(2.5, Math.max(ns.width, ew.width) * 0.7 * pxPerMeter);
-          ctx.beginPath();
-          ctx.arc(toSX(ns.coord), toSY(ew.coord), jr, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
     // Perimeter border
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 2;
     ctx.strokeRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Central highway spawn marker (0, 0)
+    // Origin (0, 0) marker
     const ox = toSX(0);
     const oy = toSY(0);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(ox, oy, 7, 0, Math.PI * 2);
@@ -286,7 +211,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       setHoverInfo({
         wx: worldPt.wx,
         wz: worldPt.wz,
-        label: getLocationLabelAr(worldPt.wx, worldPt.wz),
+        label: `الساحة المفتوحة (${Math.round(worldPt.wx)}, ${Math.round(worldPt.wz)})`,
         distKm,
       });
     }
@@ -298,7 +223,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     if (wasClick) {
       const worldPt = screenToWorld(e.clientX, e.clientY);
       if (worldPt) {
-        onTeleport(worldPt.wx, worldPt.wz, getLocationLabelAr(worldPt.wx, worldPt.wz), 0);
+        onTeleport(worldPt.wx, worldPt.wz, 'الساحة المفتوحة', 0);
       }
     }
   };

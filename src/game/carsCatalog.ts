@@ -420,8 +420,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.41,
     targetLengthM: 5.35,
     preserveOriginalMaterials: true,
-    modelUrl:
-      'https://raw.githubusercontent.com/fares26482648-boop/-FaresF/main/public/cars/2020_jeep_gladiator.glb',
+    modelUrl: 'cars/2020_jeep_gladiator.glb',
     isBedouin4x4: true,
     bedouinStyle: 'pickup',
     desertGripBonus: 0.35,

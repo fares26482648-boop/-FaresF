@@ -54,9 +54,6 @@ export function makeCanvasTex(
   tex.wrapS = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
   if (opts.repeatX && opts.repeatY) tex.repeat.set(opts.repeatX, opts.repeatY);
   if (opts.anisotropy) tex.anisotropy = opts.anisotropy;
   return tex;
@@ -119,7 +116,7 @@ export function makeNormalMapFromHeight(
   opts: { repeatX?: number; repeatY?: number; anisotropy?: number } = {}
 ): THREE.DataTexture {
   const texScale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
-  const maxNormalSize = Math.min(_maxTextureSize, 512);
+  const maxNormalSize = Math.min(_maxTextureSize, 256);
   const cw = Math.max(32, Math.min(maxNormalSize, Math.round(w * texScale)));
   const ch = Math.max(32, Math.min(maxNormalSize, Math.round(h * texScale)));
   const c = document.createElement('canvas');
@@ -1533,7 +1530,7 @@ export function createCarbonNormalMap(anisotropy: number): THREE.DataTexture {
 
 export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
-    1024,
+    512,
     1024,
     (g, w, h) => {
       // Deep vulcanized carbon-black sidewall rubber vs matte dark-charcoal contact tread
@@ -1619,7 +1616,7 @@ export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture 
 
 export function createTireTreadNormalMap(anisotropy: number): THREE.DataTexture {
   return makeNormalMapFromHeight(
-    1024,
+    512,
     1024,
     (g, w, h) => {
       g.fillStyle = '#dcdcdc';
