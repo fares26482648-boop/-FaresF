@@ -3047,9 +3047,9 @@ export function buildCityWorld(
   };
   // المساجد (مجسمات ثلاثية الأبعاد) تُحجز أماكنها قبل باقي المباني
   const modelSpots: ModelSpot[] = [];
-  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true) => {
+  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true, stretch: [number, number, number] = [1, 1, 1]) => {
     const y = getEgyptTerrainHeight(x, z) - 0.05;
-    const spot = createModelSpot(name, x, y, z, yaw, size, range);
+    const spot = createModelSpot(name, x, y, z, yaw, size, range, stretch);
     scene.add(spot.holder);
     modelSpots.push(spot);
     if (solid) {
@@ -3106,37 +3106,40 @@ export function buildCityWorld(
     placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.62 });
   });
 
-  // مبانٍ ثلاثية الأبعاد مرفوعة من صاحب اللعبة: توزيع متنوع داخل مراكز المدن الرئيسية.
+  // Authentic imported GLB architecture from every building asset stored in the repository.
   const uploadedBuildingModels: ModelName[] = [
+    'brick-building',
     'brooklyn_street_building_low_poly',
     'building_apartment_13',
+    'chicago_buildings',
     'panelka',
     'realistic_building',
+    'realistic_chicago_buildings',
   ];
-  const buildingCityIds = [
-    'cairo', 'giza', 'alexandria', 'gharbia', 'zefta', 'dakahlia',
-    'port_said', 'suez', 'new_capital', 'asyut', 'luxor', 'aswan', 'red_sea',
-  ];
-  buildingCityIds.forEach((cityId, cityIndex) => {
-    const gov = EGYPT_GOVERNORATES.find((item) => item.id === cityId);
-    if (!gov) return;
-    // تكثيف المباني المستوردة في القاهرة والجيزة والإسكندرية لتكوين شوارع حضرية أكثر امتلاءً.
-    const buildingCount =
-      cityId === 'cairo' ? 4 :
-      cityId === 'giza' || cityId === 'alexandria' ? 3 :
-      cityId === 'gharbia' || cityId === 'zefta' ? 2 : 1;
-    for (let slot = 0; slot < buildingCount; slot++) {
-      const modelName = uploadedBuildingModels[(cityIndex + slot) % uploadedBuildingModels.length];
-      const size = THREE.MathUtils.clamp(gov.radius * (0.105 + slot * 0.009), 23, 36);
-      const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.88, size * 0.62);
+  EGYPT_GOVERNORATES.forEach((gov, cityIndex) => {
+    const isMajor = ['cairo', 'giza', 'alexandria'].includes(gov.id);
+    const isDelta = ['gharbia', 'zefta', 'dakahlia', 'sharqia', 'monufia', 'beheira', 'kafr_el_sheikh'].includes(gov.id);
+    const count = lightweightMode
+      ? (isMajor ? 5 : isDelta ? 3 : 2)
+      : (isMajor ? 10 : isDelta ? 6 : 4);
+    for (let slot = 0; slot < count; slot++) {
+      const modelName = uploadedBuildingModels[(cityIndex * 3 + slot * 2) % uploadedBuildingModels.length];
+      const size = THREE.MathUtils.clamp(gov.radius * (0.10 + (slot % 4) * 0.012), 22, 38);
+      const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.9, size * 0.68);
       if (!spot) continue;
       const { road } = getMinRoadDistance(spot.x, spot.z);
       const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
       const yaw = alongX
         ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0)
         : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
-      placeModel(modelName, spot.x, spot.z, yaw, size, 1050);
-      placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.72 });
+      // Independently vary width, height and depth without replacing original model materials.
+      const stretch: [number, number, number] = [
+        0.88 + rand() * 0.28,
+        0.92 + rand() * 0.42,
+        0.86 + rand() * 0.30,
+      ];
+      placeModel(modelName, spot.x, spot.z, yaw, size, 1150, true, stretch);
+      placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.78 });
     }
   });
 
