@@ -88,6 +88,37 @@ function addFallbackStreetLamp(holder: THREE.Group): void {
   });
   holder.add(fallback);
 }
+function addFallbackTrafficSignal(holder: THREE.Group): void {
+  const fallback = new THREE.Group();
+  fallback.name = '__streetLampFallback';
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 6.2, 8), fallbackLampMetal);
+  pole.position.y = 3.1;
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 4.4, 8), fallbackLampMetal);
+  arm.rotation.z = Math.PI / 2;
+  arm.position.set(-2, 5.95, 0);
+  const housing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 1.62, 0.52),
+    new THREE.MeshStandardMaterial({ color: 0x171c24, metalness: 0.35, roughness: 0.62 })
+  );
+  housing.position.set(-3.4, 5.42, 0);
+  const lenses = [0xff2929, 0xffc52b, 0x24d66b].map((color, index) => {
+    const lens = new THREE.Mesh(
+      new THREE.SphereGeometry(0.17, 10, 8),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.16, roughness: 0.25 })
+    );
+    lens.position.set(-3.4, 5.84 - index * 0.42, 0.29);
+    return lens;
+  });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.2, 8), fallbackLampMetal);
+  base.position.y = 0.1;
+  fallback.add(pole, arm, housing, base, ...lenses);
+  fallback.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
+  });
+  holder.add(fallback);
+}
+
 let sharedWorldLoader: GLTFLoader | null = null;
 const microbusMatCache = new Map<string, THREE.MeshStandardMaterial>();
 let microbusSharedTailMat: THREE.MeshStandardMaterial | null = null;
@@ -148,12 +179,10 @@ export function createModelSpot(
   holder.position.set(x, y, z);
   holder.rotation.y = yaw;
   const isStreetLamp = name === 'street-light-pole' || name === 'street-light-cctv';
-  if (isStreetLamp) {
-    addFallbackStreetLamp(holder);
-    holder.visible = true;
-  } else {
-    holder.visible = false;
-  }
+  const isTrafficSignal = name === 'traffic-light';
+  if (isStreetLamp) addFallbackStreetLamp(holder);
+  if (isTrafficSignal) addFallbackTrafficSignal(holder);
+  holder.visible = isStreetLamp || isTrafficSignal;
   return {
     name,
     holder,
