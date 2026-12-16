@@ -144,7 +144,7 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       color: 0x0b0d12,
       roughness: 0.44,
       metalness: 0.32,
-      envMapIntensity: 0.9,
+      envMapIntensity: 0.55,
     }),
     clearLensMat: new THREE.MeshPhysicalMaterial({
       color: 0xecf8ff,
@@ -152,7 +152,7 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       roughness: 0.03,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
-      envMapIntensity: 2.35,
+      envMapIntensity: 0.95,
       transparent: true,
       opacity: 0.32,
       depthWrite: false,
@@ -176,7 +176,7 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       color: 0xffffff,
       roughness: 0.13,
       metalness: 0.98,
-      envMapIntensity: 2.75,
+      envMapIntensity: 1.15,
       emissive: 0xff3b00,
       emissiveIntensity: 0,
     }),
@@ -848,11 +848,11 @@ export function buildDetailedCar(
       model.setEnvMap(Boolean(env));
     },
     setNightBeamIntensity: (factor: number) => {
-      headBeamMat.opacity = factor * 0.14;
+      headBeamMat.opacity = factor * 0.19;
       headBeams.forEach((b) => {
         b.visible = factor > 0.02;
       });
-      headGroundMat.opacity = factor * 0.24;
+      headGroundMat.opacity = factor * 0.17;
       headGroundPools.forEach((gp) => {
         gp.visible = factor > 0.02;
       });
