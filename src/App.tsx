@@ -1415,15 +1415,37 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    // Use the fixed maximum graphics preset on every device; the engine may still
-    // apply emergency safeguards if the phone's GPU cannot sustain rendering.
-    const mobileSafeSettings: GraphicsSettings = {
-      ...initialPrefs.current.settings,
-      ...getGraphicsPresetOverrides('ultra'),
-      weatherMode: initialPrefs.current.settings.weatherMode,
-      steeringUi: initialPrefs.current.settings.steeringUi,
-      adaptiveQuality: true,
-    };
+    // Compact phones use a balanced mobile preset instead of forcing Ultra on weak GPUs.
+    // This keeps the road and player car detailed while disabling the most expensive optional passes.
+    const compactPhone =
+      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
+    const mobileSafeSettings: GraphicsSettings = compactPhone
+      ? {
+          ...getGraphicsPresetOverrides('low'),
+          quality: 'medium',
+          shadowQuality: 'off',
+          reflectionQuality: 'off',
+          lightingQuality: 'low',
+          textureQuality: 'low',
+          trafficDensity: 'low',
+          drawDistance: 'short',
+          targetFps: 60,
+          adaptiveQuality: true,
+          motionBlur: false,
+          reflections: false,
+          ambientOcclusion: false,
+          shadows: false,
+          weatherMode: initialPrefs.current.settings.weatherMode,
+          steeringUi: initialPrefs.current.settings.steeringUi,
+        }
+      : {
+          ...initialPrefs.current.settings,
+          ...getGraphicsPresetOverrides('ultra'),
+          weatherMode: initialPrefs.current.settings.weatherMode,
+          steeringUi: initialPrefs.current.settings.steeringUi,
+          adaptiveQuality: true,
+        };
     const startupSettings: GraphicsSettings = mobileSafeSettings;
 
     void (async () => {
