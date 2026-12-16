@@ -39,7 +39,7 @@ export class AmbientTrafficSystem {
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     const count = mobile
-      ? (density === 'high' ? 12 : density === 'medium' ? 9 : 6)
+      ? (density === 'high' ? 6 : density === 'medium' ? 4 : 3)
       : (density === 'high' ? 76 : density === 'medium' ? 58 : 38);
     for (let i = 0; i < count; i++) this.addCar(i);
   }
