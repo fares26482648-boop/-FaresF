@@ -821,7 +821,7 @@ export class FaresRacingEngine {
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
     this.scene.background = new THREE.Color(0x9bd3ff);
-    this.scene.fog = new THREE.Fog(0x9bd3ff, 2100, 9200);
+    this.scene.fog = new THREE.Fog(0x9bd3ff, 2800, 14500);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
     this.skySystem.setQuality(!this.isSoftwareGl && !mobile && (qInit === 'high' || qInit === 'ultra'), true);
     this.skyPlane = createSkyPlaneSystem(this.scene, initAniso);
@@ -1486,7 +1486,7 @@ export class FaresRacingEngine {
 
   private getEffectiveDrawDistance(): 'short' | 'medium' | 'far' {
     if (this.isSoftwareGl || this.adaptiveLevel === 2) return 'short';
-    if (this.isMobileViewport() && this.settings.drawDistance === 'far') return 'medium';
+    // Keep the user's Far setting on phones too; nearby scenery remains fully detailed.
     return this.settings.drawDistance;
   }
 
@@ -1596,8 +1596,8 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
       const targetFar = this.isMobileViewport()
-        ? (effDraw === 'short' ? 4600 : effDraw === 'medium' ? 8200 : 10500)
-        : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 13500);
+        ? (effDraw === 'short' ? 4600 : effDraw === 'medium' ? 10500 : 14500)
+        : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 14500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
