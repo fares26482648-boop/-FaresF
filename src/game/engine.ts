@@ -1505,7 +1505,7 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     // Entry-level Android GPUs benefit from a modest sub-native render scale; keep road textures detailed while reducing fragment cost.
-    const mobilePixelCap = 0.88;
+    const mobilePixelCap = 1.0; // Preserve native screen resolution: do not blur the 3D scene to save GPU time.
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -1518,8 +1518,8 @@ export class FaresRacingEngine {
     const nextPr = this.isSoftwareGl
       ? 1
       : mobileViewport
-        // Keep full resolution on capable phones; reduce it gradually only after sustained frame drops.
-        ? Math.min(requestedPixelRatio, mobilePixelCap * adaptiveScale, hardwarePixelRatioCap)
+        // Keep native CSS resolution on phones. Adaptive performance is handled by culling and effects, not blurry sub-native rendering.
+        ? Math.min(requestedPixelRatio, mobilePixelCap, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
