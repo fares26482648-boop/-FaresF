@@ -382,3 +382,135 @@ button.hud-surface:active {
     border-radius: 14px !important;
   }
 }
+
+
+/* Final phone layout overrides: use the real dynamic viewport and avoid clipped menus. */
+@media (max-width: 900px) {
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #root > div {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #root canvas {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+  }
+
+  /* Every full-screen menu becomes a compact, scrollable card with safe-area spacing. */
+  [class*="fixed"][class*="inset-0"][class*="z-50"] {
+    box-sizing: border-box !important;
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left)) !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    box-sizing: border-box !important;
+    width: min(96vw, 720px) !important;
+    max-width: 96vw !important;
+    height: auto !important;
+    max-height: calc(100dvh - 16px) !important;
+    min-height: 0 !important;
+    border-radius: 16px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] .overflow-y-auto {
+    min-height: 0 !important;
+    max-height: 62dvh !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] input,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] select,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] textarea {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    font-size: 16px !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] button {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 36px !important;
+    padding: 7px 10px !important;
+    font-size: 13px;
+    white-space: normal;
+  }
+
+  .hud-top-right, .hud-top-left {
+    max-width: 44vw;
+    transform: scale(.82);
+  }
+  .hud-top-right { transform-origin: top right; }
+  .hud-top-left { transform-origin: top left; }
+
+  .hud-bottom-controls {
+    left: max(6px, env(safe-area-inset-left)) !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .game-btn--steer {
+    width: clamp(48px, 8vw, 62px) !important;
+    height: clamp(48px, 8vw, 62px) !important;
+  }
+  .game-btn--nitro, .game-btn--drift {
+    width: clamp(40px, 6.5vw, 50px) !important;
+    height: clamp(40px, 6.5vw, 50px) !important;
+  }
+  .game-btn--brake {
+    width: clamp(52px, 8vw, 66px) !important;
+    height: clamp(62px, 11vh, 78px) !important;
+  }
+  .game-btn--gas {
+    width: clamp(60px, 9vw, 76px) !important;
+    height: clamp(72px, 14vh, 96px) !important;
+  }
+}
+
+@media (max-width: 900px) and (orientation: portrait) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 16px) !important;
+    width: min(96vw, 560px) !important;
+  }
+}
+
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 10px) !important;
+    padding: 10px !important;
+    border-radius: 12px !important;
+  }
+  [class*="fixed"][class*="inset-0"][class*="z-50"] .overflow-y-auto {
+    max-height: 48dvh !important;
+  }
+  .hud-telemetry-extra { display: none !important; }
+}
