@@ -4582,7 +4582,7 @@ export function buildCityWorld(
   const roadLampLights: THREE.PointLight[] = Array.from(
     { length: lightweightMode ? 3 : 5 },
     () => {
-      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 56 : 72, 2);
+      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 68 : 86, 2);
       light.castShadow = false;
       light.visible = false;
       scene.add(light);
@@ -4704,11 +4704,11 @@ export function buildCityWorld(
 
       // Brighter warm pools and visible lamp halos, while keeping them as
       // instanced materials so the extra night lighting stays GPU-friendly.
-      poolMat.opacity = nb * 0.72 + gb * 0.22;
-      coneMat.opacity = nb * 0.24 + gb * 0.08;
-      lgPMat.opacity = nb * 0.96 + gb * 0.34;
-      lgPMat.size = 4.2 + nb * 1.2;
-      const roadLampIntensity = (lightweightMode ? 58 : 82) * nightGlow;
+      poolMat.opacity = nb * 0.84 + gb * 0.28;
+      coneMat.opacity = nb * 0.32 + gb * 0.12;
+      lgPMat.opacity = nb * 1.0 + gb * 0.42;
+      lgPMat.size = 4.8 + nb * 1.5;
+      const roadLampIntensity = (lightweightMode ? 78 : 108) * nightGlow;
       roadLampLights.forEach((light) => {
         light.intensity = roadLampIntensity;
         light.visible = showLamps;
