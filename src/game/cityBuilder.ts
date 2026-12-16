@@ -4662,9 +4662,12 @@ export function buildCityWorld(
       const nightGlow = THREE.MathUtils.clamp(nb * 1.0 + gb * 0.42, 0, 1);
       const showLamps = nightGlow > 0.025;
 
-      poolMat.opacity = nb * 0.42 + gb * 0.14;
-      coneMat.opacity = nb * 0.12 + gb * 0.05;
-      lgPMat.opacity = nb * 0.7 + gb * 0.25;
+      // Brighter warm pools and visible lamp halos, while keeping them as
+      // instanced materials so the extra night lighting stays GPU-friendly.
+      poolMat.opacity = nb * 0.58 + gb * 0.18;
+      coneMat.opacity = nb * 0.19 + gb * 0.065;
+      lgPMat.opacity = nb * 0.88 + gb * 0.3;
+      lgPMat.size = 3.8 + nb * 1.0;
       if (pyramidGlowMat) pyramidGlowMat.opacity = nb * 0.44 + gb * 0.22;
 
       coneSecs.forEach((c) => {
