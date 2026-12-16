@@ -555,6 +555,81 @@ function createArenaGridTexture(anisotropy: number, mobile = false): THREE.Canva
   return tex;
 }
 
+/**
+ * Builds the city asphalt from the actual RoadLines mesh in assets/american_road.glb.
+ * The SketchUp export is authored in centimetre-like units: normalize its 100 m
+ * source strip to each city segment, repeat its longitudinal UVs, and bake the
+ * road layout into one draw-call-friendly geometry.
+ */
+function buildRepoRoadNetworkGeometry(gltf: GLTF): THREE.BufferGeometry {
+  gltf.scene.updateMatrixWorld(true);
+  let sourceMesh: THREE.Mesh | null = null;
+  gltf.scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || sourceMesh) return;
+    const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
+    if (material?.name?.toLowerCase().includes('roadlines')) sourceMesh = mesh;
+  });
+  if (!sourceMesh) throw new Error('american_road.glb is missing its RoadLines mesh');
+
+  const sourceGeometry = sourceMesh.geometry.clone();
+  sourceGeometry.applyMatrix4(sourceMesh.matrixWorld);
+  sourceGeometry.computeBoundingBox();
+  const bounds = sourceGeometry.boundingBox;
+  if (!bounds) {
+    sourceGeometry.dispose();
+    throw new Error('american_road.glb RoadLines mesh has no bounds');
+  }
+
+  const sourceWidthM = (bounds.max.x - bounds.min.x) * 0.01;
+  const sourceLengthM = (bounds.max.z - bounds.min.z) * 0.01;
+  if (sourceWidthM < 1 || sourceLengthM < 1) {
+    sourceGeometry.dispose();
+    throw new Error('american_road.glb RoadLines mesh has invalid dimensions');
+  }
+
+  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+  const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+  const topY = bounds.max.y;
+  const template = sourceGeometry.index ? sourceGeometry.toNonIndexed() : sourceGeometry.clone();
+  sourceGeometry.dispose();
+
+  const pieces: GeoEntry[] = [];
+  for (const road of CITY_ROADS) {
+    const x1 = road.orientation === 'ns' ? road.coord : road.min;
+    const z1 = road.orientation === 'ns' ? road.min : road.coord;
+    const x2 = road.orientation === 'ns' ? road.coord : road.max;
+    const z2 = road.orientation === 'ns' ? road.max : road.coord;
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const length = Math.hypot(dx, dz);
+    if (length < 1) continue;
+
+    const geometry = template.clone();
+    geometry.translate(-centerX, -topY, -centerZ);
+    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    if (uv) {
+      const repeatAlongRoad = length / sourceLengthM;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * repeatAlongRoad);
+      uv.needsUpdate = true;
+    }
+    geometry.scale(
+      road.width / sourceWidthM,
+      0.01,
+      length / sourceLengthM
+    );
+
+    const midpointX = (x1 + x2) * 0.5;
+    const midpointZ = (z1 + z2) * 0.5;
+    const roadY = road.orientation === 'ns' ? 0.11 : 0.122;
+    const angle = Math.atan2(dx, dz);
+    pieces.push([geometry, mat4(midpointX, roadY, midpointZ, 0, angle, 0)]);
+  }
+
+  template.dispose();
+  return mergeGeoList(pieces);
+}
+
 export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile = false): CityWorld {
   const root = new THREE.Group();
   root.name = 'EgyptStyleCityRoads';
@@ -690,8 +765,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
 
   // === 2. Road Surfaces, Gravel Shoulders & Painted Urban Curbs ===
   const roadGeos: GeoEntry[] = [];
-  const repoRoadGeos: GeoEntry[] = [];
-  const repoSidewalkGeos: GeoEntry[] = [];
+    const repoSidewalkGeos: GeoEntry[] = [];
   const repoGrassGeos: GeoEntry[] = [];
   const shoulderGeos: GeoEntry[] = [];
   const curbGeos: GeoEntry[] = [];
@@ -767,14 +841,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       roadGeos.push([g, mat4(mx, roadY, mz, 0, angle, 0)]);
 
       if (!mobile) {
-      // Repo american_road.glb UV-matched road ribbon (1 V cycle per ~0.93 * asphaltWidth)
-      const rg = new THREE.PlaneGeometry(r.width, subLen + 2.5);
-      rg.rotateX(-Math.PI / 2);
-      const ruv = rg.attributes.uv;
-      const repoRepY = subLen / (r.width * 0.93);
-      for (let i = 0; i < ruv.count; i++) ruv.setY(i, ruv.getY(i) * repoRepY);
-      repoRoadGeos.push([rg, mat4(mx, roadY, mz, 0, angle, 0)]);
-
       // Repo Sidewalk01 concrete border strips flanking both edges (under curbs/guardrails)
       const sw = r.width * 0.22;
       const swRepY = subLen / (sw * 1.42);
@@ -925,8 +991,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   shoulderMesh.receiveShadow = true;
   root.add(shoulderMesh);
 
-  // Pre-build repo UV-matched geometry buffers so the swap from initial road to GitHub road is instant
-  const repoRoadGeometry = mobile ? roadMesh.geometry : trackGeo(mergeGeoList(repoRoadGeos));
+  // The original GLB road mesh replaces the temporary asphalt plane after loading.
   const repoSidewalkGeometry = mobile ? shoulderMesh.geometry : trackGeo(mergeGeoList(repoSidewalkGeos));
   const repoGrassGeometry = mobile ? shoulderMesh.geometry : trackGeo(mergeGeoList(repoGrassGeos));
 
@@ -953,7 +1018,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   }
 
   // Upgrade the entire Egypt-style city road network surfaces onto the user's real GitHub american_road.glb PBR textures
-  const roadReady: Promise<void> = mobile ? Promise.resolve() : loadRepoRoad()
+  const roadReady: Promise<void> = loadRepoRoad()
     .then((gltf) => {
       if (disposed) return;
       let roadSrc: THREE.MeshStandardMaterial | null = null;
@@ -989,7 +1054,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         if (map) anisoTex.push(map);
       }
 
-      roadMesh.geometry = repoRoadGeometry;
+      const originalRoadGeometry = roadMesh.geometry;
+      roadMesh.geometry = buildRepoRoadNetworkGeometry(gltf);
+      originalRoadGeometry.dispose();
       roadMesh.material = repoRoadMat;
 
       if (juncMesh) {
