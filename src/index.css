@@ -334,3 +334,51 @@ button.hud-surface:active {
     height: 104px !important;
   }
 }
+
+
+/* Phone-friendly dialogs and form controls: keep every field and action reachable. */
+@media (max-width: 640px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    width: min(96vw, 760px) !important;
+    max-width: 96vw !important;
+    height: auto !important;
+    max-height: calc(100dvh - 16px) !important;
+    min-height: 0 !important;
+    border-radius: 18px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] input,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] select,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] textarea {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    font-size: 14px !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] button {
+    min-width: 0;
+    min-height: 36px !important;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 520px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 10px) !important;
+    padding: 12px !important;
+    border-radius: 14px !important;
+  }
+}
