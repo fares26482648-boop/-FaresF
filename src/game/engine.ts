@@ -141,8 +141,9 @@ function buildCarWithoutSceneLighting(
   return car;
 }
 
-// Permanent midnight lighting: the game no longer advances into dawn or daytime.
-const FIXED_NIGHT_PHASE = 0.95;
+// Full day/night cycle: 12 real-time minutes per in-game day, starting in daylight.
+const DAY_CYCLE_SECONDS = 720;
+const DAY_CYCLE_START_PHASE = 0.32;
 
 const CLARITY_GRADE_SHADER = {
   uniforms: {
@@ -454,7 +455,7 @@ export class FaresRacingEngine {
   private radarSpeedKmh = 0;
   private radarFlash = 0;
   private lastCrashPursuitAt = -20;
-  private dayPhase = FIXED_NIGHT_PHASE; // ليل ثابت طوال اللعب
+  private dayPhase = DAY_CYCLE_START_PHASE; // يبدأ اللعب نهارًا ثم يتغير الوقت تدريجيًا
   private dayCycleNightBlend = 0;
   private dayCycleGoldenBlend = 0;
   private cruiseActive = false;
@@ -3063,7 +3064,7 @@ export class FaresRacingEngine {
     this.playerCar?.setRainWetness(this.roadWetness);
     this.playerCar?.setDust(this.carDust / 100);
 
-    this.dayPhase = FIXED_NIGHT_PHASE;
+    this.dayPhase = (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
     this.updateDayNightCycle(this.dayPhase);
     const locked = this.raceStatus === 'cd';
 
