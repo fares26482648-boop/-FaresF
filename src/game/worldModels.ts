@@ -58,6 +58,36 @@ export interface ModelSpot {
 }
 
 const cache = new Map<ModelName, Promise<GLTF>>();
+
+// Shared lightweight fallback geometry guarantees roadside lamps are visible even
+// if a remote GLB request is delayed or fails; the detailed GLB replaces it on load.
+const fallbackLampPoleGeo = new THREE.CylinderGeometry(0.095, 0.15, 7.6, 10);
+const fallbackLampBaseGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.22, 10);
+const fallbackLampArmGeo = new THREE.BoxGeometry(1.55, 0.12, 0.14);
+const fallbackLampHeadGeo = new THREE.BoxGeometry(0.62, 0.18, 0.38);
+const fallbackLampMetal = new THREE.MeshStandardMaterial({ color: 0x59636b, metalness: 0.72, roughness: 0.42 });
+const fallbackLampLight = new THREE.MeshStandardMaterial({ color: 0xffe6a1, emissive: 0xffc45a, emissiveIntensity: 1.1, roughness: 0.3 });
+function addFallbackStreetLamp(holder: THREE.Group): void {
+  const fallback = new THREE.Group();
+  fallback.name = '__streetLampFallback';
+  const pole = new THREE.Mesh(fallbackLampPoleGeo, fallbackLampMetal);
+  pole.position.y = 3.8;
+  const base = new THREE.Mesh(fallbackLampBaseGeo, fallbackLampMetal);
+  base.position.y = 0.11;
+  const arm = new THREE.Mesh(fallbackLampArmGeo, fallbackLampMetal);
+  arm.position.set(0.78, 7.48, 0);
+  const head = new THREE.Mesh(fallbackLampHeadGeo, fallbackLampLight);
+  head.position.set(1.48, 7.4, 0);
+  fallback.add(pole, base, arm, head);
+  fallback.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+  holder.add(fallback);
+}
 let sharedWorldLoader: GLTFLoader | null = null;
 const microbusMatCache = new Map<string, THREE.MeshStandardMaterial>();
 let microbusSharedTailMat: THREE.MeshStandardMaterial | null = null;
@@ -117,7 +147,13 @@ export function createModelSpot(
   const holder = new THREE.Group();
   holder.position.set(x, y, z);
   holder.rotation.y = yaw;
-  holder.visible = false;
+  const isStreetLamp = name === 'street-light-pole' || name === 'street-light-cctv';
+  if (isStreetLamp) {
+    addFallbackStreetLamp(holder);
+    holder.visible = true;
+  } else {
+    holder.visible = false;
+  }
   return {
     name,
     holder,
@@ -169,10 +205,11 @@ export function updateModelSpots(
           -box.min.y * scale,
           -center.z * scale
         );
+        const fallback = spot.holder.getObjectByName('__streetLampFallback');
+        if (fallback) spot.holder.remove(fallback);
         spot.holder.add(clone);
         spot.loaded = true;
         spot.loading = false;
-        spot.holder.visible = true;
       })
       .catch((error) => {
         spot.loading = false;
