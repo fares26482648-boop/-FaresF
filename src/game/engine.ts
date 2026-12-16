@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { preloadWorldModels } from './worldModels';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -832,7 +833,16 @@ export class FaresRacingEngine {
     this.city.setDrawDistance(this.settings.drawDistance);
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
+    onProgress?.(44, 'جاري تحميل الطريق والأعمدة والإشارات بأعلى جودة...');
+    // Everything heavy (road textures, lamp posts, traffic signals) is fetched BEFORE play starts.
+    await Promise.race([
+      Promise.all([this.city.ready, preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light'])]),
+      new Promise((resolve) => setTimeout(resolve, 60000)),
+    ]);
+    if (this.destroyed || isAborted?.()) return;
+    this.city.prewarm(0, 0);
     onProgress?.(52, 'تم تجهيز الساحة المفتوحة بنجاح...');
+    await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 

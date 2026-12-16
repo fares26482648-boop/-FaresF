@@ -202,6 +202,42 @@ export function createModelSpot(
   };
 }
 
+interface SpotTemplate {
+  scale: number;
+  ox: number;
+  oy: number;
+  oz: number;
+}
+const spotTemplates = new Map<string, SpotTemplate>();
+
+/** Scale and placement are worked out once per model and size, then reused by every spot. */
+function getSpotTemplate(name: ModelName, size: number, gltf: GLTF): SpotTemplate {
+  const key = `${name}|${size}`;
+  let tpl = spotTemplates.get(key);
+  if (tpl) return tpl;
+  gltf.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  const dims = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(dims);
+  box.getCenter(center);
+  const scale = size / Math.max(dims.x, dims.y, dims.z, 0.001);
+  const anchor = MODEL_ANCHOR[name];
+  tpl = {
+    scale,
+    ox: -(anchor ? anchor[0] : center.x) * scale,
+    oy: -box.min.y * scale,
+    oz: -(anchor ? anchor[1] : center.z) * scale,
+  };
+  spotTemplates.set(key, tpl);
+  return tpl;
+}
+
+/** Downloads and prepares models before play starts so nothing streams in while driving. */
+export function preloadWorldModels(names: ModelName[]): Promise<unknown> {
+  return Promise.all(names.map((n) => loadModel(n).catch(() => null)));
+}
+
 export function updateModelSpots(
   spots: ModelSpot[],
   camX: number,
@@ -234,21 +270,9 @@ export function updateModelSpots(
     loadModel(spot.name)
       .then((gltf) => {
         const clone = gltf.scene.clone(true);
-        clone.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(clone);
-        const dims = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(dims);
-        box.getCenter(center);
-        const maxDim = Math.max(dims.x, dims.y, dims.z, 0.001);
-        const scale = spot.size / maxDim;
-        clone.scale.setScalar(scale);
-        const anchor = MODEL_ANCHOR[spot.name];
-        clone.position.set(
-          -(anchor ? anchor[0] : center.x) * scale,
-          -box.min.y * scale,
-          -(anchor ? anchor[1] : center.z) * scale
-        );
+        const tpl = getSpotTemplate(spot.name, spot.size, gltf);
+        clone.scale.setScalar(tpl.scale);
+        clone.position.set(tpl.ox, tpl.oy, tpl.oz);
         const fallback = spot.holder.getObjectByName('__streetLampFallback');
         if (fallback) spot.holder.remove(fallback);
         spot.holder.add(clone);

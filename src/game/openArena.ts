@@ -420,6 +420,10 @@ export interface CityWorld {
     roadWetness?: number
   ) => void;
   dispose: () => void;
+  /** Resolves when the road textures (american_road.glb) are applied. */
+  ready: Promise<void>;
+  /** Instantiates every lamp/signal model near a point right now (used before play starts). */
+  prewarm: (px: number, pz: number) => void;
 }
 
 export function getLocationLabelAr(x: number, z: number, _y = 0): string {
@@ -943,7 +947,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   }
 
   // Upgrade the entire Egypt-style city road network surfaces onto the user's real GitHub american_road.glb PBR textures
-  loadRepoRoad()
+  const roadReady: Promise<void> = loadRepoRoad()
     .then((gltf) => {
       if (disposed) return;
       let roadSrc: THREE.MeshStandardMaterial | null = null;
@@ -1553,6 +1557,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     fuelStations: [],
     checkpoints: [],
     solids,
+    ready: roadReady,
+    prewarm: (px: number, pz: number) => updateModelSpots(modelSpots, px, pz, 2.2, root),
     speedBumps: [],
     challengeGates: [],
     checkLampHit: (_px: number, _pz: number, _speedMs: number, vx: number, vz: number) => ({
