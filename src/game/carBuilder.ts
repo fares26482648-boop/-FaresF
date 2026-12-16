@@ -717,14 +717,34 @@ export function buildDetailedCar(
   underglow.renderOrder = 2;
   root.add(underglow);
 
-  // Keep only the vehicle's original front lamp lenses.
-  // The synthetic beam cones and ground pools are intentionally removed:
-  // their mesh orientation could make the headlight effect render behind the car.
+  // Real forward-facing projector lights. The target is explicitly placed ahead
+  // of the vehicle so the beams can never point backwards on mobile or desktop.
   const headSpots: THREE.SpotLight[] = [];
   const headBeams: THREE.Mesh[] = [];
   const headGroundPools: THREE.Mesh[] = [];
-  const headBeamMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+  const headBeamMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xeaf4ff, emissive: 0xdcecff, emissiveIntensity: 0,
+    metalness: 0, roughness: 0.2,
+  }));
   const headGroundMat = trackMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+  const headLensGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.105, 0.035));
+  for (const side of [-1, 1]) {
+    const lampX = side * halfW * 0.66;
+    const lampY = Math.max(0.58, spec.wheelRadius + 0.2);
+    const lampZ = zFront - 0.12;
+    const lens = new THREE.Mesh(headLensGeo, headBeamMat);
+    lens.position.set(lampX, lampY, lampZ);
+    lens.renderOrder = 4;
+    root.add(lens);
+    headBeams.push(lens);
+
+    const spot = new THREE.SpotLight(0xeaf4ff, 0, 92, 0.28, 0.72, 1.45);
+    spot.position.set(lampX, lampY, lampZ - 0.02);
+    spot.castShadow = false;
+    spot.target.position.set(lampX * 0.92, 0.12, lampZ - 48);
+    root.add(spot, spot.target);
+    headSpots.push(spot);
+  }
   const tailGroundGlow: THREE.Mesh | null = null;
 
   // Telemetry material handles forwarded cleanly to the GLB controller
@@ -780,8 +800,12 @@ export function buildDetailedCar(
     setEnvMap: (env: THREE.Texture | null) => {
       model.setEnvMap(Boolean(env));
     },
-    // Synthetic headlight beams are disabled; retain only the model's front lamp lenses.
-    setNightBeamIntensity: (_factor: number) => {},
+    setNightBeamIntensity: (factor: number) => {
+      const amount = THREE.MathUtils.clamp(factor, 0, 1);
+      for (const spot of headSpots) spot.intensity = amount * 145;
+      headBeamMat.emissiveIntensity = amount * 4.2;
+      headBeamMat.color.setRGB(0.82 + amount * 0.12, 0.88 + amount * 0.08, 1);
+    },
     setInteriorView: (active: boolean) => {
       cockpitGroup.visible = active;
       model.setInteriorView(active);
