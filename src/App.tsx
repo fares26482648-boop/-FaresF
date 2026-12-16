@@ -1507,18 +1507,19 @@ export default function App() {
           ...initialPrefs.current.settings,
           // Prioritize stable startup on phones: keep the full city geometry and color,
           // but disable expensive GPU effects and reduce texture/traffic memory pressure.
-          quality: 'medium',
+          quality: 'low',
           shadowQuality: 'off',
           shadows: false,
           reflectionQuality: 'off',
           reflections: false,
           lightingQuality: 'high',
           // Medium textures restore clearer road/building/car surfaces while staying below high-memory presets.
-          textureQuality: 'medium',
+          textureQuality: 'low',
           trafficDensity: 'low',
-          drawDistance: 'medium',
+          drawDistance: 'short',
           motionBlur: false,
           ambientOcclusion: false,
+          targetFps: 30,
           adaptiveQuality: true,
         }
       : initialPrefs.current.settings;
