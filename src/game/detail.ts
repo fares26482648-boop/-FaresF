@@ -73,32 +73,10 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
   mat.customProgramCacheKey = () => `ground-var-clean-v5-${strength}`;
 }
 
-/** ملمس أسفلت نقي وواضح بإحداثيات العالم بدون تشويش. */
+/** يحافظ على خامة الطريق الأصلية بدون طبقة حبيبات أو تشويش برمجي إضافي. */
 export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
-  addGroundVariation(mat, 0.06);
-  const base = mat.onBeforeCompile;
-  mat.onBeforeCompile = (shader, renderer) => {
-    base.call(mat, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float rDist = length(vViewPosition);
-        float rFine = gNoise(vGroundXZ * 7.5);
-        float rStone = gNoise(vGroundXZ * 2.8 + 17.0);
-        {
-          float a = (1.0 - smoothstep(5.0, 20.0, rDist));
-          float b = (1.0 - smoothstep(18.0, 58.0, rDist));
-          diffuseColor.rgb *= 1.0 + (rFine - 0.5) * 0.11 * a + (rStone - 0.5) * 0.09 * b;
-        }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (rStone - 0.5) * 0.14, 0.58, 0.98);`
-      );
-  };
-  mat.customProgramCacheKey = () => 'road-grain-clean-v2';
+  // Keep the source albedo/normal maps intact; avoid procedural grain shimmer on mobile.
+  void mat;
 }
 
 /** سلسلتا جبال بعيدتان للأفق، ولونهما يتبع لون الضباب ليلاً ونهاراً. */
