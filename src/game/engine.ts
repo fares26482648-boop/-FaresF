@@ -1508,15 +1508,17 @@ export class FaresRacingEngine {
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
+    // Phones begin crisp, then lower render cost only if measured frame pacing drops.
+    // This adaptive pixel scale is less destructive than permanently lowering texture detail.
     const adaptiveScale = mobileViewport
-      ? 1.0 // Adapt mobile workload, not render resolution, so the image stays sharp.
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
       : mobileViewport
-        // Render phones at native CSS resolution to prevent the entire 3D scene becoming blurry.
-        ? Math.min(requestedPixelRatio, mobilePixelCap, hardwarePixelRatioCap)
+        // Keep full resolution on capable phones; reduce it gradually only after sustained frame drops.
+        ? Math.min(requestedPixelRatio, mobilePixelCap * adaptiveScale, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
