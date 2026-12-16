@@ -12,6 +12,9 @@ interface TrafficCar {
   along: number;
   wheels: THREE.Object3D[];
   roadY: number;
+  headlights: THREE.SpotLight[];
+  headlightLenses: THREE.Mesh[];
+  headlightMaterial: THREE.MeshStandardMaterial;
 }
 
 const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
@@ -62,6 +65,12 @@ export class AmbientTrafficSystem {
       along,
       wheels: [],
       roadY: getRoadSurfaceY(road.orientation === 'ns' ? road.coord + lane : along, road.orientation === 'ns' ? along : road.coord + lane),
+      headlights: [],
+      headlightLenses: [],
+      headlightMaterial: new THREE.MeshStandardMaterial({
+        color: 0xf4f8ff, emissive: 0xddeaff, emissiveIntensity: 0,
+        roughness: 0.22, metalness: 0,
+      }),
     };
     this.root.add(group);
     this.cars.push(car);
@@ -87,6 +96,30 @@ export class AmbientTrafficSystem {
       const scale = 4.45 / Math.max(0.1, length);
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      const scaledWidth = size.x * scale;
+      const scaledHeight = size.y * scale;
+      const scaledLength = size.z * scale;
+      const facing = modelYaw(url) === Math.PI ? 1 : -1;
+      const frontZ = facing < 0 ? -scaledLength * 0.5 : scaledLength * 0.5;
+      const lampY = Math.max(0.35, scaledHeight * 0.38);
+      for (const side of [-1, 1]) {
+        const lampX = side * scaledWidth * 0.29;
+        const lens = new THREE.Mesh(
+          new THREE.BoxGeometry(0.19, 0.085, 0.035),
+          car.headlightMaterial
+        );
+        lens.position.set(lampX, lampY, frontZ + facing * 0.025);
+        lens.renderOrder = 4;
+        group.add(lens);
+        car.headlightLenses.push(lens);
+
+        const spot = new THREE.SpotLight(0xeaf4ff, 0, 76, 0.25, 0.72, 1.5);
+        spot.position.set(lampX, lampY, frontZ);
+        spot.castShadow = false;
+        spot.target.position.set(lampX * 0.9, 0.12, frontZ + facing * 38);
+        group.add(spot, spot.target);
+        car.headlights.push(spot);
+      }
       model.traverse((node) => {
         const mesh = node as THREE.Mesh;
         if (mesh.isMesh) {
@@ -127,7 +160,7 @@ export class AmbientTrafficSystem {
     return ranked[Math.floor(Math.random() * ranked.length)]?.road ?? CITY_ROADS[0];
   }
 
-  update(dt: number, playerX: number, playerZ: number) {
+  update(dt: number, playerX: number, playerZ: number, nightBlend = 0) {
     if (this.disposed) return;
     // Ambient traffic updates at a steady 30 Hz; rendering remains independent.
     this.updateAccumulator += Math.min(dt, 0.05);
@@ -153,6 +186,13 @@ export class AmbientTrafficSystem {
         car.roadY = getRoadSurfaceY(roadX, roadZ);
       }
       this.placeCar(car);
+      const distance = Math.hypot(x - playerX, z - playerZ);
+      const beamOn = nightBlend > 0.14 && distance < 270 && car.group.visible;
+      for (const spot of car.headlights) {
+        spot.visible = beamOn;
+        spot.intensity = beamOn ? THREE.MathUtils.clamp((1 - distance / 340) * 95, 18, 95) : 0;
+      }
+      car.headlightMaterial.emissiveIntensity = nightBlend > 0.14 && car.group.visible ? 3.0 : 0;
     }
   }
 
@@ -164,6 +204,9 @@ export class AmbientTrafficSystem {
     for (const car of this.cars) {
       car.group.clear();
       car.wheels.length = 0;
+      car.headlights.length = 0;
+      car.headlightLenses.length = 0;
+      car.headlightMaterial.dispose();
     }
     this.cars = [];
   }
