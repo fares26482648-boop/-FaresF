@@ -1505,7 +1505,7 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / viewHeight
     );
     const mobilePixelCap =
-      q === 'ultra' ? 1.0 : q === 'high' ? 0.9 : q === 'medium' ? 0.85 : 0.82; // conservative phone framebuffer budget
+      q === 'ultra' ? 0.72 : q === 'high' ? 0.72 : q === 'medium' ? 0.68 : 0.65; // lower phone framebuffer cost for sustained frame pacing
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -5020,7 +5020,7 @@ export class FaresRacingEngine {
     const perfNow = performance.now();
 
     // Draw minimap (~20fps throttle to keep CPU overhead minimal)
-    if (this.minimapCtx && perfNow - this.lastMinimapDraw > 48) {
+    if (this.minimapCtx && perfNow - this.lastMinimapDraw > (this.isMobileViewport() ? 120 : 48)) {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
