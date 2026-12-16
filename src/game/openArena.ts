@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
-import { palmBillboardGeometry, palmBillboardMaterial, setPalmDaylight } from './palmTree';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
 // Cached loader for the user's original road asset in their GitHub repository.
@@ -202,7 +201,7 @@ export interface CityRoadSegment {
   labelAr: string;
 }
 
-// Egypt-style wide multi-lane road layout (no buildings, only roads, lamps and palms):
+// Egypt-style wide multi-lane road layout (no buildings, only roads, lamps and desert):
 // - Two grand central express highways, 23.9 km long each (52 m wide)
 // - Outer Ring Road / الدائري (50 m wide, 18 km x 18 km loop)
 // - Middle Ring Road / الدائري الأوسط (46 m wide, 10.8 km x 10.8 km loop)
@@ -695,7 +694,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const centerStudMatrices: THREE.Matrix4[] = [];
   const edgeStudMatrices: THREE.Matrix4[] = [];
   const trafficLightSpots: { x: number; z: number; rot: number; phaseB: boolean }[] = [];
-  const palmSpots: { x: number; z: number; sc: number }[] = [];
   let palmSeed = 20261216;
   const palmRand = () => {
     palmSeed = (palmSeed * 1664525 + 1013904223) >>> 0;
@@ -864,19 +862,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
           const gz = pz + nz * sgn * (hw + 1.45);
           guardrailTransforms.push([gx, gz, angle, sgn]);
         }
-      }
-    }
-
-    // Date palms lining both sides of every road (the Egyptian avenue look)
-    const palmOff = r.kind === 'express' ? hw + 9 : hw + 6.5;
-    for (let d = 40; d < len - 40; d += 46) {
-      for (const sgn of [-1, 1] as const) {
-        const dd = d + (palmRand() - 0.5) * 14;
-        const px = x1 + ux * dd + nx * sgn * (palmOff + (palmRand() - 0.5) * 3);
-        const pz = z1 + uz * dd + nz * sgn * (palmOff + (palmRand() - 0.5) * 3);
-        if (Math.abs(px) > 11900 || Math.abs(pz) > 11900) continue;
-        if (isNearJunction(px, pz, 40)) continue;
-        palmSpots.push({ x: px, z: pz, sc: 0.85 + palmRand() * 0.35 });
       }
     }
 
@@ -1082,7 +1067,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const TILE = 480;
   const cullTiles: { g: THREE.Group; x: number; z: number; r: number }[] = [];
   // Draw-distance scale: 'short' 0.45, 'medium' 0.7, 'far' 1. Phones start on 'medium'.
-  let drawScale = typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 900px), (pointer: coarse)').matches ?? false) ? 0.7 : 1;
+  let drawScale = typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 900px), (pointer: coarse)').matches ?? false) ? 0.85 : 1;
   const addTiled = <I,>(
     items: I[],
     posOf: (it: I) => [number, number],
@@ -1165,7 +1150,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         o.position.set(bx, 0.08, bz);
         o.rotation.set(0, ba, 0);
       },
-      1800
+      3200
     );
   }
 
@@ -1269,7 +1254,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
         o.position.set(gx, 0, gz);
         o.rotation.set(0, angle + (sgn > 0 ? Math.PI : 0), 0);
       },
-      1800
+      3200
     );
   }
 
@@ -1309,7 +1294,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     coneInst.visible = false;
     const obj = new THREE.Object3D();
     lampTransforms.forEach((l, idx) => {
-      const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 300);
+      const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 380);
       modelSpots.push(spot);
       // Light head position: pole base + arm reach along the arm direction
       const hx = l.x + Math.sin(l.yaw) * l.reach;
@@ -1348,6 +1333,35 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const tlGreenMatB = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x052e16, emissive: 0x10e868, emissiveIntensity: 3.4, roughness: 0.25 })
   );
+
+  // Distant lamps: slim low-poly poles so the whole road is lined with lamps all the way to the horizon;
+  // the detailed GLB lamps take over close up (they are slightly thicker, so no flicker).
+  if (lampTransforms.length) {
+    const farPoleGeo = trackGeo(
+      mergeGeoList([
+        [new THREE.CylinderGeometry(0.06, 0.1, 9.2, 5), mat4(0, 4.6, 0)],
+        [new THREE.BoxGeometry(0.1, 0.1, 4.4), mat4(0, 9.1, 2.2)],
+        [new THREE.BoxGeometry(0.5, 0.12, 0.9), mat4(0, 9.0, 4.2)],
+      ])
+    );
+    const farBarGeo = trackGeo(
+      mergeGeoList([
+        [new THREE.CylinderGeometry(0.06, 0.1, 9.2, 5), mat4(0, 4.6, 0)],
+        [new THREE.BoxGeometry(3.4, 0.1, 0.1), mat4(0, 9.1, 0)],
+      ])
+    );
+    const farMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5b6670, metalness: 0.6, roughness: 0.5 }));
+    const single = lampTransforms.filter((l) => l.model === 'street-light-pole');
+    const twin = lampTransforms.filter((l) => l.model !== 'street-light-pole');
+    addTiled(single, (t) => [t.x, t.z], [{ geo: farPoleGeo, mat: farMat }], (t, o) => {
+      o.position.set(t.x, 0, t.z);
+      o.rotation.set(0, t.yaw, 0);
+    }, 4200);
+    addTiled(twin, (t) => [t.x, t.z], [{ geo: farBarGeo, mat: farMat }], (t, o) => {
+      o.position.set(t.x, 0, t.z);
+      o.rotation.set(0, t.yaw, 0);
+    }, 4200);
+  }
 
   // Traffic signals use the repository GLB (mast arm reaches toward the junction along local -X)
   for (const t of trafficLightSpots) {
@@ -1407,7 +1421,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       o.position.set(t.x, t.sy * 0.35, t.z);
       o.rotation.set(0, t.ry, 0);
       o.scale.set(t.sx, t.sy, t.sz);
-    }, 1400);
+    }, 2600);
   }
   if (shrubSpots.length) {
     const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.8, 1).scale(1.3, 0.62, 1.3));
@@ -1416,7 +1430,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       o.position.set(t.x, 0.3 * t.sc, t.z);
       o.rotation.set(0, t.ry, 0);
       o.scale.set(t.sc, t.sc, t.sc);
-    }, 1100);
+    }, 2000);
   }
   if (signSpots.length) {
     const c = document.createElement('canvas');
@@ -1457,21 +1471,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     ], (t, o) => {
       o.position.set(t.x, 0, t.z);
       o.rotation.set(0, t.angle, 0);
-    }, 2200);
-  }
-
-  // Date palms (the user's palm picture, camera-facing billboards)
-  if (palmSpots.length) {
-    addTiled(
-      palmSpots,
-      (t) => [t.x, t.z],
-      [{ geo: palmBillboardGeometry(), mat: palmBillboardMaterial() }],
-      (t, o) => {
-        o.position.set(t.x, 0, t.z);
-        o.scale.set(t.sc, t.sc, t.sc);
-      },
-      2600
-    );
+    }, 4500);
   }
 
   // === 9. Base Ground Plane & Low Perimeter Curb ===
@@ -1541,7 +1541,6 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
   for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
   for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
-  for (const p of palmSpots) registerWall(p.x, p.z, 0.4, 0.4, 0, 12);
   for (const rk of rockSpots) if (rk.sx * rk.sz > 2.4) registerWall(rk.x, rk.z, Math.max(rk.sx, rk.sz) * 0.85, Math.max(rk.sx, rk.sz) * 0.85, 0, 1.6);
   for (const sg of signSpots) {
     const ox = Math.cos(sg.angle) * 2.1;
@@ -1562,12 +1561,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       vz,
     }),
     setDrawDistance: (dist: string | number) => {
-      drawScale = dist === 'short' ? 0.45 : dist === 'medium' ? 0.7 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
+      drawScale = dist === 'short' ? 0.55 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.3, Math.min(1, dist)) : 1;
     },
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
       const showLamps = nightGlow > 0.03;
-      setPalmDaylight(1 - nightGlow * 0.85);
       if (poolInst) poolInst.visible = showLamps;
       if (coneInst) coneInst.visible = showLamps;
       poolMat.opacity = nightGlow * 0.36;

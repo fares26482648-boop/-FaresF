@@ -640,8 +640,7 @@ export class FaresRacingEngine {
     try {
       this.renderer = new THREE.WebGLRenderer({
         antialias:
-          this.settings.quality !== 'low' &&
-          (!this.isMobileViewport() || this.settings.quality === 'high' || this.settings.quality === 'ultra'),
+          this.settings.quality !== 'low',
         powerPreference: 'high-performance',
       });
     } catch {
@@ -1620,7 +1619,7 @@ export class FaresRacingEngine {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const drawFogMult = effDraw === 'short' ? 0.9 : effDraw === 'medium' ? 1.15 : 1.45;
+      const drawFogMult = effDraw === 'short' ? 1.05 : effDraw === 'medium' ? 1.3 : 1.6;
       this.scene.fog.near =
         (5200 * db + 4200 * gb + 3200 * nb) *
         drawFogMult *
