@@ -836,14 +836,24 @@ export class FaresRacingEngine {
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
     onProgress?.(44, 'جاري تحميل الطريق والأعمدة والإشارات بأعلى جودة...');
-    // Everything heavy (road textures, lamp posts, traffic signals) is fetched BEFORE play starts.
-    await Promise.race([
-      Promise.all([this.city.ready, preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light'])]),
-      new Promise((resolve) => setTimeout(resolve, 60000)),
-    ]);
+    // On phones, do not block the first playable frame on optional street props.
+    // The procedural road is already available; the GLB road material can finish in the background.
+    const streetPropsLoad = preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light']);
+    if (mobile) {
+      await Promise.race([
+        this.city.ready.catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 9000)),
+      ]);
+      void streetPropsLoad;
+    } else {
+      await Promise.race([
+        Promise.all([this.city.ready, streetPropsLoad]),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 60000)),
+      ]);
+    }
     if (this.destroyed || isAborted?.()) return;
     this.city.prewarm(0, 0);
-    onProgress?.(52, 'تم تجهيز الساحة المفتوحة بنجاح...');
+    onProgress?.(52, mobile ? 'تم تجهيز الطريق الأساسي، ويجري تحميل تفاصيل الشوارع بالخلفية...' : 'تم تجهيز الساحة المفتوحة بنجاح...');
     await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
