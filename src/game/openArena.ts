@@ -563,13 +563,14 @@ function createArenaGridTexture(anisotropy: number, mobile = false): THREE.Canva
  */
 function buildRepoRoadNetworkGeometry(gltf: GLTF): THREE.BufferGeometry {
   gltf.scene.updateMatrixWorld(true);
-  let sourceMesh: THREE.Mesh | null = null;
+  const sourceMeshes: THREE.Mesh[] = [];
   gltf.scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || sourceMesh) return;
+    if (!mesh.isMesh) return;
     const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
-    if (material?.name?.toLowerCase().includes('roadlines')) sourceMesh = mesh;
+    if (material?.name?.toLowerCase().includes('roadlines')) sourceMeshes.push(mesh);
   });
+  const sourceMesh = sourceMeshes[0];
   if (!sourceMesh) throw new Error('american_road.glb is missing its RoadLines mesh');
 
   const sourceGeometry = sourceMesh.geometry.clone();
