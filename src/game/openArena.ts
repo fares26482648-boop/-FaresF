@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addRoadGrain } from './detail';
+import { buildGizaPlateau, getGizaPyramids, isInsideGizaPlateau } from './gizaPlateau';
 import { buildEgyptianDistricts, type EgyptianDistrictWorld } from './egyptDistricts';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
 
@@ -428,6 +429,7 @@ export interface CityWorld {
 }
 
 export function getLocationLabelAr(x: number, z: number, _y = 0): string {
+  if (isInsideGizaPlateau(x, z)) return 'هضبة الأهرامات — الجيزة';
   for (const r of CITY_ROADS) {
     const hw = r.width * 0.5 + 5;
     if (r.orientation === 'ns') {
@@ -558,6 +560,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   root.name = 'EgyptStyleCityRoads';
   scene.add(root);
   let disposed = false;
+  const giza = buildGizaPlateau(scene, anisotropy);
   const egyptDistricts: EgyptianDistrictWorld = buildEgyptianDistricts(scene, mobile, (x, z) => getMinRoadDistance(x, z).dist);
 
   const geos: THREE.BufferGeometry[] = [];
@@ -1548,6 +1551,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   for (const [gx, gz, ga] of guardrailTransforms) registerWall(gx, gz, 12.1, 0.55, ga, 1.0);
   for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
   for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
+  // Giza pyramids are solid: you cannot drive through them
+  for (const py of getGizaPyramids()) registerWall(py.x, py.z, py.half, py.half, py.heading, 220);
   for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
   for (const rk of rockSpots) if (rk.sx * rk.sz > 2.4) registerWall(rk.x, rk.z, Math.max(rk.sx, rk.sz) * 0.85, Math.max(rk.sx, rk.sz) * 0.85, 0, 1.6);
   for (const sg of signSpots) {
@@ -1561,7 +1566,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     fuelStations: [],
     checkpoints: [],
     solids,
-    ready: roadReady,
+    ready: Promise.all([roadReady, giza.ready]).then(() => undefined),
     prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); egyptDistricts.update(px, pz, 1.6); },
     speedBumps: [],
     challengeGates: [],
@@ -1576,6 +1581,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     setDayNightState: (nightBlend: number, goldenBlend: number) => {
       const nightGlow = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
       const showLamps = nightGlow > 0.03;
+      giza.setNight(nightGlow);
       if (poolInst) poolInst.visible = showLamps;
       if (coneInst) coneInst.visible = showLamps;
       poolMat.opacity = nightGlow * 0.36;
@@ -1622,6 +1628,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       disposed = true;
       scene.remove(root);
       egyptDistricts.dispose();
+      giza.dispose();
       geos.forEach((g) => g.dispose());
       geos.length = 0;
       mats.forEach((m) => m.dispose());
