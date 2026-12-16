@@ -922,9 +922,9 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   root.add(shoulderMesh);
 
   // Pre-build repo UV-matched geometry buffers so the swap from initial road to GitHub road is instant
-  const repoRoadGeometry = trackGeo(mergeGeoList(repoRoadGeos));
-  const repoSidewalkGeometry = trackGeo(mergeGeoList(repoSidewalkGeos));
-  const repoGrassGeometry = trackGeo(mergeGeoList(repoGrassGeos));
+  const repoRoadGeometry = mobile ? roadMesh.geometry : trackGeo(mergeGeoList(repoRoadGeos));
+  const repoSidewalkGeometry = mobile ? shoulderMesh.geometry : trackGeo(mergeGeoList(repoSidewalkGeos));
+  const repoGrassGeometry = mobile ? shoulderMesh.geometry : trackGeo(mergeGeoList(repoGrassGeos));
 
   if (curbGeos.length) {
     const curbMesh = new THREE.Mesh(trackGeo(mergeGeoList(curbGeos)), curbPaintedMat);
