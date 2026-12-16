@@ -174,7 +174,7 @@ interface SavedPrefs {
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
-  ...getGraphicsPresetOverrides('high'),
+  ...getGraphicsPresetOverrides('ultra'),
   weatherMode: 'auto',
   steeringUi: 'buttons',
 };
@@ -185,101 +185,14 @@ function getStarterCar() {
 
 function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): GraphicsSettings {
   const raw = rawSettings || {};
-  const rawQuality: GraphicsSettings['quality'] =
-    raw.quality === 'low' || raw.quality === 'high' || raw.quality === 'ultra'
-      ? raw.quality
-      : 'medium';
-
-  const baseForPreset: GraphicsSettings = {
-    ...getGraphicsPresetOverrides(rawQuality),
-    weatherMode: 'auto',
-    steeringUi: 'buttons',
+  // One fixed maximum preset: players no longer choose or lower graphics settings.
+  return {
+    ...getGraphicsPresetOverrides('ultra'),
+    weatherMode: ['auto', 'clear', 'rain', 'sandstorm'].includes(String(raw.weatherMode))
+      ? (raw.weatherMode as GraphicsSettings['weatherMode'])
+      : 'auto',
+    steeringUi: raw.steeringUi === 'wheel' ? 'wheel' : 'buttons',
   };
-
-  // Seamless upgrade from legacy builds that forced shadows/reflections/lighting to off/low
-  const isLegacyForcedOff =
-    rawQuality !== 'low' &&
-    raw.lightingQuality === 'low' &&
-    raw.shadows === false &&
-    raw.reflections === false;
-
-  const merged = { ...baseForPreset, ...raw } as GraphicsSettings & {
-    bloom?: unknown;
-    timeOfDay?: unknown;
-  };
-  delete merged.bloom;
-  delete merged.timeOfDay;
-
-  merged.quality = rawQuality;
-  if (isLegacyForcedOff) {
-    merged.shadowQuality = baseForPreset.shadowQuality;
-    merged.reflectionQuality = baseForPreset.reflectionQuality;
-    merged.lightingQuality = baseForPreset.lightingQuality;
-    merged.shadows = baseForPreset.shadows;
-    merged.reflections = baseForPreset.reflections;
-    merged.ambientOcclusion = baseForPreset.ambientOcclusion;
-  } else {
-    merged.shadowQuality =
-      merged.shadowQuality === 'off' ||
-      merged.shadowQuality === 'low' ||
-      merged.shadowQuality === 'high'
-        ? merged.shadowQuality
-        : baseForPreset.shadowQuality;
-    merged.reflectionQuality =
-      merged.reflectionQuality === 'off' ||
-      merged.reflectionQuality === 'medium' ||
-      merged.reflectionQuality === 'high'
-        ? merged.reflectionQuality
-        : baseForPreset.reflectionQuality;
-    merged.lightingQuality =
-      merged.lightingQuality === 'low' ||
-      merged.lightingQuality === 'high' ||
-      merged.lightingQuality === 'ultra'
-        ? merged.lightingQuality
-        : baseForPreset.lightingQuality;
-    merged.shadows =
-      typeof merged.shadows === 'boolean'
-        ? merged.shadows
-        : merged.shadowQuality !== 'off';
-    merged.reflections =
-      typeof merged.reflections === 'boolean'
-        ? merged.reflections
-        : merged.reflectionQuality !== 'off';
-    merged.ambientOcclusion =
-      typeof merged.ambientOcclusion === 'boolean'
-        ? merged.ambientOcclusion
-        : baseForPreset.ambientOcclusion;
-  }
-  merged.motionBlur = typeof merged.motionBlur === 'boolean' ? merged.motionBlur : false;
-
-  if (
-    merged.textureQuality !== 'low' &&
-    merged.textureQuality !== 'medium' &&
-    merged.textureQuality !== 'high'
-  ) {
-    merged.textureQuality = baseForPreset.textureQuality;
-  }
-  if (
-    merged.trafficDensity !== 'low' &&
-    merged.trafficDensity !== 'medium' &&
-    merged.trafficDensity !== 'high'
-  ) {
-    merged.trafficDensity = baseForPreset.trafficDensity;
-  }
-  if (
-    merged.drawDistance !== 'short' &&
-    merged.drawDistance !== 'medium' &&
-    merged.drawDistance !== 'far'
-  ) {
-    merged.drawDistance = baseForPreset.drawDistance;
-  }
-  if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
-    merged.weatherMode = 'auto';
-  }
-  merged.targetFps = merged.targetFps === 30 ? 30 : 60;
-  merged.adaptiveQuality = typeof merged.adaptiveQuality === 'boolean' ? merged.adaptiveQuality : true;
-  merged.steeringUi = merged.steeringUi === 'wheel' ? 'wheel' : 'buttons';
-  return merged;
 }
 
 function sanitizeControlSettings(rawCtrl: Record<string, unknown> | undefined): ControlSettings {
@@ -1502,27 +1415,15 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    const mobileSafeSettings: GraphicsSettings = mobileDevice
-      ? {
-          ...initialPrefs.current.settings,
-          // Balanced mobile preset: retain crisp high-detail textures and long visibility without costly real-time effects.
-          quality: 'medium',
-          shadowQuality: 'off',
-          shadows: false,
-          reflectionQuality: 'off',
-          reflections: false,
-          lightingQuality: 'high',
-          // Medium textures restore clear roads, buildings and car details; traffic stays reduced for mobile performance.
-          textureQuality: 'high',
-          trafficDensity: 'low',
-          drawDistance: 'far',
-          motionBlur: false,
-          ambientOcclusion: false,
-          // Keep input/render cadence responsive; adaptive resolution handles slower GPUs.
-          targetFps: 30,
-          adaptiveQuality: true,
-        }
-      : initialPrefs.current.settings;
+    // Use the fixed maximum graphics preset on every device; the engine may still
+    // apply emergency safeguards if the phone's GPU cannot sustain rendering.
+    const mobileSafeSettings: GraphicsSettings = {
+      ...initialPrefs.current.settings,
+      ...getGraphicsPresetOverrides('ultra'),
+      weatherMode: initialPrefs.current.settings.weatherMode,
+      steeringUi: initialPrefs.current.settings.steeringUi,
+      adaptiveQuality: true,
+    };
     const startupSettings: GraphicsSettings = mobileSafeSettings;
 
     void (async () => {
