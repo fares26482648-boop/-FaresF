@@ -816,20 +816,21 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.city = buildOpenArenaWorld(this.scene, initAniso);
+    this.city = buildOpenArenaWorld(this.scene, initAniso, mobile);
     this.city.setDrawDistance(this.settings.drawDistance);
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
     onProgress?.(44, 'جاري تحميل الطريق والأعمدة والإشارات بأعلى جودة...');
     // On phones, do not block the first playable frame on optional street props.
     // The procedural road is already available; the GLB road material can finish in the background.
-    const streetPropsLoad = preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light']);
+    const streetPropsLoad = mobile
+      ? Promise.resolve()
+      : preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light']);
     if (mobile) {
-      await Promise.race([
-        this.city.ready.catch(() => undefined),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 9000)),
-      ]);
+      // The procedural road is already playable. Never hold phone startup on the optional remote GLB road texture download.
+      void this.city.ready.catch(() => undefined);
       void streetPropsLoad;
+      await yieldFrame();
     } else {
       await Promise.race([
         Promise.all([this.city.ready, streetPropsLoad]),
@@ -1214,7 +1215,7 @@ export class FaresRacingEngine {
 
     onProgress?.(68, 'جاري تجهيز سيارتك...');
     if (foundSpec.modelUrl) {
-      await waitForCarModelReady(foundSpec.modelUrl, 4500);
+      await waitForCarModelReady(foundSpec.modelUrl, mobile ? 1400 : 4500);
     }
     if (this.destroyed || isAborted?.()) return;
 
@@ -1252,7 +1253,7 @@ export class FaresRacingEngine {
     const rendererAny = this.renderer as unknown as {
       compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
     };
-    if (typeof rendererAny.compileAsync === 'function' && !this.destroyed) {
+    if (typeof rendererAny.compileAsync === 'function' && !this.destroyed && !mobile) {
       try {
         await Promise.race([
           rendererAny.compileAsync(this.scene, this.cam),
