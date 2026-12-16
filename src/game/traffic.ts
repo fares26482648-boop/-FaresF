@@ -39,12 +39,14 @@ export class AmbientTrafficSystem {
   private disposed = false;
   private loadGeneration = 0;
   private updateAccumulator = 0;
+  private mobile: boolean;
 
   constructor(private scene: THREE.Scene, density: 'low' | 'medium' | 'high', mobile: boolean) {
+    this.mobile = mobile;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     const count = mobile
-      ? (density === 'high' ? 6 : density === 'medium' ? 4 : 3)
+      ? 2
       : (density === 'high' ? 76 : density === 'medium' ? 58 : 38);
     for (let i = 0; i < count; i++) this.addCar(i);
   }
@@ -113,12 +115,14 @@ export class AmbientTrafficSystem {
         group.add(lens);
         car.headlightLenses.push(lens);
 
-        const spot = new THREE.SpotLight(0xeaf4ff, 0, 76, 0.25, 0.72, 1.5);
-        spot.position.set(lampX, lampY, frontZ);
-        spot.castShadow = false;
-        spot.target.position.set(lampX * 0.9, 0.12, frontZ + facing * 38);
-        group.add(spot, spot.target);
-        car.headlights.push(spot);
+        if (!this.mobile) {
+          const spot = new THREE.SpotLight(0xeaf4ff, 0, 76, 0.25, 0.72, 1.5);
+          spot.position.set(lampX, lampY, frontZ);
+          spot.castShadow = false;
+          spot.target.position.set(lampX * 0.9, 0.12, frontZ + facing * 38);
+          group.add(spot, spot.target);
+          car.headlights.push(spot);
+        }
       }
       model.traverse((node) => {
         const mesh = node as THREE.Mesh;
