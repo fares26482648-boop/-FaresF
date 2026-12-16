@@ -738,10 +738,10 @@ export function buildDetailedCar(
     root.add(lens);
     headBeams.push(lens);
 
-    const spot = new THREE.SpotLight(0xfff5e5, 0, 190, 0.31, 0.86, 1.35);
+    const spot = new THREE.SpotLight(0xfff5e5, 0, 320, 0.34, 0.88, 1.25);
     spot.position.set(lampX, lampY, lampZ - 0.02);
     spot.castShadow = false;
-    spot.target.position.set(lampX * 0.92, 0.10, lampZ - 82);
+    spot.target.position.set(lampX * 0.92, 0.10, lampZ - 148);
     root.add(spot, spot.target);
     headSpots.push(spot);
   }
