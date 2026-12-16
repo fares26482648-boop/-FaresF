@@ -1071,7 +1071,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   const TILE = 480;
   const cullTiles: { g: THREE.Group; x: number; z: number; r: number }[] = [];
   // Draw-distance scale: 'short' 0.45, 'medium' 0.7, 'far' 1. Phones start on 'medium'.
-  let drawScale = typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 900px), (pointer: coarse)').matches ?? false) ? 0.85 : 1;
+  let drawScale = 1; // Keep roadside structures visible at the full selected draw distance on phones.
   const addTiled = <I,>(
     items: I[],
     posOf: (it: I) => [number, number],
@@ -1298,7 +1298,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     coneInst.visible = false;
     const obj = new THREE.Object3D();
     lampTransforms.forEach((l, idx) => {
-      const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 380);
+      const spot = createModelSpot(l.model, l.x, 0, l.z, l.yaw, 9, 720);
       modelSpots.push(spot);
       // Light head position: pole base + arm reach along the arm direction
       const hx = l.x + Math.sin(l.yaw) * l.reach;
