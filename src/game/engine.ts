@@ -1511,7 +1511,7 @@ export class FaresRacingEngine {
     // Phones begin crisp, then lower render cost only if measured frame pacing drops.
     // This adaptive pixel scale is less destructive than permanently lowering texture detail.
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.82 : 0.68
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
@@ -1593,7 +1593,10 @@ export class FaresRacingEngine {
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      const targetFar = effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 13500;
+      // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
+      const targetFar = this.isMobileViewport()
+        ? (effDraw === 'short' ? 4600 : effDraw === 'medium' ? 8200 : 10500)
+        : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 13500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
