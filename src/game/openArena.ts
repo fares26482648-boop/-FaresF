@@ -1587,15 +1587,18 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
       }
     },
     update: (_dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
-      // Throttled: spots are checked every 5th frame; only nearby lamps/signals stay in the scene.
-      if (++spotTick % 5 === 0) updateModelSpots(modelSpots, px, pz, drawScale, root);
-      for (let i = 0; i < cullTiles.length; i++) {
-        const t = cullTiles[i];
-        const dx = t.x - px;
-        const dz = t.z - pz;
-        const rr = (t.r - TILE) * drawScale + TILE;
-        const vis = dx * dx + dz * dz < rr * rr;
-        if (t.g.visible !== vis) t.g.visible = vis;
+      // Visibility and streamed street props do not need per-frame CPU work.
+      // Recheck at 15 Hz; camera/player motion remains full-rate and rendering is unchanged.
+      if (++spotTick % 4 === 0) {
+        updateModelSpots(modelSpots, px, pz, drawScale, root);
+        for (let i = 0; i < cullTiles.length; i++) {
+          const t = cullTiles[i];
+          const dx = t.x - px;
+          const dz = t.z - pz;
+          const rr = (t.r - TILE) * drawScale + TILE;
+          const vis = dx * dx + dz * dz < rr * rr;
+          if (t.g.visible !== vis) t.g.visible = vis;
+        }
       }
       // Smooth traffic light cycling (12-second cycle matching Egypt city intersections)
       const cycle = ((now * 0.001) % 12) | 0;
