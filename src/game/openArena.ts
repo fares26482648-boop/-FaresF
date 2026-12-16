@@ -1355,6 +1355,111 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
     modelSpots.push(spot);
   }
 
+  // === Desert detail: rocks, dry shrubs and highway signs ===
+  const rockSpots: { x: number; z: number; sx: number; sy: number; sz: number; ry: number }[] = [];
+  const shrubSpots: { x: number; z: number; sc: number; ry: number }[] = [];
+  const signSpots: { x: number; z: number; angle: number }[] = [];
+  for (const r of CITY_ROADS) {
+    const horizontal = r.orientation === 'ew';
+    const len = r.max - r.min;
+    const hwr = r.width * 0.5;
+    const place = (d: number, lat: number): [number, number] =>
+      horizontal ? [r.min + d, r.coord + lat] : [r.coord + lat, r.min + d];
+    for (let d = 60; d < len - 60; d += 70) {
+      for (const sgn of [-1, 1] as const) {
+        const roll = palmRand();
+        const lat = sgn * (hwr + 14 + palmRand() * 70);
+        const [x, z] = place(d + (palmRand() - 0.5) * 50, lat);
+        if (Math.abs(x) > 11900 || Math.abs(z) > 11900) continue;
+        if (isNearJunction(x, z, 60)) continue;
+        if (getMinRoadDistance(x, z).dist < hwr * 0.4 + 12) continue;
+        if (roll < 0.34) {
+          const b = 0.7 + palmRand() * 1.5;
+          rockSpots.push({ x, z, sx: b * (0.9 + palmRand() * 0.6), sy: b * (0.55 + palmRand() * 0.5), sz: b * (0.9 + palmRand() * 0.6), ry: palmRand() * 6.28 });
+        } else if (roll < 0.8) {
+          shrubSpots.push({ x, z, sc: 0.7 + palmRand() * 0.9, ry: palmRand() * 6.28 });
+        }
+      }
+    }
+    if (r.kind === 'express') {
+      for (let d = 400; d < len - 400; d += 1500) {
+        for (const sgn of [-1, 1] as const) {
+          const [x, z] = place(d, sgn * (hwr + 7));
+          if (isNearJunction(x, z, 80)) continue;
+          signSpots.push({ x, z, angle: horizontal ? Math.PI / 2 : 0 });
+        }
+      }
+    }
+  }
+  if (rockSpots.length) {
+    const rockGeo = trackGeo(new THREE.IcosahedronGeometry(1, 1));
+    {
+      const pa = rockGeo.attributes.position;
+      for (let i = 0; i < pa.count; i++) {
+        const h = Math.sin(pa.getX(i) * 12.9 + pa.getY(i) * 78.2 + pa.getZ(i) * 37.7) * 43758.5;
+        const j = 0.82 + (h - Math.floor(h)) * 0.3;
+        pa.setXYZ(i, pa.getX(i) * j, pa.getY(i) * j, pa.getZ(i) * j);
+      }
+      rockGeo.computeVertexNormals();
+    }
+    const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9a7f5c, roughness: 0.96, metalness: 0.02, flatShading: true }));
+    addTiled(rockSpots, (t) => [t.x, t.z], [{ geo: rockGeo, mat: rockMat }], (t, o) => {
+      o.position.set(t.x, t.sy * 0.35, t.z);
+      o.rotation.set(0, t.ry, 0);
+      o.scale.set(t.sx, t.sy, t.sz);
+    }, 1400);
+  }
+  if (shrubSpots.length) {
+    const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.8, 1).scale(1.3, 0.62, 1.3));
+    const shrubMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x77723f, roughness: 1, flatShading: true }));
+    addTiled(shrubSpots, (t) => [t.x, t.z], [{ geo: shrubGeo, mat: shrubMat }], (t, o) => {
+      o.position.set(t.x, 0.3 * t.sc, t.z);
+      o.rotation.set(0, t.ry, 0);
+      o.scale.set(t.sc, t.sc, t.sc);
+    }, 1100);
+  }
+  if (signSpots.length) {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 384;
+    const g = c.getContext('2d');
+    if (g) {
+      g.fillStyle = '#0a6a3c';
+      g.fillRect(0, 0, 1024, 384);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 14;
+      g.strokeRect(14, 14, 996, 356);
+      g.fillStyle = '#ffffff';
+      g.textAlign = 'center';
+      g.direction = 'rtl';
+      g.font = 'bold 150px Arial, sans-serif';
+      g.fillText('الطريق السريع', 512, 190);
+      g.direction = 'ltr';
+      g.font = 'bold 84px Arial, sans-serif';
+      g.fillText('EXPRESSWAY  ·  120', 512, 300);
+    }
+    const signTex = trackTex(new THREE.CanvasTexture(c));
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const boardA = new THREE.PlaneGeometry(5, 1.875).translate(0, 5.0, 0.06);
+    const boardB = new THREE.PlaneGeometry(5, 1.875).rotateY(Math.PI).translate(0, 5.0, -0.06);
+    const boardGeo = trackGeo(mergeGeoList([[boardA, new THREE.Matrix4()], [boardB, new THREE.Matrix4()]]));
+    const postGeo2 = trackGeo(
+      mergeGeoList([
+        [new THREE.CylinderGeometry(0.09, 0.11, 6.1, 8).translate(-2.1, 3.05, 0), new THREE.Matrix4()],
+        [new THREE.CylinderGeometry(0.09, 0.11, 6.1, 8).translate(2.1, 3.05, 0), new THREE.Matrix4()],
+      ])
+    );
+    const boardMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, emissive: 0x0a2a18, emissiveMap: signTex, emissiveIntensity: 0.35 }));
+    const postMat2 = trackMat(new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.7, roughness: 0.4 }));
+    addTiled(signSpots, (t) => [t.x, t.z], [
+      { geo: boardGeo, mat: boardMat },
+      { geo: postGeo2, mat: postMat2 },
+    ], (t, o) => {
+      o.position.set(t.x, 0, t.z);
+      o.rotation.set(0, t.angle, 0);
+    }, 2200);
+  }
+
   // Date palms (the user's palm picture, camera-facing billboards)
   if (palmSpots.length) {
     addTiled(
@@ -1437,6 +1542,13 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4): CityWor
   for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
   for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
   for (const p of palmSpots) registerWall(p.x, p.z, 0.4, 0.4, 0, 12);
+  for (const rk of rockSpots) if (rk.sx * rk.sz > 2.4) registerWall(rk.x, rk.z, Math.max(rk.sx, rk.sz) * 0.85, Math.max(rk.sx, rk.sz) * 0.85, 0, 1.6);
+  for (const sg of signSpots) {
+    const ox = Math.cos(sg.angle) * 2.1;
+    const oz = -Math.sin(sg.angle) * 2.1;
+    registerWall(sg.x + ox, sg.z + oz, 0.2, 0.2, 0, 6);
+    registerWall(sg.x - ox, sg.z - oz, 0.2, 0.2, 0, 6);
+  }
 
   return {
     fuelStations: [],
