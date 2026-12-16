@@ -1488,9 +1488,10 @@ export default function App() {
 
     // Mobile browsers can terminate a tab when a large 3D scene allocates too much GPU memory.
     // Keep the full detailed world and vivid color grade, but use a phone-safe render budget.
+    // Phone-only profile: exclude tablets even when they have touch screens.
     const mobileDevice =
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0) ||
-      window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
     let lastStartFailed = false;
     try {
       lastStartFailed = localStorage.getItem('fares_boot_pending') === '1';
