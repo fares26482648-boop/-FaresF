@@ -1073,6 +1073,14 @@ export function buildCityWorld(
           sec,
           loc,
         });
+
+        // Add the actual GLB lamp model at every generated roadside lamp point.
+        // Alternate the plain pole and CCTV pole while keeping the night glow system.
+        const lampModel: ModelName = globalIdx % 2 === 0 ? 'street-light-pole' : 'street-light-cctv';
+        const lampY = getEgyptTerrainHeight(lx, lz) - 0.04;
+        const lampSpot = createModelSpot(lampModel, lx, lampY, lz, rot, 10, 980);
+        scene.add(lampSpot.holder);
+        streetFurnitureSpots.push(lampSpot);
       }
       if ((r.kind === 'coastal' || r.kind === 'desert') && d > 110 && d < len - 110) {
         for (const sgn of [-1, 1] as const) {
