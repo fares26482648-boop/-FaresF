@@ -430,19 +430,19 @@ export function buildDetailedCar(
     cockpitGroup.add(seatBase, seatBack, headrest);
   }
 
-  const steeringWheel = new THREE.Mesh(
+  const cockpitSteeringWheel = new THREE.Mesh(
     trackGeo(new THREE.TorusGeometry(0.19, 0.026, 10, 28)),
     metalMat
   );
-  steeringWheel.position.set(driverX, cowlY - 0.27, cowlZ + 0.70);
-  steeringWheel.rotation.y = 0;
-  cockpitGroup.add(steeringWheel);
+  cockpitSteeringWheel.position.set(driverX, cowlY - 0.27, cowlZ + 0.70);
+  cockpitSteeringWheel.rotation.y = 0;
+  cockpitGroup.add(cockpitSteeringWheel);
   const steeringHub = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.07, 16)),
     dashMat
   );
   steeringHub.rotation.x = Math.PI / 2;
-  steeringHub.position.copy(steeringWheel.position);
+  steeringHub.position.copy(cockpitSteeringWheel.position);
   cockpitGroup.add(steeringHub);
 
   // Door-top trims and inner door cards stay within the cabin width.
