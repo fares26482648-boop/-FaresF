@@ -13,6 +13,7 @@ export type ModelName =
   | 'panelka'
   | 'realistic_building'
   | 'street-light-pole'
+  | 'street-light-cctv'
   | 'traffic-light';
 
 export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
@@ -26,6 +27,7 @@ export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   panelka: [1, 0.95, 0.55],
   realistic_building: [0.85, 1, 0.85],
   'street-light-pole': [0.12, 1, 0.12],
+  'street-light-cctv': [0.16, 1, 0.16],
   'traffic-light': [0.35, 1, 0.35],
 };
 
@@ -40,6 +42,7 @@ const MODEL_PATHS: Record<ModelName, string> = {
   panelka: 'assets/panelka.glb',
   realistic_building: 'assets/realistic_building.glb',
   'street-light-pole': 'assets/street_light_pole__low_poly__game_ready__free.glb',
+  'street-light-cctv': 'assets/lamppost_with_cctv_cameras.glb',
   'traffic-light': 'assets/worned_out_traffic_light.glb',
 };
 
