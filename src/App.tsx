@@ -1530,7 +1530,7 @@ export default function App() {
       await Promise.race([
         testFirestoreConnection(),
         new Promise<void>((resolve) => {
-          connWaitTimer = window.setTimeout(resolve, 650);
+          connWaitTimer = window.setTimeout(resolve, 200);
         }),
       ]);
       window.clearTimeout(connWaitTimer);
