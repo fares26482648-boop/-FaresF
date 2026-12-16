@@ -1645,20 +1645,20 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.38 * db + 1.28 * gb + 0.94 * nb;
+    this.hemiLight.intensity = 1.18 * db + 0.92 * gb + 0.34 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.35 * db + 3.05 * gb + 1.62 * nb) * (1 - this.rainIntensity * 0.18);
+    this.sunLight.intensity = (3.0 * db + 2.35 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.24);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.98 * db + 0.82 * gb + 0.58 * nb;
+      this.rimLight.intensity = 0.78 * db + 0.48 * gb + 0.12 * nb;
     }
 
-    this.scene.environmentIntensity = 1.04 * db + 0.90 * gb + 0.52 * nb;
-    this.renderer.toneMappingExposure = 0.93 * db + 0.95 * gb + 0.99 * nb;
+    this.scene.environmentIntensity = 0.92 * db + 0.62 * gb + 0.22 * nb;
+    this.renderer.toneMappingExposure = 0.88 * db + 0.86 * gb + 0.78 * nb;
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.18 : 0.12;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
       this.bloomPass.strength = base * Math.max(0, (nb - 0.45) / 0.55);
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && nb > 0.45;
     }
