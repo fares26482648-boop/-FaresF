@@ -1501,8 +1501,9 @@ export class FaresRacingEngine {
     const nextPr = this.isSoftwareGl
       ? 1
       : mobileViewport
-        // Keep native CSS resolution on phones. Adaptive performance is handled by culling and effects, not blurry sub-native rendering.
-        ? Math.min(requestedPixelRatio, mobilePixelCap, hardwarePixelRatioCap)
+        // On phones, step down render resolution only after measured frame drops.
+        // This reduces pixel fill cost while preserving full-resolution car textures.
+        ? Math.min(requestedPixelRatio * adaptiveScale, mobilePixelCap, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
 
@@ -1579,7 +1580,9 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
       const targetFar = this.isMobileViewport()
-        ? (effDraw === 'short' ? 4600 : effDraw === 'medium' ? 10500 : 14500)
+        ? (this.adaptiveLevel >= 2 ? 4200 : this.adaptiveLevel === 1
+            ? (effDraw === 'short' ? 4200 : effDraw === 'medium' ? 7600 : 9200)
+            : (effDraw === 'short' ? 4600 : effDraw === 'medium' ? 10500 : 14500))
         : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 14500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
