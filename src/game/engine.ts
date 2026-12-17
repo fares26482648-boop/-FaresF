@@ -2101,7 +2101,7 @@ export class FaresRacingEngine {
     this.safePx = startWp.x;
     this.safePz = startWp.z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(startWp.x, 0, startWp.z);
+    this.playerCar.group.position.set(startWp.x, this.roadElevationAt(startWp.x, startWp.z), startWp.z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
@@ -2127,7 +2127,9 @@ export class FaresRacingEngine {
       r.nitroCooldown = 3.5 + idx * 1.4;
       r.distAlongTrack = 0;
       r.car.group.visible = true;
-      r.car.group.position.set(startWp.x + rxStart * r.x0, 0, startWp.z + rzStart * r.x0);
+      const rx = startWp.x + rxStart * r.x0;
+      const rz = startWp.z + rzStart * r.x0;
+      r.car.group.position.set(rx, this.roadElevationAt(rx, rz), rz);
       r.car.group.rotation.y = startHdg;
       r.car.bodyTiltGroup.rotation.set(0, 0, 0);
     });
@@ -2266,7 +2268,7 @@ export class FaresRacingEngine {
     this.safePx = sx;
     this.safePz = sz;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(sx, 0, sz);
+    this.playerCar.group.position.set(sx, this.roadElevationAt(sx, sz), sz);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
@@ -2723,14 +2725,33 @@ export class FaresRacingEngine {
     return { nx: bestNx, nz: bestNz, pen: minPen };
   }
 
-  private roadSurfaceAt(x: number, z: number, _rideY: number): number {
-    void x;
-    void z;
-    return 0.005;
+  private roadSurfaceAt(x: number, z: number, rideY: number): number {
+    return this.roadElevationAt(x, z, rideY) + 0.005;
   }
 
-  private roadElevationAt(_x: number, _z: number, fallback = 0): number {
-    return fallback;
+  private roadElevationAt(x: number, z: number, fallback = 0): number {
+    const waypoints = this.city?.waypoints;
+    if (!waypoints || waypoints.length < 2) return fallback;
+    let bestDistanceSq = Infinity;
+    let bestHeight = fallback;
+    for (let i = 0; i < waypoints.length; i++) {
+      const a = waypoints[i];
+      const b = waypoints[(i + 1) % waypoints.length];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lengthSq = dx * dx + dz * dz;
+      const t = lengthSq > 0
+        ? THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / lengthSq, 0, 1)
+        : 0;
+      const nearestX = a.x + dx * t;
+      const nearestZ = a.z + dz * t;
+      const distanceSq = (x - nearestX) ** 2 + (z - nearestZ) ** 2;
+      if (distanceSq < bestDistanceSq) {
+        bestDistanceSq = distanceSq;
+        bestHeight = THREE.MathUtils.lerp(a.y ?? fallback, b.y ?? fallback, t);
+      }
+    }
+    return bestHeight;
   }
 
   private roadDistance(_x: number, _z: number): number {
@@ -3519,8 +3540,7 @@ export class FaresRacingEngine {
     this.safePx = px;
     this.safePz = pz;
 
-    const flyoverY = 0;
-    const rideBaseY = 0;
+    const rideBaseY = this.roadElevationAt(px, pz, this.visualRideY);
     const onSand = currRoadDist > 2.4;
     const inDunes = currRoadDist > 18;
     this.prevRideBaseY = rideBaseY;

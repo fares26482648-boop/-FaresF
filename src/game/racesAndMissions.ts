@@ -113,6 +113,7 @@ export const DIFFICULTY_CONFIGS: Record<RaceDifficulty, DifficultyConfig> = {
 export interface Waypoint {
   x: number;
   z: number;
+  y?: number;
 }
 
 export interface RaceTrackDef {

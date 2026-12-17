@@ -18,7 +18,7 @@ interface ChallengeGateZone { id: string; x: number; z: number; kind: 'speed' | 
 export interface TrackWorld {
   mapId: RaceMapId;
   nameAr: string;
-  waypoints: { x: number; z: number }[];
+  waypoints: { x: number; y: number; z: number }[];
   startHeading: number;
   distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -75,7 +75,9 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
     if (!order) return;
     const bounds = new THREE.Box3().setFromObject(mesh);
     if (bounds.isEmpty()) return;
-    segments.push({ order, center: bounds.getCenter(new THREE.Vector3()) });
+    const center = bounds.getCenter(new THREE.Vector3());
+    center.y = bounds.max.y;
+    segments.push({ order, center });
   });
   return segments.sort((a, b) => {
     for (let i = 0; i < Math.max(a.order.length, b.order.length); i++) {
@@ -114,11 +116,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   if (segments.length < 3) {
     throw new Error(`Race map "${map.id}" does not contain enough track segments.`);
   }
+  const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
   const waypoints = segments.map(({ center }) => ({
     x: (center.x - sourceCenter.x) * scale,
+    y: (center.y - routeHeight) * scale,
     z: (center.z - sourceCenter.z) * scale,
   }));
-  const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
   const distance = waypoints.reduce((sum, point, index) => {
     const next = waypoints[(index + 1) % waypoints.length];
     return sum + Math.hypot(next.x - point.x, next.z - point.z);
@@ -140,7 +143,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     new THREE.PlaneGeometry(width + 160, depth + 160).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x343b43, roughness: 0.94, metalness: 0.02 })
   );
-  ground.position.y = -0.08;
+  ground.position.y = Math.min(...waypoints.map((point) => point.y)) - 8;
   ground.receiveShadow = true;
   root.add(ground);
   scene.add(root);
