@@ -16,6 +16,10 @@ export const FACADE_VARIANTS = [
   { style: 'nubian', bays: 3, floors: 3 },
   { style: 'glass', bays: 5, floors: 12 },
   { style: 'sand', bays: 4, floors: 3 },
+  { style: 'downtown', bays: 5, floors: 10 },
+  { style: 'brick', bays: 4, floors: 9 },
+  { style: 'coast', bays: 6, floors: 7 },
+  { style: 'glass', bays: 4, floors: 18 },
 ] as const;
 
 export const BAY = 3.4;
@@ -45,13 +49,13 @@ export interface Building {
 }
 
 export function variantsFor(city: EgyptCity): number[] {
-  if (city.id === 'cairo') return [0, 1, 0, 2, 4, 1];
-  if (city.id === 'giza') return [2, 4, 3, 5, 0, 2];
-  if (city.id === 'new_capital') return [10, 10, 4, 10, 6];
-  if (city.id === 'aswan' || city.id === 'luxor') return [8, 9, 5, 11, 8, 2];
-  if (city.hubKind === 'coastal') return [6, 7, 6, 4, 1];
-  if (city.hubKind === 'oasis' || city.hubKind === 'sinai') return [11, 7, 11, 5];
-  return [2, 3, 5, 4, 2, 1];
+  if (city.id === 'cairo') return [0, 1, 0, 2, 4, 12, 13, 1];
+  if (city.id === 'giza') return [2, 4, 3, 5, 0, 12, 13, 2];
+  if (city.id === 'new_capital') return [10, 10, 15, 10, 6, 15, 12];
+  if (city.id === 'aswan' || city.id === 'luxor') return [8, 9, 5, 11, 8, 13, 2];
+  if (city.hubKind === 'coastal') return [6, 7, 14, 6, 4, 1, 14];
+  if (city.hubKind === 'oasis' || city.hubKind === 'sinai') return [11, 7, 11, 5, 13, 12];
+  return [2, 3, 5, 4, 13, 12, 2, 1];
 }
 
 export function overlap(a: Building, b: Building): boolean {
@@ -100,8 +104,8 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
   const cityOf = (x: number, z: number) => CITIES.find((c) => c.r > 0 && Math.hypot(x - c.x, z - c.z) < c.r * 1.3);
   const maxPerCity = (city: EgyptCity) => {
     const major = city.id === 'cairo' || city.id === 'giza' || city.id === 'alexandria' || city.id === 'new_capital';
-    if (mobile) return major ? 56 : 32;
-    return major ? 240 : 120;
+    if (mobile) return major ? 96 : 58;
+    return major ? 520 : 260;
   };
   let count = 0;
 
@@ -121,10 +125,10 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
           continue;
         }
         const list = variantsFor(city);
-        const useModel = count % 11 === 4;
+        const useModel = count % 7 === 3;
         let b: Building;
         if (useModel) {
-          const model = Math.floor(count / 11) % CITY_BUILDINGS.length;
+          const model = Math.floor(count / 7) % CITY_BUILDINGS.length;
           const m = CITY_BUILDINGS[model];
           const size = m.height / m.ext[1];
           const longIsX = m.ext[0] >= m.ext[2];
@@ -160,7 +164,7 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
         const cell = cells.get(k);
         if (cell) cell.push(b);
         else cells.set(k, [b]);
-        s += b.w + (mobile ? 36 : 3.5) + rand() * (mobile ? 14 : 4);
+        s += b.w + (mobile ? 24 : 2.2) + rand() * (mobile ? 10 : 2.4);
       }
     }
   }

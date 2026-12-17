@@ -569,14 +569,14 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     isInsideGizaPlateau(x, z) || landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < l.radius);
   // Phones skip the imported model that has dozens of separate materials.
   const buildings = layoutBuildings(mobile, blocked).filter((b) => !(mobile && b.model >= 0 && 'heavy' in CITY_BUILDINGS[b.model]));
-  const range = mobile ? 640 : 1150;
-  const farBuildingRange = mobile ? 1600 : 2850;
+  const range = mobile ? 780 : 1450;
+  const farBuildingRange = mobile ? 2000 : 3600;
   const nightMats: THREE.MeshStandardMaterial[] = [];
   const facadePhotoLoads: Promise<void>[] = [];
   FACADE_VARIANTS.forEach((variantDef, v) => {
     const mine = buildings.filter((b) => b.variant === v);
     if (!mine.length) return;
-    const size = mobile ? 1024 : 2048;
+    const size = mobile ? 1536 : 3072;
     const canvas = document.createElement('canvas');
     const lit = document.createElement('canvas');
     canvas.width = canvas.height = lit.width = lit.height = size;
