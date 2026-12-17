@@ -144,7 +144,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     id: 'open_arena_sprint',
     nameAr: 'سباق طريق الصعيد',
     regionAr: 'القاهرة',
-    descAr: 'انطلق على منحنيات طريق الصعيد السريع حتى خط النهاية.',
+    descAr: 'انطلق على امتداد مستقيم وطويل من طريق الصعيد السريع حتى خط النهاية.',
     country: 'arena',
     basePrizeEgp: 250_000,
     distanceLabelAr: '1.8 كم',

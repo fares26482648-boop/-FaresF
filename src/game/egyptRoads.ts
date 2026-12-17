@@ -1,4 +1,4 @@
-/** Egypt-wide road network: curvy highways, mountain switchbacks, and dense winding streets inside every governorate. No three.js. */
+/** Egypt-wide road network: long straight highways and direct city streets. No three.js. */
 import { EGYPT_GOVERNORATES, EGYPT_ROADS, isWaterAt } from './egyptData';
 
 export const WORLD_MIN_X = -12000;
@@ -46,27 +46,16 @@ function makeRoad(id: string, nameAr: string, kind: RoadKind, width: number, pts
   return { id, nameAr, kind, width, pts, cum, length: cum[cum.length - 1] };
 }
 
-/** A winding line from a to b with multi-harmonic S-bends. Both ends stay fixed so junctions connect cleanly. */
-function winding(a: [number, number], b: [number, number], amp: number, waveLen: number, phase: number): [number, number][] {
+/** A clean straight line from a to b. Both endpoints stay fixed so junctions connect cleanly. */
+function straightLine(a: [number, number], b: [number, number]): [number, number][] {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len = Math.hypot(dx, dz) || 1;
-  const steps = Math.max(4, Math.ceil(len / 18));
-  const waves = Math.max(1, Math.round((len / Math.max(120, waveLen)) * 2) / 2);
-  const ramp = Math.min(180, len * 0.22);
+  const steps = Math.max(2, Math.ceil(len / 80));
   const out: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const edge = Math.min(1, (t * len) / ramp, ((1 - t) * len) / ramp);
-    const env = edge * edge * (3 - 2 * edge);
-    // Multi-harmonic curve so corners vary in radius and tightness.
-    const off =
-      amp *
-      env *
-      (0.58 * Math.sin(Math.PI * 2 * waves * t + phase) +
-        0.28 * Math.sin(Math.PI * 2 * waves * 2.1 * t + phase * 1.9) +
-        0.14 * Math.cos(Math.PI * 2 * waves * 3.4 * t + phase * 0.7));
-    out.push([a[0] + dx * t - (dz / len) * off, a[1] + dz * t + (dx / len) * off]);
+    out.push([a[0] + dx * t, a[1] + dz * t]);
   }
   return out;
 }
@@ -78,35 +67,23 @@ export const CITIES: EgyptCity[] = EGYPT_GOVERNORATES.map((g) => {
 
 export const ROADS: EgyptRoad[] = [];
 
-// 1. Intercity highways & regional routes with pronounced curves and S-turns.
+// 1. Intercity highways and regional routes as long straight roads.
 EGYPT_ROADS.filter((r) => !r.id.startsWith('grid_')).forEach((r, i) => {
   const a = toWorld(r.x1, r.z1);
   const b = toWorld(r.x2, r.z2);
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  // Keep only Qasr El Aini downtown spawn stretch straight so the car spawns aligned.
-  const straight = r.id === 'cairo_downtown_ns_w';
-  const isDesertOrCoast = r.kind === 'desert' || r.kind === 'coastal';
-  const isUrban = r.kind === 'urban' || r.id.startsWith('ring_');
-  const amp = straight
-    ? 0
-    : isUrban
-      ? Math.min(72, len * 0.055)
-      : isDesertOrCoast
-        ? Math.min(290, len * 0.115)
-        : Math.min(185, len * 0.082);
-  const waveLen = isUrban ? 420 : isDesertOrCoast ? 560 : 680;
+  void i;
   ROADS.push(
     makeRoad(
       r.id,
       r.nameAr,
       'highway',
       Math.max(16, Math.min(34, r.width * 0.75)),
-      winding(a, b, amp, waveLen, i * 1.73)
+      straightLine(a, b)
     )
   );
 });
 
-// 2. Extra scenic curvy loops & mountain switchbacks across Egypt.
+// 2. Extra scenic long straight links across Egypt.
 const EXTRA_SCENIC_ROUTES: {
   id: string;
   nameAr: string;
@@ -131,10 +108,10 @@ const EXTRA_SCENIC_ROUTES: {
 EXTRA_SCENIC_ROUTES.forEach((sc, i) => {
   const a = toWorld(sc.from[0], sc.from[1]);
   const b = toWorld(sc.to[0], sc.to[1]);
-  ROADS.push(makeRoad(sc.id, sc.nameAr, 'highway', sc.width, winding(a, b, sc.amp, sc.waveLen, 4.1 + i * 1.3)));
+  ROADS.push(makeRoad(sc.id, sc.nameAr, 'highway', sc.width, straightLine(a, b)));
 });
 
-// 3. Dense city street networks with wavy rings, curved boulevards, and corner chicanes.
+// 3. Dense city street networks with square rings and direct boulevards.
 CITIES.forEach((c, i) => {
   let nearest = Infinity;
   for (let k = 0; k < i; k++) {
@@ -147,19 +124,15 @@ CITIES.forEach((c, i) => {
   const phase = i * 0.9;
 
   const ring = (scale: number, id: string, name: string, width: number, wobble = 0.14) => {
-    const n = Math.max(48, Math.ceil((Math.PI * 2 * r * scale) / 18));
-    const pts: [number, number][] = [];
-    for (let k = 0; k <= n; k++) {
-      const a = (k / n) * Math.PI * 2;
-      const rr =
-        r *
-        scale *
-        (1 +
-          wobble * Math.sin(3 * a + phase) +
-          wobble * 0.58 * Math.sin(5 * a + phase * 2) +
-          wobble * 0.34 * Math.cos(7 * a - phase));
-      pts.push([c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr]);
-    }
+    void wobble;
+    const rr = r * scale;
+    const pts: [number, number][] = [
+      [c.x - rr, c.z - rr],
+      [c.x + rr, c.z - rr],
+      [c.x + rr, c.z + rr],
+      [c.x - rr, c.z + rr],
+      [c.x - rr, c.z - rr],
+    ];
     ROADS.push(makeRoad(`${c.id}_${id}`, `${name} — ${c.nameAr}`, 'street', width, pts));
   };
 
@@ -177,7 +150,7 @@ CITIES.forEach((c, i) => {
         `شارع رئيسي — ${c.nameAr}`,
         'avenue',
         16.5,
-        winding([c.x, c.z], end, r * 0.11, r * 0.55, k * 1.2)
+        straightLine([c.x, c.z], end)
       )
     );
   }
@@ -195,7 +168,7 @@ CITIES.forEach((c, i) => {
         `شارع فرعي — ${c.nameAr}`,
         'street',
         12,
-        winding(p(a - 0.58, 0.92), p(a + 0.58, 0.78), r * 0.12, r * 0.48, k * 1.7)
+        straightLine(p(a - 0.58, 0.92), p(a + 0.58, 0.78))
       )
     );
   }
@@ -212,7 +185,7 @@ CITIES.forEach((c, i) => {
           `منعطف الحي — ${c.nameAr}`,
           'street',
           11.5,
-          winding(p1, p2, r * 0.11, r * 0.4, k + 0.6)
+          straightLine(p1, p2)
         )
       );
     }

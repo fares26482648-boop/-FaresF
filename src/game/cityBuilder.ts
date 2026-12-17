@@ -1095,14 +1095,12 @@ export function buildCityWorld(
       }
     }
 
-    // Continuous realistic W-beam highway steel guardrail runs along coastal & desert roads
-    if (r.kind !== 'urban') {
+    // Continuous high-detail W-beam steel guardrails on both sides of long roads.
+    if (r.width >= 24) {
       const railStep = 24;
       for (let d = 96; d < len - 96; d += railStep) {
         const px = r.x1 + (dx / len) * d;
         const pz = r.z1 + (dz / len) * d;
-        const { gov, dist: gDist } = getNearestGovernorate(px, pz);
-        if (gDist < gov.radius + 45) continue;
         for (const sgn of [-1, 1] as const) {
           const gx = px + nx * sgn * (r.width * 0.532);
           const gz = pz + nz * sgn * (r.width * 0.532);
