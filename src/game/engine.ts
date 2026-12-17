@@ -51,7 +51,7 @@ import {
   type TrackWorld,
   buildTrackWorld,
 } from './trackWorld';
-import { createMapWaypoints, DEFAULT_RACE_MAP_ID, type RaceMapId } from './raceMaps';
+import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './raceMaps';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -1337,14 +1337,15 @@ export class FaresRacingEngine {
     mb.strokeStyle = 'rgba(56, 189, 248, 0.72)';
     mb.lineWidth = 2.2;
     mb.beginPath();
-    createMapWaypoints(this.city.mapId).forEach((point, index) => {
+    this.city.waypoints.forEach((point, index) => {
       if (index === 0) mb.moveTo(toMMX(point.x), toMMZ(point.z));
       else mb.lineTo(toMMX(point.x), toMMZ(point.z));
     });
     mb.closePath();
     mb.stroke();
     mb.fillStyle = '#ffd24a';
-    mb.fillRect(toMMX(0) - 2, toMMZ(0) - 2, 4, 4);
+    const start = this.city.waypoints[0];
+    mb.fillRect(toMMX(start.x) - 2, toMMZ(start.z) - 2, 4, 4);
   }
 
   private getEffectiveAnisotropy(): number {
@@ -2038,13 +2039,24 @@ export class FaresRacingEngine {
     this.city = nextWorld;
     previousWorld?.dispose();
     this.buildMinimapBase();
-    if (this.playerCar) this.teleportTo(0, 0, nextWorld.nameAr, this.heading);
+    if (this.playerCar) this.startFreeDrive();
+  }
+
+  public startFreeDrive(): void {
+    const start = this.city.waypoints[0];
+    this.teleportTo(start.x, start.z, this.city.nameAr, this.city.startHeading);
   }
 
   public async startRace(trackId: string, difficulty: RaceDifficulty = 'medium'): Promise<void> {
     this.ensureRivalsBuilt();
-    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
-    await this.setRaceMap(track.mapId);
+    const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    await this.setRaceMap(baseTrack.mapId);
+    const track: RaceTrackDef = {
+      ...baseTrack,
+      waypoints: this.city.waypoints,
+      startHeading: this.city.startHeading,
+      distanceLabelAr: this.city.distanceLabelAr,
+    };
     const diffCfg = DIFFICULTY_CONFIGS[difficulty];
     this.audio.init();
     this.activeTrack = track;
@@ -2187,6 +2199,9 @@ export class FaresRacingEngine {
     await this.setRaceMap(baseTrack.mapId);
     const track: RaceTrackDef = {
       ...baseTrack,
+      waypoints: this.city.waypoints,
+      startHeading: this.city.startHeading,
+      distanceLabelAr: this.city.distanceLabelAr,
     };
     this.audio.init();
     this.multiplayerActive = true;

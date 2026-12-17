@@ -1,17 +1,26 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { getRaceMap, type RaceMapId } from './raceMaps';
-import type {
-  ChallengeGateZone,
-  CheckpointZone,
-  FuelStationZone,
-  SolidBox,
-  SpeedBumpZone,
-} from './egyptWorld';
+
+interface SolidBox {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  h: number;
+  obb?: { hw: number; hl: number; heading: number };
+}
+interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
+interface CheckpointZone { id: string; x: number; z: number; speedLimit: number; nameAr: string }
+interface SpeedBumpZone { x: number; z: number; radius: number; ux: number; uz: number; halfW: number; halfL: number }
+interface ChallengeGateZone { id: string; x: number; z: number; kind: 'speed' | 'drift'; targetVal: number; labelAr: string }
 
 export interface TrackWorld {
   mapId: RaceMapId;
   nameAr: string;
+  waypoints: { x: number; z: number }[];
+  startHeading: number;
+  distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   fuelStations: FuelStationZone[];
   checkpoints: CheckpointZone[];
@@ -45,6 +54,38 @@ export interface TrackWorld {
 const loader = new GLTFLoader();
 const modelCache = new Map<string, Promise<GLTF>>();
 
+function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: number[]; center: THREE.Vector3 }[] {
+  const segments: { order: number[]; center: THREE.Vector3 }[] = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    let order: number[] | null = null;
+    if (mapId === 'detroit') {
+      const match = name.match(/_Track01(\d*)_0$/);
+      if (match) order = [Number.parseInt(match[1] || '0', 10)];
+    } else if (mapId === 'highway') {
+      const match = name.match(/_Road20(\d+)_0$/);
+      if (match) order = [Number.parseInt(match[1], 10)];
+    } else {
+      const match = name.match(/^shaidao_(\d+)_(\d+)_D_lujian_4_0$/);
+      if (match) order = [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)];
+    }
+    if (!order) return;
+    const bounds = new THREE.Box3().setFromObject(mesh);
+    if (bounds.isEmpty()) return;
+    segments.push({ order, center: bounds.getCenter(new THREE.Vector3()) });
+  });
+  return segments.sort((a, b) => {
+    for (let i = 0; i < Math.max(a.order.length, b.order.length); i++) {
+      const difference = (a.order[i] ?? 0) - (b.order[i] ?? 0);
+      if (difference) return difference;
+    }
+    return 0;
+  });
+}
+
 function loadMap(file: string): Promise<GLTF> {
   let loading = modelCache.get(file);
   if (!loading) {
@@ -69,8 +110,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const sourceSize = sourceBounds.getSize(new THREE.Vector3());
   const scale = 2400 / Math.max(sourceSize.x, sourceSize.z);
   const sourceCenter = sourceBounds.getCenter(new THREE.Vector3());
+  const segments = getRacewaySegments(gltf.scene, mapId);
+  if (segments.length < 3) {
+    throw new Error(`Race map "${map.id}" does not contain enough track segments.`);
+  }
+  const waypoints = segments.map(({ center }) => ({
+    x: (center.x - sourceCenter.x) * scale,
+    z: (center.z - sourceCenter.z) * scale,
+  }));
+  const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
+  const distance = waypoints.reduce((sum, point, index) => {
+    const next = waypoints[(index + 1) % waypoints.length];
+    return sum + Math.hypot(next.x - point.x, next.z - point.z);
+  }, 0);
   model.scale.setScalar(scale);
-  model.position.set(-sourceCenter.x * scale, 0, -sourceCenter.z * scale);
+  model.position.set(-sourceCenter.x * scale, -routeHeight * scale, -sourceCenter.z * scale);
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -94,6 +148,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const world: TrackWorld = {
     mapId,
     nameAr: map.nameAr,
+    waypoints,
+    startHeading: Math.atan2(-(waypoints[1].x - waypoints[0].x), -(waypoints[1].z - waypoints[0].z)),
+    distanceLabelAr: `${(distance / 1000).toFixed(1)} كم`,
     bounds: {
       minX: -width / 2,
       maxX: width / 2,

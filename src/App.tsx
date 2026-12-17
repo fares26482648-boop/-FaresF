@@ -1688,6 +1688,7 @@ export default function App() {
     }
     const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
     engine.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+    engine.startFreeDrive();
     setPreviewCarId(selectedCarId);
     setPreviewColor(selectedColor);
     setScreen('playing');

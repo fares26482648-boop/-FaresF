@@ -143,7 +143,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     descAr: 'حلبة سباق حضرية بتفاصيل واقعية.',
     country: 'arena',
     basePrizeEgp: 300_000,
-    distanceLabelAr: '2.4 كم',
+    distanceLabelAr: '5.4 كم',
     ...mapTrack('detroit'),
   },
   {
@@ -154,7 +154,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     descAr: 'طريق سريع واسع مناسب للسرعات العالية.',
     country: 'arena',
     basePrizeEgp: 250_000,
-    distanceLabelAr: '2.4 كم',
+    distanceLabelAr: '7.6 كم',
     ...mapTrack('highway'),
   },
   {
@@ -165,7 +165,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     descAr: 'مسار حضري يمر بين مباني المدينة.',
     country: 'arena',
     basePrizeEgp: 320_000,
-    distanceLabelAr: '2.4 كم',
+    distanceLabelAr: '3.1 كم',
     ...mapTrack('paris'),
   },
   {
@@ -176,7 +176,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     descAr: 'حلبة ساحلية بإطلالة على المدينة.',
     country: 'arena',
     basePrizeEgp: 320_000,
-    distanceLabelAr: '2.4 كم',
+    distanceLabelAr: '1.4 كم',
     ...mapTrack('rio'),
   },
 ];
