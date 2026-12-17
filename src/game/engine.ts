@@ -230,6 +230,7 @@ export class FaresRacingEngine {
   private cam: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
   private anisotropy: number;
+  private visibilityPaused = false;
 
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
@@ -581,6 +582,16 @@ export class FaresRacingEngine {
     }
   };
 
+  private onVisibilityChanged = () => {
+    this.visibilityPaused = document.hidden;
+    this.lastFrameMs = performance.now();
+    this.lastRenderMs = performance.now();
+    if (!this.visibilityPaused) {
+      this.dynamicResScale = 1.0;
+      this.applyDynamicPixelRatio();
+    }
+  };
+
   public static async create(
     container: HTMLElement,
     initialCarId: string,
@@ -629,6 +640,7 @@ export class FaresRacingEngine {
     this.settings = { ...initialSettings };
     this.bestRaceTime = bestRaceTime;
     this.onHudUpdate = onHudUpdate;
+    document.addEventListener('visibilitychange', this.onVisibilityChanged);
 
     try {
       const mobileBoot = this.isMobileViewport();
@@ -1416,7 +1428,12 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    if (this.isMobileViewport()) return Math.min(4, this.anisotropy);
+    if (this.isMobileViewport()) {
+      const cores = navigator.hardwareConcurrency || 4;
+      const memory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
+      const modernPhone = cores >= 8 && (memory === 0 || memory >= 6);
+      return Math.min(modernPhone ? 8 : 4, this.anisotropy);
+    }
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
@@ -1511,7 +1528,10 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    const mobilePixelCap = 1.25;
+    const cores = navigator.hardwareConcurrency || 4;
+    const memory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
+    const modernPhone = cores >= 8 && (memory === 0 || memory >= 6);
+    const mobilePixelCap = modernPhone ? 1.5 : 1.25;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.75 : q === 'medium' ? 1.45 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -2844,6 +2864,12 @@ export class FaresRacingEngine {
 
   private tick = () => {
     if (this.destroyed || this.contextLost) return;
+    if (this.visibilityPaused || document.hidden) {
+      this.lastFrameMs = performance.now();
+      this.lastRenderMs = performance.now();
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
     const nowMs = performance.now();
     // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
     // Match the selected refresh target instead of letting a 60 FPS setting
@@ -5247,6 +5273,7 @@ export class FaresRacingEngine {
     clearTimeout(this.frameId);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+    document.removeEventListener('visibilitychange', this.onVisibilityChanged);
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
