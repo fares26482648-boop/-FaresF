@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { preloadWorldModels } from './worldModels';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -327,6 +328,7 @@ export class FaresRacingEngine {
 
   // Live Online Multiplayer state
   private multiplayerActive = false;
+  private multiplayerArenaGroup: THREE.Group | null = null;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
   private lobbyPreviewKey = '';
@@ -2228,7 +2230,26 @@ export class FaresRacingEngine {
     slotIndex: number,
     onFinish: (finishTimeMs: number) => void
   ) {
-    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    // All online room racers use the same Detroit circuit layout and shared world coordinates.
+    const arenaCenterX = baseTrack.waypoints[0]?.x ?? 0;
+    const arenaCenterZ = baseTrack.waypoints[0]?.z ?? 0;
+    const arenaWaypoints = Array.from({ length: 20 }, (_, index) => {
+      const angle = -Math.PI / 2 + (index / 20) * Math.PI * 2;
+      return {
+        x: arenaCenterX + Math.cos(angle) * 500,
+        z: arenaCenterZ + Math.sin(angle) * 390,
+      };
+    });
+    const track: RaceTrackDef = {
+      ...baseTrack,
+      id: 'detroit_multiplayer_arena',
+      nameAr: 'ساحة ديترويت',
+      distanceLabelAr: 'ساحة السباق',
+      waypoints: arenaWaypoints,
+      startHeading: Math.atan2(-(arenaWaypoints[1].x - arenaWaypoints[0].x), -(arenaWaypoints[1].z - arenaWaypoints[0].z)),
+    };
+    this.loadMultiplayerArena(arenaCenterX, arenaCenterZ);
     this.audio.init();
     this.multiplayerActive = true;
     this.onMultiplayerFinish = onFinish;
@@ -2302,9 +2323,41 @@ export class FaresRacingEngine {
     this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
   }
 
+  private loadMultiplayerArena(centerX: number, centerZ: number) {
+    if (this.multiplayerArenaGroup) {
+      this.scene.remove(this.multiplayerArenaGroup);
+      this.multiplayerArenaGroup = null;
+    }
+    const loader = new GLTFLoader();
+    const url = `${import.meta.env.BASE_URL}assets/detroit_circuit_-_race_driver_grid_ds.glb`;
+    loader.load(url, (gltf) => {
+      if (this.destroyed || !this.multiplayerActive) return;
+      const arena = gltf.scene.clone(true);
+      arena.scale.setScalar(0.65);
+      arena.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(arena);
+      const center = bounds.getCenter(new THREE.Vector3());
+      arena.position.set(centerX - center.x, -bounds.min.y, centerZ - center.z);
+      arena.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      });
+      this.scene.add(arena);
+      this.multiplayerArenaGroup = arena;
+    }, undefined, (error) => {
+      console.warn('Detroit multiplayer circuit failed to load', error);
+    });
+  }
+
   public stopMultiplayerRace() {
     this.multiplayerActive = false;
     this.onMultiplayerFinish = undefined;
+    if (this.multiplayerArenaGroup) {
+      this.scene.remove(this.multiplayerArenaGroup);
+      this.multiplayerArenaGroup = null;
+    }
     if (this.raceStatus !== 'free') {
       this.raceStatus = 'free';
     }
