@@ -91,8 +91,8 @@ export class AmbientTrafficSystem {
       }
     }
     const count = mobile
-      ? 3
-      : (density === 'high' ? 42 : density === 'medium' ? 30 : 20);
+      ? 5
+      : (density === 'high' ? 50 : density === 'medium' ? 36 : 24);
     for (let i = 0; i < count; i++) this.addCar(i);
   }
 
