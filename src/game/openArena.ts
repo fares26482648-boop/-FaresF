@@ -578,10 +578,25 @@ function buildRepoRoadNetworkGeometry(gltf: GLTF): THREE.BufferGeometry {
   const sourceGeometry = sourceMesh.geometry.clone();
   sourceGeometry.applyMatrix4(sourceMesh.matrixWorld);
   sourceGeometry.computeBoundingBox();
-  const bounds = sourceGeometry.boundingBox;
+  let bounds = sourceGeometry.boundingBox;
   if (!bounds) {
     sourceGeometry.dispose();
     throw new Error('american_road.glb RoadLines mesh has no bounds');
+  }
+
+  // GLB exports do not agree on whether the road runs along local X or Z.
+  // Normalize the template so its short axis is X (road width) and long axis is Z
+  // (road length) before scaling it into the city's north/south and east/west roads.
+  const extentX = bounds.max.x - bounds.min.x;
+  const extentZ = bounds.max.z - bounds.min.z;
+  if (extentX > extentZ) {
+    sourceGeometry.rotateY(Math.PI / 2);
+    sourceGeometry.computeBoundingBox();
+    bounds = sourceGeometry.boundingBox;
+  }
+  if (!bounds) {
+    sourceGeometry.dispose();
+    throw new Error('american_road.glb RoadLines mesh bounds could not be normalized');
   }
 
   const sourceWidthM = (bounds.max.x - bounds.min.x) * 0.01;
