@@ -5,6 +5,8 @@ import { addRoadGrain } from './detail';
 import { buildGizaPlateau, getGizaPyramids, isInsideGizaPlateau } from './gizaPlateau';
 import { buildEgyptianDistricts, type EgyptianDistrictWorld } from './egyptDistricts';
 import { createModelSpot, updateModelSpots, type ModelSpot, type ModelName } from './worldModels';
+import { buildCityPopulation } from './cityPopulation';
+import { isInsideCity } from './cityLayout';
 
 // Cached loader for the user's original road asset in their GitHub repository.
 const repoRoadLoader = new GLTFLoader();
@@ -671,7 +673,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   scene.add(root);
   let disposed = false;
   const giza = buildGizaPlateau(scene, anisotropy);
-  const egyptDistricts: EgyptianDistrictWorld = buildEgyptianDistricts(scene, mobile, (x, z) => getMinRoadDistance(x, z).dist);
+  const egyptDistricts: EgyptianDistrictWorld = buildEgyptianDistricts(scene, mobile, (x, z) =>
+    // The city blocks have their own buildings; a distance of 0 keeps district clones out of them.
+    isInsideCity(x, z, mobile) ? 0 : getMinRoadDistance(x, z).dist
+  );
+  const city = buildCityPopulation(scene, CITY_ROADS, mobile);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -1517,6 +1523,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         const [x, z] = place(d + (palmRand() - 0.5) * 50, lat);
         if (Math.abs(x) > 11900 || Math.abs(z) > 11900) continue;
         if (isNearJunction(x, z, 60)) continue;
+        // No desert rocks or shrubs inside the built-up city.
+        if (isInsideCity(x, z, mobile)) continue;
         if (getMinRoadDistance(x, z).dist < hwr * 0.4 + 12) continue;
         if (roll < 0.34) {
           const b = 0.7 + palmRand() * 1.5;
@@ -1671,6 +1679,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
   for (const [gx, gz, ga] of guardrailTransforms) registerWall(gx, gz, 12.1, 0.55, ga, 1.0);
   for (const [bx, bz, ba] of jerseyTransforms) registerWall(bx, bz, 5.9, 0.5, ba, 0.95);
   for (const l of lampTransforms) registerWall(l.x, l.z, 0.34, 0.34, 0, 9);
+  for (const b of city.placements) registerWall(b.x, b.z, b.halfZ, b.halfX, 0, b.height);
   // Giza pyramids are solid: you cannot drive through them
   for (const py of getGizaPyramids()) registerWall(py.x, py.z, py.half, py.half, py.heading, 220);
   for (const t of trafficLightSpots) registerWall(t.x, t.z, 0.34, 0.34, 0, 6);
@@ -1686,8 +1695,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
     fuelStations: [],
     checkpoints: [],
     solids,
-    ready: Promise.all([roadReady, giza.ready]).then(() => undefined),
-    prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); egyptDistricts.update(px, pz, 1.6); },
+    ready: Promise.all([roadReady, giza.ready, city.ready]).then(() => undefined),
+    prewarm: (px: number, pz: number) => { updateModelSpots(modelSpots, px, pz, 2.2, root); egyptDistricts.update(px, pz, 1.6); city.update(0, px, pz, 1); },
     speedBumps: [],
     challengeGates: [],
     checkLampHit: (_px: number, _pz: number, _speedMs: number, vx: number, vz: number) => ({
@@ -1716,7 +1725,8 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         t.needsUpdate = true;
       }
     },
-    update: (_dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
+    update: (dt: number, now: number, _reflectionStrength: number, px: number, pz: number) => {
+      city.update(dt, px, pz, drawScale);
       // Visibility and streamed street props do not need per-frame CPU work.
       // Recheck at 15 Hz; camera/player motion remains full-rate and rendering is unchanged.
       if (++spotTick % 4 === 0) {
@@ -1749,6 +1759,7 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       scene.remove(root);
       egyptDistricts.dispose();
       giza.dispose();
+      city.dispose();
       geos.forEach((g) => g.dispose());
       geos.length = 0;
       mats.forEach((m) => m.dispose());
