@@ -182,7 +182,7 @@ export function getGraphicsPresetOverrides(
       trafficDensity: 'high',
       drawDistance: 'far',
       targetFps: 60,
-      adaptiveQuality: quality !== 'ultra',
+      adaptiveQuality: true,
       motionBlur: false,
       reflections: true,
       ambientOcclusion: true,

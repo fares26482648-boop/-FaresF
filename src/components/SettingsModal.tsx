@@ -45,7 +45,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
           <div className="text-3xl">✨</div>
           <div className="text-sm font-black text-white">أعلى جودة رسومية مفعّلة تلقائياً</div>
           <p className="text-xs leading-6 text-slate-300">
-            تم إلغاء خانات تغيير الجرافيك وباقي الخيارات من هذه النافذة. اللعبة تضبط الجودة تلقائياً على أعلى إعداد متاح، مع حماية الأداء عند ضغط الهاتف.
+            تبدأ اللعبة بأعلى جودة مناسبة، وتراقب الأداء لتخفّض دقة العرض أو التفاصيل البعيدة مؤقتاً عند الضغط، ثم تستعيدها تدريجياً للحفاظ على سلاسة اللعب.
           </p>
         </div>
         <div className="px-5 py-3 border-t border-white/10 flex justify-end">

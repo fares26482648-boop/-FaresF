@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CARS_CATALOG } from './game/carsCatalog';
-import { FaresRacingEngine } from './game/engine';
+import type { FaresRacingEngine } from './game/engine';
 import {
   INITIAL_MONEY_EGP,
   RACE_TRACKS,
@@ -1352,8 +1352,12 @@ export default function App() {
       });
     };
 
+    const isTextInputTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.isContentEditable || Boolean(target.closest('input, textarea, select, [contenteditable="true"]')));
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!activeEngine) return;
+      if (!activeEngine || isTextInputTarget(e.target)) return;
       activeEngine.initAudio();
       const k = e.key.toLowerCase();
       if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
@@ -1388,11 +1392,18 @@ export default function App() {
       keys[e.key.toLowerCase()] = false;
       syncKeys();
     };
+    const onWindowBlur = () => {
+      Object.keys(keys).forEach((key) => {
+        keys[key] = false;
+      });
+      syncKeys();
+    };
     const onPointerDown = () => activeEngine?.initAudio();
 
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     window.addEventListener('pointerdown', onPointerDown);
 
     const initialUpgrades =
@@ -1460,6 +1471,9 @@ export default function App() {
         }),
       ]);
       window.clearTimeout(connWaitTimer);
+      if (aborted) return;
+
+      const { FaresRacingEngine } = await import('./game/engine');
       if (aborted) return;
 
       FaresRacingEngine.create(
@@ -1540,6 +1554,7 @@ export default function App() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('pointerdown', onPointerDown);
       activeEngine?.dispose();
       engineRef.current = null;
