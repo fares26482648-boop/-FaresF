@@ -42,7 +42,7 @@ interface MainLobbyProps {
   onSelectOwnedCar: (carId: string, colorHex: string) => void;
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onEnterGame: () => void;
-  onOpenEgyptMap: () => void;
+  onOpenMaps: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
   onOpenAdmin: () => void;
@@ -91,7 +91,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   onSelectOwnedCar,
   onBuyCar,
   onEnterGame,
-  onOpenEgyptMap,
+  onOpenMaps,
   onOpenGarage,
   onOpenSettings,
   onOpenAdmin,
@@ -389,11 +389,11 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenEgyptMap}
+                  onClick={onOpenMaps}
                   className="px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
                 >
                   <Compass className="w-4 h-4" />
-                  <span>خريطة مصر والتنقل</span>
+                  <span>اختيار خريطة السباق</span>
                 </button>
                 <button
                   type="button"
@@ -1021,7 +1021,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         >
                           {RACE_TRACKS.map((t) => (
                             <option key={t.id} value={t.id}>
-                              {t.id === 'detroit_race_arena' ? '🏁 ساحة السباق · ' : 'طرق مصر · '}{t.nameAr} ({t.distanceLabelAr})
+                              🏁 {t.nameAr} ({t.distanceLabelAr})
                             </option>
                           ))}
                         </select>

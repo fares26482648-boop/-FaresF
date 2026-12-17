@@ -538,7 +538,7 @@ export function subscribeIncomingInvites(
           fromName: String(data.fromName || 'صديق'),
           toUid: String(data.toUid || uid),
           roomCode: String(data.roomCode || ''),
-          trackNameAr: String(data.trackNameAr || 'سباق طريق الصعيد'),
+          trackNameAr: String(data.trackNameAr || 'سباق أونلاين'),
           betEgp: Math.max(0, Math.round(Number(data.betEgp || 0))),
         };
       });
@@ -576,7 +576,7 @@ export async function createBettingRoom(opts: {
   const maxPlayers = Math.round(clampNumber(opts.maxPlayers, 2, 4));
   const hostName = clampName(opts.playerName);
   const trackId = clampCarId(opts.trackId);
-  const trackNameAr = opts.trackNameAr.trim().slice(0, 96) || 'سباق طريق الصعيد';
+  const trackNameAr = opts.trackNameAr.trim().slice(0, 96) || 'سباق أونلاين';
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
 

@@ -70,7 +70,7 @@ interface HudOverlayProps {
   onToggleMute: () => void;
   onToggleHeadlights: () => void;
   onOpenGarage: () => void;
-  onOpenGovernorates: () => void;
+  onOpenMaps: () => void;
   onOpenSettings: () => void;
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
@@ -123,7 +123,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleMute,
   onToggleHeadlights,
   onOpenGarage,
-  onOpenGovernorates,
+  onOpenMaps,
   onOpenSettings,
   onEmergencyRefuel,
   onToggleCruise,
@@ -586,14 +586,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             )}
           </button>
 
-          {/* Always-accessible Egypt Map Button (Mobile & Desktop) */}
+          {/* Always-accessible race map selector (Mobile & Desktop) */}
           <button
             type="button"
-            onClick={onOpenGovernorates}
+            onClick={onOpenMaps}
             className="flex hud-surface hover:bg-[#0e354f] border border-emerald-400/55 text-white px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg md:rounded-xl text-[11px] md:text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Compass className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-400" />
-            <span>خريطة مصر</span>
+            <span>الخرائط</span>
           </button>
           <button
             type="button"
@@ -706,7 +706,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onOpenGovernorates();
+                  onOpenMaps();
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
               >
@@ -858,8 +858,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         <button
           type="button"
-          onClick={onOpenGovernorates}
-          title="اضغط لفتح خريطة مصر الكاملة والتنقل بين المحافظات"
+          onClick={onOpenMaps}
+          title="اضغط لاختيار خريطة السباق"
           className="flex hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
         >
           <canvas
@@ -869,7 +869,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="w-[88px] h-[88px] sm:w-[112px] sm:h-[112px] md:w-[144px] md:h-[144px] block"
           />
           <span className="block absolute bottom-1 left-1 right-1 text-[8px] md:text-[9px] font-bold text-center text-sky-200 bg-black/65 rounded py-0.5 opacity-90 group-hover:opacity-100">
-            خريطة مصر ↗
+            اختيار الخريطة ↗
           </span>
         </button>
       </div>

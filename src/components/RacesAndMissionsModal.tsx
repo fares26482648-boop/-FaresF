@@ -14,7 +14,7 @@ interface RacesAndMissionsModalProps {
   difficulty: RaceDifficulty;
   completedMissionIds: string[];
   onDifficultyChange: (d: RaceDifficulty) => void;
-  onStartRace: (trackId: string, difficulty: RaceDifficulty) => void;
+  onStartRace: (trackId: string, difficulty: RaceDifficulty) => Promise<void>;
   onStartMission: (missionId: string) => void;
   onClose: () => void;
 }
@@ -30,9 +30,15 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<'races' | 'missions'>(initialTab);
+  const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
+  const [raceError, setRaceError] = useState('');
 
   useEffect(() => {
-    if (open) setTab(initialTab);
+    if (open) {
+      setTab(initialTab);
+      setRaceError('');
+      setLoadingTrackId(null);
+    }
   }, [open, initialTab]);
 
   if (!open) return null;
@@ -55,7 +61,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
             <div>
               <h2 className="text-lg font-bold text-white">السباقات والمهمات</h2>
               <p className="text-[11px] text-slate-300">
-                اختر مستوى المنافسة وانطلق على طرق مصر لربح المكافآت
+                اختر الحلبة ومستوى المنافسة لربح المكافآت
               </p>
             </div>
           </div>
@@ -87,7 +93,8 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 cursor-pointer"
+              disabled={loadingTrackId !== null}
+              className="w-9 h-9 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 disabled:opacity-50 cursor-pointer"
               aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
@@ -99,6 +106,11 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
         <div className="p-5 overflow-y-auto space-y-4">
           {tab === 'races' ? (
             <>
+              {raceError && (
+                <p role="alert" className="rounded-xl border border-rose-400/40 bg-rose-950/40 p-3 text-sm text-rose-200">
+                  تعذّر بدء السباق: {raceError}
+                </p>
+              )}
               {/* Difficulty Selector */}
               <div className="p-3.5 rounded-xl border border-white/10 bg-white/[0.03]">
                 <div className="text-xs font-bold text-slate-200 mb-2">
@@ -161,13 +173,20 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            onStartRace(track.id, difficulty);
-                            onClose();
+                            setLoadingTrackId(track.id);
+                            setRaceError('');
+                            void onStartRace(track.id, difficulty)
+                              .then(onClose)
+                              .catch((error: unknown) => {
+                                setRaceError(error instanceof Error ? error.message : String(error));
+                              })
+                              .finally(() => setLoadingTrackId(null));
                           }}
-                          className="px-4 py-2 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          disabled={loadingTrackId !== null}
+                          className="px-4 py-2 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                         >
                           <Flag className="w-3.5 h-3.5" />
-                          <span>ابدأ السباق</span>
+                          <span>{loadingTrackId === track.id ? 'جاري التحميل...' : 'ابدأ السباق'}</span>
                         </button>
                       </div>
                     </div>
@@ -178,9 +197,9 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
           ) : GOVERNORATE_MISSIONS.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
               <Target className="w-8 h-8 text-amber-400/70 mx-auto" />
-              <div className="text-sm font-bold text-white">لا توجد مهمات مدن حالياً</div>
+              <div className="text-sm font-bold text-white">لا توجد مهمات حالياً</div>
               <p className="text-xs text-slate-400">
-                تمت إزالة المدن السابقة نهائياً — ستظهر المهمات هنا عند إضافة مدينتك الجديدة.
+                ستظهر المهمات هنا عند إضافة مسارات جديدة.
               </p>
             </div>
           ) : (

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { preloadWorldModels } from './worldModels';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -50,26 +48,10 @@ import { SkyCloudSystem } from './skySystem';
 import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import {
-  buildEgyptWorld,
-  CITIES,
-  ROADS,
-  CityWorld,
-  getLocationLabelAr,
-  getMinRoadDistance,
-  getRoadElevationAt,
-  getRoadSurfaceY,
-  isWaterWorld,
-  toEgypt,
-  PLAY_MAX_X,
-  PLAY_MAX_Z,
-  PLAY_MIN_X,
-  PLAY_MIN_Z,
-  WORLD_MAX_X,
-  WORLD_MAX_Z,
-  WORLD_MIN_X,
-  WORLD_MIN_Z,
-} from './egyptWorld';
-import { getNileCenterX } from './egyptData';
+  type TrackWorld,
+  buildTrackWorld,
+} from './trackWorld';
+import { createMapWaypoints, DEFAULT_RACE_MAP_ID, type RaceMapId } from './raceMaps';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -80,7 +62,6 @@ import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
-import { AmbientTrafficSystem } from './traffic';
 
 const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا أمامية', 'كاميرا داخلية', 'كاميرا سينمائية'];
 
@@ -244,8 +225,8 @@ export class FaresRacingEngine {
   private skySystem!: SkyCloudSystem;
   private skyPlane: SkyPlaneSystem | null = null;
 
-  private city!: CityWorld;
-  private traffic: AmbientTrafficSystem | null = null;
+  private city!: TrackWorld;
+  private mapLoadToken = 0;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
   private dashCluster!: DynamicDashboardCluster;
@@ -328,7 +309,6 @@ export class FaresRacingEngine {
 
   // Live Online Multiplayer state
   private multiplayerActive = false;
-  private multiplayerArenaGroup: THREE.Group | null = null;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
   private lobbyPreviewKey = '';
@@ -830,34 +810,19 @@ export class FaresRacingEngine {
     this.skyPlane = mobile ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(42, 'جاري بناء الطريق والمدينة...');
+    onProgress?.(42, 'جاري تحميل خريطة السباق...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.city = buildEgyptWorld(this.scene, initAniso, mobile);
+    onProgress?.(42, 'جاري تحميل حلبة السباق...');
+    this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID);
     this.city.setDrawDistance(this.settings.drawDistance);
-    this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
+    this.city.setTextureAnisotropy(initAniso);
     this.horizon = new HorizonRidge(this.scene);
-    onProgress?.(48, 'جاري تجهيز الطريق الواقعي وتفاصيل المدينة...');
-    const streetPropsLoad = mobile
-      ? Promise.resolve()
-      : preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light']);
-    if (mobile) {
-      await Promise.race([
-        this.city.ready.catch(() => undefined),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
-      ]);
-      void streetPropsLoad;
-      await yieldFrame();
-    } else {
-      await Promise.race([
-        Promise.all([this.city.ready, streetPropsLoad]),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 60000)),
-      ]);
-    }
+    onProgress?.(48, `تم تحميل ${this.city.nameAr}، جاري تجهيز السيارة...`);
     if (this.destroyed || isAborted?.()) return;
     this.city.prewarm(0, 0);
-    onProgress?.(52, 'تم تجهيز خريطة مصر والطريق الواقعي بنجاح...');
+    onProgress?.(52, `تم تجهيز ${this.city.nameAr} بنجاح...`);
     await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -1356,64 +1321,30 @@ export class FaresRacingEngine {
   private buildMinimapBase() {
     const MM = 240;
     const mb = this.minimapBase.getContext('2d')!;
-    const worldW = WORLD_MAX_X - WORLD_MIN_X;
-    const worldH = WORLD_MAX_Z - WORLD_MIN_Z;
+    const { minX, maxX, minZ, maxZ } = this.city.bounds;
+    const worldW = maxX - minX;
+    const worldH = maxZ - minZ;
     const mmScaleX = MM / worldW;
     const mmScaleZ = MM / worldH;
-    const toMMX = (x: number) => (x - WORLD_MIN_X) * mmScaleX;
-    const toMMZ = (z: number) => (z - WORLD_MIN_Z) * mmScaleZ;
+    const toMMX = (x: number) => (x - minX) * mmScaleX;
+    const toMMZ = (z: number) => (z - minZ) * mmScaleZ;
 
-    // Paint Egypt's actual terrain (Mediterranean, Red Sea, Nile, Delta, Sahara)
-    const img = mb.createImageData(MM, MM);
-    const data = img.data;
-    for (let py = 0; py < MM; py++) {
-      const wz = WORLD_MIN_Z + ((py + 0.5) / MM) * worldH;
-      for (let px = 0; px < MM; px++) {
-        const wx = WORLD_MIN_X + ((px + 0.5) / MM) * worldW;
-        const idx = (py * MM + px) * 4;
-        if (isWaterWorld(wx, wz)) {
-          data[idx] = 18;
-          data[idx + 1] = 86;
-          data[idx + 2] = 148;
-          data[idx + 3] = 255;
-        } else {
-          const [ex, ez] = toEgypt(wx, wz);
-          const valley = ez >= -1420 && ez < 4300 && Math.abs(ex - getNileCenterX(ez)) < 185;
-          const t = (-1420 - ez) / 2380;
-          const delta = ez < -1420 && ez > -3800 && ex > 405 - t * 1070 - 135 && ex < 405 + t * 550 + 135;
-          if (valley || delta) {
-            data[idx] = 44;
-            data[idx + 1] = 92;
-            data[idx + 2] = 48;
-            data[idx + 3] = 255;
-          } else {
-            data[idx] = 128;
-            data[idx + 1] = 104;
-            data[idx + 2] = 68;
-            data[idx + 3] = 255;
-          }
-        }
-      }
-    }
-    mb.putImageData(img, 0, 0);
-    mb.fillStyle = 'rgba(6, 14, 24, 0.25)';
+    mb.fillStyle = '#29343e';
     mb.fillRect(0, 0, MM, MM);
-
-    for (const r of ROADS) {
-      mb.strokeStyle = r.kind === 'highway' ? '#e2e8f0' : 'rgba(148, 163, 184, 0.65)';
-      mb.lineWidth = r.kind === 'highway' ? 1.25 : 0.6;
-      mb.beginPath();
-      r.pts.forEach(([x, z], i) => (i ? mb.lineTo(toMMX(x), toMMZ(z)) : mb.moveTo(toMMX(x), toMMZ(z))));
-      mb.stroke();
-    }
-    mb.fillStyle = '#ffd24a';
-    for (const c of CITIES) mb.fillRect(toMMX(c.x) - 1.2, toMMZ(c.z) - 1.2, 2.4, 2.4);
-
-    mb.strokeStyle = 'rgba(56, 189, 248, 0.8)';
-    mb.lineWidth = 1.5;
+    mb.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+    mb.lineWidth = 1;
+    mb.strokeRect(0.5, 0.5, MM - 1, MM - 1);
+    mb.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    mb.lineWidth = 2.2;
     mb.beginPath();
-    mb.arc(toMMX(0), toMMZ(0), 5, 0, Math.PI * 2);
+    createMapWaypoints(this.city.mapId).forEach((point, index) => {
+      if (index === 0) mb.moveTo(toMMX(point.x), toMMZ(point.z));
+      else mb.lineTo(toMMX(point.x), toMMZ(point.z));
+    });
+    mb.closePath();
     mb.stroke();
+    mb.fillStyle = '#ffd24a';
+    mb.fillRect(toMMX(0) - 2, toMMZ(0) - 2, 4, 4);
   }
 
   private getEffectiveAnisotropy(): number {
@@ -1620,7 +1551,7 @@ export class FaresRacingEngine {
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
+      // Keep nearby track geometry crisp while avoiding excess distant rendering on phones.
       const targetFar = this.isMobileViewport()
         ? (this.adaptiveLevel >= 2 ? 3600 : this.adaptiveLevel === 1 ? 4500 : 5400)
         : (effDraw === 'short' ? 7600 : effDraw === 'medium' ? 11500 : 15500);
@@ -1921,7 +1852,7 @@ export class FaresRacingEngine {
     this.shiftCutTimer = 0;
     this.downshiftBlip = 0;
     this.prevNitro = false;
-    const startY = getRoadElevationAt(x, z, 0);
+    const startY = this.roadElevationAt(x, z, 0);
     this.visualRideY = startY;
     this.dunePitch = 0;
     this.duneRoll = 0;
@@ -2086,12 +2017,34 @@ export class FaresRacingEngine {
   }
 
   public startStreetRace() {
-    this.startRace(RACE_TRACKS[0].id, this.raceDifficulty);
+    void this.startRace(RACE_TRACKS[0].id, this.raceDifficulty);
   }
 
-  public startRace(trackId: string, difficulty: RaceDifficulty = 'medium') {
+  public async setRaceMap(mapId: RaceMapId): Promise<void> {
+    if (this.destroyed) throw new Error('محرك اللعبة غير متاح لتحميل الخريطة.');
+    if (this.city?.mapId === mapId) return;
+    if (this.raceStatus !== 'free' && this.raceStatus !== 'fin') {
+      throw new Error('أوقف السباق قبل تغيير الخريطة.');
+    }
+    const token = ++this.mapLoadToken;
+    const nextWorld = await buildTrackWorld(this.scene, mapId);
+    if (this.destroyed || token !== this.mapLoadToken) {
+      nextWorld.dispose();
+      throw new Error('تم إلغاء تحميل الخريطة بسبب اختيار خريطة أخرى.');
+    }
+
+    nextWorld.setTextureAnisotropy(this.getEffectiveAnisotropy());
+    const previousWorld = this.city;
+    this.city = nextWorld;
+    previousWorld?.dispose();
+    this.buildMinimapBase();
+    if (this.playerCar) this.teleportTo(0, 0, nextWorld.nameAr, this.heading);
+  }
+
+  public async startRace(trackId: string, difficulty: RaceDifficulty = 'medium'): Promise<void> {
     this.ensureRivalsBuilt();
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    await this.setRaceMap(track.mapId);
     const diffCfg = DIFFICULTY_CONFIGS[difficulty];
     this.audio.init();
     this.activeTrack = track;
@@ -2225,31 +2178,16 @@ export class FaresRacingEngine {
     this.selectCar(carId, colorHex, rimFinish, upgrades);
   }
 
-  public startMultiplayerRace(
+  public async startMultiplayerRace(
     trackId: string,
     slotIndex: number,
     onFinish: (finishTimeMs: number) => void
-  ) {
+  ): Promise<void> {
     const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
-    // All online room racers use the same Detroit circuit layout and shared world coordinates.
-    const arenaCenterX = baseTrack.waypoints[0]?.x ?? 0;
-    const arenaCenterZ = baseTrack.waypoints[0]?.z ?? 0;
-    const arenaWaypoints = Array.from({ length: 20 }, (_, index) => {
-      const angle = -Math.PI / 2 + (index / 20) * Math.PI * 2;
-      return {
-        x: arenaCenterX + Math.cos(angle) * 500,
-        z: arenaCenterZ + Math.sin(angle) * 390,
-      };
-    });
+    await this.setRaceMap(baseTrack.mapId);
     const track: RaceTrackDef = {
       ...baseTrack,
-      id: 'detroit_multiplayer_arena',
-      nameAr: 'ساحة ديترويت',
-      distanceLabelAr: 'ساحة السباق',
-      waypoints: arenaWaypoints,
-      startHeading: Math.atan2(-(arenaWaypoints[1].x - arenaWaypoints[0].x), -(arenaWaypoints[1].z - arenaWaypoints[0].z)),
     };
-    this.loadMultiplayerArena(arenaCenterX, arenaCenterZ);
     this.audio.init();
     this.multiplayerActive = true;
     this.onMultiplayerFinish = onFinish;
@@ -2323,41 +2261,9 @@ export class FaresRacingEngine {
     this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
   }
 
-  private loadMultiplayerArena(centerX: number, centerZ: number) {
-    if (this.multiplayerArenaGroup) {
-      this.scene.remove(this.multiplayerArenaGroup);
-      this.multiplayerArenaGroup = null;
-    }
-    const loader = new GLTFLoader();
-    const url = `${import.meta.env.BASE_URL}assets/detroit_circuit_-_race_driver_grid_ds.glb`;
-    loader.load(url, (gltf) => {
-      if (this.destroyed || !this.multiplayerActive) return;
-      const arena = gltf.scene.clone(true);
-      arena.scale.setScalar(0.65);
-      arena.updateMatrixWorld(true);
-      const bounds = new THREE.Box3().setFromObject(arena);
-      const center = bounds.getCenter(new THREE.Vector3());
-      arena.position.set(centerX - center.x, -bounds.min.y, centerZ - center.z);
-      arena.traverse((node) => {
-        const mesh = node as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-      });
-      this.scene.add(arena);
-      this.multiplayerArenaGroup = arena;
-    }, undefined, (error) => {
-      console.warn('Detroit multiplayer circuit failed to load', error);
-    });
-  }
-
   public stopMultiplayerRace() {
     this.multiplayerActive = false;
     this.onMultiplayerFinish = undefined;
-    if (this.multiplayerArenaGroup) {
-      this.scene.remove(this.multiplayerArenaGroup);
-      this.multiplayerArenaGroup = null;
-    }
     if (this.raceStatus !== 'free') {
       this.raceStatus = 'free';
     }
@@ -2803,7 +2709,17 @@ export class FaresRacingEngine {
   }
 
   private roadSurfaceAt(x: number, z: number, _rideY: number): number {
-    return getRoadSurfaceY(x, z) + 0.005;
+    void x;
+    void z;
+    return 0.005;
+  }
+
+  private roadElevationAt(_x: number, _z: number, fallback = 0): number {
+    return fallback;
+  }
+
+  private roadDistance(_x: number, _z: number): number {
+    return 0;
   }
 
   private smoothLift(car: BuiltCar, targetLift: number, dt: number, airHeight = 0): number {
@@ -2922,12 +2838,6 @@ export class FaresRacingEngine {
     this.elapsedSec += dt;
     this.frameCounter++;
     const now = this.elapsedSec;
-    this.traffic?.update(
-      dt,
-      this.playerCar?.group.position.x ?? 0,
-      this.playerCar?.group.position.z ?? 0,
-      this.dayCycleNightBlend
-    );
 
     const rivalBuildLimit = isMob ? 1 : 4;
     if (this.pendingRivalIdx < rivalBuildLimit) {
@@ -3078,7 +2988,7 @@ export class FaresRacingEngine {
           isDrifting: false,
           isNitroActive: false,
           speedFxOpacity: 0,
-          districtName: getLocationLabelAr(target.x, target.z, this.visualRideY),
+          districtName: this.city.nameAr,
           bestRaceTime: this.bestRaceTime,
           wantedLevel: this.wantedLevel,
           pursuitCount: this.pursuitCount,
@@ -3211,8 +3121,8 @@ export class FaresRacingEngine {
     this.vf = this.vx * fx + this.vz * fz;
     let vl = this.vx * rx + this.vz * rz;
 
-    const { dist: initRoadDist } = getMinRoadDistance(px, pz);
-    const flyInitY = getRoadElevationAt(px, pz, this.visualRideY);
+    const initRoadDist = this.roadDistance(px, pz);
+    const flyInitY = this.roadElevationAt(px, pz, this.visualRideY);
     const onSandInit = initRoadDist > 2.4 && flyInitY <= 0.05;
     const offRoad = initRoadDist > 1.8;
     const wetness = onSandInit ? 0 : this.roadWetness;
@@ -3570,29 +3480,26 @@ export class FaresRacingEngine {
     }
 
     // Open arena perimeter bounds
-    const worldMinX = PLAY_MIN_X;
-    const worldMaxX = PLAY_MAX_X;
-    const worldMinZ = PLAY_MIN_Z;
-    const worldMaxZ = PLAY_MAX_Z;
+    const { minX: worldMinX, maxX: worldMaxX, minZ: worldMinZ, maxZ: worldMaxZ } = this.city.bounds;
     if (px < worldMinX) {
       px = worldMinX;
       if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say(`حدود ${this.city.nameAr}`, 900);
     } else if (px > worldMaxX) {
       px = worldMaxX;
       if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say(`حدود ${this.city.nameAr}`, 900);
     }
     if (pz < worldMinZ) {
       pz = worldMinZ;
       if (this.vz < 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say(`حدود ${this.city.nameAr}`, 900);
     } else if (pz > worldMaxZ) {
       pz = worldMaxZ;
       if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود خريطة مصر', 900);
+      this.say(`حدود ${this.city.nameAr}`, 900);
     }
-    const { dist: currRoadDist } = getMinRoadDistance(px, pz);
+    const currRoadDist = this.roadDistance(px, pz);
     const onPavedRoad = true;
     this.safePx = px;
     this.safePz = pz;
@@ -3852,9 +3759,9 @@ export class FaresRacingEngine {
           if (finalScore > this.driftBest) {
             this.driftBest = finalScore;
             this.onDriftBest?.(finalScore);
-            this.say(`🔥 رقم قياسي دريفت ${finalScore} · +${egpBonus} ج.م`, 2400);
+            this.say(`🔥 رقم قياسي دريفت ${finalScore} · +${egpBonus} رصيد`, 2400);
           } else {
-            this.say(`🌀 دريفت ${finalScore} (×${this.driftMultiplier}) · +${egpBonus} ج.م`, 1900);
+            this.say(`🌀 دريفت ${finalScore} (×${this.driftMultiplier}) · +${egpBonus} رصيد`, 1900);
           }
         }
         this.driftScore = 0;
@@ -4328,7 +4235,7 @@ export class FaresRacingEngine {
         const rfz = -Math.cos(r.heading);
         r.car.group.position.x += (rfx * r.v + r.vxOff) * dt;
         r.car.group.position.z += (rfz * r.v) * dt;
-        const rTargetY = getRoadElevationAt(r.car.group.position.x, r.car.group.position.z, r.car.group.position.y);
+        const rTargetY = this.roadElevationAt(r.car.group.position.x, r.car.group.position.z, r.car.group.position.y);
         r.car.group.position.y = THREE.MathUtils.damp(r.car.group.position.y, rTargetY, 18, dt);
 
         r.steer = THREE.MathUtils.damp(r.steer, THREE.MathUtils.clamp(turnStep * 0.25, -0.45, 0.45), 9, dt);
@@ -4465,7 +4372,7 @@ export class FaresRacingEngine {
           this.xp += raceXp;
           this.onXpGain?.(raceXp);
           this.audio.playRewardFanfare();
-          this.say(`🏁 المركز ${pos} — ربحت ${reward.total.toLocaleString('en-US')} ج.م!`, 5500);
+          this.say(`🏁 المركز ${pos} — ربحت ${reward.total.toLocaleString('en-US')} رصيد!`, 5500);
           this.onRaceComplete?.({
             trackId: this.activeTrack.id,
             trackNameAr: this.activeTrack.nameAr,
@@ -4521,7 +4428,7 @@ export class FaresRacingEngine {
           this.onXpGain?.(mXp);
           this.completedMissionIds.add(m.id);
           this.audio.playRewardFanfare();
-          this.say(`🎉 اكتملت المهمة! ربحت ${rewardEgp.toLocaleString('en-US')} ج.م`, 4500);
+          this.say(`🎉 اكتملت المهمة! ربحت ${rewardEgp.toLocaleString('en-US')} رصيد`, 4500);
           this.onMissionComplete?.({
             missionId: m.id,
             titleAr: m.titleAr,
@@ -4592,7 +4499,7 @@ export class FaresRacingEngine {
           const gx = stWpG.x - Math.sin(stHdg) * 16;
           const gz = stWpG.z - Math.cos(stHdg) * 16;
           this.finishArchGroup.visible = true;
-          this.finishArchGroup.position.set(gx, getRoadElevationAt(gx, gz, 0), gz);
+          this.finishArchGroup.position.set(gx, this.roadElevationAt(gx, gz, 0), gz);
           this.finishArchGroup.rotation.y = stHdg;
           const litCount = this.raceStatus === 'cd' ? Math.max(0, Math.min(5, Math.ceil(4.2 - this.cd))) : 5;
           for (let li = 0; li < this.startLightMats.length; li++) {
@@ -4607,7 +4514,7 @@ export class FaresRacingEngine {
           const prevFinWp = waypoints[waypoints.length - 2];
           const finHdg = Math.atan2(-(finWpG.x - prevFinWp.x), -(finWpG.z - prevFinWp.z));
           this.finishArchGroup.visible = true;
-          this.finishArchGroup.position.set(finWpG.x, getRoadElevationAt(finWpG.x, finWpG.z, 0), finWpG.z);
+          this.finishArchGroup.position.set(finWpG.x, this.roadElevationAt(finWpG.x, finWpG.z, 0), finWpG.z);
           this.finishArchGroup.rotation.y = finHdg;
           for (let li = 0; li < this.startLightMats.length; li++) {
             this.startLightMats[li].color.setHex(0xfbbf24);
@@ -4620,7 +4527,7 @@ export class FaresRacingEngine {
           const cpPrev = waypoints[Math.max(0, this.playerWpIndex - 1)];
           const cpHdg = Math.atan2(-(cpCur.x - cpPrev.x), -(cpCur.z - cpPrev.z));
           this.raceArchGroup.visible = true;
-          this.raceArchGroup.position.set(cpCur.x, getRoadElevationAt(cpCur.x, cpCur.z, 0), cpCur.z);
+          this.raceArchGroup.position.set(cpCur.x, this.roadElevationAt(cpCur.x, cpCur.z, 0), cpCur.z);
           this.raceArchGroup.rotation.y = cpHdg;
           this.raceArchMat.opacity = 0.68 + Math.sin(now * 8) * 0.25;
         } else {
@@ -4867,7 +4774,7 @@ export class FaresRacingEngine {
             this.xp += 85;
             this.onXpGain?.(85);
             this.audio.playCheckpointChime();
-            this.say(`⚡ ${g.labelAr} · ${Math.round(speedKmh)} كم/س (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+            this.say(`⚡ ${g.labelAr} · ${Math.round(speedKmh)} كم/س (+${bonus.toLocaleString('en-US')} رصيد)`, 2600);
           } else if (g.kind === 'drift' && (isDrifting || slipSpeed > 5.5)) {
             this.gateCooldowns.set(g.id, 18);
             const bonus = 1800;
@@ -4875,7 +4782,7 @@ export class FaresRacingEngine {
             this.xp += 95;
             this.onXpGain?.(95);
             this.audio.playCheckpointChime();
-            this.say(`🔥 ${g.labelAr} ناجح! (+${bonus.toLocaleString('en-US')} ج.م)`, 2600);
+            this.say(`🔥 ${g.labelAr} ناجح! (+${bonus.toLocaleString('en-US')} رصيد)`, 2600);
           }
         }
       }
@@ -4926,7 +4833,7 @@ export class FaresRacingEngine {
       this.onEarnEgp?.(amount, 'عملة ذهب');
       this.nitro = Math.min(100, this.nitro + 6 * coinsGot);
       this.audio.playCheckpointChime();
-      this.say(`🪙 +${amount} ج.م`, 900);
+      this.say(`🪙 +${amount} رصيد`, 900);
     }
     this.horizon?.update(px, pz);
     const texelWorldStep =
@@ -5145,10 +5052,7 @@ export class FaresRacingEngine {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
-      const mapMinX = WORLD_MIN_X;
-      const mapMaxX = WORLD_MAX_X;
-      const mapMinZ = WORLD_MIN_Z;
-      const mapMaxZ = WORLD_MAX_Z;
+      const { minX: mapMinX, maxX: mapMaxX, minZ: mapMinZ, maxZ: mapMaxZ } = this.city.bounds;
       const mmScaleX = MM / (mapMaxX - mapMinX);
       const mmScaleZ = MM / (mapMaxZ - mapMinZ);
       mg.drawImage(this.minimapBase, 0, 0);
@@ -5209,7 +5113,7 @@ export class FaresRacingEngine {
     // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
     if (perfNow - this.lastHudEmit > 80) {
       this.lastHudEmit = perfNow;
-      const distName = getLocationLabelAr(px, pz, this.visualRideY);
+      const distName = this.city.nameAr;
       const speedLimitKmh = 120;
       const absActive = (brk && !gas && sv > 6) || isFrontLockup;
       const lightsOn = this.getEffectiveLightsOn();
@@ -5304,8 +5208,6 @@ export class FaresRacingEngine {
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
     this.city?.dispose();
-    this.traffic?.dispose();
-    this.traffic = null;
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
     this.playerCar?.dispose();

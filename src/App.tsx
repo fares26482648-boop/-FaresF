@@ -32,7 +32,7 @@ import {
   DEFAULT_OWNED_UPGRADES,
   GarageModal,
 } from './components/GarageModal';
-import { GovernoratesModal } from './components/GovernoratesModal';
+import { RaceMapSelectorModal } from './components/RaceMapSelectorModal';
 import { SettingsModal } from './components/SettingsModal';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, firestoreDatabaseId, testFirestoreConnection } from './firebase';
@@ -65,6 +65,7 @@ import {
   type RoomPlayerDoc,
 } from './game/multiplayer';
 import { formatEgp } from './game/racesAndMissions';
+import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';
@@ -359,7 +360,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز خريطة مصر والسيارات...'
+    'جاري تجهيز خريطة السباق والسيارات...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -567,7 +568,9 @@ export default function App() {
   const dailyClaimable = dailyLastClaimDate !== todayKey;
 
   const [garageOpen, setGarageOpen] = useState(false);
-  const [governoratesOpen, setGovernoratesOpen] = useState(false);
+  const [mapsOpen, setMapsOpen] = useState(false);
+  const [selectedMapId, setSelectedMapId] = useState<RaceMapId>(DEFAULT_RACE_MAP_ID);
+  const [mapSelectionError, setMapSelectionError] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [racesOpen, setRacesOpen] = useState(false);
   const [racesInitialTab, setRacesInitialTab] = useState<'races' | 'missions'>('races');
@@ -593,7 +596,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'القاهرة',
+    districtName: 'حلبة ديترويت',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -887,56 +890,77 @@ export default function App() {
       setScreen('playing');
       setGarageOpen(false);
       setRacesOpen(false);
-      setGovernoratesOpen(false);
+      setMapsOpen(false);
       setSettingsOpen(false);
       setMpResult(null);
-      setMpRaceActive(true);
       setRadioStation(4);
       engineRef.current?.setRadioStation(4, true);
 
       const code = activeRoom.code;
       const myName = racerName.trim() || 'متسابق';
-      engineRef.current?.startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
-        if (mpFinishedCodeRef.current === code) return;
-        mpFinishedCodeRef.current = code;
-        try {
-          const outcome = await finishMultiplayerRaceAndClaim(
-            code,
-            playerId,
-            myName,
-            finishTimeMs
-          );
-          if (outcome.newMoneyEgp !== null) {
-            recordCloudMoney(playerId, outcome.newMoneyEgp);
-            skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
-            moneyRef.current = outcome.newMoneyEgp;
-            setMoneyEgp(outcome.newMoneyEgp);
-          }
-          if (outcome.won) {
-            setMpWins((prev) => prev + 1);
-          }
-          setRacesCompleted((prev) => prev + 1);
-          setMpResult({
-            won: outcome.won,
-            winnerName: outcome.winnerName,
-            potEgp: outcome.potEgp,
-            trackNameAr: activeRoom.trackNameAr,
+      const multiplayerEngine = engineRef.current;
+      if (multiplayerEngine) {
+        void multiplayerEngine
+          .startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
+            if (mpFinishedCodeRef.current === code) return;
+            mpFinishedCodeRef.current = code;
+            try {
+              const outcome = await finishMultiplayerRaceAndClaim(
+                code,
+                playerId,
+                myName,
+                finishTimeMs
+              );
+              if (outcome.newMoneyEgp !== null) {
+                recordCloudMoney(playerId, outcome.newMoneyEgp);
+                skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
+                moneyRef.current = outcome.newMoneyEgp;
+                setMoneyEgp(outcome.newMoneyEgp);
+              }
+              if (outcome.won) {
+                setMpWins((prev) => prev + 1);
+              }
+              setRacesCompleted((prev) => prev + 1);
+              setMpResult({
+                won: outcome.won,
+                winnerName: outcome.winnerName,
+                potEgp: outcome.potEgp,
+                trackNameAr: activeRoom.trackNameAr,
+              });
+            } catch {
+              setMpResult({
+                won: false,
+                winnerName: activeRoom.winnerName || 'الفائز',
+                potEgp: activeRoom.potEgp,
+                trackNameAr: activeRoom.trackNameAr,
+              });
+            }
+          })
+          .then(() => {
+            const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
+            if (track) setSelectedMapId(track.mapId);
+            setMpRaceActive(true);
+            if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
+              window.setTimeout(() => {
+                void markRoomRacing(code);
+              }, 3800);
+            }
+          })
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('Failed to load the selected multiplayer race map:', error);
+            setRoomError(message);
+            mpStartedCodeRef.current = null;
+            multiplayerEngine.stopMultiplayerRace();
+            setMpRaceActive(false);
+            setScreen('lobby');
           });
-        } catch {
-          setMpResult({
-            won: false,
-            winnerName: activeRoom.winnerName || 'الفائز',
-            potEgp: activeRoom.potEgp,
-            trackNameAr: activeRoom.trackNameAr,
-          });
-        }
-      });
-
-      if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
-        window.setTimeout(() => {
-          void markRoomRacing(code);
-        }, 3800);
+      } else {
+        setRoomError('محرك اللعبة غير جاهز بعد.');
+        setMpRaceActive(false);
+        setScreen('lobby');
       }
+
     }
 
     if (activeRoom.status === 'finished' && mpRaceActive && mpFinishedCodeRef.current !== activeRoom.code) {
@@ -1622,12 +1646,24 @@ export default function App() {
     setRacesOpen(true);
   };
 
-  const handleStartRace = (trackId: string, diff: RaceDifficulty) => {
+  const handleStartRace = async (trackId: string, diff: RaceDifficulty) => {
     lastRaceRef.current = { trackId, difficulty: diff };
     setDifficulty(diff);
     setRaceResult(null);
     setMissionResult(null);
-    engineRef.current?.startRace(trackId, diff);
+    const engine = engineRef.current;
+    if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
+    await engine.startRace(trackId, diff);
+    const track = RACE_TRACKS.find((item) => item.id === trackId);
+    if (track) setSelectedMapId(track.mapId);
+  };
+
+  const handleSelectMap = async (mapId: RaceMapId) => {
+    const engine = engineRef.current;
+    if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
+    await engine.setRaceMap(mapId);
+    setSelectedMapId(mapId);
+    setMapSelectionError('');
   };
 
   const handleStartMission = (missionId: string) => {
@@ -1636,9 +1672,22 @@ export default function App() {
     engineRef.current?.startMission(missionId);
   };
 
-  const handleEnterGameFromLobby = () => {
+  const handleEnterGameFromLobby = async () => {
+    const engine = engineRef.current;
+    if (!engine) {
+      setMapSelectionError('محرك اللعبة غير جاهز بعد.');
+      setMapsOpen(true);
+      return;
+    }
+    try {
+      await engine.setRaceMap(selectedMapId);
+    } catch (error) {
+      setMapSelectionError(error instanceof Error ? error.message : String(error));
+      setMapsOpen(true);
+      return;
+    }
     const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
-    engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+    engine.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
     setPreviewCarId(selectedCarId);
     setPreviewColor(selectedColor);
     setScreen('playing');
@@ -2226,7 +2275,7 @@ export default function App() {
                   />
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  جاري تجهيز السيارات وخريطة مصر في الخلفية... ({loadProgress}%)
+                  جاري تجهيز السيارات وخريطة السباق في الخلفية... ({loadProgress}%)
                 </div>
               </div>
             )}
@@ -2267,7 +2316,7 @@ export default function App() {
 
       {/* Main Waiting-Room Lobby (opens once signed in with Player Name + unique ID) */}
       <MainLobby
-        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen && !governoratesOpen}
+        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen && !mapsOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -2292,7 +2341,7 @@ export default function App() {
         }}
         onBuyCar={handleBuyCar}
         onEnterGame={handleEnterGameFromLobby}
-        onOpenEgyptMap={() => setGovernoratesOpen(true)}
+        onOpenMaps={() => setMapsOpen(true)}
         onOpenGarage={() => {
           const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
           engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, upg);
@@ -2438,7 +2487,7 @@ export default function App() {
           }
         }}
         onOpenGarage={() => setGarageOpen(true)}
-        onOpenGovernorates={() => setGovernoratesOpen(true)}
+        onOpenMaps={() => setMapsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
@@ -2468,7 +2517,7 @@ export default function App() {
           setXp((prev) => prev + rewardXp);
           engineRef.current?.setEconomyStats(xp + rewardXp, driftBest, radarBestKmh);
           engineRef.current?.playPurchaseChime();
-          engineRef.current?.say(`🎁 مكافأة اليوم ${nextStreak}! +${rewardEgp.toLocaleString('en-US')} ج.م`, 3200);
+          engineRef.current?.say(`🎁 مكافأة اليوم ${nextStreak}! +${rewardEgp.toLocaleString('en-US')} رصيد`, 3200);
         }}
         onTogglePhotoMode={() => {
           setPhotoMode((prev) => {
@@ -2540,27 +2589,12 @@ export default function App() {
         onClose={() => setRacesOpen(false)}
       />
 
-      {/* Full Interactive World Map & Quick-Travel Modal */}
-      <GovernoratesModal
-        open={governoratesOpen}
-        currentDistrict={hud.districtName}
-        playerX={hud.playerX}
-        playerZ={hud.playerZ}
-        playerHeading={hud.playerHeading}
-        rivalsPositions={hud.rivalsPositions}
-        pois={
-          engineRef.current?.getMapPois() || {
-            fuelStations: [],
-            checkpoints: [],
-          }
-        }
-        onTeleport={(x, z, labelAr, heading) => {
-          if (screen !== 'playing') {
-            handleEnterGameFromLobby();
-          }
-          engineRef.current?.teleportTo(x, z, labelAr, heading ?? 0);
-        }}
-        onClose={() => setGovernoratesOpen(false)}
+      <RaceMapSelectorModal
+        open={mapsOpen}
+        selectedMapId={selectedMapId}
+        errorMessage={mapSelectionError}
+        onSelectMap={handleSelectMap}
+        onClose={() => setMapsOpen(false)}
       />
 
       {/* Graphics, Audio & Tablet Controls Settings Modal */}

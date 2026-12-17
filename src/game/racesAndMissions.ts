@@ -1,11 +1,11 @@
 import { AeroKit, HeadlightTint, RaceDifficulty } from './types';
-import { ROADS, pointAt } from './egyptRoads';
+import { createMapWaypoints, type RaceMapId } from './raceMaps';
 
 export const STARTER_CAR_ID = 'chevrolet_camaro_1le';
 export const INITIAL_MONEY_EGP = 150_000;
 
 export function formatEgp(amount: number): string {
-  return `${Math.round(amount).toLocaleString('en-US')} ج.م`;
+  return `${Math.round(amount).toLocaleString('en-US')} رصيد`;
 }
 
 export const CAR_PRICES_EGP: Record<string, number> = {
@@ -117,6 +117,7 @@ export interface Waypoint {
 
 export interface RaceTrackDef {
   id: string;
+  mapId: RaceMapId;
   nameAr: string;
   regionAr: string;
   descAr: string;
@@ -127,48 +128,56 @@ export interface RaceTrackDef {
   distanceLabelAr: string;
 }
 
-/** Checkpoints every 140 m along a real road of the map, so the track follows its bends. */
-function alongRoad(roadId: string, length: number): { waypoints: Waypoint[]; startHeading: number } {
-  const road = ROADS.find((r) => r.id === roadId) || ROADS[0];
-  const waypoints: Waypoint[] = [];
-  for (let s = 40; s <= Math.min(road.length, length); s += 140) {
-    const p = pointAt(road, s);
-    waypoints.push({ x: p.x, z: p.z });
-  }
+function mapTrack(mapId: RaceMapId): { waypoints: Waypoint[]; startHeading: number } {
+  const waypoints = createMapWaypoints(mapId);
   const [a, b] = waypoints;
   return { waypoints, startHeading: Math.atan2(-(b.x - a.x), -(b.z - a.z)) };
 }
 
 export const RACE_TRACKS: RaceTrackDef[] = [
   {
-    id: 'detroit_race_arena',
-    nameAr: 'ساحة السباق ديترويت',
-    regionAr: 'ساحة سباق خاصة',
-    descAr: 'حلبة سباق أونلاين واسعة ومخصصة للرومات متعددة اللاعبين.',
+    id: 'detroit_circuit',
+    mapId: 'detroit',
+    nameAr: 'حلبة ديترويت',
+    regionAr: 'الولايات المتحدة',
+    descAr: 'حلبة سباق حضرية بتفاصيل واقعية.',
     country: 'arena',
     basePrizeEgp: 300_000,
-    distanceLabelAr: 'حلبة خاصة',
-    ...alongRoad('nile_spine_s', 1900),
+    distanceLabelAr: '2.4 كم',
+    ...mapTrack('detroit'),
   },
   {
-    id: 'open_arena_sprint',
-    nameAr: 'سباق طريق الصعيد',
-    regionAr: 'القاهرة',
-    descAr: 'انطلق على منحنيات طريق الصعيد السريع حتى خط النهاية.',
+    id: 'highway_battle',
+    mapId: 'highway',
+    nameAr: 'طريق السباق السريع',
+    regionAr: 'ساحة مفتوحة',
+    descAr: 'طريق سريع واسع مناسب للسرعات العالية.',
     country: 'arena',
     basePrizeEgp: 250_000,
-    distanceLabelAr: '1.8 كم',
-    ...alongRoad('nile_spine_s', 1900),
+    distanceLabelAr: '2.4 كم',
+    ...mapTrack('highway'),
   },
   {
-    id: 'alex_corniche_run',
-    nameAr: 'سباق كورنيش الإسكندرية',
-    regionAr: 'الإسكندرية',
-    descAr: 'سباق على كورنيش الإسكندرية بمحاذاة البحر.',
+    id: 'paris_streets',
+    mapId: 'paris',
+    nameAr: 'شوارع باريس',
+    regionAr: 'فرنسا',
+    descAr: 'مسار حضري يمر بين مباني المدينة.',
     country: 'arena',
     basePrizeEgp: 320_000,
-    distanceLabelAr: '1.4 كم',
-    ...alongRoad('alex_corniche', 1500),
+    distanceLabelAr: '2.4 كم',
+    ...mapTrack('paris'),
+  },
+  {
+    id: 'rio_coast',
+    mapId: 'rio',
+    nameAr: 'سواحل ريو',
+    regionAr: 'البرازيل',
+    descAr: 'حلبة ساحلية بإطلالة على المدينة.',
+    country: 'arena',
+    basePrizeEgp: 320_000,
+    distanceLabelAr: '2.4 كم',
+    ...mapTrack('rio'),
   },
 ];
 

@@ -529,7 +529,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       inputMode="numeric"
                       value={newPlayerMoney}
                       onChange={(e) => setNewPlayerMoney(e.target.value)}
-                      placeholder="الرصيد (ج.م)"
+                      placeholder="الرصيد"
                       dir="ltr"
                       className="w-40 rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-xs font-telemetry text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
                     />
