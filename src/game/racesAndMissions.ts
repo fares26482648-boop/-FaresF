@@ -141,6 +141,16 @@ function alongRoad(roadId: string, length: number): { waypoints: Waypoint[]; sta
 
 export const RACE_TRACKS: RaceTrackDef[] = [
   {
+    id: 'detroit_race_arena',
+    nameAr: 'ساحة السباق ديترويت',
+    regionAr: 'ساحة سباق خاصة',
+    descAr: 'حلبة سباق أونلاين واسعة ومخصصة للرومات متعددة اللاعبين.',
+    country: 'arena',
+    basePrizeEgp: 300_000,
+    distanceLabelAr: 'حلبة خاصة',
+    ...alongRoad('nile_spine_s', 1900),
+  },
+  {
     id: 'open_arena_sprint',
     nameAr: 'سباق طريق الصعيد',
     regionAr: 'القاهرة',
