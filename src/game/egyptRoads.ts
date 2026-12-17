@@ -46,27 +46,16 @@ function makeRoad(id: string, nameAr: string, kind: RoadKind, width: number, pts
   return { id, nameAr, kind, width, pts, cum, length: cum[cum.length - 1] };
 }
 
-/** A winding line from a to b with multi-harmonic S-bends. Both ends stay fixed so junctions connect cleanly. */
-function winding(a: [number, number], b: [number, number], amp: number, waveLen: number, phase: number): [number, number][] {
+/** Straight road segment from a to b. Keeps subdivisions for stable road rendering, without bends. */
+function winding(a: [number, number], b: [number, number], _amp: number, _waveLen: number, _phase: number): [number, number][] {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len = Math.hypot(dx, dz) || 1;
-  const steps = Math.max(4, Math.ceil(len / 18));
-  const waves = Math.max(1, Math.round((len / Math.max(120, waveLen)) * 2) / 2);
-  const ramp = Math.min(180, len * 0.22);
+  const steps = Math.max(2, Math.ceil(len / 45));
   const out: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const edge = Math.min(1, (t * len) / ramp, ((1 - t) * len) / ramp);
-    const env = edge * edge * (3 - 2 * edge);
-    // Multi-harmonic curve so corners vary in radius and tightness.
-    const off =
-      amp *
-      env *
-      (0.58 * Math.sin(Math.PI * 2 * waves * t + phase) +
-        0.28 * Math.sin(Math.PI * 2 * waves * 2.1 * t + phase * 1.9) +
-        0.14 * Math.cos(Math.PI * 2 * waves * 3.4 * t + phase * 0.7));
-    out.push([a[0] + dx * t - (dz / len) * off, a[1] + dz * t + (dx / len) * off]);
+    out.push([a[0] + dx * t, a[1] + dz * t]);
   }
   return out;
 }
@@ -146,20 +135,13 @@ CITIES.forEach((c, i) => {
   c.r = r;
   const phase = i * 0.9;
 
-  const ring = (scale: number, id: string, name: string, width: number, wobble = 0.14) => {
-    const n = Math.max(48, Math.ceil((Math.PI * 2 * r * scale) / 18));
-    const pts: [number, number][] = [];
-    for (let k = 0; k <= n; k++) {
-      const a = (k / n) * Math.PI * 2;
-      const rr =
-        r *
-        scale *
-        (1 +
-          wobble * Math.sin(3 * a + phase) +
-          wobble * 0.58 * Math.sin(5 * a + phase * 2) +
-          wobble * 0.34 * Math.cos(7 * a - phase));
-      pts.push([c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr]);
-    }
+  // Replace circular ring roads with long, straight through-roads crossing each city hub.
+  const ring = (scale: number, id: string, name: string, width: number, _wobble = 0.14) => {
+    const half = r * scale;
+    const pts: [number, number][] = [
+      [c.x - half, c.z],
+      [c.x + half, c.z],
+    ];
     ROADS.push(makeRoad(`${c.id}_${id}`, `${name} — ${c.nameAr}`, 'street', width, pts));
   };
 
