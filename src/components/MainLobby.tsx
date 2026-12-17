@@ -1013,7 +1013,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-xs text-slate-300 font-semibold">اختر مسار الشوارع الواسعة</label>
+                        <label className="text-xs text-slate-300 font-semibold">اختر ساحة السباق أو مسار الشوارع للروم</label>
                         <select
                           value={selectedTrackId}
                           onChange={(e) => setSelectedTrackId(e.target.value)}
@@ -1021,7 +1021,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         >
                           {RACE_TRACKS.map((t) => (
                             <option key={t.id} value={t.id}>
-                              شوارع واسعة · {t.nameAr} ({t.distanceLabelAr})
+                              {t.id === 'detroit_race_arena' ? '🏁 ساحة السباق · ' : 'طرق مصر · '}{t.nameAr} ({t.distanceLabelAr})
                             </option>
                           ))}
                         </select>
