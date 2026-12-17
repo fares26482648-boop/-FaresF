@@ -359,7 +359,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز الساحة والسيارات...'
+    'جاري تجهيز خريطة مصر والسيارات...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -593,7 +593,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'الساحة المفتوحة',
+    districtName: 'القاهرة',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -2226,7 +2226,7 @@ export default function App() {
                   />
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  جاري تجهيز السيارات والساحة في الخلفية... ({loadProgress}%)
+                  جاري تجهيز السيارات وخريطة مصر في الخلفية... ({loadProgress}%)
                 </div>
               </div>
             )}

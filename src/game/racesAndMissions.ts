@@ -1,4 +1,5 @@
 import { AeroKit, HeadlightTint, RaceDifficulty } from './types';
+import { ROADS, pointAt } from './egyptRoads';
 
 export const STARTER_CAR_ID = 'chevrolet_camaro_1le';
 export const INITIAL_MONEY_EGP = 150_000;
@@ -126,22 +127,38 @@ export interface RaceTrackDef {
   distanceLabelAr: string;
 }
 
+/** Checkpoints every 140 m along a real road of the map, so the track follows its bends. */
+function alongRoad(roadId: string, length: number): { waypoints: Waypoint[]; startHeading: number } {
+  const road = ROADS.find((r) => r.id === roadId) || ROADS[0];
+  const waypoints: Waypoint[] = [];
+  for (let s = 40; s <= Math.min(road.length, length); s += 140) {
+    const p = pointAt(road, s);
+    waypoints.push({ x: p.x, z: p.z });
+  }
+  const [a, b] = waypoints;
+  return { waypoints, startHeading: Math.atan2(-(b.x - a.x), -(b.z - a.z)) };
+}
+
 export const RACE_TRACKS: RaceTrackDef[] = [
   {
     id: 'open_arena_sprint',
-    nameAr: 'سباق الساحة المفتوحة السريع',
-    regionAr: 'الساحة المفتوحة',
-    descAr: 'انطلق بأقصى سرعة في مسار الساحة المفتوحة حتى خط النهاية.',
+    nameAr: 'سباق طريق الصعيد',
+    regionAr: 'القاهرة',
+    descAr: 'انطلق على منحنيات طريق الصعيد السريع حتى خط النهاية.',
     country: 'arena',
     basePrizeEgp: 250_000,
-    startHeading: 0,
-    distanceLabelAr: '1.5 كم',
-    waypoints: [
-      { x: 0, z: 0 },
-      { x: 0, z: -450 },
-      { x: 0, z: -950 },
-      { x: 0, z: -1500 },
-    ],
+    distanceLabelAr: '1.8 كم',
+    ...alongRoad('nile_spine_s', 1900),
+  },
+  {
+    id: 'alex_corniche_run',
+    nameAr: 'سباق كورنيش الإسكندرية',
+    regionAr: 'الإسكندرية',
+    descAr: 'سباق على كورنيش الإسكندرية بمحاذاة البحر.',
+    country: 'arena',
+    basePrizeEgp: 320_000,
+    distanceLabelAr: '1.4 كم',
+    ...alongRoad('alex_corniche', 1500),
   },
 ];
 

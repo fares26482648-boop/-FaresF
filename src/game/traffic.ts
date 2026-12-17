@@ -1,17 +1,15 @@
 import * as THREE from 'three';
-import { CITY_ROADS, getRoadSurfaceY, type CityRoadSegment } from './openArena';
+import { ROADS, pointAt, roadsNear, type EgyptRoad } from './egyptRoads';
 import { CARS_CATALOG } from './carsCatalog';
 import { loadGlbModel } from './carModel';
 
 interface TrafficCar {
   group: THREE.Group;
-  road: CityRoadSegment;
+  road: EgyptRoad;
   direction: 1 | -1;
-  lane: number;
   speed: number;
   along: number;
   wheels: THREE.Object3D[];
-  roadY: number;
   headlights: THREE.SpotLight[];
   headlightLenses: THREE.Mesh[];
   headlightMaterial: THREE.MeshStandardMaterial;
@@ -56,17 +54,13 @@ export class AmbientTrafficSystem {
     group.name = 'AmbientTrafficRealCar';
     group.visible = false;
 
-    const road = CITY_ROADS[index % CITY_ROADS.length];
+    const road = ROADS[index % ROADS.length];
     const direction: 1 | -1 = index % 2 === 0 ? 1 : -1;
-    const lane = road.width * 0.16 * (direction === 1 ? 1 : -1);
-    const along = road.min + ((index * 173 + 91) % Math.max(1, road.max - road.min));
     const car: TrafficCar = {
-      group, road, direction, lane,
-      // Ambient traffic cruises briskly: roughly 90–145 km/h.
-      speed: 25 + (index % 8) * 1.8,
-      along,
+      group, road, direction,
+      speed: 14 + (index % 8) * 1.6,
+      along: (index * 173 + 91) % Math.max(1, road.length),
       wheels: [],
-      roadY: getRoadSurfaceY(road.orientation === 'ns' ? road.coord + lane : along, road.orientation === 'ns' ? along : road.coord + lane),
       headlights: [],
       headlightLenses: [],
       headlightMaterial: new THREE.MeshStandardMaterial({
@@ -142,26 +136,32 @@ export class AmbientTrafficSystem {
     });
   }
 
+  /** Keeps to the right-hand lane and follows the bends. */
   private placeCar(car: TrafficCar) {
-    const { road, along, lane, direction, group } = car;
-    if (road.orientation === 'ns') {
-      group.position.set(road.coord + lane, car.roadY, along);
-      group.rotation.y = direction === 1 ? Math.PI : 0;
-    } else {
-      group.position.set(along, car.roadY, road.coord + lane);
-      group.rotation.y = direction === 1 ? -Math.PI / 2 : Math.PI / 2;
-    }
+    const p = pointAt(car.road, car.along);
+    const dx = p.tx * car.direction;
+    const dz = p.tz * car.direction;
+    const lane = car.road.width * 0.24;
+    car.group.position.set(p.x - dz * lane, 0.13, p.z + dx * lane);
+    car.group.rotation.y = Math.atan2(-dx, -dz);
   }
 
-  private nearestRoad(x: number, z: number): CityRoadSegment {
-    const ranked = CITY_ROADS
-      .map((road) => ({
-        road,
-        distance: road.orientation === 'ns' ? Math.abs(x - road.coord) : Math.abs(z - road.coord),
-      }))
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, 6);
-    return ranked[Math.floor(Math.random() * ranked.length)]?.road ?? CITY_ROADS[0];
+  /** Puts the car back on a road close to the player, out of immediate sight. */
+  private relocate(car: TrafficCar, x: number, z: number) {
+    const angle = Math.random() * Math.PI * 2;
+    const near = roadsNear(x + Math.cos(angle) * 250, z + Math.sin(angle) * 250);
+    const local = near.length ? near : roadsNear(x, z);
+    if (!local.length) return;
+    car.road = local[Math.floor(Math.random() * local.length)];
+    car.direction = Math.random() < 0.5 ? 1 : -1;
+    let best = Infinity;
+    car.road.pts.forEach(([px, pz], i) => {
+      const d = Math.abs(Math.hypot(px - x, pz - z) - 250);
+      if (d < best) {
+        best = d;
+        car.along = car.road.cum[i];
+      }
+    });
   }
 
   update(dt: number, playerX: number, playerZ: number, nightBlend = 0) {
@@ -173,24 +173,17 @@ export class AmbientTrafficSystem {
     this.updateAccumulator = 0;
     for (const car of this.cars) {
       car.along += car.speed * step * car.direction;
-      if (car.along > car.road.max - 30) car.along = car.road.min + 30;
-      if (car.along < car.road.min + 30) car.along = car.road.max - 30;
-
-      const x = car.road.orientation === 'ns' ? car.road.coord + car.lane : car.along;
-      const z = car.road.orientation === 'ns' ? car.along : car.road.coord + car.lane;
-      if (Math.hypot(x - playerX, z - playerZ) > 1120) {
-        const road = this.nearestRoad(playerX, playerZ);
-        car.road = road;
-        car.direction = Math.random() < 0.5 ? 1 : -1;
-        car.lane = road.width * 0.16 * (car.direction === 1 ? 1 : -1);
-        const center = road.orientation === 'ns' ? playerZ : playerX;
-        car.along = THREE.MathUtils.clamp(center + (Math.random() - 0.5) * 900, road.min + 40, road.max - 40);
-        const roadX = road.orientation === 'ns' ? road.coord + car.lane : car.along;
-        const roadZ = road.orientation === 'ns' ? car.along : road.coord + car.lane;
-        car.roadY = getRoadSurfaceY(roadX, roadZ);
+      if (car.along > car.road.length || car.along < 0) {
+        car.direction = car.direction === 1 ? -1 : 1;
+        car.along = THREE.MathUtils.clamp(car.along, 0, car.road.length);
       }
       this.placeCar(car);
-      const distance = Math.hypot(x - playerX, z - playerZ);
+      let distance = Math.hypot(car.group.position.x - playerX, car.group.position.z - playerZ);
+      if (distance > 800) {
+        this.relocate(car, playerX, playerZ);
+        this.placeCar(car);
+        distance = Math.hypot(car.group.position.x - playerX, car.group.position.z - playerZ);
+      }
       const beamOn = nightBlend > 0.14 && distance < 270 && car.group.visible;
       for (const spot of car.headlights) {
         spot.visible = beamOn;

@@ -1,20 +1,9 @@
+/** Walking people and the helper that bakes imported building models for instancing. */
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CITY_BUILDINGS, layoutCity, type BuildingPlacement, type LayoutRoad } from './cityLayout';
+import { ROADS, getMinRoadDistance, pointAt, roadsNear, type EgyptRoad } from './egyptRoads';
 
-/**
- * Fills the city with the repository's building models and with walking people.
- * Everything is instanced: one draw call per model material per tile, and eight for the whole crowd.
- */
-export interface CityPopulation {
-  placements: BuildingPlacement[];
-  ready: Promise<void>;
-  update: (dt: number, x: number, z: number, drawScale: number) => void;
-  dispose: () => void;
-}
-
-type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
+export type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 
 /** Float copy of an attribute: GLB files may store quantised integers that cannot be transformed in place. */
 function toFloat(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
@@ -29,7 +18,7 @@ function toFloat(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute)
 }
 
 /** Bakes a model into one geometry per material, centred on the ground with its largest side = 1. */
-function bakeModel(root: THREE.Object3D): Part[] {
+export function bakeModel(root: THREE.Object3D): Part[] {
   root.updateMatrixWorld(true);
   const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
   root.traverse((o) => {
@@ -76,7 +65,7 @@ function bakeModel(root: THREE.Object3D): Part[] {
 }
 
 interface Walker {
-  road: LayoutRoad;
+  road: EgyptRoad;
   side: number;
   lane: number;
   s: number;
@@ -88,7 +77,7 @@ interface Walker {
   active: boolean;
 }
 
-function createCrowd(scene: THREE.Scene, roads: LayoutRoad[], mobile: boolean) {
+export function createCrowd(scene: THREE.Scene, mobile: boolean) {
   const COUNT = mobile ? 48 : 160;
   const NEAR = mobile ? 110 : 190;
   const geos: THREE.BufferGeometry[] = [];
@@ -136,29 +125,40 @@ function createCrowd(scene: THREE.Scene, roads: LayoutRoad[], mobile: boolean) {
     legs.forEach((l) => l.setColorAt(i, color.setHex(pants)));
     head.setColorAt(i, color.setHex(skin));
     hair.setColorAt(i, color.setHex(pick([0x14100c, 0x2b1d12, 0x4a3120, 0x8c8c8c, 0xf0ead8])));
-    walkers.push({ road: roads[0], side: 1, lane: 4, s: 0, dir: 1, speed: 1, phase: rand() * 6.28, scale: 0.94 + rand() * 0.12, robe: inRobe, active: false });
+    walkers.push({ road: ROADS[0], side: 1, lane: 4, s: 0, dir: 1, speed: 1, phase: rand() * 6.28, scale: 0.94 + rand() * 0.12, robe: inRobe, active: false });
   }
 
-  const posX = (w: Walker) => (w.road.orientation === 'ns' ? w.road.coord + w.side * (w.road.width / 2 + w.lane) : w.s);
-  const posZ = (w: Walker) => (w.road.orientation === 'ns' ? w.s : w.road.coord + w.side * (w.road.width / 2 + w.lane));
-  const crossingRoad = (w: Walker) =>
-    roads.some((r) => r.orientation !== w.road.orientation && Math.abs(w.s - r.coord) < r.width / 2 + 1 && w.road.coord >= r.min && w.road.coord <= r.max);
+  // People stay on the pavement: a few metres beyond the asphalt edge.
+  const place = (w: Walker) => {
+    const p = pointAt(w.road, w.s);
+    const off = w.side * (w.road.width / 2 + w.lane);
+    return { x: p.x - p.tz * off, z: p.z + p.tx * off, tx: p.tx, tz: p.tz };
+  };
 
-  /** Puts a walker on a sidewalk near the camera. */
-  const respawn = (w: Walker, x: number, z: number, minDist: number): boolean => {
-    const near = roads.filter((r) => Math.abs((r.orientation === 'ns' ? x : z) - r.coord) < NEAR * 0.8);
+  /** Puts a walker on a city sidewalk near the camera. */
+  const respawn = (w: Walker, near: EgyptRoad[], x: number, z: number, minDist: number): boolean => {
     if (!near.length) return false;
-    for (let tries = 0; tries < 6; tries++) {
+    for (let tries = 0; tries < 8; tries++) {
       w.road = near[Math.floor(rand() * near.length)];
-      const centre = w.road.orientation === 'ns' ? z : x;
-      w.s = centre + (rand() * 2 - 1) * NEAR * 0.85;
+      // Start from the point of that road closest to the camera.
+      let best = Infinity;
+      let centre = 0;
+      for (let k = 0; k < w.road.pts.length; k++) {
+        const d = Math.hypot(w.road.pts[k][0] - x, w.road.pts[k][1] - z);
+        if (d < best) {
+          best = d;
+          centre = w.road.cum[k];
+        }
+      }
+      w.s = centre + (rand() * 2 - 1) * NEAR * 0.8;
+      if (w.s < 0 || w.s > w.road.length) continue;
       w.side = rand() < 0.5 ? -1 : 1;
-      // Highways keep people behind the guardrail.
-      w.lane = 3.2 + rand() * 3.6;
+      w.lane = 1.3 + rand() * 2.6;
       w.dir = rand() < 0.5 ? -1 : 1;
       w.speed = 1 + rand() * 0.6;
-      if (w.s < w.road.min || w.s > w.road.max || crossingRoad(w)) continue;
-      if (Math.hypot(posX(w) - x, posZ(w) - z) < minDist) continue;
+      const p = place(w);
+      const dist = Math.hypot(p.x - x, p.z - z);
+      if (dist < minDist || dist > NEAR || getMinRoadDistance(p.x, p.z).dist < 0.5) continue;
       return true;
     }
     return false;
@@ -179,27 +179,30 @@ function createCrowd(scene: THREE.Scene, roads: LayoutRoad[], mobile: boolean) {
 
   return {
     update(dt: number, x: number, z: number) {
+      const near = roadsNear(x, z).filter((r) => r.kind !== 'highway');
       for (let i = 0; i < COUNT; i++) {
         const w = walkers[i];
         if (w.active) {
           const before = w.s;
           w.s += w.dir * w.speed * dt;
+          const next = place(w);
           // Turn back at the kerb instead of walking into crossing traffic.
-          if (w.s < w.road.min || w.s > w.road.max || crossingRoad(w)) {
+          if (w.s < 0 || w.s > w.road.length || getMinRoadDistance(next.x, next.z).dist < 0.5) {
             w.s = before;
             w.dir = -w.dir;
           }
-          if (Math.hypot(posX(w) - x, posZ(w) - z) > NEAR) w.active = false;
+          if (Math.hypot(next.x - x, next.z - z) > NEAR) w.active = false;
         }
-        if (!w.active) w.active = respawn(w, x, z, started ? NEAR * 0.55 : 8);
+        if (!w.active) w.active = respawn(w, near, x, z, started ? NEAR * 0.4 : 8);
         if (!w.active) {
           for (const mesh of all) mesh.setMatrixAt(i, hidden);
           continue;
         }
         w.phase += dt * w.speed * 4.6;
         const swing = Math.sin(w.phase) * 0.5;
-        base.position.set(posX(w), 0.08 + Math.abs(Math.cos(w.phase)) * 0.03, posZ(w));
-        base.rotation.y = w.road.orientation === 'ns' ? (w.dir > 0 ? 0 : Math.PI) : (w.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+        const p = place(w);
+        base.position.set(p.x, 0.08 + Math.abs(Math.cos(w.phase)) * 0.03, p.z);
+        base.rotation.y = Math.atan2(p.tx * w.dir, p.tz * w.dir);
         base.scale.setScalar(w.scale);
         base.updateMatrix();
         setJoint(legs[0], i, -0.095, 0.88, swing);
@@ -223,87 +226,3 @@ function createCrowd(scene: THREE.Scene, roads: LayoutRoad[], mobile: boolean) {
   };
 }
 
-export function buildCityPopulation(scene: THREE.Scene, roads: LayoutRoad[], mobile: boolean): CityPopulation {
-  const root = new THREE.Group();
-  root.name = 'CityBuildings';
-  scene.add(root);
-  // Phones skip the model that has dozens of separate materials.
-  const placements = layoutCity(roads, mobile).filter((p) => !(mobile && 'heavy' in CITY_BUILDINGS[p.model]));
-  const crowd = createCrowd(scene, roads, mobile);
-  const TILE = mobile ? 800 : 960;
-  const RANGE = mobile ? 700 : 1300;
-  const tiles: { g: THREE.Group; x: number; z: number }[] = [];
-  const geos: THREE.BufferGeometry[] = [];
-  const loader = new GLTFLoader();
-  const dummy = new THREE.Object3D();
-  let disposed = false;
-  let cam = { x: 0, z: 0, scale: 1 };
-
-  const cull = () => {
-    const reach = RANGE * cam.scale;
-    for (const t of tiles) {
-      // Distance from the camera to the tile's square, not to its centre.
-      const dx = Math.max(0, Math.abs(t.x - cam.x) - TILE / 2);
-      const dz = Math.max(0, Math.abs(t.z - cam.z) - TILE / 2);
-      t.g.visible = dx * dx + dz * dz < reach * reach;
-    }
-  };
-
-  const loads = CITY_BUILDINGS.map(async (building, model) => {
-    const mine = placements.filter((p) => p.model === model);
-    if (!mine.length) return;
-    try {
-      const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}${building.file}`);
-      if (disposed) return;
-      const parts = bakeModel(gltf.scene);
-      parts.forEach((p) => geos.push(p.geo));
-      const buckets = new Map<string, BuildingPlacement[]>();
-      for (const p of mine) {
-        const key = `${Math.floor(p.x / TILE)},${Math.floor(p.z / TILE)}`;
-        const list = buckets.get(key);
-        if (list) list.push(p);
-        else buckets.set(key, [p]);
-      }
-      buckets.forEach((list, key) => {
-        const [tx, tz] = key.split(',').map(Number);
-        const g = new THREE.Group();
-        for (const { geo, mat } of parts) {
-          const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-          list.forEach((p, i) => {
-            dummy.position.set(p.x, 0, p.z);
-            dummy.rotation.set(0, p.yaw, 0);
-            dummy.scale.setScalar(p.size);
-            dummy.updateMatrix();
-            mesh.setMatrixAt(i, dummy.matrix);
-          });
-          mesh.computeBoundingSphere();
-          mesh.castShadow = !mobile;
-          mesh.receiveShadow = true;
-          g.add(mesh);
-        }
-        root.add(g);
-        tiles.push({ g, x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE });
-      });
-      cull();
-    } catch (error) {
-      console.warn(`City building failed to load: ${building.id}`, error);
-    }
-  });
-
-  return {
-    placements,
-    ready: Promise.all(loads).then(() => undefined),
-    update(dt, x, z, drawScale) {
-      cam = { x, z, scale: drawScale };
-      cull();
-      crowd.update(Math.min(dt, 0.05), x, z);
-    },
-    dispose() {
-      disposed = true;
-      scene.remove(root);
-      root.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
-      geos.forEach((g) => g.dispose());
-      crowd.dispose();
-    },
-  };
-}

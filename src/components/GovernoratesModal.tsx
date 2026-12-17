@@ -1,6 +1,7 @@
 import React from 'react';
 import { Compass, Navigation, X } from 'lucide-react';
 import { MapPoiData, WorldMapCanvas } from './WorldMapCanvas';
+import { CITIES, snapToRoad } from '../game/egyptRoads';
 
 interface GovernoratesModalProps {
   open: boolean;
@@ -32,7 +33,7 @@ export const GovernoratesModal: React.FC<GovernoratesModalProps> = ({
       dir="rtl"
       role="dialog"
       aria-modal="true"
-      aria-label="خريطة الساحة المفتوحة"
+      aria-label="خريطة مصر"
     >
       <div className="hud-surface w-full max-w-4xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
@@ -40,10 +41,10 @@ export const GovernoratesModal: React.FC<GovernoratesModalProps> = ({
             <Compass className="w-5 h-5 text-[#ffd24a]" />
             <div>
               <h2 className="text-base sm:text-lg font-bold text-white">
-                خريطة الساحة المفتوحة
+                خريطة جمهورية مصر العربية
               </h2>
               <p className="text-[11px] text-slate-300">
-                تمت إزالة المدن السابقة نهائياً — يمكنك القيادة بحرية أو إضافة مدينتك الجديدة لاحقاً
+                اختر مدينة للانتقال إليها، أو اضغط على أي مكان في الخريطة
               </p>
             </div>
           </div>
@@ -70,6 +71,23 @@ export const GovernoratesModal: React.FC<GovernoratesModalProps> = ({
               onClose();
             }}
           />
+
+          <div className="flex flex-wrap gap-1.5">
+            {CITIES.map((city) => (
+              <button
+                key={city.id}
+                type="button"
+                onClick={() => {
+                  const spot = snapToRoad(city.x, city.z);
+                  onTeleport(spot.x, spot.z, city.nameAr, spot.heading);
+                  onClose();
+                }}
+                className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 text-xs font-bold text-slate-100 cursor-pointer"
+              >
+                {city.nameAr}
+              </button>
+            ))}
+          </div>
 
           <div className="flex justify-end">
             <button

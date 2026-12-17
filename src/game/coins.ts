@@ -21,21 +21,12 @@ export function createCoinTrail(
 ): CoinTrailSystem {
   const spots: CoinSpot[] = [];
 
-  // Scatter golden collectibles along neutral open-arena test loops centered around (0, 0)
-  const ringCount = 24;
-  for (let i = 0; i < ringCount; i++) {
-    const ang = (i / ringCount) * Math.PI * 2;
-    const radius = 140;
-    const x = Math.cos(ang) * radius;
-    const z = Math.sin(ang) * radius;
+  // Golden collectibles down the straight boulevard where the car starts
+  for (let i = 0; i < 24; i++) {
+    const x = (i % 3 - 1) * 5;
+    const z = -30 - i * 18;
     const y = getGroundY ? getGroundY(x, z, 0) : 0;
-    spots.push({
-      x,
-      y,
-      z,
-      cooldown: 0,
-      phase: (i * 0.65) % (Math.PI * 2),
-    });
+    spots.push({ x, y, z, cooldown: 0, phase: (i * 0.65) % (Math.PI * 2) });
   }
 
   const geo = new THREE.CylinderGeometry(0.68, 0.68, 0.16, 14);

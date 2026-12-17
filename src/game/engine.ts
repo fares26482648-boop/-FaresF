@@ -49,8 +49,9 @@ import { SkyCloudSystem } from './skySystem';
 import { createSkyPlaneSystem, SkyPlaneSystem } from './skyPlane';
 import { COIN_VALUE_EGP, createCoinTrail } from './coins';
 import {
-  buildOpenArenaWorld,
-  CITY_ROADS,
+  buildEgyptWorld,
+  CITIES,
+  ROADS,
   CityWorld,
   getLocationLabelAr,
   getMinRoadDistance,
@@ -64,7 +65,7 @@ import {
   WORLD_MAX_Z,
   WORLD_MIN_X,
   WORLD_MIN_Z,
-} from './openArena';
+} from './egyptWorld';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -823,7 +824,7 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    this.city = buildOpenArenaWorld(this.scene, initAniso, mobile);
+    this.city = buildEgyptWorld(this.scene, initAniso, mobile);
     this.city.setDrawDistance(this.settings.drawDistance);
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
@@ -846,7 +847,7 @@ export class FaresRacingEngine {
     }
     if (this.destroyed || isAborted?.()) return;
     this.city.prewarm(0, 0);
-    onProgress?.(52, mobile ? 'تم تجهيز الطريق الأساسي، ويجري تحميل تفاصيل الشوارع بالخلفية...' : 'تم تجهيز الساحة المفتوحة بنجاح...');
+    onProgress?.(52, mobile ? 'تم تجهيز الطريق الأساسي، ويجري تحميل تفاصيل الشوارع بالخلفية...' : 'تم تجهيز خريطة مصر بنجاح...');
     await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -1355,41 +1356,15 @@ export class FaresRacingEngine {
     mb.fillStyle = '#121b26';
     mb.fillRect(0, 0, MM, MM);
 
-    mb.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-    mb.lineWidth = 1;
-    for (let x = WORLD_MIN_X; x <= WORLD_MAX_X; x += 800) {
+    for (const r of ROADS) {
+      mb.strokeStyle = r.kind === 'highway' ? '#94a3b8' : '#475569';
+      mb.lineWidth = r.kind === 'highway' ? 1.2 : 0.5;
       mb.beginPath();
-      mb.moveTo(toMMX(x), 0);
-      mb.lineTo(toMMX(x), MM);
+      r.pts.forEach(([x, z], i) => (i ? mb.lineTo(toMMX(x), toMMZ(z)) : mb.moveTo(toMMX(x), toMMZ(z))));
       mb.stroke();
     }
-    for (let z = WORLD_MIN_Z; z <= WORLD_MAX_Z; z += 800) {
-      mb.beginPath();
-      mb.moveTo(0, toMMZ(z));
-      mb.lineTo(MM, toMMZ(z));
-      mb.stroke();
-    }
-
-    // Draw Egypt-style city express highways, ring road & urban boulevards
-    for (const r of CITY_ROADS) {
-      mb.strokeStyle =
-        r.tier === 'highway'
-          ? '#94a3b8'
-          : r.tier === 'beltway'
-          ? '#64748b'
-          : '#475569';
-      mb.lineWidth =
-        r.tier === 'highway' ? 3.5 : r.tier === 'beltway' ? 2.8 : 1.8;
-      mb.beginPath();
-      if (r.orientation === 'ns') {
-        mb.moveTo(toMMX(r.coord), toMMZ(r.min));
-        mb.lineTo(toMMX(r.coord), toMMZ(r.max));
-      } else {
-        mb.moveTo(toMMX(r.min), toMMZ(r.coord));
-        mb.lineTo(toMMX(r.max), toMMZ(r.coord));
-      }
-      mb.stroke();
-    }
+    mb.fillStyle = '#ffd24a';
+    for (const c of CITIES) mb.fillRect(toMMX(c.x) - 1, toMMZ(c.z) - 1, 2, 2);
 
     mb.strokeStyle = 'rgba(56, 189, 248, 0.7)';
     mb.lineWidth = 1.5;
@@ -3472,20 +3447,20 @@ export class FaresRacingEngine {
     if (px < worldMinX) {
       px = worldMinX;
       if (this.vx < 0) this.vx *= -0.25;
-      this.say('حدود الساحة المفتوحة', 900);
+      this.say('حدود خريطة مصر', 900);
     } else if (px > worldMaxX) {
       px = worldMaxX;
       if (this.vx > 0) this.vx *= -0.25;
-      this.say('حدود الساحة المفتوحة', 900);
+      this.say('حدود خريطة مصر', 900);
     }
     if (pz < worldMinZ) {
       pz = worldMinZ;
       if (this.vz < 0) this.vz *= -0.25;
-      this.say('حدود الساحة المفتوحة', 900);
+      this.say('حدود خريطة مصر', 900);
     } else if (pz > worldMaxZ) {
       pz = worldMaxZ;
       if (this.vz > 0) this.vz *= -0.25;
-      this.say('حدود الساحة المفتوحة', 900);
+      this.say('حدود خريطة مصر', 900);
     }
     const { dist: currRoadDist } = getMinRoadDistance(px, pz);
     const onPavedRoad = true;

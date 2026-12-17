@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
 import {
-  CITY_ROADS,
+  CITIES,
+  ROADS,
+  snapToRoad,
   getLocationLabelAr,
   WORLD_MAX_X,
   WORLD_MAX_Z,
   WORLD_MIN_X,
   WORLD_MIN_Z,
-} from '../game/openArena';
+} from '../game/egyptRoads';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -122,72 +124,28 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Egypt-style City Road Network (express highways, ring road & urban boulevards)
+    // Egypt's roads and city names
     const pxPerMeter = mapPixelSize / WORLD_SPAN;
-    // Gravel shoulders silhouette
-    for (const r of CITY_ROADS) {
-      const totalW = Math.max(3, (r.width + 8) * pxPerMeter);
-      ctx.strokeStyle = 'rgba(154, 137, 112, 0.35)';
-      ctx.lineWidth = totalW;
-      ctx.lineCap = 'butt';
+    ctx.lineCap = 'round';
+    for (const r of ROADS) {
+      if (r.kind !== 'highway' && zoom < 2.4) continue;
+      ctx.strokeStyle = r.kind === 'highway' ? '#94a3b8' : '#475569';
+      ctx.lineWidth = Math.max(r.kind === 'highway' ? 1.6 : 0.8, r.width * pxPerMeter);
       ctx.beginPath();
-      if (r.orientation === 'ns') {
-        ctx.moveTo(toSX(r.coord), toSY(r.min));
-        ctx.lineTo(toSX(r.coord), toSY(r.max));
-      } else {
-        ctx.moveTo(toSX(r.min), toSY(r.coord));
-        ctx.lineTo(toSX(r.max), toSY(r.coord));
-      }
+      r.pts.forEach(([x, z], i) => (i ? ctx.lineTo(toSX(x), toSY(z)) : ctx.moveTo(toSX(x), toSY(z))));
       ctx.stroke();
     }
-    // Asphalt road surfaces
-    for (const r of CITY_ROADS) {
-      const roadPx = Math.max(2.2, r.width * pxPerMeter);
-      ctx.strokeStyle =
-        r.tier === 'highway'
-          ? '#64748b'
-          : r.tier === 'beltway'
-          ? '#475569'
-          : '#334155';
-      ctx.lineWidth = roadPx;
+    ctx.font = 'bold 11px Cairo, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.direction = 'rtl';
+    for (const c of CITIES) {
+      ctx.fillStyle = '#ffd24a';
       ctx.beginPath();
-      if (r.orientation === 'ns') {
-        ctx.moveTo(toSX(r.coord), toSY(r.min));
-        ctx.lineTo(toSX(r.coord), toSY(r.max));
-      } else {
-        ctx.moveTo(toSX(r.min), toSY(r.coord));
-        ctx.lineTo(toSX(r.max), toSY(r.coord));
-      }
-      ctx.stroke();
-
-      // Subtle center median line on express highways & ring road
-      if (r.kind === 'express') {
-        ctx.strokeStyle = r.tier === 'highway' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(226, 232, 240, 0.45)';
-        ctx.lineWidth = Math.max(0.8, roadPx * 0.14);
-        ctx.beginPath();
-        if (r.orientation === 'ns') {
-          ctx.moveTo(toSX(r.coord), toSY(r.min));
-          ctx.lineTo(toSX(r.coord), toSY(r.max));
-        } else {
-          ctx.moveTo(toSX(r.min), toSY(r.coord));
-          ctx.lineTo(toSX(r.max), toSY(r.coord));
-        }
-        ctx.stroke();
-      }
-    }
-    // Roundabout junction discs
-    const nsRoads = CITY_ROADS.filter((r) => r.orientation === 'ns');
-    const ewRoads = CITY_ROADS.filter((r) => r.orientation === 'ew');
-    ctx.fillStyle = '#475569';
-    for (const ns of nsRoads) {
-      for (const ew of ewRoads) {
-        if (ew.min <= ns.coord && ns.coord <= ew.max && ns.min <= ew.coord && ew.coord <= ns.max) {
-          const jr = Math.max(2.5, Math.max(ns.width, ew.width) * 0.7 * pxPerMeter);
-          ctx.beginPath();
-          ctx.arc(toSX(ns.coord), toSY(ew.coord), jr, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      ctx.arc(toSX(c.x), toSY(c.z), 3, 0, Math.PI * 2);
+      ctx.fill();
+      if (zoom < 1.8 && !['cairo', 'alexandria', 'aswan', 'luxor', 'port_said', 'asyut'].includes(c.id)) continue;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(c.nameAr.split(' - ')[0], toSX(c.x), toSY(c.z) - 6);
     }
 
     // Perimeter border
@@ -298,7 +256,9 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     if (wasClick) {
       const worldPt = screenToWorld(e.clientX, e.clientY);
       if (worldPt) {
-        onTeleport(worldPt.wx, worldPt.wz, getLocationLabelAr(worldPt.wx, worldPt.wz), 0);
+        // Land on the nearest road so the car never appears inside a building.
+        const spot = snapToRoad(worldPt.wx, worldPt.wz);
+        onTeleport(spot.x, spot.z, getLocationLabelAr(spot.x, spot.z), spot.heading);
       }
     }
   };

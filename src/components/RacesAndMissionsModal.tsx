@@ -55,7 +55,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
             <div>
               <h2 className="text-lg font-bold text-white">السباقات والمهمات</h2>
               <p className="text-[11px] text-slate-300">
-                اختر مستوى المنافسة وانطلق في الساحة المفتوحة لربح المكافآت
+                اختر مستوى المنافسة وانطلق على طرق مصر لربح المكافآت
               </p>
             </div>
           </div>

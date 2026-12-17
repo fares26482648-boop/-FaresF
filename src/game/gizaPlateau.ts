@@ -3,11 +3,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * Giza plateau: the user's photogrammetry scan (public/models/giza-plateau.glb) with the real
- * Khufu and Khafre pyramids, placed in the open clear block north-west of the Outer Ring Road
- * corner so no road crosses it. 1 model unit = 10 m, so Khufu stands ~130 m tall.
+ * Khufu and Khafre pyramids, placed in the clear desert west of the pyramids avenue
+ * so no road crosses it. 1 model unit = 10 m, so Khufu stands ~130 m tall.
  * Model credit: "Giza Plateau - drone video" by gabriele.l (CC-BY-4.0), see public/models/CREDITS.md.
  */
-export const GIZA_CENTER = { x: -4500, z: -4500 };
+export const GIZA_CENTER = { x: -2410, z: 680 };
 export const GIZA_SCALE = 10;
 const MODEL_CENTER = { x: 8.35, z: -78.3 }; // centre of the scan in model units
 const GROUND_LEVEL = -14.0; // model-space height that sits on the game ground (y = 0)
