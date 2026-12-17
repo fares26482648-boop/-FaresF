@@ -280,6 +280,42 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     }
     return g;
   };
+  // Roadside Egyptian checkpoint scenery (booth/sign/cones), positioned clear of the main driving lane.
+  const cpRoads = ROADS.filter((road) => road.kind === 'highway' && road.length > 700);
+  const cpCount = Math.min(6, cpRoads.length);
+  const cpBoothGeo = track(new THREE.BoxGeometry(4.8, 2.8, 3.8));
+  const cpBoothMat = mat(new THREE.MeshStandardMaterial({ color: 0xd4c9b0, roughness: 0.88 }));
+  const cpRoofGeo = track(new THREE.BoxGeometry(5.1, 0.2, 4.1));
+  const cpRoofMat = mat(new THREE.MeshStandardMaterial({ color: 0x555e67, roughness: 0.72 }));
+  const cpSignGeo = track(new THREE.BoxGeometry(7.4, 1.25, 0.2));
+  const cpSignMat = mat(new THREE.MeshStandardMaterial({ color: 0x176b48, roughness: 0.68 }));
+  const cpConeGeo = track(new THREE.ConeGeometry(0.32, 0.82, 8));
+  const cpConeMat = mat(new THREE.MeshStandardMaterial({ color: 0xe66b24, roughness: 0.74 }));
+  for (let ci = 0; ci < cpCount; ci++) {
+    const road = cpRoads[Math.floor(ci * (cpRoads.length - 1) / Math.max(1, cpCount - 1))];
+    const p = pointAt(road, road.length * 0.52);
+    const a = pointAt(road, Math.max(0, road.length * 0.52 - 6));
+    const b = pointAt(road, Math.min(road.length, road.length * 0.52 + 6));
+    const heading = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    const rx = Math.cos(heading), rz = -Math.sin(heading);
+    const group = tileAt(p.x, p.z, 1100);
+    const booth = new THREE.Mesh(cpBoothGeo, cpBoothMat);
+    booth.position.set(p.x + rx * (road.width * 0.5 + 7), 1.4, p.z + rz * (road.width * 0.5 + 7));
+    booth.rotation.y = heading;
+    group.add(booth);
+    const roof = new THREE.Mesh(cpRoofGeo, cpRoofMat);
+    roof.position.copy(booth.position); roof.position.y = 2.85; roof.rotation.y = heading;
+    group.add(roof);
+    const sign = new THREE.Mesh(cpSignGeo, cpSignMat);
+    sign.position.set(p.x, 4.5, p.z); sign.rotation.y = heading; group.add(sign);
+    for (const side of [-1, 1]) for (let n = 0; n < 3; n++) {
+      const cone = new THREE.Mesh(cpConeGeo, cpConeMat);
+      const offset = side * (road.width * 0.5 + 2.4 + n * 1.6);
+      cone.position.set(p.x + rx * offset, 0.41, p.z + rz * offset);
+      group.add(cone);
+    }
+  }
+
   const dummy = new THREE.Object3D();
   const instanced = <I extends { x: number; z: number }>(
     items: I[], geo: THREE.BufferGeometry, material: THREE.Material, range: number,
