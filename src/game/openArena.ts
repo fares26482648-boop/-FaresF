@@ -566,9 +566,11 @@ function buildRepoRoadNetworkGeometry(gltf: GLTF): THREE.BufferGeometry {
   const sourceMeshes: THREE.Mesh[] = [];
   gltf.scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
-    if (material?.name?.toLowerCase().includes('roadlines')) sourceMeshes.push(mesh);
+    if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (materials.some((material) => (material?.name || '').toLowerCase().includes('roadlines'))) {
+      sourceMeshes.push(mesh);
+    }
   });
   const sourceMesh = sourceMeshes[0];
   if (!sourceMesh) throw new Error('american_road.glb is missing its RoadLines mesh');
@@ -1029,12 +1031,17 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
       gltf.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
-        const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-        if (!m) return;
-        const n = (m.name || '').toLowerCase();
-        if (n.includes('road') && !roadSrc) roadSrc = m;
-        else if (n.includes('sidewalk') && !sidewalkSrc) sidewalkSrc = m;
-        else if (n.includes('grass') && !grassSrc) grassSrc = m;
+        const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
+        for (const m of materials) {
+          if (!m) continue;
+          const n = (m.name || '').toLowerCase();
+          // Prefer the exact material used by the asphalt/line mesh; keep broad
+          // "road" matching as a fallback for alternate exports of the GLB.
+          if (n.includes('roadlines')) roadSrc = m;
+          else if (n.includes('road') && !roadSrc) roadSrc = m;
+          if (n.includes('sidewalk') && !sidewalkSrc) sidewalkSrc = m;
+          if (n.includes('grass') && !grassSrc) grassSrc = m;
+        }
       });
       if (!roadSrc) return;
 
