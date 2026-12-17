@@ -46,27 +46,16 @@ function makeRoad(id: string, nameAr: string, kind: RoadKind, width: number, pts
   return { id, nameAr, kind, width, pts, cum, length: cum[cum.length - 1] };
 }
 
-/** A winding line from a to b with multi-harmonic S-bends. Both ends stay fixed so junctions connect cleanly. */
-function winding(a: [number, number], b: [number, number], amp: number, waveLen: number, phase: number): [number, number][] {
+/** Straight, evenly subdivided road segment between two fixed junctions. */
+function winding(a: [number, number], b: [number, number], _amp: number, _waveLen: number, _phase: number): [number, number][] {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len = Math.hypot(dx, dz) || 1;
-  const steps = Math.max(4, Math.ceil(len / 18));
-  const waves = Math.max(1, Math.round((len / Math.max(120, waveLen)) * 2) / 2);
-  const ramp = Math.min(180, len * 0.22);
+  const steps = Math.max(2, Math.ceil(len / 36));
   const out: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const edge = Math.min(1, (t * len) / ramp, ((1 - t) * len) / ramp);
-    const env = edge * edge * (3 - 2 * edge);
-    // Multi-harmonic curve so corners vary in radius and tightness.
-    const off =
-      amp *
-      env *
-      (0.58 * Math.sin(Math.PI * 2 * waves * t + phase) +
-        0.28 * Math.sin(Math.PI * 2 * waves * 2.1 * t + phase * 1.9) +
-        0.14 * Math.cos(Math.PI * 2 * waves * 3.4 * t + phase * 0.7));
-    out.push([a[0] + dx * t - (dz / len) * off, a[1] + dz * t + (dx / len) * off]);
+    out.push([a[0] + dx * t, a[1] + dz * t]);
   }
   return out;
 }
@@ -78,7 +67,7 @@ export const CITIES: EgyptCity[] = EGYPT_GOVERNORATES.map((g) => {
 
 export const ROADS: EgyptRoad[] = [];
 
-// 1. Intercity highways & regional routes with pronounced curves and S-turns.
+// 1. Intercity highways & regional routes: straight, long international-style segments.
 EGYPT_ROADS.filter((r) => !r.id.startsWith('grid_')).forEach((r, i) => {
   const a = toWorld(r.x1, r.z1);
   const b = toWorld(r.x2, r.z2);
@@ -106,7 +95,7 @@ EGYPT_ROADS.filter((r) => !r.id.startsWith('grid_')).forEach((r, i) => {
   );
 });
 
-// 2. Extra scenic curvy loops & mountain switchbacks across Egypt.
+// 2. Additional long, straight regional highway connectors across Egypt.
 const EXTRA_SCENIC_ROUTES: {
   id: string;
   nameAr: string;
@@ -134,7 +123,7 @@ EXTRA_SCENIC_ROUTES.forEach((sc, i) => {
   ROADS.push(makeRoad(sc.id, sc.nameAr, 'highway', sc.width, winding(a, b, sc.amp, sc.waveLen, 4.1 + i * 1.3)));
 });
 
-// 3. Dense city street networks with wavy rings, curved boulevards, and corner chicanes.
+// 3. City street networks; local rings remain for urban circulation.
 CITIES.forEach((c, i) => {
   let nearest = Infinity;
   for (let k = 0; k < i; k++) {
