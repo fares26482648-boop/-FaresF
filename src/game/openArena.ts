@@ -564,16 +564,33 @@ function createArenaGridTexture(anisotropy: number, mobile = false): THREE.Canva
 function buildRepoRoadNetworkGeometry(gltf: GLTF): THREE.BufferGeometry {
   gltf.scene.updateMatrixWorld(true);
   const sourceMeshes: THREE.Mesh[] = [];
+  const allMeshes: THREE.Mesh[] = [];
   gltf.scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+    allMeshes.push(mesh);
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    if (materials.some((material) => (material?.name || '').toLowerCase().includes('roadlines'))) {
+    if (materials.some((material) => /roadlines|asphalt|road surface/i.test(material?.name || ''))) {
       sourceMeshes.push(mesh);
     }
   });
-  const sourceMesh = sourceMeshes[0];
-  if (!sourceMesh) throw new Error('american_road.glb is missing its RoadLines mesh');
+  // Some GLB exports rename materials. In that case, choose the broadest flat
+  // horizontal mesh as the roadway template rather than silently skipping the road.
+  const sourceMesh = sourceMeshes[0] || allMeshes
+    .map((mesh) => {
+      const geometry = mesh.geometry.clone();
+      geometry.applyMatrix4(mesh.matrixWorld);
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox;
+      const score = box
+        ? (box.max.x - box.min.x) * (box.max.z - box.min.z) /
+          Math.max(0.05, box.max.y - box.min.y)
+        : 0;
+      geometry.dispose();
+      return { mesh, score };
+    })
+    .sort((a, b) => b.score - a.score)[0]?.mesh;
+  if (!sourceMesh) throw new Error('american_road.glb contains no usable roadway mesh');
 
   const sourceGeometry = sourceMesh.geometry.clone();
   sourceGeometry.applyMatrix4(sourceMesh.matrixWorld);
@@ -1058,7 +1075,18 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
           if (n.includes('grass') && !grassSrc) grassSrc = m;
         }
       });
-      if (!roadSrc) return;
+      // Alternate GLB exports may rename the roadway material. Fall back to
+      // the first textured standard material so the built-in road stays rendered
+      // and the asset can still provide its surface texture.
+      if (!roadSrc) {
+        gltf.scene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh || roadSrc) return;
+          const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[];
+          roadSrc = materials.find((m) => m && m.map) || null;
+        });
+      }
+      if (!roadSrc) throw new Error('american_road.glb has no usable road material');
 
       const repoRoadMat = trackMat(
         configureRepoRoadMaterial(roadSrc, anisotropy, -1, -1, {
