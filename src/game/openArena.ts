@@ -1106,9 +1106,11 @@ export function buildOpenArenaWorld(scene: THREE.Scene, anisotropy = 4, mobile =
         if (map) anisoTex.push(map);
       }
 
-      const originalRoadGeometry = roadMesh.geometry;
-      roadMesh.geometry = buildRepoRoadNetworkGeometry(gltf);
-      originalRoadGeometry.dispose();
+      // Keep the already-built city road geometry. It is generated directly
+      // from CITY_ROADS in world coordinates and is the reliable visible layout.
+      // The imported GLB is used only as a source of asphalt PBR material;
+      // replacing the geometry with GLB bounds had caused the road network
+      // to disappear when exports used unexpected axes/units.
       roadMesh.material = repoRoadMat;
 
       if (juncMesh) {
