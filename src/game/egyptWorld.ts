@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  createAsphaltTextures,
+  createDesertTerrainTexture,
   createSoftGlowTexture,
-  createWeatheredConcreteTextures,
+  createTerrainNormalMap,
 } from './textures';
 import { createModelSpot, updateModelSpots, type ModelSpot } from './worldModels';
 import { buildGizaPlateau, getGizaPyramids, isInsideGizaPlateau } from './gizaPlateau';
@@ -14,7 +14,7 @@ import { bakeModel, createCrowd } from './cityPeople';
 import {
   BAY, DEPTH, FACADE_VARIANTS, FLOOR, facadeSize, layoutBuildings, layoutLandmarks, type Building,
 } from './egyptLayout';
-import { SWATCH_BAND, SWATCHES, drawFacade } from './egyptFacades';
+import { SWATCH_BAND, SWATCHES, drawFacade, loadFacadePhoto } from './egyptFacades';
 import { getNileCenterX } from './egyptData';
 import {
   CITIES, ROADS, WORLD_MAX_X, WORLD_MAX_Z, WORLD_MIN_X, WORLD_MIN_Z,
@@ -158,26 +158,92 @@ function ribbon(road: EgyptRoad, s0: number, s1: number, from: number, to: numbe
   return g;
 }
 
-function noiseTexture(base: string, specks: string[], repeat: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = base;
-  g.fillRect(0, 0, 256, 256);
-  let seed = 11;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 2600; i++) {
-    g.fillStyle = specks[i % specks.length];
-    g.fillRect(rand() * 256, rand() * 256, 1 + rand() * 4, 1 + rand() * 3);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat, repeat);
+interface ExtractedRoadPbr {
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+}
+
+interface RepositoryRoadPack {
+  road: ExtractedRoadPbr;
+  sidewalk: ExtractedRoadPbr;
+  grass: ExtractedRoadPbr;
+}
+
+let roadPackPromise: Promise<RepositoryRoadPack | null> | null = null;
+
+function cloneRepeatTex(src: THREE.Texture | null | undefined, srgb: boolean): THREE.Texture | null {
+  if (!src || !src.isTexture) return null;
+  const t = src.clone();
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 1);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
   return t;
+}
+
+function loadRepositoryRoadPack(): Promise<RepositoryRoadPack | null> {
+  if (roadPackPromise) return roadPackPromise;
+  const loader = new GLTFLoader();
+  roadPackPromise = loader
+    .loadAsync(`${import.meta.env.BASE_URL}assets/american_road.glb`)
+    .then((gltf) => {
+      const found = new Map<string, THREE.MeshStandardMaterial>();
+      const unusedTextures = new Set<THREE.Texture>();
+      gltf.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m) continue;
+          const std = m as THREE.MeshStandardMaterial;
+          if ((m.name === 'RoadLines' || m.name === 'Sidewalk01' || m.name === 'Grass02') && !found.has(m.name)) {
+            found.set(m.name, std);
+          } else {
+            for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'] as const) {
+              const tx = std[k];
+              if (tx?.isTexture) unusedTextures.add(tx);
+            }
+          }
+        }
+      });
+
+      const extract = (name: string): ExtractedRoadPbr => {
+        const m = found.get(name);
+        return {
+          map: cloneRepeatTex(m?.map, true),
+          normalMap: cloneRepeatTex(m?.normalMap, false),
+          roughnessMap: cloneRepeatTex(m?.roughnessMap, false),
+        };
+      };
+
+      const pack: RepositoryRoadPack = {
+        road: extract('RoadLines'),
+        sidewalk: extract('Sidewalk01'),
+        grass: extract('Grass02'),
+      };
+
+      // Dispose heavy 82k-vertex SketchUp terrain geometry we don't render directly
+      gltf.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) m?.dispose();
+      });
+      unusedTextures.forEach((tx) => tx.dispose());
+
+      return pack;
+    })
+    .catch((err) => {
+      console.warn('Failed to load repository american_road.glb road pack:', err);
+      return null;
+    });
+  return roadPackPromise;
 }
 
 export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = false): CityWorld {
@@ -239,18 +305,34 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       mesh.computeBoundingSphere();
       mesh.castShadow = shadow && !mobile;
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       g.add(mesh);
     });
   };
 
   // === Ground, farmland and water ===
-  const sand = tex(noiseTexture('#c2a472', ['rgba(255,238,200,0.2)', 'rgba(110,84,50,0.18)'], 900));
+  const sand = tex(createDesertTerrainTexture(anisotropy));
+  sand.repeat.set(550, 550);
+  const sandNormal = tex(createTerrainNormalMap(anisotropy));
+  sandNormal.repeat.set(550, 550);
   const ground = new THREE.Mesh(
     track(new THREE.PlaneGeometry(WORLD_MAX_X - WORLD_MIN_X, WORLD_MAX_Z - WORLD_MIN_Z).rotateX(-Math.PI / 2)),
-    mat(new THREE.MeshStandardMaterial({ map: sand, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }))
+    mat(new THREE.MeshStandardMaterial({
+      map: sand,
+      normalMap: sandNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.96,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: 4,
+      polygonOffsetUnits: 4,
+    }))
   );
   ground.position.y = -0.03;
   ground.receiveShadow = true;
+  ground.matrixAutoUpdate = false;
+  ground.updateMatrix();
   root.add(ground);
 
   const CELL = 80;
@@ -300,29 +382,65 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     const mesh = new THREE.Mesh(g, material);
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     root.add(mesh);
   };
-  flat(farm, mat(new THREE.MeshStandardMaterial({ map: tex(noiseTexture('#56793a', ['#6f9444', '#3f5f2c', '#8c9a4c'], 1)), roughness: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })), 40);
+  const farmMat = mat(new THREE.MeshStandardMaterial({
+    color: 0x56793a,
+    roughness: 0.95,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
+  }));
+  flat(farm, farmMat, 18);
   flat(water, mat(new THREE.MeshStandardMaterial({ color: 0x1d6f93, roughness: 0.18, metalness: 0.35 })), 40);
 
-  // === Roads ===
-  const { map: roadMap, normalMap: roadNormal } = createAsphaltTextures(anisotropy);
-  tex(roadMap);
-  tex(roadNormal);
-  roadMap.repeat.set(1, 1);
-  roadNormal.repeat.set(1, 1);
-  const { map: concrete } = createWeatheredConcreteTextures(anisotropy);
-  tex(concrete);
-  concrete.wrapS = concrete.wrapT = THREE.RepeatWrapping;
+  // === Roads (Realistic PBR RoadLines & Sidewalk01 from repository american_road.glb) ===
   const decal = (o: THREE.MeshStandardMaterialParameters, f: number) =>
-    mat(new THREE.MeshStandardMaterial({ roughness: 0.92, ...o, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -f, polygonOffsetUnits: -f }));
-  const roadMat = decal({ map: roadMap, normalMap: roadNormal }, 2);
-  const walkMat = decal({ map: concrete, color: 0xcfc6b4 }, 1);
-  const whiteMat = decal({ color: 0xe8e6de }, 3);
-  const yellowMat = decal({ color: 0xd9a521 }, 3);
+    mat(new THREE.MeshStandardMaterial({
+      roughness: 0.88,
+      metalness: 0,
+      ...o,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -f,
+      polygonOffsetUnits: -f,
+    }));
+  const roadMat = decal({ color: 0x2b2e33, envMapIntensity: 0.35 }, 2);
+  const walkMat = decal({ color: 0x9b968c, roughness: 0.92 }, 1);
+
+  const applyPbrToMaterial = (
+    target: THREE.MeshStandardMaterial,
+    pbr: ExtractedRoadPbr,
+    normalStrength = 1.15
+  ) => {
+    const m = cloneRepeatTex(pbr.map, true);
+    const n = cloneRepeatTex(pbr.normalMap, false);
+    const r = cloneRepeatTex(pbr.roughnessMap, false);
+    if (m) target.map = tex(m);
+    if (n) {
+      target.normalMap = tex(n);
+      target.normalScale.set(normalStrength, normalStrength);
+    }
+    if (r) target.roughnessMap = tex(r);
+    target.color.setHex(0xffffff);
+    target.metalness = 0;
+    target.needsUpdate = true;
+  };
+
+  const roadPackLoad = loadRepositoryRoadPack().then((pack) => {
+    if (disposed || !pack) return;
+    if (pack.road.map) applyPbrToMaterial(roadMat, pack.road, 1.2);
+    if (pack.sidewalk.map) applyPbrToMaterial(walkMat, pack.sidewalk, 1.05);
+    if (pack.grass.map) applyPbrToMaterial(farmMat, pack.grass, 0.9);
+  });
+
   const layers = new Map<THREE.Group, Map<THREE.Material, THREE.BufferGeometry[]>>();
+  const roadTileRange = mobile ? 1650 : 2750;
   const add = (x: number, z: number, material: THREE.Material, g: THREE.BufferGeometry) => {
-    const t = tileAt(x, z, mobile ? 2200 : 4200);
+    const t = tileAt(x, z, roadTileRange);
     let m = layers.get(t);
     if (!m) layers.set(t, (m = new Map()));
     const list = m.get(material);
@@ -333,21 +451,15 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     const hw = road.width / 2;
     // Tiny per-road height differences stop crossing asphalt from flickering.
     const y = (road.kind === 'highway' ? 0.11 : 0.094) + (ri % 7) * 0.002;
+    // Native UV aspect on american_road.glb RoadLines is ~1 : 1.073 across full road width.
+    const roadVScale = Math.max(8, road.width * 1.07);
     for (let s0 = 0; s0 < road.length; s0 += 160) {
       const s1 = Math.min(road.length, s0 + 160);
       const mid = pointAt(road, (s0 + s1) / 2);
-      add(mid.x, mid.z, roadMat, ribbon(road, s0, s1, -hw, hw, y, 16));
+      add(mid.x, mid.z, roadMat, ribbon(road, s0, s1, -hw, hw, y, roadVScale));
       const walk = road.kind === 'highway' ? 2.2 : 4.2;
       for (const side of [-1, 1]) {
         add(mid.x, mid.z, walkMat, ribbon(road, s0, s1, side * (hw - 0.05), side * (hw + walk), 0.06, 6));
-        if (!mobile) add(mid.x, mid.z, whiteMat, ribbon(road, s0, s1, side * (hw - 0.75), side * (hw - 0.55), 0.13, 1));
-      }
-      if (road.kind === 'highway') {
-        for (const side of [-1, 1]) add(mid.x, mid.z, yellowMat, ribbon(road, s0, s1, side * 0.12, side * 0.3, 0.132, 1));
-      }
-      for (let d = s0 + 2; d + 3 < s1; d += mobile ? 20 : 11) {
-        const offs = road.kind === 'highway' ? [-hw / 2, hw / 2] : [0];
-        for (const off of offs) add(mid.x, mid.z, whiteMat, ribbon(road, d, d + 3.5, off - 0.08, off + 0.08, 0.133, 1));
       }
     }
   });
@@ -357,6 +469,8 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       list.forEach((g) => g.dispose());
       const mesh = new THREE.Mesh(merged, material);
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       group.add(mesh);
     });
   });
@@ -368,24 +482,37 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     isInsideGizaPlateau(x, z) || landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < l.radius);
   // Phones skip the imported model that has dozens of separate materials.
   const buildings = layoutBuildings(mobile, blocked).filter((b) => !(mobile && b.model >= 0 && 'heavy' in CITY_BUILDINGS[b.model]));
-  const range = mobile ? 550 : 1100;
+  const range = mobile ? 550 : 1050;
   const nightMats: THREE.MeshStandardMaterial[] = [];
-  FACADE_VARIANTS.forEach((_, v) => {
+  const facadePhotoLoads: Promise<void>[] = [];
+  FACADE_VARIANTS.forEach((variantDef, v) => {
     const mine = buildings.filter((b) => b.variant === v);
     if (!mine.length) return;
-    const size = mobile ? 512 : 1024;
+    const size = mobile ? 1024 : 2048;
     const canvas = document.createElement('canvas');
     const lit = document.createElement('canvas');
     canvas.width = canvas.height = lit.width = lit.height = size;
-    drawFacade(canvas.getContext('2d')!, lit.getContext('2d')!, size, v);
+    const ctx2d = canvas.getContext('2d')!;
+    const lit2d = lit.getContext('2d')!;
+    drawFacade(ctx2d, lit2d, size, v);
     const map = tex(new THREE.CanvasTexture(canvas));
     const glow = tex(new THREE.CanvasTexture(lit));
     map.colorSpace = glow.colorSpace = THREE.SRGBColorSpace;
+    map.minFilter = glow.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = glow.magFilter = THREE.LinearFilter;
     const material = mat(new THREE.MeshStandardMaterial({
       map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.86, side: THREE.DoubleSide,
     }));
     nightMats.push(material);
     instanced(mine, track(buildFacadeGeometry(v)), material, range, (b, o) => o.rotation.set(0, b.yaw, 0), true);
+    facadePhotoLoads.push(
+      loadFacadePhoto(variantDef.style).then((img) => {
+        if (disposed || !img) return;
+        drawFacade(ctx2d, lit2d, size, v, img);
+        map.needsUpdate = true;
+        glow.needsUpdate = true;
+      })
+    );
   });
 
   const loader = new GLTFLoader();
@@ -397,6 +524,16 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       if (disposed) return;
       for (const part of bakeModel(gltf.scene)) {
         geos.push(part.geo);
+        const stdMat = part.mat as THREE.MeshStandardMaterial;
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'emissiveMap'] as const) {
+          const tx = stdMat[key];
+          if (tx?.isTexture) {
+            tx.minFilter = THREE.LinearMipmapLinearFilter;
+            tx.magFilter = THREE.LinearFilter;
+            tex(tx);
+          }
+        }
+        mats.push(part.mat);
         instanced(mine, part.geo, part.mat, range, (b: Building, o) => {
           o.rotation.set(0, b.yaw + b.modelYaw, 0);
           o.scale.setScalar(b.size);
@@ -443,7 +580,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
   const spots: ModelSpot[] = [];
   const lamps: { x: number; z: number; yaw: number; hx: number; hz: number }[] = [];
   for (const road of ROADS) {
-    const step = (road.kind === 'highway' ? 170 : 55) * (mobile ? 2 : 1);
+    const step = (road.kind === 'highway' ? 210 : 72) * (mobile ? 2 : 1);
     let side = 1;
     for (let s = step / 2; s < road.length; s += step, side = -side) {
       const p = pointAt(road, s);
@@ -457,7 +594,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       lamps.push({ x, z, yaw: Math.atan2(ax, az), hx: x + ax * 4, hz: z + az * 4 });
     }
   }
-  for (const l of lamps) spots.push(createModelSpot('street-light-pole', l.x, 0, l.z, l.yaw, 9, mobile ? 220 : 380));
+  for (const l of lamps) spots.push(createModelSpot('street-light-pole', l.x, 0, l.z, l.yaw, 9, mobile ? 200 : 340));
   const farPole = mergeGeometries([
     new THREE.CylinderGeometry(0.06, 0.1, 9, 5).translate(0, 4.5, 0),
     new THREE.BoxGeometry(0.1, 0.1, 4).translate(0, 8.9, 2),
@@ -553,6 +690,8 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     }
   };
   let tick = 0;
+  let lastCullX = Number.NaN;
+  let lastCullZ = Number.NaN;
 
   return {
     fuelStations: [],
@@ -560,15 +699,18 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     speedBumps: [],
     challengeGates: [],
     solids,
-    ready: Promise.all([giza.ready, ...loads]).then(() => undefined),
+    ready: Promise.all([roadPackLoad, giza.ready, ...loads, ...facadePhotoLoads]).then(() => undefined),
     prewarm: (px, pz) => {
       cull(px, pz);
+      lastCullX = px;
+      lastCullZ = pz;
       updateModelSpots(spots, px, pz, 1.4, root);
       crowd.update(0, px, pz);
     },
     checkLampHit: (_px, _pz, _speed, vx, vz) => ({ hit: false, vx, vz }),
     setDrawDistance: (dist) => {
       drawScale = mobile ? 0.8 : dist === 'short' ? 0.6 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.4, Math.min(1, dist)) : 1;
+      lastCullX = Number.NaN;
     },
     setDayNightState: (nightBlend, goldenBlend) => {
       const night = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
@@ -585,7 +727,10 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     },
     update: (dt, _now, _reflection, px, pz) => {
       crowd.update(Math.min(dt, 0.05), px, pz);
-      if (++tick % 6) return;
+      const movedFar = !Number.isFinite(lastCullX) || (px - lastCullX) ** 2 + (pz - lastCullZ) ** 2 >= 24 * 24;
+      if (!movedFar && ++tick % 12 !== 0) return;
+      lastCullX = px;
+      lastCullZ = pz;
       cull(px, pz);
       updateModelSpots(spots, px, pz, drawScale, root);
     },

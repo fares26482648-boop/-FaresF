@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, LocateFixed, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   CITIES,
   ROADS,
   snapToRoad,
   getLocationLabelAr,
+  isWaterWorld,
+  toEgypt,
   WORLD_MAX_X,
   WORLD_MAX_Z,
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from '../game/egyptRoads';
+import { getNileCenterX } from '../game/egyptData';
 
 export interface MapPoiData {
   fuelStations: { x: number; z: number }[];
@@ -27,6 +30,71 @@ interface WorldMapCanvasProps {
 
 const WORLD_SPAN = WORLD_MAX_X - WORLD_MIN_X;
 
+function buildEgyptTerrainBackdrop(): HTMLCanvasElement {
+  const size = 720;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  for (let py = 0; py < size; py++) {
+    const wz = WORLD_MIN_Z + ((py + 0.5) / size) * WORLD_SPAN;
+    for (let px = 0; px < size; px++) {
+      const wx = WORLD_MIN_X + ((px + 0.5) / size) * WORLD_SPAN;
+      const idx = (py * size + px) * 4;
+
+      if (isWaterWorld(wx, wz)) {
+        // Deep Mediterranean / Red Sea / Nile River blue
+        const [ex, ez] = toEgypt(wx, wz);
+        const isRiver = ez >= -3800 && ex > -1200 && ex < 1850;
+        data[idx] = isRiver ? 28 : 16;
+        data[idx + 1] = isRiver ? 115 : 82;
+        data[idx + 2] = isRiver ? 172 : 142;
+        data[idx + 3] = 255;
+        continue;
+      }
+
+      const [ex, ez] = toEgypt(wx, wz);
+      const valley = ez >= -1420 && ez < 4300 && Math.abs(ex - getNileCenterX(ez)) < 185;
+      const t = (-1420 - ez) / 2380;
+      const delta = ez < -1420 && ez > -3800 && ex > 405 - t * 1070 - 135 && ex < 405 + t * 550 + 135;
+
+      if (valley || delta) {
+        // Fertile green Nile Valley & Delta
+        data[idx] = 52;
+        data[idx + 1] = 104;
+        data[idx + 2] = 58;
+        data[idx + 3] = 255;
+      } else if (ex > 2500 && ez < -600) {
+        // Sinai highlands
+        data[idx] = 152;
+        data[idx + 1] = 116;
+        data[idx + 2] = 74;
+        data[idx + 3] = 255;
+      } else if (ex > 1100 && ez > -460) {
+        // Eastern Desert & Red Sea mountains
+        data[idx] = 148;
+        data[idx + 1] = 118;
+        data[idx + 2] = 78;
+        data[idx + 3] = 255;
+      } else {
+        // Western & Sahara golden desert sand
+        data[idx] = 166;
+        data[idx + 1] = 138;
+        data[idx + 2] = 92;
+        data[idx + 3] = 255;
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return off;
+}
+
 export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   playerX,
   playerZ,
@@ -35,7 +103,8 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   onTeleport,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [zoom, setZoom] = useState(1.1);
+  const terrainBackdrop = useMemo(() => buildEgyptTerrainBackdrop(), []);
+  const [zoom, setZoom] = useState(1.05);
   const [center, setCenter] = useState<{ nx: number; nz: number }>({
     nx: 0.5,
     nz: 0.5,
@@ -92,7 +161,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = '#09121e';
+    ctx.fillStyle = '#071422';
     ctx.fillRect(0, 0, cssW, cssH);
 
     const mapPixelSize = zoom * Math.min(cssW, cssH);
@@ -102,16 +171,20 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     const toSX = (x: number) => originX + ((x - WORLD_MIN_X) / WORLD_SPAN) * mapPixelSize;
     const toSY = (z: number) => originY + ((z - WORLD_MIN_Z) / WORLD_SPAN) * mapPixelSize;
 
-    // Arena surface bounds
     const left = toSX(WORLD_MIN_X);
     const top = toSY(WORLD_MIN_Z);
-    ctx.fillStyle = '#141e2e';
+
+    // Draw Egypt geographic terrain (Mediterranean, Red Sea, Nile, Delta, Sinai, Sahara)
+    ctx.drawImage(terrainBackdrop, left, top, mapPixelSize, mapPixelSize);
+
+    // Subtle dark overlay for crisp road & label contrast
+    ctx.fillStyle = 'rgba(6, 14, 24, 0.28)';
     ctx.fillRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Subtle block coordinate grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    // Subtle coordinate grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.lineWidth = 1;
-    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 800) {
+    for (let g = WORLD_MIN_X; g <= WORLD_MAX_X; g += 1600) {
       const sx = toSX(g);
       const sy = toSY(g);
       ctx.beginPath();
@@ -124,39 +197,70 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Egypt's roads and city names
+    // Geographic Sea & Region Watermarks
+    ctx.save();
+    ctx.font = 'bold 12px Cairo, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.direction = 'rtl';
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+    ctx.fillText('البحر الأبيض المتوسط', toSX(-500), toSY(-9200));
+    ctx.fillText('البحر الأحمر', toSX(7800), toSY(3600));
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.65)';
+    ctx.fillText('الصحراء الغربية', toSX(-6200), toSY(1200));
+    ctx.fillText('سيناء', toSX(6700), toSY(-2400));
+    ctx.restore();
+
+    // Egypt's curved highways and city streets
     const pxPerMeter = mapPixelSize / WORLD_SPAN;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const r of ROADS) {
-      if (r.kind !== 'highway' && zoom < 2.4) continue;
-      ctx.strokeStyle = r.kind === 'highway' ? '#94a3b8' : '#475569';
-      ctx.lineWidth = Math.max(r.kind === 'highway' ? 1.6 : 0.8, r.width * pxPerMeter);
+      if (r.kind !== 'highway' && zoom < 1.55) continue;
+      ctx.strokeStyle = r.kind === 'highway' ? '#f8fafc' : 'rgba(226, 232, 240, 0.62)';
+      ctx.lineWidth = Math.max(r.kind === 'highway' ? 1.8 : 0.9, r.width * pxPerMeter);
       ctx.beginPath();
       r.pts.forEach(([x, z], i) => (i ? ctx.lineTo(toSX(x), toSY(z)) : ctx.moveTo(toSX(x), toSY(z))));
       ctx.stroke();
     }
+
+    // City dots & Arabic labels with dark outline for readability
+    const majorCities = new Set([
+      'cairo', 'giza', 'alexandria', 'matrouh', 'port_said', 'suez',
+      'south_sinai', 'north_sinai', 'red_sea', 'minya', 'asyut',
+      'luxor', 'aswan', 'new_valley', 'siwa', 'fayoum', 'dakahlia', 'new_capital',
+    ]);
     ctx.font = 'bold 11px Cairo, sans-serif';
     ctx.textAlign = 'center';
     ctx.direction = 'rtl';
     for (const c of CITIES) {
+      const sx = toSX(c.x);
+      const sy = toSY(c.z);
       ctx.fillStyle = '#ffd24a';
+      ctx.strokeStyle = '#09121e';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(toSX(c.x), toSY(c.z), 3, 0, Math.PI * 2);
+      ctx.arc(sx, sy, majorCities.has(c.id) ? 4 : 2.8, 0, Math.PI * 2);
       ctx.fill();
-      if (zoom < 1.8 && !['cairo', 'alexandria', 'aswan', 'luxor', 'port_said', 'asyut'].includes(c.id)) continue;
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(c.nameAr.split(' - ')[0], toSX(c.x), toSY(c.z) - 6);
+      ctx.stroke();
+
+      if (zoom < 1.75 && !majorCities.has(c.id)) continue;
+      const label = c.nameAr.split(' - ')[0];
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(6, 14, 24, 0.9)';
+      ctx.strokeText(label, sx, sy - 7);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, sx, sy - 7);
     }
 
     // Perimeter border
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
     ctx.lineWidth = 2;
     ctx.strokeRect(left, top, mapPixelSize, mapPixelSize);
 
-    // Central highway spawn marker (0, 0)
+    // Central spawn marker (0, 0)
     const ox = toSX(0);
     const oy = toSY(0);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(ox, oy, 7, 0, Math.PI * 2);
@@ -181,7 +285,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       const py = toSY(playerZ);
       ctx.save();
       ctx.translate(px, py);
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 12, 0, Math.PI * 2);
@@ -203,12 +307,12 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     }
 
     ctx.restore();
-  }, [zoom, center, playerX, playerZ, playerHeading, rivalsPositions]);
+  }, [zoom, center, playerX, playerZ, playerHeading, rivalsPositions, terrainBackdrop]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.24 : 0.8;
-    setZoom((z) => Math.max(0.85, Math.min(12, Number((z * factor).toFixed(2)))));
+    setZoom((z) => Math.max(0.85, Math.min(14, Number((z * factor).toFixed(2)))));
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -256,7 +360,6 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
     if (wasClick) {
       const worldPt = screenToWorld(e.clientX, e.clientY);
       if (worldPt) {
-        // Land on the nearest road so the car never appears inside a building.
         const spot = snapToRoad(worldPt.wx, worldPt.wz);
         onTeleport(spot.x, spot.z, getLocationLabelAr(spot.x, spot.z), spot.heading);
       }
@@ -264,7 +367,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[360px] sm:h-[440px] lg:h-[520px] rounded-xl overflow-hidden border border-white/15 bg-[#09121e]">
+    <div className="relative w-full h-[340px] sm:h-[420px] lg:h-[480px] rounded-xl overflow-hidden border border-white/15 bg-[#071422]">
       <canvas
         ref={canvasRef}
         onWheel={handleWheel}
@@ -284,7 +387,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
       <div className="absolute top-3 left-3 flex flex-col gap-1.5" dir="ltr">
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(12, Number((z * 1.4).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.min(14, Number((z * 1.4).toFixed(2))))}
           className="w-8 h-8 rounded-lg bg-[#081526]/90 border border-white/20 hover:bg-[#0e324a] text-white flex items-center justify-center cursor-pointer"
           title="تكبير الخريطة"
         >
@@ -305,7 +408,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
               nx: (playerX - WORLD_MIN_X) / WORLD_SPAN,
               nz: (playerZ - WORLD_MIN_Z) / WORLD_SPAN,
             });
-            setZoom(2.2);
+            setZoom(2.4);
           }}
           className="w-8 h-8 rounded-lg bg-[#081526]/90 border border-rose-400/50 hover:bg-[#0e324a] text-rose-300 flex items-center justify-center cursor-pointer"
           title="التركيز على موقع سيارتك"
@@ -329,7 +432,7 @@ export const WorldMapCanvas: React.FC<WorldMapCanvasProps> = ({
           </div>
         ) : (
           <div className="text-slate-300">
-            اسحب للتنقل · عجلة الفأرة للتكبير · <strong className="text-[#38bdf8]">اضغط على أي نقطة للانتقال الفوري</strong>
+            اسحب للتنقل · عجلة الفأرة للتكبير · <strong className="text-[#38bdf8]">اضغط على أي محافظة أو طريق في مصر للانتقال الفوري</strong>
           </div>
         )}
         <span className="font-telemetry text-sky-300 shrink-0" dir="ltr">

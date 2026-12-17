@@ -81,6 +81,7 @@ export function footprintPoints(b: Building): [number, number][] {
 export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number) => boolean): Building[] {
   const out: Building[] = [];
   const cells = new Map<string, Building[]>();
+  const cityCounts = new Map<string, number>();
   let seed = 20261217;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -97,6 +98,11 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
     return false;
   };
   const cityOf = (x: number, z: number) => CITIES.find((c) => c.r > 0 && Math.hypot(x - c.x, z - c.z) < c.r * 1.3);
+  const maxPerCity = (city: EgyptCity) => {
+    const major = city.id === 'cairo' || city.id === 'giza' || city.id === 'alexandria' || city.id === 'new_capital';
+    if (mobile) return major ? 56 : 32;
+    return major ? 240 : 120;
+  };
   let count = 0;
 
   for (const road of ROADS) {
@@ -109,11 +115,16 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
           s += 30;
           continue;
         }
+        const curCityCount = cityCounts.get(city.id) || 0;
+        if (curCityCount >= maxPerCity(city)) {
+          s += 42;
+          continue;
+        }
         const list = variantsFor(city);
-        const useModel = count % 9 === 4;
+        const useModel = count % 11 === 4;
         let b: Building;
         if (useModel) {
-          const model = Math.floor(count / 9) % CITY_BUILDINGS.length;
+          const model = Math.floor(count / 11) % CITY_BUILDINGS.length;
           const m = CITY_BUILDINGS[model];
           const size = m.height / m.ext[1];
           const longIsX = m.ext[0] >= m.ext[2];
@@ -143,12 +154,13 @@ export function layoutBuildings(mobile: boolean, blocked: (x: number, z: number)
           continue;
         }
         out.push(b);
+        cityCounts.set(city.id, curCityCount + 1);
         count++;
         const k = `${Math.floor(b.x / 90)},${Math.floor(b.z / 90)}`;
         const cell = cells.get(k);
         if (cell) cell.push(b);
         else cells.set(k, [b]);
-        s += b.w + (mobile ? 34 : 1.5) + rand() * (mobile ? 14 : 3);
+        s += b.w + (mobile ? 36 : 3.5) + rand() * (mobile ? 14 : 4);
       }
     }
   }

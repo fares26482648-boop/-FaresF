@@ -57,6 +57,8 @@ import {
   getMinRoadDistance,
   getRoadElevationAt,
   getRoadSurfaceY,
+  isWaterWorld,
+  toEgypt,
   PLAY_MAX_X,
   PLAY_MAX_Z,
   PLAY_MIN_X,
@@ -66,6 +68,7 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from './egyptWorld';
+import { getNileCenterX } from './egyptData';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -150,9 +153,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.78 },
-    uContrast: { value: 1.13 },
-    uSaturation: { value: 1.11 },
+    uSharpness: { value: 0.86 },
+    uContrast: { value: 1.14 },
+    uSaturation: { value: 1.12 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -828,15 +831,15 @@ export class FaresRacingEngine {
     this.city.setDrawDistance(this.settings.drawDistance);
     this.traffic = new AmbientTrafficSystem(this.scene, this.settings.trafficDensity, mobile);
     this.horizon = new HorizonRidge(this.scene);
-    onProgress?.(48, 'جاري تجهيز تفاصيل الطريق القريبة...');
-    // On phones, do not block the first playable frame on optional street props.
-    // The procedural road is already available; the GLB road material can finish in the background.
+    onProgress?.(48, 'جاري تجهيز الطريق الواقعي وتفاصيل المدينة...');
     const streetPropsLoad = mobile
       ? Promise.resolve()
       : preloadWorldModels(['street-light-pole', 'street-light-cctv', 'traffic-light']);
     if (mobile) {
-      // The procedural road is already playable. Never hold phone startup on the optional remote GLB road texture download.
-      void this.city.ready.catch(() => undefined);
+      await Promise.race([
+        this.city.ready.catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
+      ]);
       void streetPropsLoad;
       await yieldFrame();
     } else {
@@ -847,7 +850,7 @@ export class FaresRacingEngine {
     }
     if (this.destroyed || isAborted?.()) return;
     this.city.prewarm(0, 0);
-    onProgress?.(52, mobile ? 'تم تجهيز الطريق الأساسي، ويجري تحميل تفاصيل الشوارع بالخلفية...' : 'تم تجهيز خريطة مصر بنجاح...');
+    onProgress?.(52, 'تم تجهيز خريطة مصر والطريق الواقعي بنجاح...');
     await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -1353,20 +1356,53 @@ export class FaresRacingEngine {
     const toMMX = (x: number) => (x - WORLD_MIN_X) * mmScaleX;
     const toMMZ = (z: number) => (z - WORLD_MIN_Z) * mmScaleZ;
 
-    mb.fillStyle = '#121b26';
+    // Paint Egypt's actual terrain (Mediterranean, Red Sea, Nile, Delta, Sahara)
+    const img = mb.createImageData(MM, MM);
+    const data = img.data;
+    for (let py = 0; py < MM; py++) {
+      const wz = WORLD_MIN_Z + ((py + 0.5) / MM) * worldH;
+      for (let px = 0; px < MM; px++) {
+        const wx = WORLD_MIN_X + ((px + 0.5) / MM) * worldW;
+        const idx = (py * MM + px) * 4;
+        if (isWaterWorld(wx, wz)) {
+          data[idx] = 18;
+          data[idx + 1] = 86;
+          data[idx + 2] = 148;
+          data[idx + 3] = 255;
+        } else {
+          const [ex, ez] = toEgypt(wx, wz);
+          const valley = ez >= -1420 && ez < 4300 && Math.abs(ex - getNileCenterX(ez)) < 185;
+          const t = (-1420 - ez) / 2380;
+          const delta = ez < -1420 && ez > -3800 && ex > 405 - t * 1070 - 135 && ex < 405 + t * 550 + 135;
+          if (valley || delta) {
+            data[idx] = 44;
+            data[idx + 1] = 92;
+            data[idx + 2] = 48;
+            data[idx + 3] = 255;
+          } else {
+            data[idx] = 128;
+            data[idx + 1] = 104;
+            data[idx + 2] = 68;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+    mb.putImageData(img, 0, 0);
+    mb.fillStyle = 'rgba(6, 14, 24, 0.25)';
     mb.fillRect(0, 0, MM, MM);
 
     for (const r of ROADS) {
-      mb.strokeStyle = r.kind === 'highway' ? '#94a3b8' : '#475569';
-      mb.lineWidth = r.kind === 'highway' ? 1.2 : 0.5;
+      mb.strokeStyle = r.kind === 'highway' ? '#e2e8f0' : 'rgba(148, 163, 184, 0.65)';
+      mb.lineWidth = r.kind === 'highway' ? 1.25 : 0.6;
       mb.beginPath();
       r.pts.forEach(([x, z], i) => (i ? mb.lineTo(toMMX(x), toMMZ(z)) : mb.moveTo(toMMX(x), toMMZ(z))));
       mb.stroke();
     }
     mb.fillStyle = '#ffd24a';
-    for (const c of CITIES) mb.fillRect(toMMX(c.x) - 1, toMMZ(c.z) - 1, 2, 2);
+    for (const c of CITIES) mb.fillRect(toMMX(c.x) - 1.2, toMMZ(c.z) - 1.2, 2.4, 2.4);
 
-    mb.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+    mb.strokeStyle = 'rgba(56, 189, 248, 0.8)';
     mb.lineWidth = 1.5;
     mb.beginPath();
     mb.arc(toMMX(0), toMMZ(0), 5, 0, Math.PI * 2);
@@ -1375,7 +1411,7 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    if (this.isMobileViewport()) return 2;
+    if (this.isMobileViewport()) return Math.min(4, this.anisotropy);
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
@@ -1412,7 +1448,7 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      const targetSamples = maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0;
+      const targetSamples = maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1475,22 +1511,17 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / viewWidth,
       (maxViewport?.[1] || 4096) / viewHeight
     );
-    // Entry-level Android GPUs benefit from a modest sub-native render scale; keep road textures detailed while reducing fragment cost.
-    const mobilePixelCap = 0.92; // Clearer distant detail while the adaptive levels still protect weaker phones.
+    const mobilePixelCap = 1.25;
     const desktopPixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.5 : 1.15;
+      q === 'ultra' ? 2.0 : q === 'high' ? 1.75 : q === 'medium' ? 1.45 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
-    // Phones begin crisp, then lower render cost only if measured frame pacing drops.
-    // This adaptive pixel scale is less destructive than permanently lowering texture detail.
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.74
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.72
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const nextPr = this.isSoftwareGl
       ? 1
       : mobileViewport
-        // On phones, step down render resolution only after measured frame drops.
-        // This reduces pixel fill cost while preserving full-resolution car textures.
         ? Math.min(requestedPixelRatio * adaptiveScale, mobilePixelCap, hardwarePixelRatioCap)
         : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
     this.renderer.setPixelRatio(nextPr);
@@ -1511,12 +1542,10 @@ export class FaresRacingEngine {
       if (wantShadows) {
         const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
         const targetMapSize =
-          q === 'ultra' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
-            ? 4096
-            : (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0
-              ? 2048
-              : 1024;
-        const ortho = targetMapSize >= 4096 ? 32 : targetMapSize >= 2048 ? 30 : 28;
+          (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
+            ? 2048
+            : 1024;
+        const ortho = targetMapSize >= 2048 ? 27 : 25;
         const sc = this.sunLight.shadow.camera;
         sc.left = -ortho;
         sc.right = ortho;

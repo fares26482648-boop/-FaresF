@@ -78,8 +78,8 @@ interface Walker {
 }
 
 export function createCrowd(scene: THREE.Scene, mobile: boolean) {
-  const COUNT = mobile ? 48 : 160;
-  const NEAR = mobile ? 110 : 190;
+  const COUNT = mobile ? 32 : 96;
+  const NEAR = mobile ? 110 : 180;
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const group = new THREE.Group();
@@ -176,9 +176,16 @@ export function createCrowd(scene: THREE.Scene, mobile: boolean) {
   };
   const all = [...legs, ...arms, torso, robe, head, hair];
   let started = false;
+  let crowdAcc = 0;
 
   return {
     update(dt: number, x: number, z: number) {
+      if (started) {
+        crowdAcc += dt;
+        if (crowdAcc < 1 / 30) return;
+        dt = Math.min(crowdAcc, 0.08);
+        crowdAcc = 0;
+      }
       const near = roadsNear(x, z).filter((r) => r.kind !== 'highway');
       for (let i = 0; i < COUNT; i++) {
         const w = walkers[i];

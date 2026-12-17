@@ -2267,7 +2267,7 @@ export default function App() {
 
       {/* Main Waiting-Room Lobby (opens once signed in with Player Name + unique ID) */}
       <MainLobby
-        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen}
+        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen && !governoratesOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -2292,6 +2292,7 @@ export default function App() {
         }}
         onBuyCar={handleBuyCar}
         onEnterGame={handleEnterGameFromLobby}
+        onOpenEgyptMap={() => setGovernoratesOpen(true)}
         onOpenGarage={() => {
           const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
           engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, upg);
@@ -2554,6 +2555,9 @@ export default function App() {
           }
         }
         onTeleport={(x, z, labelAr, heading) => {
+          if (screen !== 'playing') {
+            handleEnterGameFromLobby();
+          }
           engineRef.current?.teleportTo(x, z, labelAr, heading ?? 0);
         }}
         onClose={() => setGovernoratesOpen(false)}

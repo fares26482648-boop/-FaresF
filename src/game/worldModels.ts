@@ -70,6 +70,7 @@ export interface ModelSpot {
   range: number;
   loaded: boolean;
   loading: boolean;
+  inScene: boolean;
 }
 
 const cache = new Map<ModelName, Promise<GLTF>>();
@@ -165,6 +166,8 @@ export function loadModel(name: ModelName): Promise<GLTF> {
           if (mat.map) {
             if (mat.map.anisotropy !== 16) {
               mat.map.anisotropy = 16;
+              mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+              mat.map.magFilter = THREE.LinearFilter;
               mat.map.needsUpdate = true;
             }
             mat.emissiveMap = mat.map;
@@ -211,6 +214,7 @@ export function createModelSpot(
     range,
     loaded: false,
     loading: false,
+    inScene: false,
   };
 }
 
@@ -265,11 +269,17 @@ export function updateModelSpots(
     const inRange = dx * dx + dz * dz <= r * r;
     if (!inRange) {
       // Far spots are taken out of the scene entirely so thousands of them cost nothing per frame
-      if (parent && spot.holder.parent === parent) parent.remove(spot.holder);
+      if (spot.inScene) {
+        if (parent) parent.remove(spot.holder);
+        spot.inScene = false;
+      }
       if (spot.holder.visible) spot.holder.visible = false;
       continue;
     }
-    if (parent && spot.holder.parent !== parent) parent.add(spot.holder);
+    if (parent && !spot.inScene) {
+      parent.add(spot.holder);
+      spot.inScene = true;
+    }
     if (!spot.loaded && (spot.name === 'street-light-pole' || spot.name === 'street-light-cctv' || spot.name === 'traffic-light')) {
       spot.holder.visible = true;
     }
@@ -289,20 +299,22 @@ export function updateModelSpots(
           tpl.oy * spot.stretch[1],
           tpl.oz * spot.stretch[2]
         );
-        // Give each placed copy its own materials so tinting never changes the shared GLB source.
-        const tintColor = new THREE.Color(spot.tint);
-        clone.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh || !mesh.material) return;
-          const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const tintedMaterials = sourceMaterials.map((source) => {
-            const material = source.clone();
-            const colored = material as THREE.MeshStandardMaterial;
-            if (colored.color) colored.color.lerp(tintColor, 0.22);
-            return material;
+        // Share cached GLB materials when untinted to avoid hundreds of duplicate GPU shaders/uniforms.
+        if (spot.tint !== 0xffffff) {
+          const tintColor = new THREE.Color(spot.tint);
+          clone.traverse((node) => {
+            const mesh = node as THREE.Mesh;
+            if (!mesh.isMesh || !mesh.material) return;
+            const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            const tintedMaterials = sourceMaterials.map((source) => {
+              const material = source.clone();
+              const colored = material as THREE.MeshStandardMaterial;
+              if (colored.color) colored.color.lerp(tintColor, 0.22);
+              return material;
+            });
+            mesh.material = Array.isArray(mesh.material) ? tintedMaterials : tintedMaterials[0];
           });
-          mesh.material = Array.isArray(mesh.material) ? tintedMaterials : tintedMaterials[0];
-        });
+        }
         const fallback = spot.holder.getObjectByName('__streetLampFallback');
         if (fallback) spot.holder.remove(fallback);
         spot.holder.add(clone);

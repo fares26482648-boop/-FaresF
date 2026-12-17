@@ -536,7 +536,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={onOpenGarage}
-            className="hidden hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Car className="w-3 h-3 md:w-4 md:h-4 text-[#38bdf8]" />
             <span>المتجر</span>
@@ -544,59 +544,57 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenRaces('races')}
-            className="hidden hud-surface hover:bg-[#0e354f] border border-amber-400/50 text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-amber-400/50 text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Trophy className="w-3 h-3 md:w-4 md:h-4 text-[#ffd24a]" />
-            <span className="md:hidden">سباقات</span>
-            <span className="hidden md:inline">سباقات ومهمات</span>
+            <span>سباقات ومهمات</span>
           </button>
           <button
             type="button"
             onClick={onCycleCamera}
-            className="hidden hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
             title={hud.cameraLabel}
           >
             <Camera className="w-3 h-3 md:w-4 md:h-4 text-emerald-400" />
-            <span className="hidden md:inline">{hud.cameraLabel}</span>
-            <span className="md:hidden">كاميرا</span>
+            <span>{hud.cameraLabel}</span>
           </button>
 
           {/* Compact Phone Overflow Toggle (keeps top bar to 1 slim row on phones) */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            aria-label="فتح الإعدادات والأدوات"
+            className="flex md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+            aria-label="فتح القائمة والأدوات"
             aria-expanded={mobileMenuOpen}
           >
-            <Settings className="w-3.5 h-3.5 text-sky-300" />
-            <span>الجرافيك</span>
+            <MoreHorizontal className="w-3.5 h-3.5 text-sky-300" />
+            <span>القائمة</span>
             {dailyClaimable && (
               <span className="w-2 h-2 rounded-full bg-amber-400" />
             )}
           </button>
 
-          {/* Desktop Inline Controls */}
+          {/* Always-accessible Egypt Map Button (Mobile & Desktop) */}
           <button
             type="button"
             onClick={onOpenGovernorates}
-            className="hidden hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="flex hud-surface hover:bg-[#0e354f] border border-emerald-400/55 text-white px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg md:rounded-xl text-[11px] md:text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Compass className="w-4 h-4 text-emerald-400" />
-            <span>خريطة العالم</span>
+            <Compass className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-400" />
+            <span>خريطة مصر</span>
           </button>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="hidden hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Settings className="w-4 h-4 text-[#ffd24a]" />
-            <span>الجرافيك</span>
+            <span>الإعدادات</span>
           </button>
           <button
             type="button"
             onClick={onToggleHeadlights}
-            className={`hidden hud-surface hover:bg-[#0e354f] border px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+            className={`hidden md:flex hud-surface hover:bg-[#0e354f] border px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
               hud.lightsOn
                 ? 'border-amber-300/75 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
                 : 'border-white/15 text-slate-400'
@@ -615,7 +613,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onCycleRadio}
-              className={`hidden hud-surface hover:bg-[#0e354f] border px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
+              className={`hidden md:flex hud-surface hover:bg-[#0e354f] border px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
                 hud.radioStation === 4
                   ? 'border-amber-400/80 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
                   : (hud.radioStation ?? 0) > 0
@@ -642,7 +640,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onHorn}
-              className="hidden hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
               title="بوري السيارة (مفتاح H)"
             >
               <Megaphone className="w-3.5 h-3.5" />
@@ -653,7 +651,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onClaimDailyReward}
-              className="hidden bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-2 rounded-xl text-[11px] font-extrabold items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)]"
+              className="hidden md:flex bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-2 rounded-xl text-[11px] font-extrabold items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)]"
               title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
             >
               <Gift className="w-3.5 h-3.5" />
@@ -664,7 +662,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               onClick={onTogglePhotoMode}
-              className="hidden hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
               title="وضع التصوير السينمائي (مفتاح P)"
             >
               <ImageIcon className="w-3.5 h-3.5" />
@@ -674,7 +672,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={onToggleMute}
-            className="hidden hud-surface hover:bg-[#0e354f] text-white w-9 h-9 rounded-xl items-center justify-center cursor-pointer"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white w-9 h-9 rounded-xl items-center justify-center cursor-pointer"
             aria-label={hud.muted ? 'تشغيل الصوت' : 'كتم الصوت'}
           >
             {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
@@ -781,10 +779,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         <div
-          className="hidden hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 items-center gap-1.5 md:gap-2 max-w-[46vw] md:max-w-none"
+          className="flex hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 items-center gap-1.5 md:gap-2 max-w-[56vw] md:max-w-none"
           dir="rtl"
         >
-          <span className="truncate">🌆 {hud.districtName}</span>
+          <span className="truncate">🇪🇬 {hud.districtName}</span>
           <span className="inline-flex items-center gap-1 text-[10px] md:text-[11px] text-amber-300 font-telemetry shrink-0" dir="ltr">
             <Clock className="w-2.5 h-2.5 md:w-3 md:h-3 text-sky-300" />
             {hud.dayClockLabel}
@@ -804,7 +802,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         {(hud.radioStation ?? 0) > 0 && !layoutEditMode && (
           <div
-            className={`hidden pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold items-center gap-2 max-w-[66vw] md:max-w-xs border ${
+            className={`flex pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold items-center gap-2 max-w-[66vw] md:max-w-xs border ${
               hud.radioStation === 4
                 ? 'border-amber-400/65 text-amber-200'
                 : 'border-fuchsia-400/45 text-fuchsia-100'
@@ -849,17 +847,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         <button
           type="button"
           onClick={onOpenGovernorates}
-          title="اضغط لفتح خريطة العالم الكاملة"
-          className="hidden hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
+          title="اضغط لفتح خريطة مصر الكاملة والتنقل بين المحافظات"
+          className="flex hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
         >
           <canvas
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] md:w-[148px] md:h-[148px] block"
+            className="w-[88px] h-[88px] sm:w-[112px] sm:h-[112px] md:w-[144px] md:h-[144px] block"
           />
-          <span className="hidden md:block absolute bottom-1 left-1 right-1 text-[9px] font-bold text-center text-sky-200 bg-black/60 rounded py-0.5 opacity-85 group-hover:opacity-100">
-            خريطة العالم ↗
+          <span className="block absolute bottom-1 left-1 right-1 text-[8px] md:text-[9px] font-bold text-center text-sky-200 bg-black/65 rounded py-0.5 opacity-90 group-hover:opacity-100">
+            خريطة مصر ↗
           </span>
         </button>
       </div>

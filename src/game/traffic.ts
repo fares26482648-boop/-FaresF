@@ -10,9 +10,23 @@ interface TrafficCar {
   speed: number;
   along: number;
   wheels: THREE.Object3D[];
-  headlights: THREE.SpotLight[];
   headlightLenses: THREE.Mesh[];
   headlightMaterial: THREE.MeshStandardMaterial;
+  frontZ: number;
+  lampX: number;
+  lampY: number;
+  facing: number;
+  modelReady: boolean;
+}
+
+interface CachedModelMetrics {
+  scale: number;
+  ox: number;
+  oy: number;
+  oz: number;
+  scaledWidth: number;
+  scaledHeight: number;
+  scaledLength: number;
 }
 
 const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
@@ -21,6 +35,9 @@ const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
   !spec.modelUrl!.includes('metro') &&
   !spec.modelUrl!.includes('ambulance')
 );
+
+const modelMetricsCache = new Map<string, CachedModelMetrics>();
+let sharedLensGeo: THREE.BoxGeometry | null = null;
 
 function modelYaw(url: string): number {
   return [
@@ -38,14 +55,28 @@ export class AmbientTrafficSystem {
   private loadGeneration = 0;
   private updateAccumulator = 0;
   private mobile: boolean;
+  // Shared small pool of SpotLights (max 3 cars = 6 lights) avoids compiling 150+ shader lights in Three.js
+  private spotPool: { spot: THREE.SpotLight; target: THREE.Object3D }[] = [];
 
   constructor(private scene: THREE.Scene, density: 'low' | 'medium' | 'high', mobile: boolean) {
     this.mobile = mobile;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
+    if (!sharedLensGeo) {
+      sharedLensGeo = new THREE.BoxGeometry(0.19, 0.085, 0.035);
+    }
+    if (!mobile) {
+      for (let i = 0; i < 6; i++) {
+        const spot = new THREE.SpotLight(0xeaf4ff, 0, 76, 0.25, 0.72, 1.5);
+        spot.castShadow = false;
+        spot.visible = false;
+        this.root.add(spot, spot.target);
+        this.spotPool.push({ spot, target: spot.target });
+      }
+    }
     const count = mobile
-      ? 2
-      : (density === 'high' ? 76 : density === 'medium' ? 58 : 38);
+      ? 3
+      : (density === 'high' ? 48 : density === 'medium' ? 34 : 22);
     for (let i = 0; i < count; i++) this.addCar(i);
   }
 
@@ -61,12 +92,16 @@ export class AmbientTrafficSystem {
       speed: 14 + (index % 8) * 1.6,
       along: (index * 173 + 91) % Math.max(1, road.length),
       wheels: [],
-      headlights: [],
       headlightLenses: [],
       headlightMaterial: new THREE.MeshStandardMaterial({
         color: 0xf4f8ff, emissive: 0xddeaff, emissiveIntensity: 0,
         roughness: 0.22, metalness: 0,
       }),
+      frontZ: -2.2,
+      lampX: 0.65,
+      lampY: 0.55,
+      facing: -1,
+      modelReady: false,
     };
     this.root.add(group);
     this.cars.push(car);
@@ -78,46 +113,50 @@ export class AmbientTrafficSystem {
     void loadGlbModel(url).then((gltf) => {
       if (this.disposed || generation !== this.loadGeneration) return;
       const model = gltf.scene.clone(true);
-      model.rotation.y = modelYaw(url);
+      const yaw = modelYaw(url);
+      model.rotation.y = yaw;
 
-      // Normalize each repository car model to a consistent road-going size,
-      // then place its lowest point exactly on the road surface.
-      model.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
-      const length = Math.max(size.x, size.z);
-      const scale = 4.45 / Math.max(0.1, length);
-      model.scale.setScalar(scale);
-      model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-      const scaledWidth = size.x * scale;
-      const scaledHeight = size.y * scale;
-      const scaledLength = size.z * scale;
-      const facing = modelYaw(url) === Math.PI ? 1 : -1;
-      const frontZ = facing < 0 ? -scaledLength * 0.5 : scaledLength * 0.5;
-      const lampY = Math.max(0.35, scaledHeight * 0.38);
+      let metrics = modelMetricsCache.get(url);
+      if (!metrics) {
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const length = Math.max(size.x, size.z);
+        const scale = 4.45 / Math.max(0.1, length);
+        metrics = {
+          scale,
+          ox: -center.x * scale,
+          oy: -box.min.y * scale,
+          oz: -center.z * scale,
+          scaledWidth: size.x * scale,
+          scaledHeight: size.y * scale,
+          scaledLength: size.z * scale,
+        };
+        modelMetricsCache.set(url, metrics);
+      }
+
+      model.scale.setScalar(metrics.scale);
+      model.position.set(metrics.ox, metrics.oy, metrics.oz);
+      const facing = yaw === Math.PI ? 1 : -1;
+      const frontZ = facing < 0 ? -metrics.scaledLength * 0.5 : metrics.scaledLength * 0.5;
+      const lampY = Math.max(0.35, metrics.scaledHeight * 0.38);
+      car.frontZ = frontZ;
+      car.lampX = metrics.scaledWidth * 0.29;
+      car.lampY = lampY;
+      car.facing = facing;
+
       for (const side of [-1, 1]) {
-        const lampX = side * scaledWidth * 0.29;
-        const lens = new THREE.Mesh(
-          new THREE.BoxGeometry(0.19, 0.085, 0.035),
-          car.headlightMaterial
-        );
+        const lampX = side * car.lampX;
+        const lens = new THREE.Mesh(sharedLensGeo!, car.headlightMaterial);
         lens.position.set(lampX, lampY, frontZ + facing * 0.025);
         lens.renderOrder = 4;
         group.add(lens);
         car.headlightLenses.push(lens);
-
-        if (!this.mobile) {
-          const spot = new THREE.SpotLight(0xeaf4ff, 0, 76, 0.25, 0.72, 1.5);
-          spot.position.set(lampX, lampY, frontZ);
-          spot.castShadow = false;
-          spot.target.position.set(lampX * 0.9, 0.12, frontZ + facing * 38);
-          group.add(spot, spot.target);
-          car.headlights.push(spot);
-        }
       }
+
       model.traverse((node) => {
         const mesh = node as THREE.Mesh;
         if (mesh.isMesh) {
@@ -129,9 +168,9 @@ export class AmbientTrafficSystem {
         }
       });
       group.add(model);
+      car.modelReady = true;
       group.visible = true;
     }).catch(() => {
-      // If an actual repository vehicle cannot load, do not display a fake bot car.
       group.visible = false;
     });
   }
@@ -171,6 +210,10 @@ export class AmbientTrafficSystem {
     if (this.updateAccumulator < 1 / 30) return;
     const step = Math.min(this.updateAccumulator, 0.1);
     this.updateAccumulator = 0;
+
+    const nightOn = nightBlend > 0.14;
+    const nearestForLights: { car: TrafficCar; distSq: number }[] = [];
+
     for (const car of this.cars) {
       car.along += car.speed * step * car.direction;
       if (car.along > car.road.length || car.along < 0) {
@@ -178,18 +221,69 @@ export class AmbientTrafficSystem {
         car.along = THREE.MathUtils.clamp(car.along, 0, car.road.length);
       }
       this.placeCar(car);
-      let distance = Math.hypot(car.group.position.x - playerX, car.group.position.z - playerZ);
-      if (distance > 800) {
+      let dx = car.group.position.x - playerX;
+      let dz = car.group.position.z - playerZ;
+      let distSq = dx * dx + dz * dz;
+      if (distSq > 800 * 800) {
         this.relocate(car, playerX, playerZ);
         this.placeCar(car);
-        distance = Math.hypot(car.group.position.x - playerX, car.group.position.z - playerZ);
+        dx = car.group.position.x - playerX;
+        dz = car.group.position.z - playerZ;
+        distSq = dx * dx + dz * dz;
       }
-      const beamOn = nightBlend > 0.14 && distance < 270 && car.group.visible;
-      for (const spot of car.headlights) {
-        spot.visible = beamOn;
-        spot.intensity = beamOn ? THREE.MathUtils.clamp((1 - distance / 340) * 95, 18, 95) : 0;
+
+      const show = car.modelReady && distSq < 540 * 540;
+      if (car.group.visible !== show) car.group.visible = show;
+      car.headlightMaterial.emissiveIntensity = nightOn && show ? 3.0 : 0;
+
+      if (nightOn && show && this.spotPool.length > 0 && distSq < 220 * 220) {
+        nearestForLights.push({ car, distSq });
       }
-      car.headlightMaterial.emissiveIntensity = nightBlend > 0.14 && car.group.visible ? 3.0 : 0;
+    }
+
+    if (this.spotPool.length > 0) {
+      if (nearestForLights.length > 1) {
+        nearestForLights.sort((a, b) => a.distSq - b.distSq);
+      }
+      const maxLit = Math.min(3, nearestForLights.length);
+      for (let i = 0; i < 3; i++) {
+        const entryL = this.spotPool[i * 2];
+        const entryR = this.spotPool[i * 2 + 1];
+        if (i >= maxLit) {
+          entryL.spot.visible = false;
+          entryR.spot.visible = false;
+          continue;
+        }
+        const { car, distSq } = nearestForLights[i];
+        const dist = Math.sqrt(distSq);
+        const intensity = THREE.MathUtils.clamp((1 - dist / 240) * 90, 18, 90);
+        const ry = car.group.rotation.y;
+        const sinY = Math.sin(ry);
+        const cosY = Math.cos(ry);
+        const cx = car.group.position.x;
+        const cy = car.group.position.y;
+        const cz = car.group.position.z;
+        const fz = car.frontZ;
+        const tz = car.frontZ + car.facing * 38;
+
+        for (let s = 0; s < 2; s++) {
+          const side = s === 0 ? -1 : 1;
+          const lx = side * car.lampX;
+          const pair = s === 0 ? entryL : entryR;
+          pair.spot.visible = true;
+          pair.spot.intensity = intensity;
+          pair.spot.position.set(
+            cx + lx * cosY + fz * sinY,
+            cy + car.lampY,
+            cz - lx * sinY + fz * cosY
+          );
+          pair.target.position.set(
+            cx + lx * 0.9 * cosY + tz * sinY,
+            0.12,
+            cz - lx * 0.9 * sinY + tz * cosY
+          );
+        }
+      }
     }
   }
 
@@ -201,10 +295,10 @@ export class AmbientTrafficSystem {
     for (const car of this.cars) {
       car.group.clear();
       car.wheels.length = 0;
-      car.headlights.length = 0;
       car.headlightLenses.length = 0;
       car.headlightMaterial.dispose();
     }
     this.cars = [];
+    this.spotPool = [];
   }
 }

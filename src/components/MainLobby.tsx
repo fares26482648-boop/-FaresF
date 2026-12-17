@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Car,
   Check,
+  Compass,
   Copy,
   Flame,
   Music,
@@ -41,6 +42,7 @@ interface MainLobbyProps {
   onSelectOwnedCar: (carId: string, colorHex: string) => void;
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onEnterGame: () => void;
+  onOpenEgyptMap: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
   onOpenAdmin: () => void;
@@ -89,6 +91,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   onSelectOwnedCar,
   onBuyCar,
   onEnterGame,
+  onOpenEgyptMap,
   onOpenGarage,
   onOpenSettings,
   onOpenAdmin,
@@ -383,6 +386,14 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 >
                   <Play className="w-4 h-4 fill-slate-950" />
                   <span>ابدأ القيادة الحرة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenEgyptMap}
+                  className="px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Compass className="w-4 h-4" />
+                  <span>خريطة مصر والتنقل</span>
                 </button>
                 <button
                   type="button"

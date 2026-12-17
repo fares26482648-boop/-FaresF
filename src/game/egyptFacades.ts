@@ -1,12 +1,21 @@
 /**
- * Hand-drawn Egyptian building textures (plain canvas 2D, no three.js).
+ * Realistic Egyptian building textures backed by AI-generated architectural photos
+ * with a fallback procedural canvas painter (plain canvas 2D, no three.js).
  * Atlas layout: the top eighth holds flat colour swatches for roof, balconies and tanks;
  * the rest is one complete facade with shops on the ground floor.
  */
 import { FACADE_VARIANTS } from './egyptLayout';
+import downtownPhotoUrl from '../assets/images/egypt_facade_downtown_1797517468346.jpg';
+import residentialPhotoUrl from '../assets/images/egypt_facade_residential_1797517468529.jpg';
+import alexandriaPhotoUrl from '../assets/images/egypt_facade_alexandria_1797517469061.jpg';
+import nubianPhotoUrl from '../assets/images/egypt_facade_nubian_1797517471862.jpg';
+import capitalPhotoUrl from '../assets/images/egypt_facade_capital_1797517473792.jpg';
+import islamicHaraPhotoUrl from '../assets/images/egypt_facade_islamic_hara_1797517470329.jpg';
 
 export const SWATCH_BAND = 0.125;
 export const SWATCHES = ['roof', 'slab', 'rail', 'tank', 'dish', 'wall', 'awning', 'wood'] as const;
+
+export type FacadeStyle = (typeof FACADE_VARIANTS)[number]['style'];
 
 const LOOK = {
   downtown: { wall: '#d8c6a0', trim: '#f0e4c8', frame: '#5a4632', shutter: '#6d7f5a', balcony: true },
@@ -19,10 +28,57 @@ const LOOK = {
 } as const;
 export const lookOf = (v: number) => LOOK[FACADE_VARIANTS[v].style];
 
+export const STYLE_PHOTO_URL: Record<FacadeStyle, string> = {
+  downtown: downtownPhotoUrl,
+  brick: residentialPhotoUrl,
+  ochre: residentialPhotoUrl,
+  coast: alexandriaPhotoUrl,
+  nubian: nubianPhotoUrl,
+  glass: capitalPhotoUrl,
+  sand: islamicHaraPhotoUrl,
+};
+
+export const EGYPT_ARCHITECTURE_GALLERY: {
+  id: FacadeStyle;
+  titleAr: string;
+  regionAr: string;
+  imageUrl: string;
+}[] = [
+  { id: 'downtown', titleAr: 'عمارات وسط البلد الخديوية', regionAr: 'القاهرة', imageUrl: downtownPhotoUrl },
+  { id: 'brick', titleAr: 'العمارات السكنية المصرية', regionAr: 'القاهرة والجيزة والدلتا', imageUrl: residentialPhotoUrl },
+  { id: 'coast', titleAr: 'واجهات كورنيش الإسكندرية', regionAr: 'الإسكندرية والساحل', imageUrl: alexandriaPhotoUrl },
+  { id: 'nubian', titleAr: 'البيوت النوبية والصعيدية', regionAr: 'أسوان والأقصر', imageUrl: nubianPhotoUrl },
+  { id: 'glass', titleAr: 'أبراج العاصمة الإدارية', regionAr: 'العاصمة الجديدة والعلمين', imageUrl: capitalPhotoUrl },
+  { id: 'sand', titleAr: 'حارات القاهرة التاريخية والمشربيات', regionAr: 'القاهرة القديمة والواحات', imageUrl: islamicHaraPhotoUrl },
+];
+
+const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+export function loadFacadePhoto(style: FacadeStyle): Promise<HTMLImageElement | null> {
+  const url = STYLE_PHOTO_URL[style];
+  const cached = imageCache.get(url);
+  if (cached) return cached;
+  const p = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  imageCache.set(url, p);
+  return p;
+}
+
 const SHOPS = ['فول وطعمية', 'كشري التحرير', 'صيدلية الشفاء', 'سوبر ماركت', 'قهوة بلدي', 'مخبز العيش', 'عصير قصب', 'ملابس الأمل', 'موبايلات', 'حلواني'];
 const SHOP_COLORS = ['#8c1c1c', '#0f5c4a', '#173f73', '#7a4a0c', '#4a2466', '#1f1f1f'];
 
-export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingContext2D, size: number, v: number): void {
+export function drawFacade(
+  ctx: CanvasRenderingContext2D,
+  lit: CanvasRenderingContext2D,
+  size: number,
+  v: number,
+  photoImg?: HTMLImageElement | null
+): void {
   const { bays, floors, style } = FACADE_VARIANTS[v];
   const look = LOOK[style];
   let seed = 97 + v * 131;
@@ -38,9 +94,18 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
   lit.fillStyle = '#000';
   lit.fillRect(0, 0, size, size);
 
-  // swatches
+  // Top 12.5% swatches for roof, balconies, dishes, water tank, shop awning
   const sw = size / SWATCHES.length;
-  const swatch = { roof: '#8d8172', slab: look.trim, rail: '#2b2b2e', tank: '#d9d6cc', dish: '#c9ccd1', wall: look.wall, awning: SHOP_COLORS[v % SHOP_COLORS.length], wood: look.shutter };
+  const swatch = {
+    roof: '#8d8172',
+    slab: look.trim,
+    rail: '#2b2b2e',
+    tank: '#d9d6cc',
+    dish: '#c9ccd1',
+    wall: look.wall,
+    awning: SHOP_COLORS[v % SHOP_COLORS.length],
+    wood: look.shutter,
+  };
   SWATCHES.forEach((n, i) => rect(i * sw, 0, sw + 1, size * SWATCH_BAND, swatch[n]));
 
   const top = size * SWATCH_BAND;
@@ -49,6 +114,45 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
   const floorPx = (H * 3.2) / total;
   const groundPx = floorPx + H / total;
   const bayPx = size / bays;
+
+  // Use the realistic generated Egyptian architectural photograph when loaded
+  if (photoImg && photoImg.complete && photoImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(photoImg, 0, top, size, H);
+    ctx.restore();
+    // Subtle street-level dust gradient so ground floor meets pavement naturally
+    const dirt = ctx.createLinearGradient(0, size - groundPx * 0.25, 0, size);
+    dirt.addColorStop(0, 'rgba(65, 48, 28, 0)');
+    dirt.addColorStop(1, 'rgba(65, 48, 28, 0.35)');
+    ctx.fillStyle = dirt;
+    ctx.fillRect(0, size - groundPx * 0.25, size, groundPx * 0.25);
+
+    // Night emissive window & storefront glow aligned to typical facade bays
+    const rows = Math.max(3, Math.min(8, floors - 1));
+    const cols = Math.max(3, Math.min(6, bays));
+    const rowH = (H - groundPx) / rows;
+    const colW = size / cols;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (rand() < 0.44) {
+          const wx = c * colW + colW * 0.24;
+          const wy = top + r * rowH + rowH * 0.2;
+          rect(wx, wy, colW * 0.52, rowH * 0.52, `rgba(255,${188 + rand() * 44},${108 + rand() * 52},0.72)`, lit);
+        }
+      }
+    }
+    const gy = size - groundPx;
+    const shops = Math.max(2, Math.round(cols / 2));
+    const shopW = size / shops;
+    for (let i = 0; i < shops; i++) {
+      rect(i * shopW + 10, gy + groundPx * 0.38, shopW - 20, groundPx * 0.54, 'rgba(255,205,130,0.68)', lit);
+    }
+    return;
+  }
+
+  // Fallback painted Egyptian facade while image finishes decoding
   rect(0, top, size, H, look.wall);
 
   if (style === 'brick') {
@@ -59,13 +163,13 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
       }
     }
   } else {
-    // plaster stains and dust
-    for (let i = 0; i < 900; i++) rect(rand() * size, top + rand() * H, 2 + rand() * 10, 2 + rand() * 6, rand() < 0.5 ? 'rgba(255,245,220,0.07)' : 'rgba(80,55,30,0.07)');
+    for (let i = 0; i < 900; i++) {
+      rect(rand() * size, top + rand() * H, 2 + rand() * 10, 2 + rand() * 6, rand() < 0.5 ? 'rgba(255,245,220,0.07)' : 'rgba(80,55,30,0.07)');
+    }
   }
 
   for (let f = 0; f < floors - 1; f++) {
     const y = top + f * floorPx;
-    // slab line between floors (exposed concrete frame on red-brick blocks)
     rect(0, y + floorPx - floorPx * 0.09, size, floorPx * 0.09, look.trim);
     for (let b = 0; b < bays; b++) {
       const x = b * bayPx;
@@ -89,7 +193,6 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
       }
       const open = rand();
       if (style !== 'glass' && open < 0.55) {
-        // wooden louvred shutters, half open or closed
         const sww = open < 0.2 ? ww / 2 : ww * 0.22;
         for (const sx of [wx, wx + ww - sww]) {
           rect(sx, wy, sww, wh, look.shutter);
@@ -97,22 +200,9 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
         }
       }
       if (rand() < 0.45) rect(wx, wy, ww, wh, `rgba(255,${190 + rand() * 40},${110 + rand() * 50},0.9)`, lit);
-      if (style !== 'glass' && rand() < 0.22) {
-        const ax = x + bayPx * 0.73;
-        const ay = y + floorPx * 0.62;
-        rect(ax, ay, bayPx * 0.24, floorPx * 0.17, '#e4e4e0');
-        for (let ly = ay + 3; ly < ay + floorPx * 0.16; ly += 4) rect(ax + 3, ly, bayPx * 0.18, 1.5, '#8b8f92');
-        rect(ax + 4, ay + floorPx * 0.17, 2, floorPx * 0.2, 'rgba(60,40,20,0.35)');
-      }
-      if (look.balcony && door && rand() < 0.3) {
-        // laundry
-        rect(wx - 8, wy + wh * 0.52, ww + 16, 2, '#333');
-        for (let lx = wx - 4; lx < wx + ww; lx += ww * 0.24) rect(lx, wy + wh * 0.53, ww * 0.18, wh * (0.2 + rand() * 0.2), `hsl(${rand() * 360},55%,62%)`);
-      }
     }
   }
 
-  // ground floor shops
   const gy = size - groundPx;
   rect(0, gy, size, groundPx, '#6f6250');
   rect(0, gy, size, groundPx * 0.05, look.trim);
@@ -123,7 +213,6 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
     const w = shopW - 12;
     rect(x, gy + groundPx * 0.34, w, groundPx * 0.66, '#20252b');
     rect(x + 6, gy + groundPx * 0.4, w - 12, groundPx * 0.55, 'rgba(255,214,140,0.28)');
-    for (let s = 0; s < 24; s++) rect(x + 10 + rand() * (w - 26), gy + groundPx * (0.55 + rand() * 0.35), 7, groundPx * 0.07, `hsl(${rand() * 360},60%,55%)`);
     rect(x + 6, gy + groundPx * 0.4, w - 12, groundPx * 0.55, 'rgba(255,205,130,0.75)', lit);
     const color = SHOP_COLORS[Math.floor(rand() * SHOP_COLORS.length)];
     rect(x, gy + groundPx * 0.08, w, groundPx * 0.25, color);
@@ -134,17 +223,5 @@ export function drawFacade(ctx: CanvasRenderingContext2D, lit: CanvasRenderingCo
     ctx.direction = 'rtl';
     const name = SHOPS[Math.floor(rand() * SHOPS.length)];
     ctx.fillText(name, x + w / 2, gy + groundPx * 0.21, w - 12);
-    lit.fillStyle = '#7a7060';
-    lit.font = ctx.font;
-    lit.textAlign = 'center';
-    lit.textBaseline = 'middle';
-    lit.direction = 'rtl';
-    lit.fillText(name, x + w / 2, gy + groundPx * 0.21, w - 12);
   }
-  // dirt at street level
-  const dirt = ctx.createLinearGradient(0, size - groundPx * 0.3, 0, size);
-  dirt.addColorStop(0, 'rgba(70,52,32,0)');
-  dirt.addColorStop(1, 'rgba(70,52,32,0.45)');
-  ctx.fillStyle = dirt;
-  ctx.fillRect(0, size - groundPx * 0.3, size, groundPx * 0.3);
 }
