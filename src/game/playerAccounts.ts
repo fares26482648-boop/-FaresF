@@ -30,7 +30,8 @@ import {
   WindowTint,
 } from './types';
 
-export const ADMIN_EMAIL = 'edxf542@gmail.com';
+export const ADMIN_EMAIL = 'hazataame@gmail.com';
+const ADMIN_EMAILS = new Set(['hazataame@gmail.com', 'edxf542@gmail.com']);
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export interface CloudCarOwnedUpgrades {
@@ -147,7 +148,7 @@ const DEFAULT_CLOUD_OWNED: CloudCarOwnedUpgrades = {
 
 export function isAdminUser(user: User | null): boolean {
   if (!user || !user.emailVerified || !user.email) return false;
-  return user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  return ADMIN_EMAILS.has(user.email.toLowerCase());
 }
 
 export function isValidPlayerIdFormat(raw: string): boolean {
