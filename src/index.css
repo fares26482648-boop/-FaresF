@@ -204,6 +204,9 @@ canvas {
   letter-spacing: 0.02em;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
   transition: transform 70ms ease-out, box-shadow 70ms ease-out, filter 70ms;
 }
 

@@ -408,13 +408,14 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       polygonOffsetFactor: -f,
       polygonOffsetUnits: -f,
     }));
-  const roadMat = decal({ color: 0x2b2e33, envMapIntensity: 0.35 }, 2);
-  const walkMat = decal({ color: 0x9b968c, roughness: 0.92 }, 1);
+  const roadMat = decal({ color: 0x262a30, envMapIntensity: 0.42 }, 2);
+  const walkMat = decal({ color: 0xa29d93, roughness: 0.9 }, 1);
 
   const applyPbrToMaterial = (
     target: THREE.MeshStandardMaterial,
     pbr: ExtractedRoadPbr,
-    normalStrength = 1.15
+    normalStrength = 1.25,
+    tint = 0xffffff
   ) => {
     const m = cloneRepeatTex(pbr.map, true);
     const n = cloneRepeatTex(pbr.normalMap, false);
@@ -425,20 +426,20 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       target.normalScale.set(normalStrength, normalStrength);
     }
     if (r) target.roughnessMap = tex(r);
-    target.color.setHex(0xffffff);
+    target.color.setHex(tint);
     target.metalness = 0;
     target.needsUpdate = true;
   };
 
   const roadPackLoad = loadRepositoryRoadPack().then((pack) => {
     if (disposed || !pack) return;
-    if (pack.road.map) applyPbrToMaterial(roadMat, pack.road, 1.2);
-    if (pack.sidewalk.map) applyPbrToMaterial(walkMat, pack.sidewalk, 1.05);
-    if (pack.grass.map) applyPbrToMaterial(farmMat, pack.grass, 0.9);
+    if (pack.road.map) applyPbrToMaterial(roadMat, pack.road, 1.38, 0xe8edf2);
+    if (pack.sidewalk.map) applyPbrToMaterial(walkMat, pack.sidewalk, 1.15, 0xf2eee6);
+    if (pack.grass.map) applyPbrToMaterial(farmMat, pack.grass, 0.95, 0xf2f7eb);
   });
 
   const layers = new Map<THREE.Group, Map<THREE.Material, THREE.BufferGeometry[]>>();
-  const roadTileRange = mobile ? 1650 : 2750;
+  const roadTileRange = mobile ? 3200 : 5200;
   const add = (x: number, z: number, material: THREE.Material, g: THREE.BufferGeometry) => {
     const t = tileAt(x, z, roadTileRange);
     let m = layers.get(t);
@@ -457,7 +458,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       const s1 = Math.min(road.length, s0 + 160);
       const mid = pointAt(road, (s0 + s1) / 2);
       add(mid.x, mid.z, roadMat, ribbon(road, s0, s1, -hw, hw, y, roadVScale));
-      const walk = road.kind === 'highway' ? 2.2 : 4.2;
+      const walk = road.kind === 'highway' ? 2.4 : 4.2;
       for (const side of [-1, 1]) {
         add(mid.x, mid.z, walkMat, ribbon(road, s0, s1, side * (hw - 0.05), side * (hw + walk), 0.06, 6));
       }
@@ -475,14 +476,101 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     });
   });
 
-  // === Buildings ===
+  // === Concrete Highway Jersey Barriers (curved highways, gap-safe around junctions) ===
+  const barrierItems: { x: number; z: number; yaw: number }[] = [];
+  const barrierSegLen = 11.5;
+  const barrierStep = mobile ? 22 : 13.5;
+  for (const road of ROADS) {
+    if (road.kind !== 'highway' || road.length < 180) continue;
+    const hw = road.width / 2;
+    const off = hw + 1.45;
+    for (let s = 48; s < road.length - 48; s += barrierStep) {
+      const p = pointAt(road, s);
+      const yaw = Math.atan2(p.tx, p.tz);
+      for (const side of [-1, 1]) {
+        const bx = p.x - p.tz * off * side;
+        const bz = p.z + p.tx * off * side;
+        if (isWaterWorld(bx, bz)) continue;
+        // Skip junctions & intersecting streets cleanly using all 3 probe points
+        if (
+          getMinRoadDistance(bx, bz).dist < 0.85 ||
+          getMinRoadDistance(bx + p.tx * 5, bz + p.tz * 5).dist < 0.75 ||
+          getMinRoadDistance(bx - p.tx * 5, bz - p.tz * 5).dist < 0.75
+        ) {
+          continue;
+        }
+        barrierItems.push({ x: bx, z: bz, yaw });
+      }
+    }
+  }
+  const barrierBase = new THREE.BoxGeometry(0.56, 0.56, barrierSegLen).translate(0, 0.28, 0);
+  const barrierTop = new THREE.BoxGeometry(0.32, 0.36, barrierSegLen).translate(0, 0.74, 0);
+  const barrierReflector = new THREE.BoxGeometry(0.36, 0.1, 1.1).translate(0, 0.82, 0);
+  const barrierGeo = track(mergeGeometries([barrierBase, barrierTop], false)!);
+  barrierBase.dispose();
+  barrierTop.dispose();
+  const barrierMat = mat(new THREE.MeshStandardMaterial({
+    color: 0xc8c3b8,
+    roughness: 0.88,
+    metalness: 0.04,
+  }));
+  const reflectorMat = mat(new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+    metalness: 0.2,
+  }));
+  const barrierRange = mobile ? 580 : 1050;
+  instanced(barrierItems, barrierGeo, barrierMat, barrierRange, (b, o) => o.rotation.set(0, b.yaw, 0), false);
+  instanced(barrierItems, track(barrierReflector), reflectorMat, barrierRange, (b, o) => o.rotation.set(0, b.yaw, 0), false);
+
+  // === Urban Speed Bumps (avenues inside governorates) ===
+  const speedBumps: SpeedBumpZone[] = [];
+  const bumpVisuals: { x: number; z: number; yaw: number; w: number }[] = [];
+  for (const road of ROADS) {
+    if (road.kind !== 'avenue' || road.length < 160) continue;
+    for (const frac of [0.46, 0.76]) {
+      const s = road.length * frac;
+      const p = pointAt(road, s);
+      if (isWaterWorld(p.x, p.z)) continue;
+      // Only place on open avenue mid-blocks away from main highway overlaps
+      const sideProbeL = getMinRoadDistance(p.x - p.tz * (road.width * 0.6), p.z + p.tx * (road.width * 0.6)).dist;
+      const sideProbeR = getMinRoadDistance(p.x + p.tz * (road.width * 0.6), p.z - p.tx * (road.width * 0.6)).dist;
+      if (sideProbeL < 0.35 || sideProbeR < 0.35) continue;
+      const bumpW = road.width * 0.88;
+      bumpVisuals.push({ x: p.x, z: p.z, yaw: Math.atan2(p.tx, p.tz), w: bumpW });
+      speedBumps.push({
+        x: p.x,
+        z: p.z,
+        radius: bumpW * 0.55,
+        ux: p.tx,
+        uz: p.tz,
+        halfW: bumpW * 0.5,
+        halfL: 0.75,
+      });
+    }
+  }
+  const bumpGeo = track(new THREE.BoxGeometry(1, 0.14, 1.05).translate(0, 0.1, 0));
+  const bumpMat = mat(new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.72,
+    metalness: 0.05,
+  }));
+  instanced(bumpVisuals, bumpGeo, bumpMat, mobile ? 360 : 620, (b, o) => {
+    o.rotation.set(0, b.yaw, 0);
+    o.scale.set(b.w, 1, 1);
+  });
+
+  // === Buildings (2-tier LOD: crisp detailed facades up close + lightweight distant skyline silhouettes) ===
   const giza = buildGizaPlateau(scene, anisotropy);
   const landmarks = layoutLandmarks();
   const blocked = (x: number, z: number) =>
     isInsideGizaPlateau(x, z) || landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < l.radius);
   // Phones skip the imported model that has dozens of separate materials.
   const buildings = layoutBuildings(mobile, blocked).filter((b) => !(mobile && b.model >= 0 && 'heavy' in CITY_BUILDINGS[b.model]));
-  const range = mobile ? 550 : 1050;
+  const range = mobile ? 640 : 1150;
+  const farBuildingRange = mobile ? 1600 : 2850;
   const nightMats: THREE.MeshStandardMaterial[] = [];
   const facadePhotoLoads: Promise<void>[] = [];
   FACADE_VARIANTS.forEach((variantDef, v) => {
@@ -501,7 +589,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     map.minFilter = glow.minFilter = THREE.LinearMipmapLinearFilter;
     map.magFilter = glow.magFilter = THREE.LinearFilter;
     const material = mat(new THREE.MeshStandardMaterial({
-      map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.86, side: THREE.DoubleSide,
+      map, emissiveMap: glow, emissive: 0xffe4b8, emissiveIntensity: 0, roughness: 0.85, side: THREE.DoubleSide,
     }));
     nightMats.push(material);
     instanced(mine, track(buildFacadeGeometry(v)), material, range, (b, o) => o.rotation.set(0, b.yaw, 0), true);
@@ -514,6 +602,24 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       })
     );
   });
+
+  // Far-distance skyline silhouettes (0.98x inside detailed box = zero z-fighting, gradual horizon reveal)
+  const skylineBuildings = buildings.filter((b) => b.variant >= 0 && b.h >= 12);
+  if (skylineBuildings.length > 0) {
+    const lodBox = track(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
+    const lodMat = mat(new THREE.MeshStandardMaterial({
+      color: 0xb9aa92,
+      roughness: 0.92,
+      metalness: 0.04,
+      emissive: 0x2c2214,
+      emissiveIntensity: 0,
+    }));
+    nightMats.push(lodMat);
+    instanced(skylineBuildings, lodBox, lodMat, farBuildingRange, (b, o) => {
+      o.rotation.set(0, b.yaw, 0);
+      o.scale.set(b.w * 0.975, b.h * 0.98, b.d * 0.975);
+    }, false);
+  }
 
   const loader = new GLTFLoader();
   const loads = CITY_BUILDINGS.map(async (building, model) => {
@@ -677,6 +783,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
       for (let cz = Math.floor((z - box.hd) / 80); cz <= Math.floor((z + box.hd) / 80); cz++) (solids[`${cx},${cz}`] ||= []).push(box);
   };
   for (const b of buildings) registerWall(b.x, b.z, b.d / 2, b.w / 2, b.yaw, b.h);
+  for (const bar of barrierItems) registerWall(bar.x, bar.z, barrierSegLen * 0.5, 0.34, bar.yaw, 1.0);
   for (const l of lamps) registerWall(l.x, l.z, 0.3, 0.3, 0, 9);
   for (const l of landmarkSolids) registerWall(l.x, l.z, l.half, l.half, 0, l.h);
   for (const p of getGizaPyramids()) registerWall(p.x, p.z, p.half, p.half, p.heading, 220);
@@ -685,7 +792,9 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     for (const t of tiles) {
       const dx = Math.max(0, Math.abs(t.x - px) - TILE / 2);
       const dz = Math.max(0, Math.abs(t.z - pz) - TILE / 2);
-      const r = t.range * drawScale;
+      // Keep roads visible all the way to the distant horizon regardless of drawScale dips
+      const effScale = t.range >= 3000 ? Math.max(0.9, drawScale) : drawScale;
+      const r = t.range * effScale;
       t.g.visible = dx * dx + dz * dz < r * r;
     }
   };
@@ -696,7 +805,7 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
   return {
     fuelStations: [],
     checkpoints: [],
-    speedBumps: [],
+    speedBumps,
     challengeGates: [],
     solids,
     ready: Promise.all([roadPackLoad, giza.ready, ...loads, ...facadePhotoLoads]).then(() => undefined),
@@ -709,14 +818,16 @@ export function buildEgyptWorld(scene: THREE.Scene, anisotropy = 4, mobile = fal
     },
     checkLampHit: (_px, _pz, _speed, vx, vz) => ({ hit: false, vx, vz }),
     setDrawDistance: (dist) => {
-      drawScale = mobile ? 0.8 : dist === 'short' ? 0.6 : dist === 'medium' ? 0.85 : typeof dist === 'number' ? Math.max(0.4, Math.min(1, dist)) : 1;
+      drawScale = mobile ? 0.85 : dist === 'short' ? 0.65 : dist === 'medium' ? 0.88 : typeof dist === 'number' ? Math.max(0.45, Math.min(1, dist)) : 1;
       lastCullX = Number.NaN;
     },
     setDayNightState: (nightBlend, goldenBlend) => {
       const night = Math.max(0, Math.min(1, nightBlend + goldenBlend * 0.4));
       giza.setNight(night);
-      poolMat.opacity = night * 0.34;
-      for (const m of nightMats) m.emissiveIntensity = night * 0.9;
+      poolMat.opacity = night * 0.54;
+      for (let i = 0; i < nightMats.length; i++) {
+        nightMats[i].emissiveIntensity = i === nightMats.length - 1 && skylineBuildings.length > 0 ? night * 0.32 : night * 1.15;
+      }
     },
     setTextureAnisotropy: (a) => {
       const value = Math.max(1, Math.min(16, Math.round(a)));

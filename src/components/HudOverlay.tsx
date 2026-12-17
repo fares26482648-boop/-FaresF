@@ -184,18 +184,30 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   };
 
   const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro') => ({
-    onPointerDown: (e: React.PointerEvent) => {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (layoutEditMode) return;
       e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic events without active pointerId
+      }
       onInput({ [key]: true });
     },
-    onPointerUp: (e: React.PointerEvent) => {
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       if (layoutEditMode) return;
       e.preventDefault();
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore capture release failures
+      }
       onInput({ [key]: false });
     },
     onPointerCancel: () => onInput({ [key]: false }),
-    onPointerLeave: () => onInput({ [key]: false }),
+    onLostPointerCapture: () => onInput({ [key]: false }),
   });
 
   const bindLayoutDrag = (group: LayoutGroupKey) => ({
@@ -1216,7 +1228,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-24 h-24 sm:w-28 sm:h-28 md:w-36 md:h-36 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+              className="w-24 h-24 sm:w-28 sm:h-28 md:w-36 md:h-36 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
                 <circle cx="50" cy="50" r="44" fill="#0a283a55" />

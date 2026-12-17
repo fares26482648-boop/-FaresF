@@ -1680,13 +1680,13 @@ function hardenAndCloneGlbMaterial(
   if (isGlassLike && !isDecalOrAdditive) {
     mat.transparent = true;
     mat.depthWrite = false;
-    mat.opacity = Math.min(Math.max(mat.opacity || 0.36, 0.26), 0.54);
-    mat.roughness = Math.min(mat.roughness, 0.04);
+    mat.opacity = Math.min(Math.max(mat.opacity || 0.36, 0.28), 0.56);
+    mat.roughness = Math.min(mat.roughness, lightweight ? 0.14 : 0.025);
     if ('clearcoat' in phys) {
-      phys.clearcoat = 1.0;
+      phys.clearcoat = lightweight ? 0 : 1.0;
       phys.clearcoatRoughness = 0.02;
     }
-    phys.envMapIntensity = 2.25;
+    phys.envMapIntensity = lightweight ? 0.9 : 2.55;
     const isRedGlass = /red_glass/i.test(name);
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
@@ -1718,8 +1718,8 @@ function hardenAndCloneGlbMaterial(
   if (isTailLight) {
     tailMaterials.push(mat);
   } else if (isHeadLight) {
-    mat.emissive.setRGB(0.85, 0.88, 0.92);
-    mat.emissiveIntensity = 0.65;
+    mat.emissive.setRGB(0.88, 0.92, 0.98);
+    mat.emissiveIntensity = 0.72;
   } else if (!/sw_emiss|emiss_int|seg1_lights|seg2_lights|interior_lights/i.test(name)) {
     mat.emissive.setRGB(0, 0, 0);
     mat.emissiveIntensity = 0;
@@ -1733,13 +1733,15 @@ function hardenAndCloneGlbMaterial(
 
   if (isTireMat) {
     mat.metalness = 0.03;
-    mat.roughness = 0.78;
-    mat.envMapIntensity = 0.54;
-    if (!mat.normalMap && assets?.tireGrainNormal) {
-      mat.normalMap = assets.tireGrainNormal;
-      mat.normalScale = new THREE.Vector2(1.15, 1.15);
-    } else if (mat.normalMap) {
-      mat.normalScale = new THREE.Vector2(2.05, 2.05);
+    mat.roughness = 0.76;
+    mat.envMapIntensity = 0.56;
+    if (!lightweight) {
+      if (!mat.normalMap && assets?.tireGrainNormal) {
+        mat.normalMap = assets.tireGrainNormal;
+        mat.normalScale = new THREE.Vector2(1.25, 1.25);
+      } else if (mat.normalMap) {
+        mat.normalScale = new THREE.Vector2(2.15, 2.15);
+      }
     }
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
@@ -1747,71 +1749,73 @@ function hardenAndCloneGlbMaterial(
     mat.metalness = 0.28;
     mat.roughness = 0.56;
     mat.envMapIntensity = 1.45;
-    if (mat.normalMap) {
-      mat.normalScale = new THREE.Vector2(1.55, 1.55);
-    } else if (assets?.tireGrainNormal) {
-      mat.normalMap = assets.tireGrainNormal;
-      mat.normalScale = new THREE.Vector2(0.95, 0.95);
+    if (!lightweight) {
+      if (mat.normalMap) {
+        mat.normalScale = new THREE.Vector2(1.55, 1.55);
+      } else if (assets?.tireGrainNormal) {
+        mat.normalMap = assets.tireGrainNormal;
+        mat.normalScale = new THREE.Vector2(0.95, 0.95);
+      }
+      tireMaterials.push(mat);
     }
-    if (!lightweight) tireMaterials.push(mat);
   } else if (isRimMat) {
     mat.metalness = 0.95;
-    mat.roughness = rimFinish === 'black' ? 0.18 : 0.12;
+    mat.roughness = rimFinish === 'black' ? 0.18 : 0.11;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x1b1f27);
       else if (rimFinish === 'gold') mat.color.setHex(0xdca84a);
       else if (rimFinish === 'silver') mat.color.setHex(0xe1e7f0);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = 0.95;
-      phys.clearcoatRoughness = 0.04;
-      phys.envMapIntensity = 2.35;
+      phys.clearcoat = lightweight ? 0 : 0.96;
+      phys.clearcoatRoughness = 0.035;
+      phys.envMapIntensity = lightweight ? 1.15 : 2.45;
     }
   } else if (isRotorMat) {
     mat.metalness = 0.97;
     mat.roughness = 0.13;
-    if (!mat.normalMap && assets?.rotorNormal) {
+    if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
-      mat.normalScale = new THREE.Vector2(1.35, 1.35);
+      mat.normalScale = new THREE.Vector2(1.4, 1.4);
     }
-    mat.envMapIntensity = 2.55;
+    mat.envMapIntensity = lightweight ? 1.2 : 2.55;
   } else if (isCaliperMat) {
     mat.metalness = 0.38;
     mat.roughness = 0.15;
     if ('clearcoat' in phys) {
-      phys.clearcoat = 1.0;
+      phys.clearcoat = lightweight ? 0 : 1.0;
       phys.clearcoatRoughness = 0.03;
-      phys.envMapIntensity = 2.3;
+      phys.envMapIntensity = lightweight ? 1.1 : 2.35;
     }
   } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
-    // Keep the Jeep's original livery and decals, with rich metallic flake clearcoat.
-    mat.metalness = 0.42;
-    mat.roughness = 0.22;
-    if (!mat.normalMap && assets?.paintFlakeNormal) {
+    // Keep the Jeep's original livery and decals, with rich metallic flake clearcoat on player car.
+    mat.metalness = 0.44;
+    mat.roughness = lightweight ? 0.32 : 0.2;
+    if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal) {
       mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.18, 0.18);
+      mat.normalScale = new THREE.Vector2(0.2, 0.2);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = 0.95;
-      phys.clearcoatRoughness = 0.07;
-      phys.envMapIntensity = 1.85;
+      phys.clearcoat = lightweight ? 0 : 0.96;
+      phys.clearcoatRoughness = 0.055;
+      phys.envMapIntensity = lightweight ? 0.85 : 2.15;
     } else {
-      mat.envMapIntensity = 1.55;
+      mat.envMapIntensity = lightweight ? 0.85 : 1.65;
     }
   } else if (/^exterior_seg[123]?(?:_|$)/i.test(name)) {
     // Brisbane bus exterior: crisp automotive satin-gloss finish without tinting windows.
     mat.metalness = 0.28;
     mat.roughness = 0.28;
     if ('clearcoat' in phys) {
-      phys.clearcoat = 0.78;
-      phys.clearcoatRoughness = 0.12;
-      phys.envMapIntensity = 1.55;
+      phys.clearcoat = lightweight ? 0 : 0.82;
+      phys.clearcoatRoughness = 0.1;
+      phys.envMapIntensity = lightweight ? 0.8 : 1.75;
     } else {
-      mat.envMapIntensity = 1.25;
+      mat.envMapIntensity = lightweight ? 0.8 : 1.25;
     }
   } else if (isWheelMesh) {
     mat.normalScale = new THREE.Vector2(1.75, 1.75);
-    mat.envMapIntensity = 1.65;
+    mat.envMapIntensity = lightweight ? 1.0 : 1.65;
   }
 
   let isPaint = false;
@@ -1847,19 +1851,19 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection.
-    mat.roughness = isTukTukTrim ? 0.25 : 0.16;
-    mat.metalness = isTukTukTrim ? 0.36 : 0.52;
-    if (!mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
+    // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection on hero car, fast on traffic/rivals.
+    mat.roughness = lightweight ? 0.28 : (isTukTukTrim ? 0.22 : 0.14);
+    mat.metalness = isTukTukTrim ? 0.38 : 0.56;
+    if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.16, 0.16);
+      mat.normalScale = new THREE.Vector2(0.2, 0.2);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.09 : 0.035;
-      phys.envMapIntensity = 2.5;
+      phys.clearcoat = lightweight ? 0 : 1.0;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.08 : 0.025;
+      phys.envMapIntensity = lightweight ? 0.85 : 2.6;
     } else {
-      mat.envMapIntensity = 2.05;
+      mat.envMapIntensity = lightweight ? 0.85 : 2.05;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
@@ -3568,11 +3572,11 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.28), hsl.l);
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.32), THREE.MathUtils.clamp(hsl.l * 0.96, 0.04, 0.88));
     return color;
   };
   enrichPaintSaturation(paint.value);
-  const tailGlow = { value: 0.14 };
+  const tailGlow = { value: 0.18 };
   const paintMaterials: THREE.MeshStandardMaterial[] = [];
   const tailMaterials: THREE.MeshStandardMaterial[] = [];
   const tireMaterials: THREE.MeshStandardMaterial[] = [];
@@ -3587,18 +3591,20 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp(0.22 - w * 0.035 + d * 0.26, 0.16, 0.58);
+      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.28 : 0.15) - w * 0.03 + d * 0.28, 0.11, 0.58);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = 0.72 - d * 0.32;
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.11 - w * 0.025 + d * 0.18, 0.075, 0.38);
-        phys.envMapIntensity = envEnabled ? 0.82 : 0;
+        phys.clearcoat = lightweight ? 0 : Math.max(0.25, 0.98 - d * 0.36);
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.035 - w * 0.015 + d * 0.2, 0.02, 0.38);
+        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 2.35) : 0;
+      } else {
+        m.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.75) : 0;
       }
     }
     for (const tMat of tireMaterials) {
-      const baseR = tMat.roughnessMap ? 0.88 : 0.68;
+      const baseR = tMat.roughnessMap ? 0.86 : 0.68;
       tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.26 + d * 0.12, 0.36, 0.94);
-      tMat.envMapIntensity = envEnabled ? 0.42 + w * 0.22 : 0;
+      tMat.envMapIntensity = envEnabled ? 0.48 + w * 0.24 : 0;
     }
   };
 
@@ -3717,11 +3723,11 @@ export function attachCarModel(
                   : new THREE.Vector2(source.normalMap ? 1 : 0.16, source.normalMap ? 1 : 0.16),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: 0.14,
-                metalness: 0.66,
-                clearcoat: 1.0,
-                clearcoatRoughness: 0.035,
-                envMapIntensity: envEnabled ? 2.15 : 0,
+                roughness: lightweight ? 0.26 : 0.13,
+                metalness: 0.68,
+                clearcoat: lightweight ? 0 : 1.0,
+                clearcoatRoughness: 0.025,
+                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 2.5) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,

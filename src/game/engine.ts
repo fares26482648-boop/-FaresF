@@ -153,9 +153,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.86 },
-    uContrast: { value: 1.14 },
-    uSaturation: { value: 1.12 },
+    uSharpness: { value: 0.90 },
+    uContrast: { value: 1.13 },
+    uSaturation: { value: 1.24 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -516,6 +516,10 @@ export class FaresRacingEngine {
   private adaptiveLevel: 0 | 1 | 2 = 0;
   private adaptiveCheckTimer = 0;
   private adaptiveGoodTimer = 0;
+  private dynamicResScale = 1.0;
+  private dynamicResTimer = 0;
+  private dynamicResGoodTimer = 0;
+  private camTransition = 0;
   private contextLost = false;
   private frameId = 0;
   private destroyed = false;
@@ -537,9 +541,9 @@ export class FaresRacingEngine {
   private _cGoldHemiSky = new THREE.Color(0xffad66);
   private _cGoldHemiGnd = new THREE.Color(0x6b4b32);
   private _cGoldSun = new THREE.Color(0xffc660);
-  private _cNightHemiSky = new THREE.Color(0x3b63a3);
-  private _cNightHemiGnd = new THREE.Color(0x161c28);
-  private _cNightSun = new THREE.Color(0xc4dcff);
+  private _cNightHemiSky = new THREE.Color(0x1f3a6e);
+  private _cNightHemiGnd = new THREE.Color(0x080c14);
+  private _cNightSun = new THREE.Color(0xa6c4f5);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -673,7 +677,7 @@ export class FaresRacingEngine {
     container.appendChild(this.renderer.domElement);
     // A lightweight display-level grade boosts saturation and contrast without
     // adding another WebGL post-processing pass or touching any 3D model.
-    this.renderer.domElement.style.filter = 'saturate(1.30) contrast(1.035) brightness(0.97)';
+    this.renderer.domElement.style.filter = 'saturate(1.34) contrast(1.06) brightness(0.99)';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -757,14 +761,15 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Mobile startup skips the expensive PMREM reflection bake; phone preset has reflections disabled.
-    // Desktop keeps the full environment map.
-    if (!this.isMobileViewport()) {
+    // Bake environment reflections once so the player's hero car gets crisp sky & sun
+    // clearcoat reflections on both desktop and mobile (rivals & traffic skip clearcoat).
+    if (!this.isSoftwareGl) {
       try {
         this.envTex = createOutdoorEnvironment(this.renderer);
-        this.scene.environment = this.envTex;
+        this.scene.environment = this.settings.reflections ? this.envTex : null;
       } catch {
         this.envTex = null;
+        this.scene.environment = null;
       }
     } else {
       this.envTex = null;
@@ -1497,33 +1502,51 @@ export class FaresRacingEngine {
     return this.settings.drawDistance;
   }
 
-  private applyRuntimeQualityState() {
+  private computeTargetPixelRatio(mobileViewport: boolean, viewWidth: number, viewHeight: number): number {
+    if (this.isSoftwareGl) return 1;
     const q = this.settings.quality;
-    const mobileViewport = this.isMobileViewport();
-    // High-quality rendering with a mobile-safe adaptive pixel budget.
-    // Start crisp (up to 1.75x on phones); reduce only when measured frame time
-    // is poor, and never fall below native CSS resolution on hardware WebGL.
-    const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
-    const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
     const gl = this.renderer.getContext();
     const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
     const hardwarePixelRatioCap = Math.min(
-      (maxViewport?.[0] || 4096) / viewWidth,
-      (maxViewport?.[1] || 4096) / viewHeight
+      (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
+      (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
     const mobilePixelCap = 1.25;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.75 : q === 'medium' ? 1.45 : 1.15;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.72
-      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82;
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.90 : 0.78
+      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const nextPr = this.isSoftwareGl
-      ? 1
-      : mobileViewport
-        ? Math.min(requestedPixelRatio * adaptiveScale, mobilePixelCap, hardwarePixelRatioCap)
-        : Math.min(Math.max(1, requestedPixelRatio * adaptiveScale), hardwarePixelRatioCap);
+    const minPr = mobileViewport ? 0.56 : 0.68;
+    const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
+    return Math.min(
+      Math.max(minPr, rawPr),
+      pixelCap,
+      hardwarePixelRatioCap
+    );
+  }
+
+  private applyDynamicPixelRatio() {
+    if (!this.renderer || this.isSoftwareGl) return;
+    const mobileViewport = this.isMobileViewport();
+    const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
+    const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
+    const nextPr = this.computeTargetPixelRatio(mobileViewport, viewWidth, viewHeight);
+    if (Math.abs(nextPr - this.renderer.getPixelRatio()) < 0.025) return;
+    this.renderer.setPixelRatio(nextPr);
+    if (this.useComposer && this.composer) {
+      this.composer.setPixelRatio(nextPr);
+    }
+  }
+
+  private applyRuntimeQualityState() {
+    const q = this.settings.quality;
+    const mobileViewport = this.isMobileViewport();
+    const viewWidth = Math.max(1, this.container.clientWidth || window.innerWidth || 800);
+    const viewHeight = Math.max(1, this.container.clientHeight || window.innerHeight || 600);
+    const nextPr = this.computeTargetPixelRatio(mobileViewport, viewWidth, viewHeight);
     this.renderer.setPixelRatio(nextPr);
 
     // Real-time PCFSoftShadowMap sun shadows on desktop Medium/High/Ultra (disabled automatically on mobile/SoftwareGL/adaptive drop)
@@ -1582,7 +1605,7 @@ export class FaresRacingEngine {
       this.composer.setSize(viewWidth, viewHeight);
       this.useComposer = true;
     }
-    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.30) contrast(1.035) brightness(0.97)';
+    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.34) contrast(1.06) brightness(0.99)';
 
     // Car & environment reflections
     if (this.scene && this.envTex) {
@@ -1597,8 +1620,8 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Keep nearby Egyptian streets crisp while avoiding thousands of distant objects on phones.
       const targetFar = this.isMobileViewport()
-        ? (this.adaptiveLevel >= 2 ? 3400 : this.adaptiveLevel === 1 ? 4300 : 5200)
-        : (effDraw === 'short' ? 6800 : effDraw === 'medium' ? 10500 : 14500);
+        ? (this.adaptiveLevel >= 2 ? 3600 : this.adaptiveLevel === 1 ? 4500 : 5400)
+        : (effDraw === 'short' ? 7600 : effDraw === 'medium' ? 11500 : 15500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -1650,30 +1673,30 @@ export class FaresRacingEngine {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const drawFogMult = effDraw === 'short' ? 1.05 : effDraw === 'medium' ? 1.3 : 1.6;
+      const drawFogMult = effDraw === 'short' ? 1.08 : effDraw === 'medium' ? 1.32 : 1.62;
       this.scene.fog.near =
-        (5200 * db + 4200 * gb + 3200 * nb) *
+        (6800 * db + 5200 * gb + 3800 * nb) *
         drawFogMult *
         (1 - this.sandIntensity * 0.62);
       this.scene.fog.far =
-        (13200 * db + 11000 * gb + 9200 * nb) *
+        (15400 * db + 12600 * gb + 9800 * nb) *
         drawFogMult *
         (1 - this.rainIntensity * 0.12 - this.sandIntensity * 0.56);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.32 * db + 0.98 * gb + 0.38 * nb;
+    this.hemiLight.intensity = 1.32 * db + 0.98 * gb + 0.28 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.45 * db + 2.55 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.20);
+    this.sunLight.intensity = (3.45 * db + 2.55 * gb + 0.14 * nb) * (1 - this.rainIntensity * 0.20);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.88 * db + 0.52 * gb + 0.12 * nb;
+      this.rimLight.intensity = 0.88 * db + 0.52 * gb + 0.10 * nb;
     }
 
-    this.scene.environmentIntensity = 1.02 * db + 0.68 * gb + 0.22 * nb;
-    this.renderer.toneMappingExposure = 0.94 * db + 0.88 * gb + 0.80 * nb;
+    this.scene.environmentIntensity = 1.02 * db + 0.68 * gb + 0.18 * nb;
+    this.renderer.toneMappingExposure = 0.95 * db + 0.89 * gb + 0.82 * nb;
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
@@ -1841,6 +1864,7 @@ export class FaresRacingEngine {
   public cycleCamera() {
     this.camMode = ((this.camMode + 1) % 4) as CameraMode;
     this.snapCam = this.camMode === 2;
+    this.camTransition = this.camMode === 2 ? 0 : 0.38;
     this.playerCar?.setInteriorView(this.camMode === 2);
     this.say(CAMERA_LABELS[this.camMode], 1400);
   }
@@ -2824,10 +2848,13 @@ export class FaresRacingEngine {
     // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
     // Match the selected refresh target instead of letting a 60 FPS setting
     // run near 95 FPS, which wastes GPU power and heats mobile devices.
+    const isMob = this.isMobileViewport();
+    // Thermal & frame pacing guard: cap mobile effective target FPS at 60Hz so phones don't overheat
+    const effectiveTargetFps = isMob ? Math.min(this.settings.targetFps, 60) : this.settings.targetFps;
     const minFrameMs =
-      this.settings.targetFps === 30 ? 30.5 :
-      this.settings.targetFps === 60 ? 14.2 :
-      this.settings.targetFps === 120 ? 7.5 : 0;
+      effectiveTargetFps === 30 ? 30.5 :
+      effectiveTargetFps === 60 ? 14.2 :
+      effectiveTargetFps === 120 ? 7.5 : 0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
@@ -2849,39 +2876,60 @@ export class FaresRacingEngine {
       this.dayCycleNightBlend
     );
 
-    const rivalBuildLimit = this.isMobileViewport() ? 1 : 4;
+    const rivalBuildLimit = isMob ? 1 : 4;
     if (this.pendingRivalIdx < rivalBuildLimit) {
       this.processBackgroundBuildQueue(rawDt);
     }
 
-    // Adaptive Graphics Monitor (keeps Android / lower-spec GPUs silky smooth)
+    // Dynamic Resolution + Adaptive Graphics Monitor (prevents stuttering & thermal throttling)
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
-    this.fpsEma += (instFps - this.fpsEma) * (this.isMobileViewport() ? 0.16 : 0.1);
+    this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.16 : 0.1);
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
+      const targetFps = Math.min(effectiveTargetFps, 60);
+
+      // Stage 1: Smooth continuous Dynamic Resolution scaling every 0.45s (zero pop, instant relief)
+      this.dynamicResTimer += dt;
+      if (this.fpsEma > targetFps * 0.96) {
+        this.dynamicResGoodTimer += dt;
+      } else {
+        this.dynamicResGoodTimer = 0;
+      }
+      if (this.dynamicResTimer >= 0.45) {
+        this.dynamicResTimer = 0;
+        const minRes = isMob ? 0.56 : 0.68;
+        if (this.fpsEma < targetFps * 0.90 && this.dynamicResScale > minRes) {
+          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.08);
+          this.applyDynamicPixelRatio();
+        } else if (this.dynamicResGoodTimer >= 1.8 && this.dynamicResScale < 1.0) {
+          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + 0.04);
+          this.applyDynamicPixelRatio();
+        }
+      }
+
+      // Stage 2: Quality/Draw-distance step if GPU remains heavily loaded despite dynamic resolution
       this.adaptiveCheckTimer += dt;
-      // Only lower quality to protect a smooth 60; never just to chase 120
-      const targetFps = Math.min(this.settings.targetFps, 60);
       if (this.fpsEma > targetFps * 0.92) {
         this.adaptiveGoodTimer += dt;
       } else {
         this.adaptiveGoodTimer = 0;
       }
-      if (this.adaptiveCheckTimer >= (this.isMobileViewport() ? 0.8 : 1.2)) {
+      if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.3)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = this.isMobileViewport() ? 0.92 : 0.8;
+        const dropThreshold = isMob ? 0.88 : 0.78;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= (this.isMobileViewport() ? 10 : 8) && this.adaptiveLevel > 0) {
+        } else if (this.adaptiveGoodTimer >= (isMob ? 10 : 8) && this.adaptiveLevel > 0) {
           this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
         }
       }
-    } else if (this.adaptiveLevel !== 0) {
+    } else if (this.adaptiveLevel !== 0 || this.dynamicResScale < 0.99) {
       this.adaptiveLevel = 0;
+      this.dynamicResScale = 1.0;
       this.applyRuntimeQualityState();
     }
 
@@ -3498,8 +3546,8 @@ export class FaresRacingEngine {
 
     const flyoverY = 0;
     const rideBaseY = 0;
-    const onSand = false;
-    const inDunes = false;
+    const onSand = currRoadDist > 2.4;
+    const inDunes = currRoadDist > 18;
     this.prevRideBaseY = rideBaseY;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 18, dt);
     this.airHeight = 0;
@@ -3661,8 +3709,8 @@ export class FaresRacingEngine {
       }
     }
 
-    // Animated cockpit steering wheel
-    this.playerCar.steeringWheel.rotation.z = -this.steer * 1.15;
+    // Animated cockpit steering wheel (full realistic turn angle)
+    this.playerCar.steeringWheel.rotation.z = -this.steer * 1.45;
 
     // Taillights, Dynamic Red Ground Spill, Glowing Brake Rotors, Active Wing, Nitro & Exhaust Backfire
     const brakingNow = brk || hb;
@@ -4908,12 +4956,23 @@ export class FaresRacingEngine {
       lookZ = pz - 4;
     }
 
-    if (this.snapCam || this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
+    if (this.snapCam) {
+      this.cam.position.set(targetCamX, targetCamY, targetCamZ);
+      this._v3CamLook.set(lookX, lookY, lookZ);
+      this.snapCam = false;
+      this.camTransition = 0;
+    } else if (this.camTransition > 0 && this.camMode !== 2) {
+      this.camTransition = Math.max(0, this.camTransition - dt);
+      const glideAlpha = 1 - Math.exp(-dt * 14);
+      this._v3b.set(targetCamX, targetCamY, targetCamZ);
+      this.cam.position.lerp(this._v3b, glideAlpha);
+      this._v3b.set(lookX, lookY, lookZ);
+      this._v3CamLook.lerp(this._v3b, glideAlpha);
+    } else if (this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
       // Locking camMode 0 directly to the car's live position eliminates v/k rubber-band lag at 250+ km/h
       // while camHeading still sweeps smoothly around corners!
       this.cam.position.set(targetCamX, targetCamY, targetCamZ);
       this._v3CamLook.set(lookX, lookY, lookZ);
-      this.snapCam = false;
     } else {
       this._v3b.set(targetCamX, targetCamY, targetCamZ);
       this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 6.5));
