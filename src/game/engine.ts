@@ -3655,7 +3655,16 @@ export class FaresRacingEngine {
 
     const rideBaseY = this.roadElevationAt(px, pz, this.visualRideY);
     this.prevRideBaseY = rideBaseY;
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 10, dt);
+    // Reject abrupt vertical sample changes caused by overlapping road triangles
+    // or mesh seams. The limit scales with travel speed so real road gradients
+    // remain smooth without allowing the chassis to pop up/down in one frame.
+    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.38 + 0.055, 0.08, 0.42);
+    const stableRideTarget = THREE.MathUtils.clamp(
+      rideBaseY,
+      this.visualRideY - maxRideStep,
+      this.visualRideY + maxRideStep
+    );
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 14, dt);
     this.airHeight = 0;
     this.airVelY = 0;
     this.wasAirborne = false;
