@@ -30,7 +30,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const root = new THREE.Group();
   root.name = 'GeneratedStraightRaceRoad';
 
-  const roadLength = 1400;
+  const roadLength = 50000;
   const roadHalfWidth = 18;
   const shoulderWidth = 5;
   const roadStart = -roadLength / 2;
@@ -80,12 +80,26 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   addStripe(0, -roadHalfWidth + 1.1, roadLength, 0.32, markingMaterial);
   addStripe(0, roadHalfWidth - 1.1, roadLength, 0.32, markingMaterial);
   addStripe(0, 0, roadLength, 0.22, yellowMaterial);
+  // Batch thousands of dashed center-line segments into one geometry to keep a 50 km road performant.
+  const dashPositions: number[] = [];
+  const dashIndices: number[] = [];
   for (let x = roadStart + 12; x < roadEnd - 12; x += 22) {
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.18), markingMaterial);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(x, 0.047, 0);
-    root.add(dash);
+    const halfLength = 5;
+    const halfWidth = 0.09;
+    const base = dashPositions.length / 3;
+    dashPositions.push(
+      x - halfLength, 0.047, -halfWidth,
+      x + halfLength, 0.047, -halfWidth,
+      x + halfLength, 0.047, halfWidth,
+      x - halfLength, 0.047, halfWidth,
+    );
+    dashIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
+  const dashGeometry = new THREE.BufferGeometry();
+  dashGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dashPositions, 3));
+  dashGeometry.setIndex(dashIndices);
+  dashGeometry.computeVertexNormals();
+  root.add(new THREE.Mesh(dashGeometry, markingMaterial));
 
   // Subtle start/finish marking across the track.
   const finish = new THREE.Mesh(new THREE.PlaneGeometry(3.2, roadHalfWidth * 2 - 2), markingMaterial);
@@ -93,8 +107,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   finish.position.set(roadStart + 65, 0.05, 0);
   root.add(finish);
 
-  const waypoints = Array.from({ length: 29 }, (_, i) => ({
-    x: roadStart + (i / 28) * roadLength,
+  const waypoints = Array.from({ length: 251 }, (_, i) => ({
+    x: roadStart + (i / 250) * roadLength,
     y: 0,
     z: 0,
   }));
@@ -117,7 +131,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
     getRenderedRoadY: () => 0,
     startHeading: 0,
-    distanceLabelAr: '1.4 كم',
+    distanceLabelAr: '50 كم',
     bounds: {
       minX: roadStart - 100,
       maxX: roadEnd + 100,
@@ -139,6 +153,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     dispose: () => {
       scene.remove(root);
       (asphalt.geometry as THREE.BufferGeometry).dispose();
+      dashGeometry.dispose();
       (asphalt.material as THREE.Material).dispose();
       shoulderMaterial.dispose();
       markingMaterial.dispose();
