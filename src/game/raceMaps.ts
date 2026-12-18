@@ -1,14 +1,5 @@
 export const RACE_MAPS = [
   {
-    id: 'detroit',
-    nameAr: 'حلبة ديترويت',
-    regionAr: 'الولايات المتحدة',
-    descAr: 'حلبة سباق حضرية بتفاصيل واقعية.',
-    file: 'assets/detroit_circuit_-_race_driver_grid_ds.glb',
-    width: 2400,
-    depth: 1930,
-  },
-  {
     id: 'highway',
     nameAr: 'طريق السباق السريع',
     regionAr: 'ساحة مفتوحة',
@@ -17,29 +8,11 @@ export const RACE_MAPS = [
     width: 1819,
     depth: 2400,
   },
-  {
-    id: 'paris',
-    nameAr: 'شوارع باريس',
-    regionAr: 'فرنسا',
-    descAr: 'مسار حضري يمر بين مباني المدينة.',
-    file: 'assets/sports_car_racing_paris.glb',
-    width: 2400,
-    depth: 1973,
-  },
-  {
-    id: 'rio',
-    nameAr: 'سواحل ريو',
-    regionAr: 'البرازيل',
-    descAr: 'حلبة ساحلية بإطلالة على المدينة.',
-    file: 'assets/sports_car_racing_rio_de_janiero.glb',
-    width: 2400,
-    depth: 2303,
-  },
 ] as const;
 
 export type RaceMapId = (typeof RACE_MAPS)[number]['id'];
 
-export const DEFAULT_RACE_MAP_ID: RaceMapId = 'detroit';
+export const DEFAULT_RACE_MAP_ID: RaceMapId = 'highway';
 
 export function getRaceMap(mapId: string) {
   return RACE_MAPS.find((map) => map.id === mapId) ?? RACE_MAPS[0];

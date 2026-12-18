@@ -75,37 +75,30 @@ export const RaceMapSelectorModal: React.FC<RaceMapSelectorModalProps> = ({
               تعذّر تحميل الخريطة: {error || errorMessage}
             </p>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {RACE_MAPS.map((map) => {
+          <div className="grid grid-cols-1 gap-3">
+            {RACE_MAPS.map((map, index) => {
               const selected = selectedMapId === map.id;
               const loading = loadingMapId === map.id;
               return (
-                <article
+                <button
                   key={map.id}
-                  className={`p-4 rounded-xl border bg-white/[0.04] flex flex-col justify-between gap-4 ${
-                    selected ? 'border-sky-400/70' : 'border-white/12'
-                  }`}
+                  type="button"
+                  onClick={() => void selectMap(map.id)}
+                  disabled={loadingMapId !== null}
+                  className={`group w-full rounded-2xl border p-4 text-right transition-colors cursor-pointer disabled:opacity-60 ${selected ? 'border-sky-400 bg-sky-500/15' : 'border-white/15 bg-white/5 hover:bg-white/10'}`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                      <span className="text-sky-300 flex items-center gap-1">
-                        <MapPin className="w-3 h-3" /> {map.regionAr}
-                      </span>
-                      {selected && <CheckCircle2 className="w-4 h-4 text-emerald-300" aria-label="الخريطة المختارة" />}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-700 text-xl">🏙️</span>
+                      <div>
+                        <span className="block text-sm font-bold text-white">{index + 1}. {map.nameAr}</span>
+                        <span className="mt-1 block text-xs text-slate-300">{map.regionAr} · {map.descAr}</span>
+                      </div>
                     </div>
-                    <h3 className="text-base font-bold text-white mt-1">{map.nameAr}</h3>
-                    <p className="text-xs text-slate-300 mt-1">{map.descAr}</p>
+                    {loading ? <span className="text-xs text-sky-200">جارٍ التحميل...</span> : selected ? <CheckCircle2 className="h-5 w-5 text-sky-300" /> : <Flag className="h-5 w-5 text-slate-400" />}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void selectMap(map.id)}
-                    disabled={loadingMapId !== null}
-                    className="px-4 py-2 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                  >
-                    <Flag className="w-3.5 h-3.5" />
-                    <span>{loading ? 'جاري تحميل الخريطة...' : selected ? 'الخريطة المختارة' : 'اختيار وتحميل'}</span>
-                  </button>
-                </article>
+                  <div className="mt-3 text-xs text-slate-400">الخريطة الأصلية · الحفاظ على النِّسب والأبعاد دون تمديد</div>
+                </button>
               );
             })}
           </div>
