@@ -2810,7 +2810,7 @@ export class FaresRacingEngine {
     if (!car.group.visible) return;
     const surface = this.roadSurfaceAt(car.group.position.x, car.group.position.z, car.group.position.y);
     const bodyLift = (car.group.userData._bodyGroundLift as number | undefined) ?? 0;
-    car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0);
+    car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0) - 0.055;
     this.seatGroundEffects(car, surface, 0);
     const heading = car.group.rotation.y;
     const cosHeading = Math.cos(heading);
@@ -3744,7 +3744,9 @@ export class FaresRacingEngine {
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
     const rideLift = this.smoothLift(this.playerCar, pBodyLift, dt, this.airHeight);
-    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY;
+    // Lower the chassis relative to the wheel hubs; the tires stay on the asphalt
+    // while the body settles into a realistic, tighter ground clearance.
+    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY - 0.055;
     this.seatGroundEffects(this.playerCar, centerSurface, this.airHeight);
 
     // Lifelike 4-wheel kinematics: Ackermann steering, caster/camber lean, handbrake rear lockup,
