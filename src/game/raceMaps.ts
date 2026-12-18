@@ -5,7 +5,7 @@ export const RACE_MAPS = [
     regionAr: 'مسار سباق',
     descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
     file: '',
-    width: 50000,
+    width: 80000,
     depth: 46,
   },
 ] as const;
@@ -19,8 +19,8 @@ export function getRaceMap(mapId: string) {
 }
 
 export function createMapWaypoints(_mapId: RaceMapId): { x: number; z: number }[] {
-  return Array.from({ length: 251 }, (_, index) => ({
-    x: -25000 + (index / 250) * 50000,
+  return Array.from({ length: 401 }, (_, index) => ({
+    x: -40000 + (index / 400) * 80000,
     z: 0,
   }));
 }
