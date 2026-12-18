@@ -2830,12 +2830,26 @@ export class FaresRacingEngine {
     const bodyLift = (car.group.userData._bodyGroundLift as number | undefined) ?? 0;
     car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0);
     this.seatGroundEffects(car, surface, 0);
+    const heading = car.group.rotation.y;
+    const cosHeading = Math.cos(heading);
+    const sinHeading = Math.sin(heading);
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
       const fit = this.wheelFit(w);
-      w.suspPivot.position.y = fit - this.bodyShiftAt(car, w);
+      // Sample terrain at each wheel, not only beneath the vehicle center.
+      // This keeps rival and remote cars planted on uneven road geometry too.
+      const wx = car.group.position.x + (w.xLocal * cosHeading + w.zLocal * sinHeading) * CAR_SCALE;
+      const wz = car.group.position.z + (-w.xLocal * sinHeading + w.zLocal * cosHeading) * CAR_SCALE;
+      const cornerSurface = this.roadSurfaceAt(wx, wz, surface);
+      const terrainOffset = Number.isFinite(cornerSurface - surface)
+        ? THREE.MathUtils.clamp(cornerSurface - surface, -0.12, 0.12)
+        : 0;
+      const previousOffset = Number(w.suspPivot.userData._terrainOffset ?? 0);
+      const nextOffset = THREE.MathUtils.damp(previousOffset, terrainOffset, 18, dt);
+      w.suspPivot.userData._terrainOffset = nextOffset;
+      w.suspPivot.position.y = fit - this.bodyShiftAt(car, w) + nextOffset;
       if (w.contactPatch) {
-        w.contactPatch.position.y = -w.baseY + fit + 0.008;
+        w.contactPatch.position.y = -w.baseY + fit + 0.008 + nextOffset;
       }
     }
   }
@@ -3800,11 +3814,21 @@ export class FaresRacingEngine {
           ? Math.sin(now * 26 + wx * 0.72 + wz * 0.68) * 0.0042 * Math.min(1, sv / 22)
           : 0;
       // Realistic vertical tire-sidewall deflection under cornering/braking (kept tiny so tires never sink)
-      const lateralLoadDeflect = this.airHeight <= 0.08 ? THREE.MathUtils.clamp(-this.roll * w.side * 0.04, -0.006, 0.008) : 0;
+      const lateralLoadDeflect = this.airHeight <= 0.08
+        ? THREE.MathUtils.clamp(-this.roll * w.side * 0.04, -0.006, 0.008)
+        : 0;
+      // Braking compresses the front axle; acceleration loads the rear.
+      // Cornering adds a small outside-wheel compression for believable body roll.
+      const longitudinalLoadDeflect = this.airHeight <= 0.08
+        ? THREE.MathUtils.clamp((w.isFront ? -this.prevAccel : this.prevAccel) * 0.00125, -0.018, 0.022)
+        : 0;
+      const corneringLoadDeflect = this.airHeight <= 0.08
+        ? THREE.MathUtils.clamp(-this.steer * sv * w.side * 0.00012, -0.012, 0.012)
+        : 0;
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
-        curbDelta + cornerBump + lateralLoadDeflect,
+        curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect,
         this.airHeight > 0.08 ? 8.5 : 16.5,
         dt
       );
