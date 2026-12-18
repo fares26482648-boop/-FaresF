@@ -8,6 +8,8 @@ interface SolidBox {
   hw: number;
   hd: number;
   h: number;
+  minY?: number;
+  maxY?: number;
   obb?: { hw: number; hl: number; heading: number };
 }
 interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
@@ -53,6 +55,94 @@ export interface TrackWorld {
 
 const loader = new GLTFLoader();
 const modelCache = new Map<string, Promise<GLTF>>();
+const COLLISION_CELL_SIZE = 80;
+const COLLISION_VOXEL_SIZE = 8;
+
+function buildCollisionGrid(
+  scene: THREE.Group,
+  sourceCenter: THREE.Vector3,
+  routeHeight: number,
+  scale: number
+): Record<string, SolidBox[]> {
+  const solids: Record<string, SolidBox[]> = {};
+  const addBox = (box: SolidBox) => {
+    const minX = Math.floor((box.x - box.hw) / COLLISION_CELL_SIZE);
+    const maxX = Math.floor((box.x + box.hw) / COLLISION_CELL_SIZE);
+    const minZ = Math.floor((box.z - box.hd) / COLLISION_CELL_SIZE);
+    const maxZ = Math.floor((box.z + box.hd) / COLLISION_CELL_SIZE);
+    for (let cx = minX; cx <= maxX; cx++) {
+      for (let cz = minZ; cz <= maxZ; cz++) {
+        (solids[`${cx},${cz}`] ||= []).push(box);
+      }
+    }
+  };
+
+  scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    const isFenceOrWall =
+      /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang/i.test(name);
+    const isBuilding =
+      /peilou|build|tower|indus|res|stonewall|men_/i.test(name);
+    if (!isFenceOrWall && !isBuilding) return;
+
+    const bounds = new THREE.Box3().setFromObject(mesh);
+    if (bounds.isEmpty()) return;
+    const size = bounds.getSize(new THREE.Vector3()).multiplyScalar(scale);
+    if (size.y < 0.7 || Math.max(size.x, size.z) < 0.55) return;
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const box: SolidBox = {
+      x: (center.x - sourceCenter.x) * scale,
+      z: (center.z - sourceCenter.z) * scale,
+      hw: size.x * 0.5,
+      hd: size.z * 0.5,
+      h: size.y,
+      minY: (bounds.min.y - routeHeight) * scale,
+      maxY: (bounds.max.y - routeHeight) * scale,
+    };
+
+    if (Math.max(size.x, size.z) <= 55) {
+      addBox(box);
+      return;
+    }
+    if (!isFenceOrWall) return;
+
+    const position = mesh.geometry.getAttribute('position');
+    if (!position) return;
+    const cells = new Map<string, { minX: number; maxX: number; minZ: number; maxZ: number }>();
+    const sampleStep = Math.max(1, Math.ceil(position.count / 120_000));
+    const point = new THREE.Vector3();
+    for (let i = 0; i < position.count; i += sampleStep) {
+      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      const x = (point.x - sourceCenter.x) * scale;
+      const z = (point.z - sourceCenter.z) * scale;
+      const cellX = Math.floor(x / COLLISION_VOXEL_SIZE);
+      const cellZ = Math.floor(z / COLLISION_VOXEL_SIZE);
+      const key = `${cellX},${cellZ}`;
+      const cell = cells.get(key);
+      if (cell) {
+        cell.minX = Math.min(cell.minX, x);
+        cell.maxX = Math.max(cell.maxX, x);
+        cell.minZ = Math.min(cell.minZ, z);
+        cell.maxZ = Math.max(cell.maxZ, z);
+      } else {
+        cells.set(key, { minX: x, maxX: x, minZ: z, maxZ: z });
+      }
+    }
+    for (const cell of cells.values()) {
+      addBox({
+        ...box,
+        x: (cell.minX + cell.maxX) * 0.5,
+        z: (cell.minZ + cell.maxZ) * 0.5,
+        hw: Math.max(0.65, (cell.maxX - cell.minX) * 0.5 + 0.55),
+        hd: Math.max(0.65, (cell.maxZ - cell.minZ) * 0.5 + 0.55),
+      });
+    }
+  });
+  return solids;
+}
 
 function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: number[]; center: THREE.Vector3 }[] {
   const segments: { order: number[]; center: THREE.Vector3 }[] = [];
@@ -131,10 +221,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    const name = mesh.name || mesh.parent?.name || '';
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mesh.castShadow =
+      !/ads|markers|directionarrow|grass|tree|water|shadow/i.test(name) &&
+      materials.some((material) => !material.transparent || material.alphaTest > 0);
+    mesh.receiveShadow = true;
     if (mesh.geometry && !mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   });
+  const solids = buildCollisionGrid(gltf.scene, sourceCenter, routeHeight, scale);
   root.add(model);
 
   const width = sourceSize.x * scale;
@@ -162,7 +257,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     },
     fuelStations: [],
     checkpoints: [],
-    solids: {},
+    solids,
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),

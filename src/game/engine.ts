@@ -2755,7 +2755,24 @@ export class FaresRacingEngine {
   }
 
   private roadDistance(_x: number, _z: number): number {
-    return 0;
+    const waypoints = this.city?.waypoints;
+    if (!waypoints || waypoints.length < 2) return Infinity;
+    let bestDistanceSq = Infinity;
+    for (let i = 0; i < waypoints.length; i++) {
+      const a = waypoints[i];
+      const b = waypoints[(i + 1) % waypoints.length];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lengthSq = dx * dx + dz * dz;
+      const t =
+        lengthSq > 0
+          ? THREE.MathUtils.clamp(((_x - a.x) * dx + (_z - a.z) * dz) / lengthSq, 0, 1)
+          : 0;
+      const nearestX = a.x + dx * t;
+      const nearestZ = a.z + dz * t;
+      bestDistanceSq = Math.min(bestDistanceSq, (_x - nearestX) ** 2 + (_z - nearestZ) ** 2);
+    }
+    return Math.sqrt(bestDistanceSq);
   }
 
   private smoothLift(car: BuiltCar, targetLift: number, dt: number, airHeight = 0): number {
@@ -3148,6 +3165,9 @@ export class FaresRacingEngine {
 
     let px = this.playerCar.group.position.x;
     let pz = this.playerCar.group.position.z;
+    const previousPx = px;
+    const previousPz = pz;
+    const previousHeading = this.heading;
 
     const fx = -Math.sin(this.heading);
     const fz = -Math.cos(this.heading);
@@ -3158,9 +3178,8 @@ export class FaresRacingEngine {
     let vl = this.vx * rx + this.vz * rz;
 
     const initRoadDist = this.roadDistance(px, pz);
-    const flyInitY = this.roadElevationAt(px, pz, this.visualRideY);
-    const onSandInit = initRoadDist > 2.4 && flyInitY <= 0.05;
-    const offRoad = initRoadDist > 1.8;
+    const offRoad = initRoadDist > 10;
+    const onSandInit = offRoad;
     const wetness = onSandInit ? 0 : this.roadWetness;
     const isAirborneNow = this.airHeight > 0.14;
 
@@ -3444,7 +3463,7 @@ export class FaresRacingEngine {
     const carHalfW = this.playerSpec.width * 0.62 * CAR_SCALE;
     const carHalfLen = Math.max(1.4, getCarTargetLength(this.playerSpec) * 0.48 * CAR_SCALE);
 
-    // Building collisions (2D SAT OBB vs building AABB across nearby grid cells)
+    // Building and barrier collisions (2D SAT with a short swept path to prevent tunneling)
     const cx0 = Math.floor(px / 80);
     const cz0 = Math.floor(pz / 80);
     this.seenBuildings.clear();
@@ -3455,11 +3474,66 @@ export class FaresRacingEngine {
         for (const b of cellBuildings) {
           if (this.seenBuildings.has(b)) continue;
           this.seenBuildings.add(b);
-          if (Math.abs(px - b.x) > b.hw + carHalfLen + 1 || Math.abs(pz - b.z) > b.hd + carHalfLen + 1) continue;
+          if (
+            Math.max(previousPx, px) < b.x - b.hw - carHalfLen - 1 ||
+            Math.min(previousPx, px) > b.x + b.hw + carHalfLen + 1 ||
+            Math.max(previousPz, pz) < b.z - b.hd - carHalfLen - 1 ||
+            Math.min(previousPz, pz) > b.z + b.hd + carHalfLen + 1
+          ) {
+            continue;
+          }
+          const carBottomY = this.playerCar.group.position.y;
+          if (
+            b.minY !== undefined &&
+            b.maxY !== undefined &&
+            (b.maxY < carBottomY - 0.25 || b.minY > carBottomY + 2.6)
+          ) {
+            continue;
+          }
           // Low rails do not reach cars up on a flyover
           if (b.h <= 1 && this.visualRideY > 1.4) continue;
 
-          const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, b.x, b.z, b.obb?.hw ?? b.hw, b.obb?.hl ?? b.hd, b.obb?.heading ?? 0);
+          let hit = this.resolveOBB(
+            px,
+            pz,
+            carHalfW,
+            carHalfLen,
+            this.heading,
+            b.x,
+            b.z,
+            b.obb?.hw ?? b.hw,
+            b.obb?.hl ?? b.hd,
+            b.obb?.heading ?? 0
+          );
+          if (!hit) {
+            const travel = Math.hypot(px - previousPx, pz - previousPz);
+            const sweepSteps = Math.min(64, Math.ceil(travel / 0.75));
+            const headingDelta = wrapAngle(this.heading - previousHeading);
+            for (let step = 1; step < sweepSteps; step++) {
+              const t = step / sweepSteps;
+              const sweepX = THREE.MathUtils.lerp(previousPx, px, t);
+              const sweepZ = THREE.MathUtils.lerp(previousPz, pz, t);
+              const sweepHeading = previousHeading + headingDelta * t;
+              hit = this.resolveOBB(
+                sweepX,
+                sweepZ,
+                carHalfW,
+                carHalfLen,
+                sweepHeading,
+                b.x,
+                b.z,
+                b.obb?.hw ?? b.hw,
+                b.obb?.hl ?? b.hd,
+                b.obb?.heading ?? 0
+              );
+              if (hit) {
+                px = sweepX;
+                pz = sweepZ;
+                this.heading = sweepHeading;
+                break;
+              }
+            }
+          }
           if (hit) {
             px += hit.nx * hit.pen;
             pz += hit.nz * hit.pen;
@@ -3536,21 +3610,38 @@ export class FaresRacingEngine {
       this.say(`حدود ${this.city.nameAr}`, 900);
     }
     const currRoadDist = this.roadDistance(px, pz);
-    const onPavedRoad = true;
+    const onPavedRoad = currRoadDist < 14;
+    const onSand = !onPavedRoad;
+    const inDunes = false;
     this.safePx = px;
     this.safePz = pz;
 
     const rideBaseY = this.roadElevationAt(px, pz, this.visualRideY);
-    const onSand = currRoadDist > 2.4;
-    const inDunes = currRoadDist > 18;
     this.prevRideBaseY = rideBaseY;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 18, dt);
     this.airHeight = 0;
     this.airVelY = 0;
     this.wasAirborne = false;
 
-    const targetDunePitch = 0;
-    const targetDuneRoll = 0;
+    const gradeFx = -Math.sin(this.heading);
+    const gradeFz = -Math.cos(this.heading);
+    const gradeRx = Math.cos(this.heading);
+    const gradeRz = -Math.sin(this.heading);
+    const routeGrade = currRoadDist < 24;
+    const frontRoadY = routeGrade
+      ? this.roadElevationAt(px + gradeFx * 4, pz + gradeFz * 4, rideBaseY)
+      : rideBaseY;
+    const rearRoadY = routeGrade
+      ? this.roadElevationAt(px - gradeFx * 4, pz - gradeFz * 4, rideBaseY)
+      : rideBaseY;
+    const rightRoadY = routeGrade
+      ? this.roadElevationAt(px + gradeRx * 2, pz + gradeRz * 2, rideBaseY)
+      : rideBaseY;
+    const leftRoadY = routeGrade
+      ? this.roadElevationAt(px - gradeRx * 2, pz - gradeRz * 2, rideBaseY)
+      : rideBaseY;
+    const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.18, 0.18);
+    const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.12, 0.12);
     this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 12, dt);
     this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 12, dt);
 
