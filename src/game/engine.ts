@@ -2821,18 +2821,19 @@ export class FaresRacingEngine {
   }
 
   private seatGroundEffects(car: BuiltCar, surface: number, airHeight = 0) {
-    const shadowY = surface + 0.012;
+    const relativeSurface = surface - car.group.position.y;
+    const shadowY = relativeSurface + 0.012;
     if (car.shadowPlane) {
       car.shadowPlane.position.y = shadowY - airHeight * 0.96;
       const airScale = 1 + Math.min(0.45, airHeight * 0.14);
       car.shadowPlane.scale.set(airScale, airScale, 1);
     }
-    car.underglow.position.y = surface + 0.016 - airHeight * 0.96;
+    car.underglow.position.y = relativeSurface + 0.016 - airHeight * 0.96;
     for (let i = 0; i < car.headGroundPools.length; i++) {
-      car.headGroundPools[i].position.y = surface + 0.02 - airHeight * 0.96;
+      car.headGroundPools[i].position.y = relativeSurface + 0.02 - airHeight * 0.96;
     }
     if (car.tailGroundGlow) {
-      car.tailGroundGlow.position.y = surface + 0.023 - airHeight * 0.96;
+      car.tailGroundGlow.position.y = relativeSurface + 0.023 - airHeight * 0.96;
     }
   }
 
@@ -2840,14 +2841,14 @@ export class FaresRacingEngine {
     if (!car.group.visible) return;
     const surface = this.roadSurfaceAt(car.group.position.x, car.group.position.z, car.group.position.y);
     const bodyLift = (car.group.userData._bodyGroundLift as number | undefined) ?? 0;
-    car.bodyTiltGroup.position.y = this.smoothLift(car, surface + bodyLift, dt, 0);
+    car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0);
     this.seatGroundEffects(car, surface, 0);
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
       const fit = this.wheelFit(w);
-      w.suspPivot.position.y = surface + fit - this.bodyShiftAt(car, w);
+      w.suspPivot.position.y = fit - this.bodyShiftAt(car, w);
       if (w.contactPatch) {
-        w.contactPatch.position.y = -w.baseY + surface + fit + 0.008;
+        w.contactPatch.position.y = -w.baseY + fit + 0.008;
       }
     }
   }
@@ -3749,7 +3750,7 @@ export class FaresRacingEngine {
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
-    const rideLift = this.smoothLift(this.playerCar, centerSurface + pBodyLift, dt, this.airHeight);
+    const rideLift = this.smoothLift(this.playerCar, pBodyLift, dt, this.airHeight);
     this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY;
     this.seatGroundEffects(this.playerCar, centerSurface, this.airHeight);
 
@@ -3815,11 +3816,10 @@ export class FaresRacingEngine {
       );
       this.suspOffsets[idx] = nextSusp;
       // Every tire stays firmly seated ON TOP of the painted asphalt while the chassis squats, dives & rolls
-      const surface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(wx, wz, this.visualRideY);
       const fit = this.wheelFit(w);
-      w.suspPivot.position.y = Math.max(surface + fit - 0.004, nextSusp + surface + fit - this.bodyShiftAt(this.playerCar, w));
+      w.suspPivot.position.y = Math.max(fit - 0.004, nextSusp + fit - this.bodyShiftAt(this.playerCar, w));
       if (w.contactPatch) {
-        w.contactPatch.position.y = -w.baseY + surface + fit + 0.008 - this.airHeight * 0.96;
+        w.contactPatch.position.y = -w.baseY + fit + 0.008 - this.airHeight * 0.96;
         w.contactPatch.visible = this.airHeight < 1.8;
       }
     }
