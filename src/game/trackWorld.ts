@@ -224,6 +224,9 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
       candidates.push({ center, area: size.x * size.z });
     });
     if (candidates.length >= 3) {
+      // Prefer one consistently inferred route over mixing partial named segments
+      // with fallback candidates, which can scramble waypoint order.
+      segments.length = 0;
       const center = candidates.reduce(
         (sum, item) => sum.add(item.center),
         new THREE.Vector3()
