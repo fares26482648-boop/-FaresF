@@ -303,6 +303,71 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     }
   }
 
+
+  // Full-length realistic galvanized highway guardrails on both sides.
+  // Repeated as local instanced meshes per 2 km road section to preserve precision
+  // and avoid high-speed shimmer/z-fighting on the 80 km straight.
+  const barrierMaterial = new THREE.MeshStandardMaterial({
+    color: 0x92999d, metalness: 0.82, roughness: 0.38,
+  });
+  const barrierPostMaterial = new THREE.MeshStandardMaterial({
+    color: 0x626a6f, metalness: 0.78, roughness: 0.46,
+  });
+  const barrierRailGeometry = new THREE.BoxGeometry(4.08, 0.28, 0.075);
+  const barrierPostGeometry = new THREE.BoxGeometry(0.12, 0.92, 0.12);
+  const barrierReflectorGeometry = new THREE.BoxGeometry(0.055, 0.18, 0.018);
+  const barrierReflectorMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe4e0c9, emissive: 0x24221a, emissiveIntensity: 0.12,
+    metalness: 0.08, roughness: 0.42,
+  });
+  const barrierSpacing = 4;
+  const barrierOffsetZ = roadHalfWidth + shoulderWidth + 0.42;
+  for (let section = 0; section < sectionCount; section++) {
+    const centerX = roadStart + section * sectionLength + sectionLength / 2;
+    const sectionStart = roadStart + section * sectionLength;
+    const actualLength = Math.min(sectionLength, roadEnd - sectionStart);
+    const panelCount = Math.ceil(actualLength / barrierSpacing);
+    const railInstances = new THREE.InstancedMesh(barrierRailGeometry, barrierMaterial, panelCount * 2);
+    const postInstances = new THREE.InstancedMesh(barrierPostGeometry, barrierPostMaterial, panelCount * 2);
+    const reflectorInstances = new THREE.InstancedMesh(barrierReflectorGeometry, barrierReflectorMaterial, panelCount * 2);
+    const dummy = new THREE.Object3D();
+    let railIndex = 0;
+    let postIndex = 0;
+    let reflectorIndex = 0;
+    for (let i = 0; i < panelCount; i++) {
+      const worldX = sectionStart + Math.min(i * barrierSpacing + barrierSpacing / 2, actualLength - 0.5);
+      const localX = worldX - centerX;
+      for (const side of [-1, 1]) {
+        const z = side * barrierOffsetZ;
+        dummy.position.set(localX, 0.50, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        postInstances.setMatrixAt(postIndex++, dummy.matrix);
+
+        dummy.position.set(localX, 0.79, z);
+        dummy.updateMatrix();
+        railInstances.setMatrixAt(railIndex++, dummy.matrix);
+
+        // Small pale retro-reflective markers on the road-facing side of each post.
+        dummy.position.set(localX, 0.79, z - side * 0.066);
+        dummy.updateMatrix();
+        reflectorInstances.setMatrixAt(reflectorIndex++, dummy.matrix);
+      }
+    }
+    railInstances.count = railIndex;
+    postInstances.count = postIndex;
+    reflectorInstances.count = reflectorIndex;
+    for (const instanced of [railInstances, postInstances, reflectorInstances]) {
+      instanced.computeBoundingSphere();
+      instanced.castShadow = true;
+      instanced.receiveShadow = true;
+      instanced.frustumCulled = true;
+      instanced.position.x = centerX;
+      root.add(instanced);
+    }
+  }
+
   // Subtle start/finish marking, localized around the start line.
   const finish = new THREE.Mesh(new THREE.PlaneGeometry(3.2, roadHalfWidth * 2 - 2), markingMaterial);
   finish.rotation.x = -Math.PI / 2;
@@ -378,6 +443,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       armMaterial.dispose();
       lampMaterial.dispose();
       lampLensMaterial.dispose();
+      barrierRailGeometry.dispose();
+      barrierPostGeometry.dispose();
+      barrierReflectorGeometry.dispose();
+      barrierMaterial.dispose();
+      barrierPostMaterial.dispose();
+      barrierReflectorMaterial.dispose();
       (finish.geometry as THREE.BufferGeometry).dispose();
     },
   };
