@@ -316,8 +316,9 @@ export function sampleRoadSurface(
   const radius = Math.max(1, Math.ceil(maxDistance / ROAD_SURFACE_CELL_SIZE));
   const seen = new Set<RoadTriangle>();
   let bestDistanceSq = Infinity;
+  let bestScore = Infinity;
   let bestY = referenceY ?? 0;
-  let bestHeightDelta = Infinity;
+  const heightContinuityWeight = referenceY === undefined ? 0 : 0.35;
   for (let ox = -radius; ox <= radius; ox++) {
     for (let oz = -radius; oz <= radius; oz++) {
       const candidates = grid[`${cellX + ox},${cellZ + oz}`];
@@ -328,11 +329,14 @@ export function sampleRoadSurface(
         if (x < triangle.minX - maxDistance || x > triangle.maxX + maxDistance ||
           z < triangle.minZ - maxDistance || z > triangle.maxZ + maxDistance) continue;
         const sample = sampleRoadTriangle(x, z, triangle);
-        const heightDelta = referenceY === undefined ? 0 : Math.abs(sample.y - referenceY);
-        if (sample.distanceSq < bestDistanceSq - 1e-4 ||
-          (Math.abs(sample.distanceSq - bestDistanceSq) <= 1e-4 && heightDelta < bestHeightDelta)) {
+        const heightDelta = referenceY === undefined ? 0 : sample.y - referenceY;
+        // Prefer the road layer that is both close in X/Z and continuous with
+        // the car's current height. This avoids snapping between stacked road
+        // meshes (bridges/underpasses) when their projected triangles overlap.
+        const score = sample.distanceSq + heightDelta * heightDelta * heightContinuityWeight;
+        if (score < bestScore) {
+          bestScore = score;
           bestDistanceSq = sample.distanceSq;
-          bestHeightDelta = heightDelta;
           bestY = sample.y;
         }
       }
