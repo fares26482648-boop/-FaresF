@@ -187,10 +187,10 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
     const name = mesh.name || mesh.parent?.name || '';
     let order: number[] | null = null;
     if (mapId === 'detroit') {
-      const match = name.match(/_Track01(\d*)_0$/);
-      if (match) order = [Number.parseInt(match[1] || '0', 10)];
+      const match = name.match(/_Track(\d+)(?:\.\d+)?_Track01(?:\.\d+)?_0$/);
+      if (match) order = [-Number.parseInt(match[1], 10)];
     } else if (mapId === 'highway') {
-      const match = name.match(/_Road20(\d+)_0$/);
+      const match = name.match(/_Road2\.(\d+)_0$/);
       if (match) order = [Number.parseInt(match[1], 10)];
     } else {
       const match = name.match(/^shaidao_(\d+)_(\d+)_D_lujian_4_0$/);
