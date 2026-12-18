@@ -196,7 +196,8 @@ function buildCollisionGrid(
   return solids;
 }
 
-function getRouteSegmentOrder(name: string, mapId: RaceMapId): number[] | null {
+function getRouteSegmentOrder(name: string, mapIdRaw: RaceMapId): number[] | null {
+  const mapId = mapIdRaw as string;
   if (mapId === 'detroit') {
     const match = name.match(/_Track(\d+)(?:\.\d+)?_Track01(?:\.\d+)?_0$/);
     return match ? [-Number.parseInt(match[1], 10)] : null;

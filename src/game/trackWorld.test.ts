@@ -63,7 +63,7 @@ test('builds the road index from transformed map mesh triangles', () => {
 
   const grid = buildRoadSurfaceGrid(
     scene,
-    'highway',
+    'highway' as never,
     new THREE.Vector3(1, 7, 1),
     1,
     2
@@ -129,7 +129,7 @@ test('ignores steep side faces when building the drivable road height index', ()
   road.name = 'DC_Road2.001_0';
   scene.add(road);
 
-  const grid = buildRoadSurfaceGrid(scene, 'highway', new THREE.Vector3(), 0, 1);
+  const grid = buildRoadSurfaceGrid(scene, 'highway' as never, new THREE.Vector3(), 0, 1);
   const sample = sampleRoadSurface(grid, 2, 2, 1, 0);
   assert.ok(sample);
   assert.equal(sample.y, 0);
