@@ -1424,24 +1424,24 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(2.15, 2.15),
+        normalScale: new THREE.Vector2(2.45, 2.45),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.88,
-        metalness: 0.02,
-        envMapIntensity: 0.5,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.32,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
     tireMat = new THREE.MeshStandardMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(2.15, 2.15),
+      normalScale: new THREE.Vector2(2.45, 2.45),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
-      roughness: 0.88,
-      metalness: 0.02,
-      envMapIntensity: 0.52,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.34,
     });
     disposableMats.push(tireMat);
     tireMaterials.push(tireMat);
@@ -1459,13 +1459,13 @@ function buildHighDetailWheelUpgrade(
         new THREE.MeshStandardMaterial({
           map: assets.sidewallTex,
           normalMap: assets.tireGrainNormal,
-          normalScale: new THREE.Vector2(0.62, 0.62),
+          normalScale: new THREE.Vector2(0.82, 0.82),
           transparent: false,
           depthWrite: true,
           alphaTest: 0.12,
-          roughness: 0.82,
-          metalness: 0.03,
-          envMapIntensity: 0.6,
+          roughness: 0.92,
+          metalness: 0.0,
+          envMapIntensity: 0.34,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -1476,13 +1476,13 @@ function buildHighDetailWheelUpgrade(
       swMat = new THREE.MeshStandardMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(0.62, 0.62),
+        normalScale: new THREE.Vector2(0.82, 0.82),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.82,
-        metalness: 0.03,
-        envMapIntensity: 0.6,
+        roughness: 0.92,
+        metalness: 0.0,
+        envMapIntensity: 0.36,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -1507,10 +1507,10 @@ function buildHighDetailWheelUpgrade(
     new THREE.MeshPhysicalMaterial({
       color: rimTint,
       metalness: isCommercial ? 0.88 : 0.95,
-      roughness: rimFinish === 'black' ? 0.2 : 0.12,
+      roughness: rimFinish === 'black' ? 0.25 : 0.18,
       clearcoat: 0.95,
       clearcoatRoughness: 0.04,
-      envMapIntensity: 2.35,
+      envMapIntensity: 1.65,
       side: THREE.DoubleSide,
     });
   const rimMat = assets
@@ -1680,13 +1680,13 @@ function hardenAndCloneGlbMaterial(
   if (isGlassLike && !isDecalOrAdditive) {
     mat.transparent = true;
     mat.depthWrite = false;
-    mat.opacity = Math.min(Math.max(mat.opacity || 0.36, 0.28), 0.56);
-    mat.roughness = Math.min(mat.roughness, lightweight ? 0.14 : 0.025);
+    mat.opacity = Math.min(Math.max(mat.opacity || 0.42, 0.34), 0.62);
+    mat.roughness = Math.min(mat.roughness, lightweight ? 0.18 : 0.045);
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.02;
+      phys.clearcoatRoughness = 0.035;
     }
-    phys.envMapIntensity = lightweight ? 0.9 : 2.55;
+    phys.envMapIntensity = lightweight ? 0.85 : 1.9;
     const isRedGlass = /red_glass/i.test(name);
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
@@ -1733,8 +1733,8 @@ function hardenAndCloneGlbMaterial(
 
   if (isTireMat) {
     mat.metalness = 0.03;
-    mat.roughness = 0.76;
-    mat.envMapIntensity = 0.56;
+    mat.roughness = 0.82;
+    mat.envMapIntensity = 0.48;
     if (!lightweight) {
       if (!mat.normalMap && assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
@@ -1760,16 +1760,16 @@ function hardenAndCloneGlbMaterial(
     }
   } else if (isRimMat) {
     mat.metalness = 0.95;
-    mat.roughness = rimFinish === 'black' ? 0.18 : 0.11;
+    mat.roughness = rimFinish === 'black' ? 0.24 : 0.16;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x1b1f27);
       else if (rimFinish === 'gold') mat.color.setHex(0xdca84a);
       else if (rimFinish === 'silver') mat.color.setHex(0xe1e7f0);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 0.96;
-      phys.clearcoatRoughness = 0.035;
-      phys.envMapIntensity = lightweight ? 1.15 : 2.45;
+      phys.clearcoat = lightweight ? 0 : 0.88;
+      phys.clearcoatRoughness = 0.055;
+      phys.envMapIntensity = lightweight ? 1.0 : 2.0;
     }
   } else if (isRotorMat) {
     mat.metalness = 0.97;
@@ -1852,16 +1852,16 @@ function hardenAndCloneGlbMaterial(
       mat.color.copy(paint.value);
     }
     // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection on hero car, fast on traffic/rivals.
-    mat.roughness = lightweight ? 0.28 : (isTukTukTrim ? 0.22 : 0.14);
-    mat.metalness = isTukTukTrim ? 0.38 : 0.56;
+    mat.roughness = lightweight ? 0.32 : (isTukTukTrim ? 0.26 : 0.18);
+    mat.metalness = isTukTukTrim ? 0.34 : 0.52;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
       mat.normalScale = new THREE.Vector2(0.2, 0.2);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.08 : 0.025;
-      phys.envMapIntensity = lightweight ? 0.85 : 2.6;
+      phys.clearcoat = lightweight ? 0 : 0.94;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.09 : 0.045;
+      phys.envMapIntensity = lightweight ? 0.85 : 2.0;
     } else {
       mat.envMapIntensity = lightweight ? 0.85 : 2.05;
     }
@@ -3572,7 +3572,7 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.32), THREE.MathUtils.clamp(hsl.l * 0.96, 0.04, 0.88));
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.48), THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.90));
     return color;
   };
   enrichPaintSaturation(paint.value);
@@ -3591,20 +3591,20 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.28 : 0.15) - w * 0.03 + d * 0.28, 0.11, 0.58);
+      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.32 : 0.18) - w * 0.045 + d * 0.30, 0.12, 0.62);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = lightweight ? 0 : Math.max(0.25, 0.98 - d * 0.36);
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.035 - w * 0.015 + d * 0.2, 0.02, 0.38);
-        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 2.35) : 0;
+        phys.clearcoat = lightweight ? 0 : Math.max(0.22, 0.94 - d * 0.38);
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.045 - w * 0.02 + d * 0.22, 0.025, 0.4);
+        phys.envMapIntensity = envEnabled ? (lightweight ? 0.78 : 2.0) : 0;
       } else {
-        m.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.75) : 0;
+        m.envMapIntensity = envEnabled ? (lightweight ? 0.78 : 1.65) : 0;
       }
     }
     for (const tMat of tireMaterials) {
-      const baseR = tMat.roughnessMap ? 0.86 : 0.68;
-      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.26 + d * 0.12, 0.36, 0.94);
-      tMat.envMapIntensity = envEnabled ? 0.48 + w * 0.24 : 0;
+      const baseR = tMat.roughnessMap ? 0.88 : 0.74;
+      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.18 + d * 0.14, 0.4, 0.96);
+      tMat.envMapIntensity = envEnabled ? 0.42 + w * 0.2 : 0;
     }
   };
 
@@ -3723,11 +3723,11 @@ export function attachCarModel(
                   : new THREE.Vector2(source.normalMap ? 1 : 0.16, source.normalMap ? 1 : 0.16),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.26 : 0.13,
-                metalness: 0.68,
-                clearcoat: lightweight ? 0 : 1.0,
-                clearcoatRoughness: 0.025,
-                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 2.5) : 0,
+                roughness: lightweight ? 0.30 : 0.19,
+                metalness: 0.62,
+                clearcoat: lightweight ? 0.35 : 0.92,
+                clearcoatRoughness: 0.055,
+                envMapIntensity: envEnabled ? (lightweight ? 0.95 : 1.85) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
