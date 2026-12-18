@@ -3658,7 +3658,7 @@ export class FaresRacingEngine {
     // Reject abrupt vertical sample changes caused by overlapping road triangles
     // or mesh seams. The limit scales with travel speed so real road gradients
     // remain smooth without allowing the chassis to pop up/down in one frame.
-    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.38 + 0.055, 0.08, 0.42);
+    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.16 + 0.025, 0.04, 0.16);
     const stableRideTarget = THREE.MathUtils.clamp(
       rideBaseY,
       this.visualRideY - maxRideStep,
@@ -3675,16 +3675,16 @@ export class FaresRacingEngine {
     const gradeRz = -Math.sin(this.heading);
     const routeGrade = currRoadDist < 24;
     const frontRoadY = routeGrade
-      ? this.roadElevationAt(px + gradeFx * 4, pz + gradeFz * 4, rideBaseY)
+      ? this.roadElevationAt(px + gradeFx * 4, pz + gradeFz * 4, this.visualRideY)
       : rideBaseY;
     const rearRoadY = routeGrade
-      ? this.roadElevationAt(px - gradeFx * 4, pz - gradeFz * 4, rideBaseY)
+      ? this.roadElevationAt(px - gradeFx * 4, pz - gradeFz * 4, this.visualRideY)
       : rideBaseY;
     const rightRoadY = routeGrade
-      ? this.roadElevationAt(px + gradeRx * 2, pz + gradeRz * 2, rideBaseY)
+      ? this.roadElevationAt(px + gradeRx * 2, pz + gradeRz * 2, this.visualRideY)
       : rideBaseY;
     const leftRoadY = routeGrade
-      ? this.roadElevationAt(px - gradeRx * 2, pz - gradeRz * 2, rideBaseY)
+      ? this.roadElevationAt(px - gradeRx * 2, pz - gradeRz * 2, this.visualRideY)
       : rideBaseY;
     const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.18, 0.18);
     const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.12, 0.12);
