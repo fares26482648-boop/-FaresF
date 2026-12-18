@@ -2902,7 +2902,8 @@ export class FaresRacingEngine {
 
     const rawDt = Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001);
     const clampedDt = Math.min(rawDt, 0.045);
-    this.smoothDt += (clampedDt - this.smoothDt) * 0.25;
+    // Reduce frame-time smoothing lag so steering/throttle physics react more promptly while retaining jitter filtering.
+    this.smoothDt += (clampedDt - this.smoothDt) * 0.4;
     const dt = Math.min(this.smoothDt, 0.045);
     this.lastFrameMs = nowMs;
     this.elapsedSec += dt;
