@@ -36,6 +36,8 @@ export interface TrackWorld {
     _maxDistance?: number,
     _referenceY?: number
   ) => { distance: number; y: number } | null;
+  /** Height of the road mesh actually drawn under (x,z), or null when the ray misses. */
+  getRenderedRoadY: (_x: number, _z: number, _fromY: number) => number | null;
   startHeading: number;
   distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -574,6 +576,7 @@ function buildTemporaryMapWorld(scene: THREE.Scene, mapId: RaceMapId): TrackWorl
     nameAr: 'ساحة مؤقتة للتجربة',
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
+    getRenderedRoadY: () => null,
     startHeading: 0,
     distanceLabelAr: '1.3 كم',
     bounds: { minX: -(radiusX + roadHalfWidth + 30), maxX: radiusX + roadHalfWidth + 30, minZ: -(radiusZ + roadHalfWidth + 30), maxZ: radiusZ + roadHalfWidth + 30 },
@@ -685,6 +688,25 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   });
   const solids = buildCollisionGrid(gltf.scene, sourceCenter, routeHeight, scale);
   root.add(model);
+  root.updateMatrixWorld(true);
+
+  // Real rendered road geometry, used to calibrate ride height so the tyres
+  // touch exactly the asphalt that is drawn on screen.
+  const renderedRoadMeshes: THREE.Mesh[] = [];
+  model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    if (getRouteSegmentOrder(name, mapId)) renderedRoadMeshes.push(mesh);
+  });
+  const roadRaycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+  const sideBackup = new Map<THREE.Material, THREE.Side>();
+  for (const mesh of renderedRoadMeshes) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) if (m) sideBackup.set(m, m.side);
+  }
 
   const width = sourceSize.x * scale;
   const depth = sourceSize.z * scale;
@@ -710,6 +732,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY) =>
       sampleRoadSurface(roadSurfaceGrid, x, z, maxDistance, referenceY),
+    getRenderedRoadY: (x, z, fromY) => {
+      rayOrigin.set(x, fromY + 1.2, z);
+      roadRaycaster.set(rayOrigin, rayDown);
+      roadRaycaster.far = 4;
+      // Hit both faces so a flipped winding can never hide the road.
+      sideBackup.forEach((_, m) => { m.side = THREE.DoubleSide; });
+      const hits = roadRaycaster.intersectObjects(renderedRoadMeshes, false);
+      sideBackup.forEach((side, m) => { m.side = side; });
+      return hits.length ? hits[0].point.y : null;
+    },
     startHeading: Math.atan2(-(waypoints[1].x - waypoints[0].x), -(waypoints[1].z - waypoints[0].z)),
     distanceLabelAr: `${(distance / 1000).toFixed(1)} كم`,
     bounds: {

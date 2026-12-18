@@ -462,6 +462,8 @@ export class FaresRacingEngine {
   private dunePitch = 0;
   private duneRoll = 0;
   private prevRideBaseY = 0;
+  private roadCalib = 0;
+  private roadCalibFrame = 0;
   private brakeHeat = 0;
   private suspOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
   private camHeading = 0;
@@ -1886,7 +1888,7 @@ export class FaresRacingEngine {
     this.safePx = x;
     this.safePz = z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(x, startY - 0.80, z);
+    this.playerCar.group.position.set(x, startY, z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, targetHeading, 0);
@@ -3630,7 +3632,17 @@ export class FaresRacingEngine {
     this.safePx = px;
     this.safePz = pz;
 
-    const rideBaseY = this.roadElevationAt(px, pz, this.visualRideY);
+    const sampledRideY = this.roadElevationAt(px, pz, this.visualRideY);
+    // ~12 Hz: compare the sampled height with the road mesh that is really
+    // drawn and keep the difference as a calibration, so the tyres touch it.
+    this.roadCalibFrame = (this.roadCalibFrame + 1) % 5;
+    if (this.roadCalibFrame === 0 && this.city) {
+      const drawnY = this.city.getRenderedRoadY(px, pz, sampledRideY);
+      if (drawnY !== null && Math.abs(drawnY - sampledRideY) < 2) {
+        this.roadCalib = THREE.MathUtils.damp(this.roadCalib, drawnY - sampledRideY, 10, dt * 5);
+      }
+    }
+    const rideBaseY = sampledRideY + this.roadCalib;
     this.prevRideBaseY = rideBaseY;
     // Reject abrupt vertical sample changes caused by overlapping road triangles
     // or mesh seams. The limit scales with travel speed so real road gradients
@@ -3737,7 +3749,7 @@ export class FaresRacingEngine {
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
 
-    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight - 0.80, pz);
+    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
 
