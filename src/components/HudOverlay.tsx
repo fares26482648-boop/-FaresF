@@ -70,7 +70,7 @@ interface HudOverlayProps {
   onToggleMute: () => void;
   onToggleHeadlights: () => void;
   onOpenGarage: () => void;
-  onOpenGovernorates: () => void;
+  onOpenMaps: () => void;
   onOpenSettings: () => void;
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
@@ -123,7 +123,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleMute,
   onToggleHeadlights,
   onOpenGarage,
-  onOpenGovernorates,
+  onOpenMaps,
   onOpenSettings,
   onEmergencyRefuel,
   onToggleCruise,
@@ -184,18 +184,30 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   };
 
   const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro') => ({
-    onPointerDown: (e: React.PointerEvent) => {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (layoutEditMode) return;
       e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic events without active pointerId
+      }
       onInput({ [key]: true });
     },
-    onPointerUp: (e: React.PointerEvent) => {
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       if (layoutEditMode) return;
       e.preventDefault();
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore capture release failures
+      }
       onInput({ [key]: false });
     },
     onPointerCancel: () => onInput({ [key]: false }),
-    onPointerLeave: () => onInput({ [key]: false }),
+    onLostPointerCapture: () => onInput({ [key]: false }),
   });
 
   const bindLayoutDrag = (group: LayoutGroupKey) => ({
@@ -313,7 +325,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         {/* EGP Wallet & Driver Level Badge */}
-        <div className="flex items-center gap-1 md:gap-1.5">
+        <div className="hidden items-center gap-1 md:gap-1.5">
           {typeof hud.driverLevel === 'number' && (
             <div className="hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1.5 border border-amber-400/35 text-[9px] md:text-[10px] font-bold text-amber-200 flex items-center gap-1 md:gap-1.5 whitespace-nowrap">
               <span className="font-telemetry text-amber-300">LV.{hud.driverLevel}</span>
@@ -527,9 +539,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           )}
         </div>
-      </div>
-
-      {/* Top Left: Utility Buttons + District + Minimap */}
+      </div>      {/* Top Left: Utility Buttons + District + Minimap */}
       <div
         className="hud-top-left absolute top-2 left-2 md:top-3.5 md:left-3.5 flex flex-col items-start gap-1 md:gap-2 max-w-[calc(100vw-138px)] md:max-w-none"
         dir="ltr"
@@ -538,7 +548,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={onOpenGarage}
-            className="hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold flex items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Car className="w-3 h-3 md:w-4 md:h-4 text-[#38bdf8]" />
             <span>المتجر</span>
@@ -546,46 +556,44 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={() => onOpenRaces('races')}
-            className="hud-surface hover:bg-[#0e354f] border border-amber-400/50 text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold flex items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-amber-400/50 text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Trophy className="w-3 h-3 md:w-4 md:h-4 text-[#ffd24a]" />
-            <span className="md:hidden">سباقات</span>
-            <span className="hidden md:inline">سباقات ومهمات</span>
+            <span>سباقات ومهمات</span>
           </button>
           <button
             type="button"
             onClick={onCycleCamera}
-            className="hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold flex items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
             title={hud.cameraLabel}
           >
             <Camera className="w-3 h-3 md:w-4 md:h-4 text-emerald-400" />
-            <span className="hidden md:inline">{hud.cameraLabel}</span>
-            <span className="md:hidden">كاميرا</span>
+            <span>{hud.cameraLabel}</span>
           </button>
 
           {/* Compact Phone Overflow Toggle (keeps top bar to 1 slim row on phones) */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            aria-label="المزيد من الأدوات"
+            className="flex md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+            aria-label="فتح القائمة والأدوات"
             aria-expanded={mobileMenuOpen}
           >
             <MoreHorizontal className="w-3.5 h-3.5 text-sky-300" />
-            <span>المزيد</span>
+            <span>القائمة</span>
             {dailyClaimable && (
               <span className="w-2 h-2 rounded-full bg-amber-400" />
             )}
           </button>
 
-          {/* Desktop Inline Controls */}
+          {/* Always-accessible race map selector (Mobile & Desktop) */}
           <button
             type="button"
-            onClick={onOpenGovernorates}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            onClick={onOpenMaps}
+            className="flex hud-surface hover:bg-[#0e354f] border border-emerald-400/55 text-white px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg md:rounded-xl text-[11px] md:text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Compass className="w-4 h-4 text-emerald-400" />
-            <span>خريطة مصر</span>
+            <Compass className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-400" />
+            <span>الخرائط</span>
           </button>
           <button
             type="button"
@@ -593,7 +601,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Settings className="w-4 h-4 text-[#ffd24a]" />
-            <span>الجرافيك</span>
+            <span>الإعدادات</span>
           </button>
           <button
             type="button"
@@ -684,12 +692,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {/* Compact Mobile Popover Drawer */}
           {mobileMenuOpen && (
-            <div className="md:hidden absolute top-full left-0 mt-1.5 z-40 hud-surface rounded-xl p-2 grid grid-cols-2 gap-1.5 min-w-[205px] shadow-2xl border border-sky-400/45">
+            <div className="absolute top-full left-0 mt-1.5 z-40 hud-surface rounded-xl p-2 grid grid-cols-2 gap-1.5 w-[min(290px,calc(100vw-20px))] max-h-[70vh] overflow-y-auto shadow-2xl border border-sky-400/45">
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onOpenGarage(); }} className="col-span-2 px-2.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-2 cursor-pointer">
+                <Car className="w-4 h-4" /><span>متجر السيارات والرصيد: {formatEgp(moneyEgp)}</span>
+              </button>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onOpenRaces('races'); }} className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
+                <Trophy className="w-3.5 h-3.5 text-amber-300" /><span>السباقات</span>
+              </button>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onCycleCamera(); }} className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
+                <Camera className="w-3.5 h-3.5 text-emerald-300" /><span>الكاميرا</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onOpenGovernorates();
+                  onOpenMaps();
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
               >
@@ -774,10 +791,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         <div
-          className="hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 flex items-center gap-1.5 md:gap-2 max-w-[46vw] md:max-w-none"
+          className="flex hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 items-center gap-1.5 md:gap-2 max-w-[56vw] md:max-w-none"
           dir="rtl"
         >
-          <span className="truncate">🌆 {hud.districtName}</span>
+          <span className="truncate">🇪🇬 {hud.districtName}</span>
           <span className="inline-flex items-center gap-1 text-[10px] md:text-[11px] text-amber-300 font-telemetry shrink-0" dir="ltr">
             <Clock className="w-2.5 h-2.5 md:w-3 md:h-3 text-sky-300" />
             {hud.dayClockLabel}
@@ -797,7 +814,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         {(hud.radioStation ?? 0) > 0 && !layoutEditMode && (
           <div
-            className={`pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold flex items-center gap-2 max-w-[66vw] md:max-w-xs border ${
+            className={`flex pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold items-center gap-2 max-w-[66vw] md:max-w-xs border ${
               hud.radioStation === 4
                 ? 'border-amber-400/65 text-amber-200'
                 : 'border-fuchsia-400/45 text-fuchsia-100'
@@ -841,21 +858,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         <button
           type="button"
-          onClick={onOpenGovernorates}
-          title="اضغط لفتح خريطة العالم الكاملة"
-          className="hud-minimap-btn pointer-events-auto group relative rounded-lg md:rounded-xl overflow-hidden border border-[#6bdfff66] hover:border-[#38bdf8] shadow-lg bg-[#0c1b29] cursor-pointer transition-colors"
+          onClick={onOpenMaps}
+          title="اضغط لاختيار خريطة السباق"
+          className="flex hud-minimap-btn pointer-events-auto group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
         >
           <canvas
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[68px] h-[68px] sm:w-[88px] sm:h-[88px] md:w-[136px] md:h-[136px] block"
+            className="w-[88px] h-[88px] sm:w-[112px] sm:h-[112px] md:w-[144px] md:h-[144px] block"
           />
-          <span className="hidden md:block absolute bottom-1 left-1 right-1 text-[9px] font-bold text-center text-sky-200 bg-black/60 rounded py-0.5 opacity-85 group-hover:opacity-100">
-            خريطة العالم ↗
+          <span className="block absolute bottom-1 left-1 right-1 text-[8px] md:text-[9px] font-bold text-center text-sky-200 bg-black/65 rounded py-0.5 opacity-90 group-hover:opacity-100">
+            اختيار الخريطة ↗
           </span>
         </button>
       </div>
+
+
 
       {/* Active Governorate Mission Tracker Bar */}
       {hud.activeMission && !layoutEditMode && (
@@ -1209,7 +1228,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-24 h-24 sm:w-28 sm:h-28 md:w-36 md:h-36 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+              className="w-24 h-24 sm:w-28 sm:h-28 md:w-36 md:h-36 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
                 <circle cx="50" cy="50" r="44" fill="#0a283a55" />

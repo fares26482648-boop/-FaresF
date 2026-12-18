@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   addMicroNoise,
   createAsphaltTextures,
@@ -104,15 +105,6 @@ export interface LampItem {
   st: number;
   sec: number;
   loc: number;
-}
-
-interface FallingLamp {
-  i: number;
-  t: number;
-  fx: number;
-  fz: number;
-  landed: number;
-  on: boolean;
 }
 
 export interface FuelStationZone {
@@ -256,7 +248,8 @@ export function buildCityWorld(
   softGlowTex: THREE.CanvasTexture,
   anisotropy: number,
   createPoliceCruiser?: () => { group: THREE.Object3D; dispose: () => void },
-  lightweightMode = false
+  lightweightMode = false,
+  roadTemplate?: THREE.Object3D
 ): CityWorld {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(d: T): T => {
@@ -280,6 +273,156 @@ export function buildCityWorld(
     obj.matrixWorldAutoUpdate = false;
     return obj;
   };
+
+  // Batch static meshes inside each world sector by shared material. This pass
+  // deliberately ignores animated, transparent, skinned, instanced, and custom
+  // render-hook meshes so vehicle/world behavior and visual ordering stay intact.
+  const batchStaticSectorMeshes = (group: THREE.Group): number => {
+    type Batch = {
+      material: THREE.Material;
+      meshes: THREE.Mesh[];
+      geometries: THREE.BufferGeometry[];
+      castShadow: boolean;
+      receiveShadow: boolean;
+      frustumCulled: boolean;
+      renderOrder: number;
+      layersMask: number;
+    };
+    const batches = new Map<string, Batch>();
+    const geometrySignature = (geometry: THREE.BufferGeometry) =>
+      Object.keys(geometry.attributes)
+        .sort()
+        .map((name) => {
+          const attr = geometry.attributes[name];
+          const arrayType =
+            'array' in attr
+              ? (attr as THREE.BufferAttribute).array.constructor.name
+              : (attr as THREE.InterleavedBufferAttribute).data.array.constructor.name;
+          return `${name}:${attr.itemSize}:${attr.normalized ? 1 : 0}:${arrayType}`;
+        })
+        .join('|');
+
+    for (const child of [...group.children]) {
+      const mesh = child as THREE.Mesh & {
+        isInstancedMesh?: boolean;
+        isSkinnedMesh?: boolean;
+        customDepthMaterial?: THREE.Material | null;
+        customDistanceMaterial?: THREE.Material | null;
+      };
+      if (
+        !mesh.isMesh ||
+        mesh.isInstancedMesh ||
+        mesh.isSkinnedMesh ||
+        mesh.matrixAutoUpdate ||
+        mesh.matrixWorldAutoUpdate ||
+        !mesh.visible ||
+        Array.isArray(mesh.material) ||
+        mesh.customDepthMaterial ||
+        mesh.customDistanceMaterial ||
+        mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ||
+        mesh.onAfterRender !== THREE.Object3D.prototype.onAfterRender ||
+        Object.keys(mesh.userData).length > 0
+      ) {
+        continue;
+      }
+
+      const material = mesh.material as THREE.Material;
+      const source = mesh.geometry;
+      if (
+        !source?.attributes.position ||
+        source.attributes.skinIndex ||
+        source.attributes.skinWeight ||
+        Object.keys(source.morphAttributes).length > 0 ||
+        source.drawRange.start !== 0 ||
+        source.drawRange.count !== Infinity ||
+        material.transparent ||
+        material.opacity < 0.999 ||
+        material.depthWrite === false ||
+        material.visible === false ||
+        material.blending !== THREE.NormalBlending
+      ) {
+        continue;
+      }
+
+      const geometry = source.index ? source.toNonIndexed() : source.clone();
+      geometry.clearGroups();
+      mesh.updateMatrix();
+      geometry.applyMatrix4(mesh.matrix);
+      const key = [
+        material.uuid,
+        geometrySignature(geometry),
+        mesh.castShadow ? 1 : 0,
+        mesh.receiveShadow ? 1 : 0,
+        mesh.frustumCulled ? 1 : 0,
+        mesh.renderOrder,
+        mesh.layers.mask,
+      ].join('::');
+      let batch = batches.get(key);
+      if (!batch) {
+        batch = {
+          material,
+          meshes: [],
+          geometries: [],
+          castShadow: mesh.castShadow,
+          receiveShadow: mesh.receiveShadow,
+          frustumCulled: mesh.frustumCulled,
+          renderOrder: mesh.renderOrder,
+          layersMask: mesh.layers.mask,
+        };
+        batches.set(key, batch);
+      }
+      batch.meshes.push(mesh);
+      batch.geometries.push(geometry);
+    }
+
+    const removedGeometries: THREE.BufferGeometry[] = [];
+    let reducedMeshCount = 0;
+    for (const batch of batches.values()) {
+      if (batch.meshes.length < 2) {
+        batch.geometries.forEach((geometry) => geometry.dispose());
+        continue;
+      }
+      const merged = mergeGeometries(batch.geometries, false);
+      batch.geometries.forEach((geometry) => geometry.dispose());
+      if (!merged) continue;
+
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const combined = new THREE.Mesh(track(merged), batch.material);
+      combined.castShadow = batch.castShadow;
+      combined.receiveShadow = batch.receiveShadow;
+      combined.frustumCulled = batch.frustumCulled;
+      combined.renderOrder = batch.renderOrder;
+      combined.layers.mask = batch.layersMask;
+      group.add(freezeStatic(combined));
+
+      for (const mesh of batch.meshes) {
+        removedGeometries.push(mesh.geometry);
+        group.remove(mesh);
+      }
+      reducedMeshCount += batch.meshes.length - 1;
+    }
+
+    // Dispose source buffers only after confirming no remaining scene object uses them.
+    if (removedGeometries.length > 0) {
+      const liveGeometries = new Set<THREE.BufferGeometry>();
+      scene.traverse((object) => {
+        const geometry = (object as THREE.Mesh).geometry;
+        if (geometry?.isBufferGeometry) liveGeometries.add(geometry);
+      });
+      const uniqueRemoved = new Set(removedGeometries);
+      uniqueRemoved.forEach((geometry) => {
+        if (liveGeometries.has(geometry)) return;
+        geometry.dispose();
+        for (let i = disposables.length - 1; i >= 0; i--) {
+          if (disposables[i] === geometry) disposables.splice(i, 1);
+        }
+      });
+    }
+
+    return reducedMeshCount;
+  };
+
   const distanceGroups: { obj: THREE.Object3D; x: number; z: number }[] = [];
 
   const WORLD_SPAN_X = WORLD_MAX_X - WORLD_MIN_X;
@@ -325,11 +468,11 @@ export function buildCityWorld(
 
     const colDelta = new THREE.Color('#249e38');
     const colDeltaCrop = new THREE.Color('#3ec44e');
-    const colWestSand = new THREE.Color('#e6a84c');
-    const colWestDuneCrest = new THREE.Color('#ffe091');
-    const colCoastSand = new THREE.Color('#f5d896');
-    const colSinaiRock = new THREE.Color('#cc6438');
-    const colRedRock = new THREE.Color('#b86c3e');
+    const colWestSand = new THREE.Color('#d6b17b');
+    const colWestDuneCrest = new THREE.Color('#efd6a5');
+    const colCoastSand = new THREE.Color('#ead6ad');
+    const colSinaiRock = new THREE.Color('#b97855');
+    const colRedRock = new THREE.Color('#a96f50');
     const colPeakCap = new THREE.Color('#dfc092');
     const colRiverBed = new THREE.Color('#10445e');
     const tmp = new THREE.Color();
@@ -630,11 +773,13 @@ export function buildCityWorld(
   const roadMat = track(
     new THREE.MeshStandardMaterial({
       map: roadMap,
+      roughnessMap: roadRough,
       normalMap: roadNormal,
-      normalScale: new THREE.Vector2(1.28, 1.28),
-      roughness: 0.91,
+      // Keep asphalt grain readable without exaggerated bumps or shimmering at distance.
+      normalScale: new THREE.Vector2(0.92, 0.92),
+      roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.38,
+      envMapIntensity: 0.24,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -660,10 +805,94 @@ export function buildCityWorld(
   );
   addRoadGrain(localRoadMat);
 
+  // Extract only the asphalt/road mesh from the supplied GLB. The asset is
+  // normalized once, then reused through InstancedMesh to keep draw calls low.
+  let roadModelGeometry: THREE.BufferGeometry | null = null;
+  let roadModelMaterial: THREE.Material | null = null;
+  let roadModelWidth = 0;
+  let roadModelLength = 0;
+  if (roadTemplate) {
+    roadTemplate.updateMatrixWorld(true);
+    const roadMeshes: THREE.Mesh[] = [];
+    roadTemplate.traverse((object) => {
+      const candidate = object as THREE.Mesh;
+      if (candidate.isMesh && candidate.geometry?.attributes.position) {
+        const materials = Array.isArray(candidate.material) ? candidate.material : [candidate.material];
+        if (materials.some((material) => material?.name === 'RoadLines')) roadMeshes.push(candidate);
+      }
+    });
+    const roadMesh = roadMeshes[0];
+
+    if (roadMesh) {
+      const sourceMaterials = Array.isArray(roadMesh.material) ? roadMesh.material : [roadMesh.material];
+      const sourceMaterial = sourceMaterials.find((material) => material.name === 'RoadLines') || sourceMaterials[0];
+      roadModelGeometry = roadMesh.geometry.clone().applyMatrix4(roadMesh.matrixWorld);
+      // The Sketchfab asset uses Y as its length axis and Z as its height axis.
+      // Rotate it into the game's X-width / Y-height / Z-length coordinate system
+      // before measuring, centering, and instancing it on the road network.
+      roadModelGeometry.applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
+      roadModelGeometry.computeBoundingBox();
+      const bounds = roadModelGeometry.boundingBox!;
+      roadModelWidth = bounds.max.x - bounds.min.x;
+      roadModelLength = bounds.max.z - bounds.min.z;
+      roadModelGeometry.translate(
+        -(bounds.min.x + bounds.max.x) * 0.5,
+        // Align the asphalt's upper contact face with the old road plane.
+        // The GLB has a raised underside/base; aligning min.y leaves the
+        // driving surface floating above the terrain.
+        -bounds.max.y,
+        -(bounds.min.z + bounds.max.z) * 0.5
+      );
+      roadModelGeometry.computeBoundingBox();
+      roadModelMaterial = sourceMaterial.clone();
+
+      const textureKeys = [
+        'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
+        'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'lightMap',
+      ];
+      for (const key of textureKeys) {
+        const sourceTexture = (sourceMaterial as any)[key] as THREE.Texture | null;
+        if (sourceTexture?.isTexture) {
+          const texture = sourceTexture.clone();
+          texture.needsUpdate = true;
+          (roadModelMaterial as any)[key] = trackAniso(texture);
+        }
+      }
+      track(roadModelGeometry);
+      track(roadModelMaterial);
+
+      // Release the loader's unused source buffers/materials; the instanced copy
+      // above owns independent geometry, material, and texture objects.
+      const oldGeometries = new Set<THREE.BufferGeometry>();
+      const oldMaterials = new Set<THREE.Material>();
+      const oldTextures = new Set<THREE.Texture>();
+      roadTemplate.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        oldGeometries.add(mesh.geometry);
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          oldMaterials.add(material);
+          for (const key of textureKeys) {
+            const texture = (material as any)[key] as THREE.Texture | null;
+            if (texture?.isTexture) oldTextures.add(texture);
+          }
+        }
+      });
+      oldGeometries.forEach((geometry) => geometry.dispose());
+      oldMaterials.forEach((material) => material.dispose());
+      oldTextures.forEach((texture) => texture.dispose());
+    }
+  }
+  const hasRoadModel = Boolean(
+    roadModelGeometry && roadModelMaterial && roadModelWidth > 0.1 && roadModelLength > 0.1
+  );
+
   type GeoList = [THREE.BufferGeometry, THREE.Matrix4][];
 
   const junctionSet = new Map<string, { x: number; z: number; r: number }>();
   const sectorRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
+  const sectorRoadInstances: THREE.Matrix4[][] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorLocalRoads: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorShoulders: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
   const sectorCurbs: GeoList[] = Array.from({ length: TOTAL_SECTORS }, () => []);
@@ -695,6 +924,8 @@ export function buildCityWorld(
   const chevronPostTransforms: [number, number, number][] = [];
 
   const LP: LampItem[] = [];
+  // GLB street furniture is streamed only near the camera to keep the large map efficient.
+  const streetFurnitureSpots: ModelSpot[] = [];
   const LG: Record<string, number[]> = {};
   const sectorLampIndices: number[][] = Array.from({ length: TOTAL_SECTORS }, () => []);
 
@@ -727,24 +958,44 @@ export function buildCityWorld(
     junctionSet.set(`${Math.round(r.x1)},${Math.round(r.z1)}`, { x: r.x1, z: r.z1, r: r.width * 0.72 });
     junctionSet.set(`${Math.round(r.x2)},${Math.round(r.z2)}`, { x: r.x2, z: r.z2, r: r.width * 0.72 });
 
-    // Subdivide highways every ~400m across 10x10 sectors for crisp UV tiling & fast frustum culling
-    const subSegs = Math.max(1, Math.ceil(len / 400));
+    // The GLB is about 100m long, so tile it at its native length. Keep the
+    // procedural fallback for local roads and if the model cannot be loaded.
+    const segmentTarget = hasRoadModel ? roadModelLength : 400;
+    const subSegs = Math.max(1, Math.ceil(len / segmentTarget));
     const subLen = len / subSegs;
     for (let s = 0; s < subSegs; s++) {
       const tMid = (s + 0.5) / subSegs;
       const mx = r.x1 + dx * tMid;
       const mz = r.z1 + dz * tMid;
-      const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
-      g.rotateX(-Math.PI / 2);
-      const uv = g.attributes.uv;
-      const repY = subLen / 16;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setY(i, uv.getY(i) * repY);
-      }
       const sec = getSectorFromPos(mx, mz);
       const local = r.width <= 16;
-      // ارتفاع أقل قليلاً حتى تغطي الطرق الرئيسية نقاط التقاطع
-      (local ? sectorLocalRoads : sectorRoads)[sec].push([g, mat4(mx, local ? 0.06 : 0.08, mz, 0, angle, 0)]);
+      if (local) {
+        const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+        g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv;
+        const repY = subLen / 16;
+        for (let i = 0; i < uv.count; i++) {
+          uv.setY(i, uv.getY(i) * repY);
+        }
+        sectorLocalRoads[sec].push([g, mat4(mx, 0.06, mz, 0, angle, 0)]);
+      } else if (hasRoadModel && roadModelGeometry && roadModelMaterial) {
+        const scaleX = r.width / roadModelWidth;
+        const scaleZ = subLen / roadModelLength;
+        // Keep the GLB's subtle road grade, but compress it enough that the
+        // asphalt stays close to the same ground/collision plane as the old road.
+        // scaleX follows r.width, so every section matches the original road width.
+        sectorRoadInstances[sec].push(mat4(mx, 0.06, mz, 0, angle, 0, scaleX, 0.003, scaleZ));
+      } else {
+        const g = new THREE.PlaneGeometry(r.width, subLen + 2.5);
+        g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv;
+        const repY = subLen / 16;
+        for (let i = 0; i < uv.count; i++) {
+          uv.setY(i, uv.getY(i) * repY);
+        }
+        // ارتفاع أقل قليلاً حتى تغطي الطرق الرئيسية نقاط التقاطع
+        sectorRoads[sec].push([g, mat4(mx, 0.08, mz, 0, angle, 0)]);
+      }
 
       if (!isWaterAt(mx, mz)) {
         const hw = r.width * 0.5;
@@ -780,9 +1031,9 @@ export function buildCityWorld(
 
     // Center Concrete Jersey Median Barriers along inter-city desert & coastal highways (clear of race lane & urban hubs)
     if (r.kind === 'desert' || r.kind === 'coastal') {
-      for (let d = 120; d < len - 120; d += 22) {
-        // Leave clean periodic crossover openings every ~198m
-        if (Math.floor(d / 22) % 9 === 0) continue;
+      // Overlapping 11.8m concrete sections create a continuous physical median.
+      // Crossings are left only where another road / station is detected below.
+      for (let d = 120; d < len - 120; d += 10.6) {
         const px = r.x1 + (dx / len) * d;
         const pz = r.z1 + (dz / len) * d;
         if (overWater(px, pz)) continue;
@@ -797,7 +1048,7 @@ export function buildCityWorld(
     }
 
     // Highway Steel Guardrails, Chevron Posts & Street Lamps
-    const lampStep = lightweightMode ? 190 : 108;
+    const lampStep = lightweightMode ? 130 : 72;
     for (let d = 52; d < len - 52; d += lampStep) {
       const px = r.x1 + (dx / len) * d;
       const pz = r.z1 + (dz / len) * d;
@@ -822,6 +1073,14 @@ export function buildCityWorld(
           sec,
           loc,
         });
+
+        // Add the actual GLB lamp model at every generated roadside lamp point.
+        // Alternate the plain pole and CCTV pole while keeping the night glow system.
+        const lampModel: ModelName = globalIdx % 2 === 0 ? 'street-light-pole' : 'street-light-cctv';
+        const lampY = getEgyptTerrainHeight(lx, lz) - 0.04;
+        const lampSpot = createModelSpot(lampModel, lx, lampY, lz, rot, 10, 980);
+        scene.add(lampSpot.holder);
+        streetFurnitureSpots.push(lampSpot);
       }
       if ((r.kind === 'coastal' || r.kind === 'desert') && d > 110 && d < len - 110) {
         for (const sgn of [-1, 1] as const) {
@@ -840,8 +1099,6 @@ export function buildCityWorld(
     if (r.kind !== 'urban') {
       const railStep = 24;
       for (let d = 96; d < len - 96; d += railStep) {
-        // Periodic emergency / side-track openings near crossover gaps
-        if (Math.floor(d / railStep) % 10 === 0) continue;
         const px = r.x1 + (dx / len) * d;
         const pz = r.z1 + (dz / len) * d;
         const { gov, dist: gDist } = getNearestGovernorate(px, pz);
@@ -892,6 +1149,17 @@ export function buildCityWorld(
 
   for (let s = 0; s < TOTAL_SECTORS; s++) {
     const sg = sectorGroups[s];
+    if (hasRoadModel && roadModelGeometry && roadModelMaterial && sectorRoadInstances[s].length) {
+      const instances = sectorRoadInstances[s];
+      const roadMesh = new THREE.InstancedMesh(roadModelGeometry, roadModelMaterial, instances.length);
+      for (let i = 0; i < instances.length; i++) roadMesh.setMatrixAt(i, instances[i]);
+      roadMesh.instanceMatrix.needsUpdate = true;
+      roadMesh.receiveShadow = true;
+      roadMesh.castShadow = false;
+      roadMesh.computeBoundingBox();
+      roadMesh.computeBoundingSphere();
+      sg.add(freezeStatic(roadMesh));
+    }
     if (sectorRoads[s].length) {
       const rm = new THREE.Mesh(track(mergeGeos(sectorRoads[s])), roadMat);
       rm.receiveShadow = true;
@@ -1055,6 +1323,14 @@ export function buildCityWorld(
       const bulbGeo = track(new THREE.SphereGeometry(0.145, 8, 6));
       const tlObj = new THREE.Object3D();
       const tlMastI = new THREE.InstancedMesh(tlMastGeo, tlMastMat, tlSpots.length);
+      // Replace the procedural mast with the repository's detailed traffic-signal GLB.
+      tlMastI.visible = false;
+      tlSpots.forEach((s) => {
+        const y = getEgyptTerrainHeight(s.x, s.z) - 0.04;
+        const spot = createModelSpot('traffic-light', s.x, y, s.z, s.rot, 6.2, 980);
+        scene.add(spot.holder);
+        streetFurnitureSpots.push(spot);
+      });
       tlMastI.castShadow = false;
       const phaseASpots = tlSpots.filter((s) => !s.phaseB);
       const phaseBSpots = tlSpots.filter((s) => s.phaseB);
@@ -1200,7 +1476,7 @@ export function buildCityWorld(
 
     // Heavy galvanized I-beam support posts + offset spacer blockouts + base footing collars (every 4m)
     const postParts: GeoList = [];
-    for (let pz = -10; pz <= 10; pz += 4) {
+    for (let pz = -10; pz <= 10; pz += 3) {
       // I-beam web + twin flanges planted firmly into road shoulder
       postParts.push([new THREE.BoxGeometry(0.14, 1.02, 0.028), mat4(-0.18, 0.43, pz)]);
       postParts.push([new THREE.BoxGeometry(0.032, 1.02, 0.13), mat4(-0.24, 0.43, pz)]);
@@ -1458,11 +1734,12 @@ export function buildCityWorld(
   const fuelStations: FuelStationZone[] = [];
   // Rails and median barriers are solid: cars hit them instead of passing through
   for (const [gx, gz, ga, sgn] of guardrailTransforms) {
-    // Collider leans away from the road so a fast car cannot slip through
+    // Wider, overlapping collision volume follows the full steel beam, not just its posts.
     const out = 0.35 * sgn;
-    registerWall(gx + Math.cos(ga) * out, gz - Math.sin(ga) * out, 12.1, 0.55, ga, 1);
+    registerWall(gx + Math.cos(ga) * out, gz - Math.sin(ga) * out, 12.35, 0.95, ga, 1.25);
   }
-  for (const [bx, bz, ba] of jerseyBarrierTransforms) registerWall(bx, bz, 5.9, 0.42, ba, 1);
+  // Concrete median sections overlap visually and physically; vehicles cannot squeeze between them.
+  for (const [bx, bz, ba] of jerseyBarrierTransforms) registerWall(bx, bz, 5.95, 0.72, ba, 1.15);
   const checkpoints: CheckpointZone[] = [];
   const policeBeaconRedMat = track(
     new THREE.MeshStandardMaterial({
@@ -2770,9 +3047,9 @@ export function buildCityWorld(
   };
   // المساجد (مجسمات ثلاثية الأبعاد) تُحجز أماكنها قبل باقي المباني
   const modelSpots: ModelSpot[] = [];
-  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true) => {
+  const placeModel = (name: ModelName, x: number, z: number, yaw: number, size: number, range: number, solid = true, stretch: [number, number, number] = [1, 1, 1], tint = 0xffffff) => {
     const y = getEgyptTerrainHeight(x, z) - 0.05;
-    const spot = createModelSpot(name, x, y, z, yaw, size, range);
+    const spot = createModelSpot(name, x, y, z, yaw, size, range, stretch, tint);
     scene.add(spot.holder);
     modelSpots.push(spot);
     if (solid) {
@@ -2827,6 +3104,45 @@ export function buildCityWorld(
     const yaw = alongX ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0) : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
     placeModel(name, spot.x, spot.z, yaw, size, 900);
     placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.62 });
+  });
+
+  // Authentic imported GLB architecture from every building asset stored in the repository.
+  const uploadedBuildingModels: ModelName[] = [
+    'brick-building',
+    'brooklyn_street_building_low_poly',
+    'building_apartment_13',
+    'chicago_buildings',
+    'panelka',
+    'realistic_building',
+    'realistic_chicago_buildings',
+  ];
+  EGYPT_GOVERNORATES.forEach((gov, cityIndex) => {
+    const isMajor = ['cairo', 'giza', 'alexandria'].includes(gov.id);
+    const isDelta = ['gharbia', 'zefta', 'dakahlia', 'sharqia', 'monufia', 'beheira', 'kafr_el_sheikh'].includes(gov.id);
+    const count = lightweightMode
+      ? (isMajor ? 5 : isDelta ? 3 : 2)
+      : (isMajor ? 10 : isDelta ? 6 : 4);
+    for (let slot = 0; slot < count; slot++) {
+      const modelName = uploadedBuildingModels[(cityIndex * 3 + slot * 2) % uploadedBuildingModels.length];
+      const size = THREE.MathUtils.clamp(gov.radius * (0.10 + (slot % 4) * 0.012), 22, 38);
+      const spot = findMosqueSpot(gov.x, gov.z, gov.radius * 0.9, size * 0.68);
+      if (!spot) continue;
+      const { road } = getMinRoadDistance(spot.x, spot.z);
+      const alongX = Math.abs(road.x2 - road.x1) > Math.abs(road.z2 - road.z1);
+      const yaw = alongX
+        ? (spot.z > (road.z1 + road.z2) / 2 ? Math.PI : 0)
+        : spot.x > (road.x1 + road.x2) / 2 ? -Math.PI / 2 : Math.PI / 2;
+      // Independently vary width, height and depth without replacing original model materials.
+      const stretch: [number, number, number] = [
+        0.88 + rand() * 0.28,
+        0.92 + rand() * 0.42,
+        0.86 + rand() * 0.30,
+      ];
+      const buildingTints = [0xfff0d8, 0xe7edf0, 0xe9c9aa, 0xd8d4c8, 0xf0d8d0, 0xd9e1d0, 0xe8dfc9];
+      const tint = buildingTints[Math.floor(rand() * buildingTints.length)];
+      placeModel(modelName, spot.x, spot.z, yaw, size, 1150, true, stretch, tint);
+      placedBuildings.push({ x: spot.x, z: spot.z, r: size * 0.78 });
+    }
   });
 
   const quarterNightMats = buildPopularQuarters(quarterCtx);
@@ -3183,7 +3499,11 @@ export function buildCityWorld(
         const tx = rv.x + Math.cos(ta) * tr;
         const tz = rv.z + Math.sin(ta) * tr;
         if (!canPlaceAt(tx, tz, 7.5)) continue;
-        placeModel('brick-building', tx, tz, Math.floor(rand() * 4) * (Math.PI / 2), 11, 420);
+        const villageModel = uploadedBuildingModels[(Math.floor(Math.abs(rv.x + rv.z)) + bricks * 3) % uploadedBuildingModels.length];
+        const villageStretch: [number, number, number] = [0.88 + rand() * 0.24, 0.92 + rand() * 0.30, 0.88 + rand() * 0.24];
+        const villageTints = [0xffedcf, 0xe6dfd2, 0xe8c9a7, 0xd9e2e6, 0xe5d1c8, 0xd8d5c9];
+        const villageTint = villageTints[Math.floor(rand() * villageTints.length)];
+        placeModel(villageModel, tx, tz, Math.floor(rand() * 4) * (Math.PI / 2), 11 + rand() * 5, 520, true, villageStretch, villageTint);
         placedBuildings.push({ x: tx, z: tz, r: 7.5 });
         bricks++;
       }
@@ -3261,223 +3581,63 @@ export function buildCityWorld(
   );
   scene.add(freezeStatic(new THREE.Points(beaconGeo, beaconMat)));
 
-  // 6. Street Lamps across Egyptian Highways & Governorates (Destructible + Sparks + Pools + Volumetric Cones)
-  const ON_COLOR = new THREE.Color(1, 0.92, 0.76);
-  const OFF_COLOR = new THREE.Color(0.05, 0.05, 0.05);
+  // 6. Street lighting effects only. Physical poles are supplied exclusively
+  // by the two GLB street-light models added to streetFurnitureSpots above.
   const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-  const LF: FallingLamp[] = [];
-
-  const lampArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 7.6, 0),
-    new THREE.Vector3(0.45, 8.38, 0),
-    new THREE.Vector3(1.25, 8.66, 0),
-    new THREE.Vector3(2.05, 8.54, 0),
-  ]);
-  const rearArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 6.7, 0),
-    new THREE.Vector3(-0.35, 7.25, 0),
-    new THREE.Vector3(-0.95, 7.35, 0),
-  ]);
-  const part = (g: THREE.BufferGeometry, x: number, y: number, rz = 0): [THREE.BufferGeometry, THREE.Matrix4] => [g, mat4(x, y, 0, 0, 0, rz)];
-  const poleGeo = track(
-    mergeGeos([
-      // stepped octagonal plinth and fluted base
-      part(new THREE.CylinderGeometry(0.34, 0.42, 0.3, 8), 0, 0.15),
-      part(new THREE.CylinderGeometry(0.2, 0.3, 1.0, 8), 0, 0.8),
-      part(new THREE.TorusGeometry(0.21, 0.05, 6, 10).rotateX(Math.PI / 2), 0, 1.32),
-      // tapered shaft with collar rings and finial
-      part(new THREE.CylinderGeometry(0.075, 0.14, 7.2, 10), 0, 4.9),
-      part(new THREE.TorusGeometry(0.12, 0.035, 6, 10).rotateX(Math.PI / 2), 0, 3.6),
-      part(new THREE.TorusGeometry(0.1, 0.035, 6, 10).rotateX(Math.PI / 2), 0, 7.5),
-      part(new THREE.ConeGeometry(0.1, 0.55, 8), 0, 8.72),
-      // main swan-neck arm with scroll brace
-      part(new THREE.TubeGeometry(lampArmCurve, 12, 0.055, 6, false), 0, 0),
-      part(new THREE.TorusGeometry(0.42, 0.028, 5, 14, Math.PI * 1.6), 0.55, 7.92, 2.2),
-      // lantern hood over the light
-      part(new THREE.ConeGeometry(0.46, 0.34, 8), 2.12, 8.63),
-      part(new THREE.SphereGeometry(0.08, 8, 6), 2.12, 8.86),
-      // small rear arm with hanging globe
-      part(new THREE.TubeGeometry(rearArmCurve, 8, 0.035, 5, false), 0, 0),
-      part(new THREE.SphereGeometry(0.17, 10, 8), -0.95, 7.15),
-    ])
-  );
-  const headGeo = track(new THREE.BoxGeometry(0.82, 0.05, 0.30).translate(2.12, 8.42, 0));
-  const poolGeo = track(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
-  const coneGeo = track(new THREE.CylinderGeometry(0.35, 3.8, 8.2, 10, 1, true).translate(2.05, 4.2, 0));
+  const poolGeo = track(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2));
+  const coneGeo = track(new THREE.CylinderGeometry(0.35, 4.8, 9.2, 12, 1, true).translate(2.3, 4.7, 0));
   const beamTex = track(createVolumetricBeamTexture());
-
-  const poleMat = track(new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.4, metalness: 0.72 }));
-  const headMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const poolMat = track(
-    new THREE.MeshBasicMaterial({
-      map: softGlowTex,
-      color: 0xffb060,
-      transparent: true,
-      opacity: 0.38,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  const coneMat = track(
-    new THREE.MeshBasicMaterial({
-      map: beamTex,
-      color: 0xffc680,
-      transparent: true,
-      opacity: 0.075,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  const lgPMat = track(
-    new THREE.PointsMaterial({
-      map: softGlowTex,
-      color: 0xffa850,
-      size: 3.1,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-
-  const poleSecs: (THREE.InstancedMesh | null)[] = [];
-  const headSecs: (THREE.InstancedMesh | null)[] = [];
+  const poolMat = track(new THREE.MeshBasicMaterial({
+    map: softGlowTex, color: 0xffb060, transparent: true, opacity: 0.38,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  const coneMat = track(new THREE.MeshBasicMaterial({
+    map: beamTex, color: 0xffc680, transparent: true, opacity: 0.075,
+    depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  }));
+  const lgPMat = track(new THREE.PointsMaterial({
+    map: softGlowTex, color: 0xffa850, size: 3.1, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
   const poolSecs: (THREE.InstancedMesh | null)[] = [];
   const coneSecs: (THREE.InstancedMesh | null)[] = [];
   const lgPSecs: (THREE.Points | null)[] = [];
   const lgASecs: (THREE.BufferAttribute | null)[] = [];
-
-  const LQ = new THREE.Quaternion();
-  const LQ2 = new THREE.Quaternion();
-  const LM = new THREE.Matrix4();
-  const LS = new THREE.Vector3(1, 1, 1);
-  const LU = new THREE.Vector3(0, 1, 0);
-  const LV = new THREE.Vector3();
-
-  for (let s = 0; s < TOTAL_SECTORS; s++) {
-    const idxs = sectorLampIndices[s];
+  for (let sec = 0; sec < TOTAL_SECTORS; sec++) {
+    const idxs = sectorLampIndices[sec];
     if (!idxs.length) {
-      poleSecs.push(null);
-      headSecs.push(null);
-      poolSecs.push(null);
-      coneSecs.push(null);
-      lgPSecs.push(null);
-      lgASecs.push(null);
+      poolSecs.push(null); coneSecs.push(null); lgPSecs.push(null); lgASecs.push(null);
       continue;
     }
-
-    const pI = new THREE.InstancedMesh(poleGeo, poleMat, idxs.length);
-    const hI = new THREE.InstancedMesh(headGeo, headMat, idxs.length);
-    const plI = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
-    const cnI = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
-    const lgp = new Float32Array(idxs.length * 3);
-    const lgA = new THREE.BufferAttribute(lgp, 3);
-
-    idxs.forEach((gi, loc) => {
-      const l = LP[gi];
-      LQ.setFromAxisAngle(LU, l.rot);
-      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-      pI.setMatrixAt(loc, LM);
-      hI.setMatrixAt(loc, LM);
-      cnI.setMatrixAt(loc, LM);
-      plI.setMatrixAt(loc, mat4(l.hx, 0.14, l.hz));
-      hI.setColorAt(loc, ON_COLOR);
-      lgp.set([l.hx, 8.32, l.hz], loc * 3);
+    const pools = new THREE.InstancedMesh(poolGeo, poolMat, idxs.length);
+    const cones = new THREE.InstancedMesh(coneGeo, coneMat, idxs.length);
+    const glowPositions = new Float32Array(idxs.length * 3);
+    const glowAttr = new THREE.BufferAttribute(glowPositions, 3);
+    idxs.forEach((globalIndex, localIndex) => {
+      const lamp = LP[globalIndex];
+      pools.setMatrixAt(localIndex, mat4(lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 0.14, lamp.hz));
+      const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), lamp.rot);
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(lamp.x, getEgyptTerrainHeight(lamp.x, lamp.z) + 0.1, lamp.z), rotation, new THREE.Vector3(1, 1, 1)
+      );
+      cones.setMatrixAt(localIndex, matrix);
+      glowPositions.set([lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 8.32, lamp.hz], localIndex * 3);
     });
-
-    [pI, hI, plI, cnI].forEach((inst) => {
-      inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingSphere();
-      if (inst.boundingSphere) inst.boundingSphere.radius += 14;
-      inst.frustumCulled = true;
-      sectorGroups[s].add(freezeStatic(inst));
-    });
-
-    const lgG = track(new THREE.BufferGeometry());
-    lgG.setAttribute('position', lgA);
-    lgG.computeBoundingSphere();
-    if (lgG.boundingSphere) lgG.boundingSphere.radius += 14;
-    const lgP = new THREE.Points(lgG, lgPMat);
-    lgP.frustumCulled = true;
-    sectorGroups[s].add(freezeStatic(lgP));
-
-    poleSecs.push(pI);
-    headSecs.push(hI);
-    poolSecs.push(plI);
-    coneSecs.push(cnI);
-    lgPSecs.push(lgP);
-    lgASecs.push(lgA);
+    for (const mesh of [pools, cones]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere) mesh.boundingSphere.radius += 14;
+      mesh.frustumCulled = true;
+      sectorGroups[sec].add(freezeStatic(mesh));
+    }
+    const glowGeometry = track(new THREE.BufferGeometry());
+    glowGeometry.setAttribute('position', glowAttr);
+    glowGeometry.computeBoundingSphere();
+    const glowPoints = new THREE.Points(glowGeometry, lgPMat);
+    glowPoints.frustumCulled = true;
+    sectorGroups[sec].add(freezeStatic(glowPoints));
+    poolSecs.push(pools); coneSecs.push(cones); lgPSecs.push(glowPoints); lgASecs.push(glowAttr);
   }
-
-  const setLamp = (i: number, ang: number, fx: number, fz: number) => {
-    const l = LP[i];
-    const pI = poleSecs[l.sec];
-    const hI = headSecs[l.sec];
-    const cnI = coneSecs[l.sec];
-    if (!pI || !hI || !cnI) return;
-    LQ.setFromAxisAngle(LU, l.rot);
-    if (ang) {
-      LQ2.setFromAxisAngle(LV.set(fz, 0, -fx), ang);
-      LQ.premultiply(LQ2);
-    }
-    LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-    pI.setMatrixAt(l.loc, LM);
-    hI.setMatrixAt(l.loc, LM);
-    if (!ang) cnI.setMatrixAt(l.loc, LM);
-  };
-
-  const sparks = Array.from({ length: 64 }, () => {
-    const s = new THREE.Sprite(
-      track(
-        new THREE.SpriteMaterial({
-          map: softGlowTex,
-          color: 0xffc060,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      )
-    );
-    s.visible = false;
-    s.userData = { life: 0, vel: new THREE.Vector3() };
-    scene.add(s);
-    return s;
-  });
-  let spk = 0;
-  const emitSparks = (x: number, y: number, z: number, n: number) => {
-    for (let i = 0; i < n; i++) {
-      const s = sparks[spk++ % sparks.length];
-      s.position.set(x, y, z);
-      s.userData.vel.set((Math.random() - 0.5) * 9, 2 + Math.random() * 7, (Math.random() - 0.5) * 9);
-      s.userData.life = 1;
-      s.visible = true;
-      s.scale.setScalar(0.55);
-    }
-  };
-
-  const setLampLightState = (i: number, on: boolean) => {
-    const l = LP[i];
-    const hI = headSecs[l.sec];
-    const plI = poolSecs[l.sec];
-    const cnI = coneSecs[l.sec];
-    const lgA = lgASecs[l.sec];
-    if (!hI || !plI || !cnI || !lgA) return;
-    hI.setColorAt(l.loc, on ? ON_COLOR : OFF_COLOR);
-    if (hI.instanceColor) hI.instanceColor.needsUpdate = true;
-    lgA.setY(l.loc, on ? 8.32 : -100);
-    lgA.needsUpdate = true;
-    plI.setMatrixAt(l.loc, on ? mat4(l.hx, 0.14, l.hz) : zeroM);
-    plI.instanceMatrix.needsUpdate = true;
-    if (on) {
-      LQ.setFromAxisAngle(LU, l.rot);
-      LM.compose(LV.set(l.x, 0.1, l.z), LQ, LS);
-      cnI.setMatrixAt(l.loc, LM);
-    } else {
-      cnI.setMatrixAt(l.loc, zeroM);
-    }
-    cnI.instanceMatrix.needsUpdate = true;
-  };
-
   // 7. Egyptian Date Palms, Nile Acacias & Red Sea Coastal Groves
   for (let z = -3720; z <= 4700; z += lightweightMode ? 245 : 145) {
     const nx = z < -1420 ? getDeltaRosettaX(z) : getNileCenterX(z);
@@ -4417,7 +4577,27 @@ export function buildCityWorld(
     });
   }
 
+  // Roads and the main building shells are already merged during generation.
+  // This final sector pass batches remaining compatible static props/building pieces.
+  for (const sector of sectorGroups) {
+    batchStaticSectorMeshes(sector);
+  }
+
   let spotFrameCheck = 0;
+
+  // A small pooled set of real point lights follows the nearest street lamps.
+  // This lights the asphalt and nearby buildings, unlike the glow sprites alone.
+  // Keep the pool deliberately small on lightweight devices to protect frame time.
+  const roadLampLights: THREE.PointLight[] = Array.from(
+    { length: lightweightMode ? 5 : 8 },
+    () => {
+      const light = new THREE.PointLight(0xffd5a8, 0, lightweightMode ? 126 : 154, 2);
+      light.castShadow = false;
+      light.visible = false;
+      scene.add(light);
+      return light;
+    }
+  );
 
   return {
     solids,
@@ -4459,6 +4639,33 @@ export function buildCityWorld(
       seaWaves.update(now, camX, camZ);
       if ((spotFrameCheck = (spotFrameCheck + 1) & 7) === 0) {
         updateModelSpots(modelSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+        updateModelSpots(streetFurnitureSpots, camX, camZ, drawDistMode === 'short' ? 0.55 : drawDistMode === 'medium' ? 0.8 : 1);
+
+        // Relocate the small dynamic-light pool to the nearest lamps around the car.
+        const nearest: { index: number; distSq: number }[] = [];
+        const maxLampDistSq = 360 * 360;
+        for (let i = 0; i < LP.length; i++) {
+          const dx = LP[i].x - camX;
+          const dz = LP[i].z - camZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq > maxLampDistSq) continue;
+          let at = nearest.length;
+          while (at > 0 && nearest[at - 1].distSq > distSq) at--;
+          if (at >= roadLampLights.length) continue;
+          nearest.splice(at, 0, { index: i, distSq });
+          if (nearest.length > roadLampLights.length) nearest.pop();
+        }
+        for (let i = 0; i < roadLampLights.length; i++) {
+          const light = roadLampLights[i];
+          const found = nearest[i];
+          if (found) {
+            const lamp = LP[found.index];
+            light.position.set(lamp.hx, getEgyptTerrainHeight(lamp.hx, lamp.hz) + 7.6, lamp.hz);
+            light.visible = true;
+          } else {
+            light.visible = false;
+          }
+        }
       }
       surfStrip.position.z = Math.sin(now * 1.35) * 2.2;
       surfMat.opacity = 0.24 + 0.14 * Math.sin(now * 1.35);
@@ -4494,86 +4701,27 @@ export function buildCityWorld(
         }
       }
 
-      for (let k = LF.length - 1; k >= 0; k--) {
-        const f = LF[k];
-        const l = LP[f.i];
-        const t = (f.t += dt);
-        const ang =
-          t < 0.8
-            ? 1.5 * Math.pow(t / 0.8, 2)
-            : 1.5 - 0.14 * Math.exp(-(t - 0.8) * 7) * Math.abs(Math.sin((t - 0.8) * 16));
-        setLamp(f.i, ang, f.fx, f.fz);
-        const pI = poleSecs[l.sec];
-        const hI = headSecs[l.sec];
-        if (pI) pI.instanceMatrix.needsUpdate = true;
-        if (hI) hI.instanceMatrix.needsUpdate = true;
-        if (!f.landed && t >= 0.8) {
-          f.landed = 1;
-          emitSparks(l.x + f.fx * 7.5, 0.6, l.z + f.fz * 7.5, 24);
-        }
-        const on = t < 0.25 ? true : t < 1.2 ? Math.sin(t * 45) > 0.3 : false;
-        if (on !== f.on) {
-          f.on = on;
-          setLampLightState(f.i, on);
-        }
-        if (t > 2.5) {
-          setLamp(f.i, 1.5, f.fx, f.fz);
-          LF.splice(k, 1);
-        }
-      }
 
-      for (const s of sparks) {
-        if (s.userData.life > 0) {
-          s.userData.life -= dt * 1.5;
-          s.userData.vel.y -= 18 * dt;
-          s.position.addScaledVector(s.userData.vel, dt);
-          if (s.position.y < 0.1) {
-            s.position.y = 0.1;
-            s.userData.vel.y *= -0.3;
-          }
-          (s.material as THREE.SpriteMaterial).opacity = Math.max(0, s.userData.life);
-          if (s.userData.life <= 0) s.visible = false;
-        }
-      }
+
     },
-    checkLampHit: (px, pz, sv, vx, vz, onImpact) => {
-      if (sv < 3) return { vx, vz, hit: false };
-      let hit = false;
-      const kx = Math.floor(px / 30);
-      const kz = Math.floor(pz / 30);
-      for (let a = -1; a <= 1; a++) {
-        for (let b = -1; b <= 1; b++) {
-          const cell = LG[`${kx + a},${kz + b}`];
-          if (!cell) continue;
-          for (const i of cell) {
-            const l = LP[i];
-            if (l.st) continue;
-            const dx = px - l.x;
-            const dz = pz - l.z;
-            if (dx * dx + dz * dz < 6.2) {
-              const vv = Math.hypot(vx, vz) || 1;
-              l.st = 1;
-              LF.push({ i, t: 0, fx: vx / vv, fz: vz / vv, landed: 0, on: true });
-              emitSparks(l.x, 1.3, l.z, 22);
-              vx *= 0.82;
-              vz *= 0.82;
-              onImpact(0.75);
-              hit = true;
-            }
-          }
-        }
-      }
-      return { vx, vz, hit };
-    },
+    checkLampHit: (_px, _pz, _sv, vx, vz, _onImpact) => ({ vx, vz, hit: false }),
     setDayNightState: (nightBlend, goldenBlend) => {
       const nb = THREE.MathUtils.clamp(nightBlend, 0, 1);
       const gb = THREE.MathUtils.clamp(goldenBlend, 0, 1);
       const nightGlow = THREE.MathUtils.clamp(nb * 1.0 + gb * 0.42, 0, 1);
       const showLamps = nightGlow > 0.025;
 
-      poolMat.opacity = nb * 0.42 + gb * 0.14;
-      coneMat.opacity = nb * 0.12 + gb * 0.05;
-      lgPMat.opacity = nb * 0.7 + gb * 0.25;
+      // Brighter warm pools and visible lamp halos, while keeping them as
+      // instanced materials so the extra night lighting stays GPU-friendly.
+      poolMat.opacity = nb * 0.98 + gb * 0.34;
+      coneMat.opacity = nb * 0.46 + gb * 0.16;
+      lgPMat.opacity = nb * 1.0 + gb * 0.42;
+      lgPMat.size = 6.8 + nb * 2.4;
+      const roadLampIntensity = (lightweightMode ? 176 : 210) * nightGlow;
+      roadLampLights.forEach((light) => {
+        light.intensity = roadLampIntensity;
+        light.visible = showLamps;
+      });
       if (pyramidGlowMat) pyramidGlowMat.opacity = nb * 0.44 + gb * 0.22;
 
       coneSecs.forEach((c) => {
@@ -4610,6 +4758,12 @@ export function buildCityWorld(
       }
     },
     dispose: () => {
+      for (const spot of [...modelSpots, ...streetFurnitureSpots]) {
+        scene.remove(spot.holder);
+      }
+      for (const light of roadLampLights) {
+        scene.remove(light);
+      }
       disposables.forEach((d) => d.dispose());
     },
   };

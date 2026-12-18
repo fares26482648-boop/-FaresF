@@ -22,41 +22,41 @@ interface SkyKeyframe {
 
 const KEYFRAMES: SkyKeyframe[] = [
   {
-    phase: 0.0, // Midnight (00:00)
-    zenith: new THREE.Color(0x030814),
-    mid: new THREE.Color(0x0a1730),
-    horizon: new THREE.Color(0x162c4d),
-    groundFade: new THREE.Color(0x0f1b2d),
+    phase: 0.0, // Midnight (00:00) — deep realistic nocturnal sky
+    zenith: new THREE.Color(0x01040b),
+    mid: new THREE.Color(0x040b1b),
+    horizon: new THREE.Color(0x0a162c),
+    groundFade: new THREE.Color(0x050912),
     sunCore: new THREE.Color(0xf4f8ff),
-    sunGlow: new THREE.Color(0x6fa6eb),
-    cirrusLit: new THREE.Color(0x8cb8e8),
-    cirrusShade: new THREE.Color(0x1a2c4a),
-    cloudTop: new THREE.Color(0x8cb9ea),
-    cloudMid: new THREE.Color(0x2d466e),
-    cloudBase: new THREE.Color(0x0a1322),
-    cloudRim: new THREE.Color(0xd8ecff),
-    fogColor: new THREE.Color(0x121e31),
+    sunGlow: new THREE.Color(0x5288d6),
+    cirrusLit: new THREE.Color(0x6390c4),
+    cirrusShade: new THREE.Color(0x0e1a30),
+    cloudTop: new THREE.Color(0x5882b8),
+    cloudMid: new THREE.Color(0x1a2d4d),
+    cloudBase: new THREE.Color(0x050a14),
+    cloudRim: new THREE.Color(0xaecff5),
+    fogColor: new THREE.Color(0x070f1e),
     starVisibility: 1.0,
     moonMode: 1.0,
     sunDir: new THREE.Vector3(210, 210, -220).normalize(),
   },
   {
     phase: 0.21, // Pre-dawn Indigo (05:02)
-    zenith: new THREE.Color(0x091636),
-    mid: new THREE.Color(0x22305d),
-    horizon: new THREE.Color(0x524b75),
-    groundFade: new THREE.Color(0x2c2b44),
+    zenith: new THREE.Color(0x050d24),
+    mid: new THREE.Color(0x152246),
+    horizon: new THREE.Color(0x3a375c),
+    groundFade: new THREE.Color(0x191a2e),
     sunCore: new THREE.Color(0xffdfc0),
     sunGlow: new THREE.Color(0xb6758e),
-    cirrusLit: new THREE.Color(0xd6a4b5),
-    cirrusShade: new THREE.Color(0x363b5e),
-    cloudTop: new THREE.Color(0xe6b4c2),
-    cloudMid: new THREE.Color(0x554c75),
-    cloudBase: new THREE.Color(0x191d33),
+    cirrusLit: new THREE.Color(0xc996a8),
+    cirrusShade: new THREE.Color(0x272d4d),
+    cloudTop: new THREE.Color(0xdba8b8),
+    cloudMid: new THREE.Color(0x453e63),
+    cloudBase: new THREE.Color(0x111528),
     cloudRim: new THREE.Color(0xf6b58f),
-    fogColor: new THREE.Color(0x3d3b59),
-    starVisibility: 0.58,
-    moonMode: 0.55,
+    fogColor: new THREE.Color(0x282742),
+    starVisibility: 0.65,
+    moonMode: 0.6,
     sunDir: new THREE.Vector3(310, 42, -165).normalize(),
   },
   {
@@ -80,38 +80,38 @@ const KEYFRAMES: SkyKeyframe[] = [
   },
   {
     phase: 0.37, // Morning Crisp Blue (08:53)
-    zenith: new THREE.Color(0x0a4fd6),
-    mid: new THREE.Color(0x2689f5),
-    horizon: new THREE.Color(0xb0e3ff),
-    groundFade: new THREE.Color(0xb8e2fc),
+    zenith: new THREE.Color(0x0068df),
+    mid: new THREE.Color(0x258ff5),
+    horizon: new THREE.Color(0xc0e6ff),
+    groundFade: new THREE.Color(0xd7efff),
     sunCore: new THREE.Color(0xffffff),
     sunGlow: new THREE.Color(0xfff2cc),
     cirrusLit: new THREE.Color(0xffffff),
-    cirrusShade: new THREE.Color(0x9acff2),
+    cirrusShade: new THREE.Color(0x8abce9),
     cloudTop: new THREE.Color(0xffffff),
-    cloudMid: new THREE.Color(0xdcf0ff),
-    cloudBase: new THREE.Color(0x5c84b8),
+    cloudMid: new THREE.Color(0xf1f8ff),
+    cloudBase: new THREE.Color(0x91a9c5),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xb6e3ff),
+    fogColor: new THREE.Color(0xc4e5ff),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(240, 265, -185).normalize(),
   },
   {
     phase: 0.50, // High Noon (12:00)
-    zenith: new THREE.Color(0x0648cf),
-    mid: new THREE.Color(0x1d82f5),
-    horizon: new THREE.Color(0xa6dcff),
-    groundFade: new THREE.Color(0xb2dff8),
+    zenith: new THREE.Color(0x0064d8),
+    mid: new THREE.Color(0x258cf0),
+    horizon: new THREE.Color(0xbce3ff),
+    groundFade: new THREE.Color(0xd2edff),
     sunCore: new THREE.Color(0xffffff),
     sunGlow: new THREE.Color(0xfff7e0),
     cirrusLit: new THREE.Color(0xffffff),
-    cirrusShade: new THREE.Color(0x9acbf0),
+    cirrusShade: new THREE.Color(0x87b9e6),
     cloudTop: new THREE.Color(0xffffff),
-    cloudMid: new THREE.Color(0xe0f2ff),
-    cloudBase: new THREE.Color(0x5882b5),
+    cloudMid: new THREE.Color(0xf2f8ff),
+    cloudBase: new THREE.Color(0x91a9c5),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xb2e1ff),
+    fogColor: new THREE.Color(0xc1e3ff),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(60, 420, -170).normalize(),
@@ -128,7 +128,7 @@ const KEYFRAMES: SkyKeyframe[] = [
     cirrusShade: new THREE.Color(0x9abbe0),
     cloudTop: new THREE.Color(0xffffff),
     cloudMid: new THREE.Color(0xe2eefc),
-    cloudBase: new THREE.Color(0x5b769e),
+    cloudBase: new THREE.Color(0x849dbb),
     cloudRim: new THREE.Color(0xffe7b8),
     fogColor: new THREE.Color(0xb5e0ff),
     starVisibility: 0.0,
@@ -156,57 +156,57 @@ const KEYFRAMES: SkyKeyframe[] = [
   },
   {
     phase: 0.815, // Twilight Dusk (19:34)
-    zenith: new THREE.Color(0x07122b),
-    mid: new THREE.Color(0x1a2852),
-    horizon: new THREE.Color(0x523f66),
-    groundFade: new THREE.Color(0x23243b),
+    zenith: new THREE.Color(0x040a1a),
+    mid: new THREE.Color(0x101c3d),
+    horizon: new THREE.Color(0x3b2c4e),
+    groundFade: new THREE.Color(0x141629),
     sunCore: new THREE.Color(0xeef5ff),
-    sunGlow: new THREE.Color(0x887ab8),
-    cirrusLit: new THREE.Color(0xa69ec9),
-    cirrusShade: new THREE.Color(0x283254),
-    cloudTop: new THREE.Color(0x9fb0d8),
-    cloudMid: new THREE.Color(0x42476b),
-    cloudBase: new THREE.Color(0x13192c),
-    cloudRim: new THREE.Color(0xcab6dd),
-    fogColor: new THREE.Color(0x282942),
-    starVisibility: 0.72,
-    moonMode: 0.65,
+    sunGlow: new THREE.Color(0x7c6ea8),
+    cirrusLit: new THREE.Color(0x968eb8),
+    cirrusShade: new THREE.Color(0x1e2745),
+    cloudTop: new THREE.Color(0x8899c2),
+    cloudMid: new THREE.Color(0x313657),
+    cloudBase: new THREE.Color(0x0c1121),
+    cloudRim: new THREE.Color(0xbba6cf),
+    fogColor: new THREE.Color(0x191c33),
+    starVisibility: 0.78,
+    moonMode: 0.7,
     sunDir: new THREE.Vector3(240, 145, -240).normalize(),
   },
   {
     phase: 0.885, // Nightfall (21:14)
-    zenith: new THREE.Color(0x030814),
-    mid: new THREE.Color(0x0b1a36),
-    horizon: new THREE.Color(0x1a3458),
-    groundFade: new THREE.Color(0x121e31),
+    zenith: new THREE.Color(0x01040b),
+    mid: new THREE.Color(0x050d20),
+    horizon: new THREE.Color(0x0b1932),
+    groundFade: new THREE.Color(0x060b16),
     sunCore: new THREE.Color(0xf2f8ff),
-    sunGlow: new THREE.Color(0x73aaee),
-    cirrusLit: new THREE.Color(0x9bc4f0),
-    cirrusShade: new THREE.Color(0x1e3252),
-    cloudTop: new THREE.Color(0x9ac4f2),
-    cloudMid: new THREE.Color(0x354f78),
-    cloudBase: new THREE.Color(0x0c1526),
-    cloudRim: new THREE.Color(0xe0f0ff),
-    fogColor: new THREE.Color(0x132033),
+    sunGlow: new THREE.Color(0x578cd6),
+    cirrusLit: new THREE.Color(0x6d99cc),
+    cirrusShade: new THREE.Color(0x101d34),
+    cloudTop: new THREE.Color(0x628bc2),
+    cloudMid: new THREE.Color(0x1e3254),
+    cloudBase: new THREE.Color(0x060b16),
+    cloudRim: new THREE.Color(0xb8d4f5),
+    fogColor: new THREE.Color(0x081020),
     starVisibility: 1.0,
     moonMode: 1.0,
     sunDir: new THREE.Vector3(240, 185, -245).normalize(),
   },
   {
     phase: 1.0, // Midnight wrap (24:00)
-    zenith: new THREE.Color(0x030814),
-    mid: new THREE.Color(0x0a1730),
-    horizon: new THREE.Color(0x162c4d),
-    groundFade: new THREE.Color(0x0f1b2d),
+    zenith: new THREE.Color(0x01040b),
+    mid: new THREE.Color(0x040b1b),
+    horizon: new THREE.Color(0x0a162c),
+    groundFade: new THREE.Color(0x050912),
     sunCore: new THREE.Color(0xf4f8ff),
-    sunGlow: new THREE.Color(0x6fa6eb),
-    cirrusLit: new THREE.Color(0x8cb8e8),
-    cirrusShade: new THREE.Color(0x1a2c4a),
-    cloudTop: new THREE.Color(0x8cb9ea),
-    cloudMid: new THREE.Color(0x2d466e),
-    cloudBase: new THREE.Color(0x0a1322),
-    cloudRim: new THREE.Color(0xd8ecff),
-    fogColor: new THREE.Color(0x121e31),
+    sunGlow: new THREE.Color(0x5288d6),
+    cirrusLit: new THREE.Color(0x6390c4),
+    cirrusShade: new THREE.Color(0x0e1a30),
+    cloudTop: new THREE.Color(0x5882b8),
+    cloudMid: new THREE.Color(0x1a2d4d),
+    cloudBase: new THREE.Color(0x050a14),
+    cloudRim: new THREE.Color(0xaecff5),
+    fogColor: new THREE.Color(0x070f1e),
     starVisibility: 1.0,
     moonMode: 1.0,
     sunDir: new THREE.Vector3(210, 210, -220).normalize(),
@@ -379,7 +379,14 @@ const SKY_DOME_FRAG = `
     if (uPhotoMix > 0.001) {
       vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5 + uTime * 0.0006, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
       vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
-      cloudSky = clamp((cloudSky - 0.54) * 1.12 + 0.54, 0.0, 1.0);
+      cloudSky = clamp((cloudSky - 0.52) * 1.16 + 0.52, 0.0, 1.0);
+      float photoLum = dot(cloudSky, vec3(0.299, 0.587, 0.114));
+      cloudSky = mix(vec3(photoLum), cloudSky, 1.28);
+      cloudSky.b = min(1.0, cloudSky.b * 1.045);
+      cloudSky.g = min(1.0, cloudSky.g * 1.018);
+      vec3 horizonTint = mix(vec3(0.12, 0.30, 0.62), vec3(0.62, 0.20, 0.48), 0.5 + 0.5 * sin(uTime * 0.025));
+      float horizonAmount = (1.0 - smoothstep(0.02, 0.58, y)) * 0.075;
+      cloudSky = mix(cloudSky, horizonTint, horizonAmount);
       sky = mix(sky, cloudSky, uPhotoMix);
     }
 
@@ -593,7 +600,7 @@ export class SkyCloudSystem {
 
     const rand = seededRandom(20260417);
     const clusterCount = 8;
-    const puffsPerCluster = 3;
+    const puffsPerCluster = 4;
     const totalPuffs = clusterCount * puffsPerCluster;
 
     this.puffGeom = new THREE.PlaneGeometry(1, 1);
@@ -607,18 +614,18 @@ export class SkyCloudSystem {
       const gz = Math.floor(c / 4) / 4;
       const cx = (gx - 0.5 + (rand() - 0.5) * 0.16) * 5000;
       const cz = (gz - 0.5 + (rand() - 0.5) * 0.16) * 5000;
-      const baseY = 195 + rand() * 200;
+      const baseY = 220 + rand() * 210;
       const clusterScale = 0.95 + rand() * 0.9;
 
       for (let p = 0; p < puffsPerCluster; p++) {
         const isCrown = p >= 3;
         const angle = (p / puffsPerCluster) * Math.PI * 2 + rand() * 0.7;
-        const spreadR = isCrown ? (25 + rand() * 95) * clusterScale : (45 + rand() * 130) * clusterScale;
+        const spreadR = isCrown ? (35 + rand() * 105) * clusterScale : (55 + rand() * 145) * clusterScale;
         const px = cx + Math.cos(angle) * spreadR;
         const pz = cz + Math.sin(angle) * spreadR * 0.82;
         const py = baseY + (isCrown ? (52 + rand() * 88) * clusterScale : rand() * 24);
 
-        const width = (isCrown ? 260 + rand() * 170 : 320 + rand() * 195) * clusterScale;
+        const width = (isCrown ? 290 + rand() * 190 : 350 + rand() * 210) * clusterScale;
         const height = width * (isCrown ? 0.68 + rand() * 0.2 : 0.50 + rand() * 0.16);
 
         centers[idx * 3 + 0] = px;
@@ -763,7 +770,9 @@ export class SkyCloudSystem {
 
     // The photo is a daytime sky: fade back to the drawn sky for dawn, dusk and night
     const { nightBlend, goldenBlend } = this.cycleState;
-    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) : 0;
+    // Keep a portion of the procedural atmosphere visible beneath the real sky photo,
+    // giving daytime skies richer blue gradients while retaining photographic clouds.
+    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) * 0.72 : 0;
     this.skyMat.uniforms.uPhotoMix.value = mix;
     this.puffMat.uniforms.uFade.value = 1 - mix;
     this.cloudMesh.visible = this.showClouds && mix < 0.98;

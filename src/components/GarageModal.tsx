@@ -297,7 +297,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
               <span>متجر ومعرض السيارات والتعديلات</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              اربح الجنيه المصري من السباقات والمهمات وافتح جميع السيارات الخارقة والتعديلات
+              اربح رصيدًا من السباقات والمهمات وافتح السيارات والتعديلات
             </p>
           </div>
 
@@ -516,7 +516,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 <div className="flex items-center justify-between text-xs font-bold text-[#ffd24a]">
                   <span className="flex items-center gap-2">
                     <Wrench className="w-3.5 h-3.5" />
-                    <span>ورشة التعديلات بالجنيه المصري</span>
+                    <span>ورشة التعديلات بالرصيد</span>
                   </span>
                   {!isOwned && (
                     <span className="text-[10px] text-slate-300 font-normal">
@@ -762,7 +762,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Visual Tuning: Underglow Neon, Window Tint, Brake Calipers & Custom Egyptian Plate */}
+                  {/* Visual Tuning: Underglow Neon, Window Tint, Brake Calipers & Custom Plate */}
                   <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <div className="text-[11px] font-semibold text-slate-300 mb-1.5">إضاءة نيون أسفل السيارة (مجاني)</div>
@@ -866,7 +866,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     </div>
 
                     <div>
-                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">لوحة مصر المخصصة</div>
+                      <div className="text-[11px] font-semibold text-slate-300 mb-1.5">اللوحة المخصصة</div>
                       <input
                         type="text"
                         maxLength={10}

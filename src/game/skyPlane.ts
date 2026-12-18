@@ -8,8 +8,7 @@ export interface SkyPlaneSystem {
 
 /**
  * Loads `cars/airplane_jet_lowpoly.glb` strictly for aerial sky flight (never placed in car store or traffic).
- * Flies smoothly along a wide banked figure-8 flight path high over Cairo, the Nile, and the Giza Pyramids
- * with wingtip navigation lights, flashing anti-collision beacons, and soft engine contrail streams.
+ * Flies smoothly along a wide banked figure-8 flight path high above the open arena.
  */
 export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPlaneSystem {
   const root = new THREE.Group();
@@ -147,11 +146,10 @@ export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPla
   let smoothRoll = 0;
 
   const sampleFlightPath = (u: number, out: THREE.Vector3) => {
-    // Wide figure-8 sky route sweeping smoothly over Cairo Downtown, the Nile & Giza Pyramids
-    const cx = -160;
-    const cz = -920;
-    const rx = 1280;
-    const rz = 880;
+    const cx = 0;
+    const cz = -400;
+    const rx = 1100;
+    const rz = 780;
     const x = cx + Math.sin(u) * rx;
     const z = cz + Math.sin(u * 2) * (rz * 0.54) + Math.cos(u) * (rz * 0.36);
     const y = 215 + Math.sin(u * 2 + 0.6) * 24 + Math.cos(u * 3) * 10;

@@ -37,6 +37,8 @@ export interface WheelAssembly {
   xLocal: number;
   zLocal: number;
   actualRadius?: number;
+  tireContactLift?: number;
+  contactPatch?: THREE.Mesh;
   isFront: boolean;
   side: -1 | 1;
 }
@@ -59,6 +61,7 @@ export interface BuiltCar {
   tailGroundGlow: THREE.Mesh | null;
   exhaustPointLight: THREE.PointLight | null;
   underglow: THREE.Mesh;
+  shadowPlane?: THREE.Mesh;
   cockpitAnchor: THREE.Object3D;
   policeLights?: {
     red: THREE.MeshStandardMaterial;
@@ -138,17 +141,18 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
 
   const sharedMats: SharedCarMaterials = {
     darkTrimMat: new THREE.MeshStandardMaterial({
-      color: 0x0c0e13,
-      roughness: 0.34,
-      metalness: 0.44,
+      color: 0x0b0d12,
+      roughness: 0.44,
+      metalness: 0.32,
+      envMapIntensity: 0.55,
     }),
     clearLensMat: new THREE.MeshPhysicalMaterial({
       color: 0xecf8ff,
-      metalness: 0.16,
-      roughness: 0.04,
+      metalness: 0.14,
+      roughness: 0.03,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.15,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 0.95,
       transparent: true,
       opacity: 0.32,
       depthWrite: false,
@@ -168,42 +172,43 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
     rotorMat: new THREE.MeshStandardMaterial({
       map: rotorTex,
       normalMap: rotorNormal,
-      normalScale: new THREE.Vector2(1.3, 1.3),
+      normalScale: new THREE.Vector2(1.45, 1.45),
       color: 0xffffff,
-      roughness: 0.15,
+      roughness: 0.13,
       metalness: 0.98,
-      envMapIntensity: 2.6,
+      envMapIntensity: 1.15,
       emissive: 0xff3b00,
       emissiveIntensity: 0,
     }),
     flameOuterMat: new THREE.MeshBasicMaterial({
-      color: 0x3ac8ff,
+      color: 0xff6a1a,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     flameInnerMat: new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xfff2c2,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     backfireMat: new THREE.MeshBasicMaterial({
-      color: 0xff7b1c,
+      color: 0xffa52b,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     shadowPlaneMat: new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.88,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
   };
 
@@ -353,15 +358,216 @@ export function buildDetailedCar(
   const bodyTiltGroup = new THREE.Group();
   root.add(bodyTiltGroup);
 
-  // Hood/windshield cowl camera anchor positioned cleanly over the GLB front deck
+  // Camera anchor and rich procedural cockpit used ONLY on the player's hero car in interior view.
+  // Non-player / distant cars skip interior geometry to minimize mobile draw calls & memory.
   const cockpitAnchor = new THREE.Object3D();
-  const cowlZ = spec.cabinProfile[0][0] + 0.14;
+  const cabinFrontZ = Math.min(...spec.cabinProfile.map((p) => p[0]));
+  const cabinRearZ = Math.max(...spec.cabinProfile.map((p) => p[0]));
+  const cabinTopY = Math.max(...spec.cabinProfile.map((p) => p[1]));
+  const cowlZ = cabinFrontZ + 0.14;
   const cowlY = Math.max(0.95, spec.cabinProfile[0][1] + 0.22);
-  cockpitAnchor.position.set(0, cowlY, cowlZ);
+  const cabinW = Math.max(1.22, spec.cabinWidth * 0.82);
+  const cabinFloorY = Math.max(0.48, spec.wheelRadius + 0.12);
+  const seatY = cabinFloorY + 0.22;
+  const driverX = -Math.min(0.34, cabinW * 0.22);
+  const driverZ = THREE.MathUtils.clamp(
+    cowlZ + Math.max(0.92, (cabinRearZ - cabinFrontZ) * 0.34),
+    cabinFrontZ + 0.78,
+    cabinRearZ - 0.28
+  );
+  const cockpitGroup = new THREE.Group();
+  cockpitGroup.name = 'ProceduralInteriorCockpit';
+  cockpitGroup.visible = false;
+  bodyTiltGroup.add(cockpitGroup);
+
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(driverX, cowlY - 0.25, cowlZ + 0.68);
+  steeringWheel.rotation.x = -0.26;
+  cockpitGroup.add(steeringWheel);
+
+  if (opts.detailedInterior) {
+    const interiorMat = (color: number, roughness = 0.72, metalness = 0.04) =>
+      trackMat(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+    const dashMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x161a22,
+        map: assets.leatherDarkTex,
+        normalMap: assets.leatherNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.62,
+        metalness: 0.06,
+      })
+    );
+    const leatherMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1b1e24,
+        map: assets.leatherDarkTex,
+        normalMap: assets.leatherNormal,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.76,
+        metalness: 0.04,
+      })
+    );
+    const seamMat = interiorMat(0x3a414d, 0.68);
+    const metalMat = interiorMat(0x8894a2, 0.26, 0.82);
+    const mirrorGlassMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xcfe4f8,
+        metalness: 0.94,
+        roughness: 0.03,
+        clearcoat: 1.0,
+        envMapIntensity: 2.2,
+      })
+    );
+    const dashTex = opts.dashboardCluster?.texture ?? null;
+    const screenMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: dashTex ? 0x0b1118 : 0x102b3d,
+        map: dashTex,
+        emissiveMap: dashTex,
+        emissive: dashTex ? 0xffffff : 0x124260,
+        emissiveIntensity: dashTex ? 1.15 : 0.45,
+        roughness: 0.25,
+        metalness: 0.12,
+      })
+    );
+
+    const dash = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cabinW * 0.96, 0.20, 0.38)),
+      dashMat
+    );
+    dash.position.set(0, cowlY - 0.28, cowlZ + 0.48);
+    cockpitGroup.add(dash);
+
+    const dashHood = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cabinW * 0.46, 0.04, 0.18)),
+      dashMat
+    );
+    dashHood.position.set(driverX * 0.55, cowlY - 0.13, cowlZ + 0.38);
+    cockpitGroup.add(dashHood);
+
+    const instrumentPanel = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(cabinW * 0.40, 0.115)),
+      screenMat
+    );
+    instrumentPanel.position.set(driverX * 0.55, cowlY - 0.195, cowlZ + 0.34);
+    instrumentPanel.rotation.x = -0.14;
+    cockpitGroup.add(instrumentPanel);
+
+    const centerScreen = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.22, 0.12, 0.02)),
+      interiorMat(0x0c2438, 0.2, 0.15)
+    );
+    centerScreen.position.set(0.08, cowlY - 0.20, cowlZ + 0.33);
+    cockpitGroup.add(centerScreen);
+
+    const centerConsole = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.24, 0.17, Math.max(0.58, driverZ - cowlZ - 0.18))),
+      dashMat
+    );
+    centerConsole.position.set(0.12, cabinFloorY + 0.17, (cowlZ + driverZ) * 0.5);
+    cockpitGroup.add(centerConsole);
+
+    // Bucket sports seats with bolsters and headrests
+    for (const side of [-1, 1] as const) {
+      const sx = side * cabinW * 0.235;
+      const seatBase = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(cabinW * 0.34, 0.16, 0.48)),
+        leatherMat
+      );
+      seatBase.position.set(sx, seatY, driverZ + 0.18);
+      const seatBack = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(cabinW * 0.32, 0.64, 0.16)),
+        leatherMat
+      );
+      seatBack.position.set(sx, seatY + 0.34, driverZ + 0.43);
+      seatBack.rotation.x = -0.09;
+      const headrest = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(cabinW * 0.18, 0.19, 0.14)),
+        seamMat
+      );
+      headrest.position.set(sx, seatY + 0.77, driverZ + 0.45);
+      cockpitGroup.add(seatBase, seatBack, headrest);
+    }
+
+    // Steering wheel rim + center hub + spoke + red 12-o'clock marker (rotates with steeringWheel)
+    const rimMesh = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.185, 0.025, 10, 28)),
+      leatherMat
+    );
+    const topStripe = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.036, 0.056, 0.056)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 }))
+    );
+    topStripe.position.set(0, 0.185, 0);
+    const steeringHub = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.065, 16)),
+      dashMat
+    );
+    steeringHub.rotation.x = Math.PI / 2;
+    const spokeBar = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.32, 0.032, 0.024)),
+      metalMat
+    );
+    const spokeLower = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.034, 0.16, 0.024)),
+      metalMat
+    );
+    spokeLower.position.set(0, -0.08, 0);
+    steeringWheel.add(rimMesh, topStripe, steeringHub, spokeBar, spokeLower);
+
+    // Side wing mirrors & interior rearview mirror for cockpit immersion
+    const rearMirrorBody = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.22, 0.055, 0.03)),
+      dashMat
+    );
+    rearMirrorBody.position.set(0.02, Math.min(cabinTopY - 0.14, cowlY + 0.16), cowlZ + 0.42);
+    const rearMirrorGlass = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.20, 0.044)),
+      mirrorGlassMat
+    );
+    rearMirrorGlass.position.set(0.02, Math.min(cabinTopY - 0.14, cowlY + 0.16), cowlZ + 0.438);
+    cockpitGroup.add(rearMirrorBody, rearMirrorGlass);
+
+    for (const side of [-1, 1] as const) {
+      const door = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.075, 0.34, Math.max(0.85, cabinRearZ - cabinFrontZ - 0.45))),
+        dashMat
+      );
+      door.position.set(side * cabinW * 0.47, cabinFloorY + 0.42, (cabinFrontZ + cabinRearZ) * 0.5);
+      const sideHousing = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.16, 0.095, 0.08)),
+        dashMat
+      );
+      sideHousing.position.set(side * (halfW * 0.98), cowlY - 0.08, cowlZ + 0.36);
+      const sideGlass = new THREE.Mesh(
+        trackGeo(new THREE.PlaneGeometry(0.135, 0.074)),
+        mirrorGlassMat
+      );
+      sideGlass.position.set(side * (halfW * 0.98), cowlY - 0.08, cowlZ + 0.405);
+      cockpitGroup.add(door, sideHousing, sideGlass);
+    }
+  }
+
+  // Place the interior camera at the driver's eye point, looking forward through the windshield.
+  cockpitAnchor.position.set(driverX, Math.min(cabinTopY - 0.22, seatY + 0.72), driverZ - 0.06);
   bodyTiltGroup.add(cockpitAnchor);
 
   // 4 physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
   const sharedBlurGeo = trackGeo(new THREE.PlaneGeometry(2, 2));
+  const sharedTirePatchGeo = trackGeo(new THREE.PlaneGeometry(0.66, 0.92));
+  sharedTirePatchGeo.rotateX(-Math.PI / 2);
+  const wheelPatchMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: assets.contactShadowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
   const wheels: WheelAssembly[] = [];
   for (const side of [-1, 1] as const) {
     for (const isFront of [true, false]) {
@@ -393,6 +599,12 @@ export function buildDetailedCar(
       blurDisc.visible = false;
       spinGroup.add(blurDisc);
 
+      // Grounded tire contact patch AO ellipse directly beneath each wheel
+      const contactPatch = new THREE.Mesh(sharedTirePatchGeo, wheelPatchMat);
+      contactPatch.position.set(0, -wheelR + 0.012, 0);
+      contactPatch.renderOrder = 2;
+      steerPivot.add(contactPatch);
+
       root.add(steerPivot);
       wheels.push({
         steerPivot,
@@ -404,6 +616,7 @@ export function buildDetailedCar(
         xLocal,
         zLocal,
         actualRadius: wheelR,
+        contactPatch,
         isFront,
         side,
       });
@@ -523,7 +736,7 @@ export function buildDetailedCar(
   if (isHeroCar) {
     for (const fx of flameOffsets) {
       const outer = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.095, 1.18, 12)),
+        trackGeo(new THREE.ConeGeometry(0.105, 0.96, 18, 3, true)),
         sm.flameOuterMat
       );
       outer.rotation.x = Math.PI / 2;
@@ -533,7 +746,7 @@ export function buildDetailedCar(
       flames.push(outer);
 
       const inner = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.048, 0.78, 10)),
+        trackGeo(new THREE.ConeGeometry(0.052, 0.66, 16, 3, true)),
         sm.flameInnerMat
       );
       inner.rotation.x = Math.PI / 2;
@@ -543,7 +756,7 @@ export function buildDetailedCar(
       flames.push(inner);
 
       const pop = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(0.078, 0.56, 8)),
+        trackGeo(new THREE.ConeGeometry(0.082, 0.48, 14, 2, true)),
         sm.backfireMat
       );
       pop.rotation.x = Math.PI / 2;
@@ -554,13 +767,14 @@ export function buildDetailedCar(
     }
   }
 
-  // Ground contact shadow + underglow
+  // Ground contact shadow + underglow (height dynamically tracks exact road layer in engine.ts)
   const shadowPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(halfW * 2.38, (zRear - zFront) * 1.12)),
+    trackGeo(new THREE.PlaneGeometry(halfW * 2.48, (zRear - zFront) * 1.2)),
     sm.shadowPlaneMat
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.y = 0.08;
+  shadowPlane.position.y = 0.135;
+  shadowPlane.renderOrder = 1;
   shadowPlane.userData.contactShadow = true;
   root.add(shadowPlane);
 
@@ -586,84 +800,75 @@ export function buildDetailedCar(
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     )
   );
   underglow.rotation.x = -Math.PI / 2;
-  underglow.position.y = 0.084;
+  underglow.position.y = 0.14;
+  underglow.renderOrder = 2;
+  underglow.visible = isHeroCar;
   root.add(underglow);
 
-  // Night headlight volumetric beams & ground light pools
-  const beamColor =
-    upg.headlightTint === 'ice_blue'
-      ? 0x7fd8ff
-      : upg.headlightTint === 'amber_gt'
-        ? 0xffc84a
-        : 0xfff8e6;
+  // Forward-only headlights placed strictly ahead of the front bumper (-Z nose).
+  // Both SpotLights and soft ground projection pools lie exclusively ahead of frontNoseZ so zero light spills behind the car.
   const headSpots: THREE.SpotLight[] = [];
   const headBeams: THREE.Mesh[] = [];
   const headGroundPools: THREE.Mesh[] = [];
-  const headBeamMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: assets.volBeamTex,
-      color: beamColor,
-      transparent: true,
-      opacity: 0.08,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const headGroundMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: assets.softGlowTex,
-      color: beamColor,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  let tailGroundGlow: THREE.Mesh | null = null;
+  const targetLen = spec.targetLengthM ?? Math.abs(spec.wheelBaseRear - spec.wheelBaseFront) + 1.8;
+  const frontNoseZ = Math.min(zFront, -targetLen * 0.5);
+  const headBeamMat = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xf0f6ff, emissive: 0xe6f2ff, emissiveIntensity: 0,
+    metalness: 0, roughness: 0.16,
+  }));
+  const headGroundMat = trackMat(new THREE.MeshBasicMaterial({
+    map: assets.volBeamTex,
+    color: 0xfff6e5,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }));
+  const headLensGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.105, 0.035));
+  const headPoolGeo = opts.withLights
+    ? trackGeo(new THREE.PlaneGeometry(3.8, 22).rotateX(-Math.PI / 2))
+    : null;
+  for (const side of [-1, 1]) {
+    const lampX = side * halfW * 0.64;
+    const lampY = Math.max(0.58, spec.wheelRadius + 0.22);
+    const lampZ = frontNoseZ - 0.05;
+    const lens = new THREE.Mesh(headLensGeo, headBeamMat);
+    lens.position.set(lampX, lampY, lampZ);
+    lens.renderOrder = 4;
+    root.add(lens);
+    headBeams.push(lens);
 
-  if (opts.withLights) {
-    for (const s of [-1, 1]) {
-      const beamGeo = trackGeo(new THREE.CylinderGeometry(0.1, 1.35, 12, 14, 1, true));
-      beamGeo.translate(0, -6, 0);
-      beamGeo.rotateX(-Math.PI / 2 + 0.055);
-      const beam = new THREE.Mesh(beamGeo, headBeamMat);
-      beam.position.set(s * (halfW * 0.62), 0.58, zFront + 0.05);
-      bodyTiltGroup.add(beam);
-      headBeams.push(beam);
+    if (opts.withLights) {
+      const spot = new THREE.SpotLight(0xfff6e8, 0, 230, 0.42, 0.74, 1.2);
+      spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
+      spot.castShadow = false;
+      spot.target.position.set(lampX * 0.85, 0.08, lampZ - 118);
+      root.add(spot, spot.target);
+      headSpots.push(spot);
 
-      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 10.2)), headGroundMat);
-      pool.rotation.x = -Math.PI / 2;
-      pool.position.set(s * (halfW * 0.56), 0.092, zFront - 5.2);
-      pool.visible = false;
-      root.add(pool);
-      headGroundPools.push(pool);
+      if (headPoolGeo) {
+        const pool = new THREE.Mesh(headPoolGeo, headGroundMat);
+        // Entire 22m pool sits strictly ahead of lampZ (z from lampZ - 23 to lampZ - 1)
+        pool.position.set(lampX * 0.78, 0.155, lampZ - 12.2);
+        pool.rotation.y = side * -0.045;
+        pool.visible = false;
+        pool.renderOrder = 2;
+        root.add(pool);
+        headGroundPools.push(pool);
+      }
     }
-
-    tailGroundGlow = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(halfW * 2.8, 2.85)),
-      trackMat(
-        new THREE.MeshBasicMaterial({
-          map: assets.softGlowTex,
-          color: 0xff1e24,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        })
-      )
-    );
-    tailGroundGlow.rotation.x = -Math.PI / 2;
-    tailGroundGlow.position.set(0, 0.094, zRear + 0.9);
-    root.add(tailGroundGlow);
   }
+  const tailGroundGlow: THREE.Mesh | null = null;
 
   // Telemetry material handles forwarded cleanly to the GLB controller
   const paintMaterial = trackMat(
@@ -671,7 +876,6 @@ export function buildDetailedCar(
   );
   const tailMaterial = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b0000 }));
   const rotorMaterial = trackMat(sm.rotorMat.clone());
-  const steeringWheel = new THREE.Group();
 
   const model = attachCarModel(
     spec,
@@ -708,6 +912,7 @@ export function buildDetailedCar(
     tailGroundGlow,
     exhaustPointLight: null,
     underglow,
+    shadowPlane,
     cockpitAnchor,
     policeLights,
     setPaintColor: (hex: string) => {
@@ -718,16 +923,19 @@ export function buildDetailedCar(
       model.setEnvMap(Boolean(env));
     },
     setNightBeamIntensity: (factor: number) => {
-      headBeamMat.opacity = factor * 0.14;
-      headBeams.forEach((b) => {
-        b.visible = factor > 0.02;
-      });
-      headGroundMat.opacity = factor * 0.24;
-      headGroundPools.forEach((gp) => {
-        gp.visible = factor > 0.02;
-      });
+      const amount = THREE.MathUtils.clamp(factor, 0, 1);
+      for (const spot of headSpots) {
+        spot.intensity = amount * 390;
+        spot.visible = amount > 0.02;
+      }
+      headBeamMat.emissiveIntensity = amount * 8.5;
+      headBeamMat.color.setRGB(0.86 + amount * 0.14, 0.91 + amount * 0.09, 1);
+      headGroundMat.opacity = amount * 0.42;
+      const showPools = amount > 0.04;
+      for (const pool of headGroundPools) pool.visible = showPools;
     },
     setInteriorView: (active: boolean) => {
+      cockpitGroup.visible = active && Boolean(opts.detailedInterior);
       model.setInteriorView(active);
     },
     setRainWetness: (wetness: number) => {

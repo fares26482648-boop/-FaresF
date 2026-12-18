@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: 22
       - run: mkdir -p /tmp/out && npm install
+      - run: npm run lint 2>&1 | tail -60 | tee /tmp/out/lint.txt || true
       - run: sed -i 's/engineRef.current = engine;/engineRef.current = engine; (window as any).__dbg = engine;/' src/App.tsx && npx vite build --base=./
       - run: |
           mkdir -p /tmp/h && cd /tmp/h && npm init -y >/dev/null && npm i playwright@1.55.0 >/dev/null

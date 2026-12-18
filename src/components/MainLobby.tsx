@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Car,
   Check,
+  Compass,
   Copy,
   Flame,
   Music,
@@ -41,6 +42,7 @@ interface MainLobbyProps {
   onSelectOwnedCar: (carId: string, colorHex: string) => void;
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onEnterGame: () => void;
+  onOpenMaps: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
   onOpenAdmin: () => void;
@@ -89,6 +91,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   onSelectOwnedCar,
   onBuyCar,
   onEnterGame,
+  onOpenMaps,
   onOpenGarage,
   onOpenSettings,
   onOpenAdmin,
@@ -383,6 +386,14 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 >
                   <Play className="w-4 h-4 fill-slate-950" />
                   <span>ابدأ القيادة الحرة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenMaps}
+                  className="px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Compass className="w-4 h-4" />
+                  <span>اختيار خريطة السباق</span>
                 </button>
                 <button
                   type="button"
@@ -890,8 +901,8 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                 : op.status === 'racing'
                                   ? 'في سباق الآن'
                                   : op.status === 'driving'
-                                    ? 'يقود في المدينة'
-                                    : 'في الساحة';
+                                    ? 'يقود في الساحة'
+                                    : 'في اللوبي';
                             const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
                             const canChallenge = !roomBusy && moneyEgp >= betAmount;
                             return (
@@ -1002,7 +1013,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-xs text-slate-300 font-semibold">اختر مسار الشوارع الواسعة</label>
+                        <label className="text-xs text-slate-300 font-semibold">اختر ساحة السباق أو مسار الشوارع للروم</label>
                         <select
                           value={selectedTrackId}
                           onChange={(e) => setSelectedTrackId(e.target.value)}
@@ -1010,7 +1021,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         >
                           {RACE_TRACKS.map((t) => (
                             <option key={t.id} value={t.id}>
-                              شوارع واسعة · {t.nameAr} ({t.distanceLabelAr})
+                              🏁 {t.nameAr} ({t.distanceLabelAr})
                             </option>
                           ))}
                         </select>

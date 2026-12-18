@@ -732,6 +732,26 @@ export const EGYPT_ROADS: RoadDef[] = [
   { id: 'borg_alamein', nameAr: 'محور برج العرب - العلمين', kind: 'desert', x1: -1900, z1: -3150, x2: -2500, z2: -3530, width: 38 },
 ];
 
+// شبكة شوارع داخلية متصلة للأحياء الرئيسية، بعرض محلي مناسب للقيادة داخل المدن.
+const URBAN_GRID_HUB_IDS = new Set([
+  'cairo', 'giza', 'alexandria', 'gharbia', 'zefta', 'dakahlia',
+  'port_said', 'suez', 'new_capital', 'fayoum', 'asyut', 'luxor',
+  'aswan', 'red_sea',
+]);
+for (const hub of EGYPT_GOVERNORATES) {
+  if (!URBAN_GRID_HUB_IDS.has(hub.id)) continue;
+  const offset = Math.max(34, Math.min(74, hub.radius * 0.22));
+  const halfLength = Math.max(82, Math.min(150, hub.radius * 0.55));
+  const streetWidth = hub.id === 'cairo' || hub.id === 'alexandria' ? 14 : 11.5;
+  const roads: RoadDef[] = [
+    { id: `grid_${hub.id}_north`, nameAr: `شارع شمالي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - offset, z1: hub.z - halfLength, x2: hub.x - offset, z2: hub.z + halfLength, width: streetWidth },
+    { id: `grid_${hub.id}_south`, nameAr: `شارع جنوبي — ${hub.cityAr}`, kind: 'urban', x1: hub.x + offset, z1: hub.z - halfLength, x2: hub.x + offset, z2: hub.z + halfLength, width: streetWidth },
+    { id: `grid_${hub.id}_east`, nameAr: `شارع شرقي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - halfLength, z1: hub.z - offset, x2: hub.x + halfLength, z2: hub.z - offset, width: streetWidth },
+    { id: `grid_${hub.id}_west`, nameAr: `شارع غربي — ${hub.cityAr}`, kind: 'urban', x1: hub.x - halfLength, z1: hub.z + offset, x2: hub.x + halfLength, z2: hub.z + offset, width: streetWidth },
+  ];
+  EGYPT_ROADS.push(...roads);
+}
+
 export function getMedCoastZ(x: number): number {
   return (
     -3780 +

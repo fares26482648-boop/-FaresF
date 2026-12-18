@@ -32,7 +32,7 @@ import {
   DEFAULT_OWNED_UPGRADES,
   GarageModal,
 } from './components/GarageModal';
-import { GovernoratesModal } from './components/GovernoratesModal';
+import { RaceMapSelectorModal } from './components/RaceMapSelectorModal';
 import { SettingsModal } from './components/SettingsModal';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, firestoreDatabaseId, testFirestoreConnection } from './firebase';
@@ -65,6 +65,7 @@ import {
   type RoomPlayerDoc,
 } from './game/multiplayer';
 import { formatEgp } from './game/racesAndMissions';
+import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';
@@ -87,6 +88,7 @@ const PLAYER_ID_KEY = 'fares_player_id_v1';
 const ADMIN_MONEY_SEQ_KEY = 'fares_admin_money_seq_v1';
 const LAST_CLOUD_MONEY_KEY = 'fares_last_cloud_money_v1';
 const ACTIVE_DB_ID_KEY = 'fares_active_db_id_v1';
+const ALL_AVAILABLE_CAR_IDS = CARS_CATALOG.map((car) => car.id);
 
 // Reset stale cloud-tracking keys whenever the app switches to a clean/new Firestore database
 try {
@@ -174,7 +176,7 @@ interface SavedPrefs {
 }
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
-  ...getGraphicsPresetOverrides('high'),
+  ...getGraphicsPresetOverrides('ultra'),
   weatherMode: 'auto',
   steeringUi: 'buttons',
 };
@@ -185,101 +187,14 @@ function getStarterCar() {
 
 function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): GraphicsSettings {
   const raw = rawSettings || {};
-  const rawQuality: GraphicsSettings['quality'] =
-    raw.quality === 'low' || raw.quality === 'high' || raw.quality === 'ultra'
-      ? raw.quality
-      : 'medium';
-
-  const baseForPreset: GraphicsSettings = {
-    ...getGraphicsPresetOverrides(rawQuality),
-    weatherMode: 'auto',
-    steeringUi: 'buttons',
+  // One fixed maximum preset: players no longer choose or lower graphics settings.
+  return {
+    ...getGraphicsPresetOverrides('ultra'),
+    weatherMode: ['auto', 'clear', 'rain', 'sandstorm'].includes(String(raw.weatherMode))
+      ? (raw.weatherMode as GraphicsSettings['weatherMode'])
+      : 'auto',
+    steeringUi: raw.steeringUi === 'wheel' ? 'wheel' : 'buttons',
   };
-
-  // Seamless upgrade from legacy builds that forced shadows/reflections/lighting to off/low
-  const isLegacyForcedOff =
-    rawQuality !== 'low' &&
-    raw.lightingQuality === 'low' &&
-    raw.shadows === false &&
-    raw.reflections === false;
-
-  const merged = { ...baseForPreset, ...raw } as GraphicsSettings & {
-    bloom?: unknown;
-    timeOfDay?: unknown;
-  };
-  delete merged.bloom;
-  delete merged.timeOfDay;
-
-  merged.quality = rawQuality;
-  if (isLegacyForcedOff) {
-    merged.shadowQuality = baseForPreset.shadowQuality;
-    merged.reflectionQuality = baseForPreset.reflectionQuality;
-    merged.lightingQuality = baseForPreset.lightingQuality;
-    merged.shadows = baseForPreset.shadows;
-    merged.reflections = baseForPreset.reflections;
-    merged.ambientOcclusion = baseForPreset.ambientOcclusion;
-  } else {
-    merged.shadowQuality =
-      merged.shadowQuality === 'off' ||
-      merged.shadowQuality === 'low' ||
-      merged.shadowQuality === 'high'
-        ? merged.shadowQuality
-        : baseForPreset.shadowQuality;
-    merged.reflectionQuality =
-      merged.reflectionQuality === 'off' ||
-      merged.reflectionQuality === 'medium' ||
-      merged.reflectionQuality === 'high'
-        ? merged.reflectionQuality
-        : baseForPreset.reflectionQuality;
-    merged.lightingQuality =
-      merged.lightingQuality === 'low' ||
-      merged.lightingQuality === 'high' ||
-      merged.lightingQuality === 'ultra'
-        ? merged.lightingQuality
-        : baseForPreset.lightingQuality;
-    merged.shadows =
-      typeof merged.shadows === 'boolean'
-        ? merged.shadows
-        : merged.shadowQuality !== 'off';
-    merged.reflections =
-      typeof merged.reflections === 'boolean'
-        ? merged.reflections
-        : merged.reflectionQuality !== 'off';
-    merged.ambientOcclusion =
-      typeof merged.ambientOcclusion === 'boolean'
-        ? merged.ambientOcclusion
-        : baseForPreset.ambientOcclusion;
-  }
-  merged.motionBlur = typeof merged.motionBlur === 'boolean' ? merged.motionBlur : false;
-
-  if (
-    merged.textureQuality !== 'low' &&
-    merged.textureQuality !== 'medium' &&
-    merged.textureQuality !== 'high'
-  ) {
-    merged.textureQuality = baseForPreset.textureQuality;
-  }
-  if (
-    merged.trafficDensity !== 'low' &&
-    merged.trafficDensity !== 'medium' &&
-    merged.trafficDensity !== 'high'
-  ) {
-    merged.trafficDensity = baseForPreset.trafficDensity;
-  }
-  if (
-    merged.drawDistance !== 'short' &&
-    merged.drawDistance !== 'medium' &&
-    merged.drawDistance !== 'far'
-  ) {
-    merged.drawDistance = baseForPreset.drawDistance;
-  }
-  if (!['auto', 'clear', 'rain', 'sandstorm'].includes(merged.weatherMode)) {
-    merged.weatherMode = 'auto';
-  }
-  merged.targetFps = merged.targetFps === 30 ? 30 : 60;
-  merged.adaptiveQuality = typeof merged.adaptiveQuality === 'boolean' ? merged.adaptiveQuality : true;
-  merged.steeringUi = merged.steeringUi === 'wheel' ? 'wheel' : 'buttons';
-  return merged;
 }
 
 function sanitizeControlSettings(rawCtrl: Record<string, unknown> | undefined): ControlSettings {
@@ -332,11 +247,11 @@ function loadPrefs(): SavedPrefs {
       const ownedList: string[] = Array.isArray(parsed.ownedCarIds)
         ? Array.from(
             new Set([
-              STARTER_CAR_ID,
+              ...ALL_AVAILABLE_CAR_IDS,
               ...parsed.ownedCarIds.filter((id: unknown): id is string => typeof id === 'string' && validIds.has(id)),
             ])
           )
-        : [STARTER_CAR_ID];
+        : ALL_AVAILABLE_CAR_IDS;
       // First run since the starter car changed: put the player in the new one once.
       const newStarter = !(Array.isArray(parsed.ownedCarIds) && parsed.ownedCarIds.includes(STARTER_CAR_ID));
       const safeCarId =
@@ -397,7 +312,7 @@ function loadPrefs(): SavedPrefs {
       const legacy = JSON.parse(legacyRaw);
       return {
         moneyEgp: INITIAL_MONEY_EGP,
-        ownedCarIds: [STARTER_CAR_ID],
+        ownedCarIds: ALL_AVAILABLE_CAR_IDS,
         ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
         equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
         completedMissionIds: [],
@@ -416,7 +331,7 @@ function loadPrefs(): SavedPrefs {
 
   return {
     moneyEgp: INITIAL_MONEY_EGP,
-    ownedCarIds: [STARTER_CAR_ID],
+    ownedCarIds: ALL_AVAILABLE_CAR_IDS,
     ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
     equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
     completedMissionIds: [],
@@ -430,9 +345,8 @@ function loadPrefs(): SavedPrefs {
   };
 }
 
-// Loading-screen artwork, darkened so the text stays readable.
-const artBackdrop = (name: string) =>
-  `linear-gradient(rgba(5,12,22,0.35), rgba(5,12,22,0.72)), url(${import.meta.env.BASE_URL}art/${name}.jpg)`;
+const arenaBackdrop =
+  'radial-gradient(circle at 50% 25%, rgba(14,165,233,0.22), rgba(7,17,29,0.96) 72%), linear-gradient(180deg, #07111d 0%, #050b14 100%)';
 
 export default function App() {
   const initialPrefs = useRef<SavedPrefs>(loadPrefs());
@@ -447,7 +361,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(5);
   const [loadStage, setLoadStage] = useState(
-    'جاري تجهيز خريطة مصر والحارات الشعبية والطرق السريعة...'
+    'جاري تجهيز خريطة السباق والسيارات...'
   );
   const [engineError, setEngineError] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -655,7 +569,9 @@ export default function App() {
   const dailyClaimable = dailyLastClaimDate !== todayKey;
 
   const [garageOpen, setGarageOpen] = useState(false);
-  const [governoratesOpen, setGovernoratesOpen] = useState(false);
+  const [mapsOpen, setMapsOpen] = useState(false);
+  const [selectedMapId, setSelectedMapId] = useState<RaceMapId>(DEFAULT_RACE_MAP_ID);
+  const [mapSelectionError, setMapSelectionError] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [racesOpen, setRacesOpen] = useState(false);
   const [racesInitialTab, setRacesInitialTab] = useState<'races' | 'missions'>('races');
@@ -681,7 +597,7 @@ export default function App() {
     isDrifting: false,
     isNitroActive: false,
     speedFxOpacity: 0,
-    districtName: 'محافظة القاهرة · القاهرة - وسط البلد',
+    districtName: 'حلبة ديترويت',
     bestRaceTime: initialPrefs.current.bestRaceTime,
     wantedLevel: 0,
     pursuitCount: 0,
@@ -693,8 +609,8 @@ export default function App() {
     cruiseActive: false,
     cruiseTargetKmh: 0,
     dayClockLabel: '15:50',
-    playerX: 152,
-    playerZ: -880,
+    playerX: 0,
+    playerZ: 0,
     playerHeading: 0,
     rivalsPositions: [],
     fps: 60,
@@ -790,7 +706,7 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
-  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (hazataame@gmail.com)
+  // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (edxf542@gmail.com)
   useEffect(() => {
     void testFirestoreConnection();
     void consumeGoogleRedirectResult().catch((err) => {
@@ -975,56 +891,77 @@ export default function App() {
       setScreen('playing');
       setGarageOpen(false);
       setRacesOpen(false);
-      setGovernoratesOpen(false);
+      setMapsOpen(false);
       setSettingsOpen(false);
       setMpResult(null);
-      setMpRaceActive(true);
       setRadioStation(4);
       engineRef.current?.setRadioStation(4, true);
 
       const code = activeRoom.code;
       const myName = racerName.trim() || 'متسابق';
-      engineRef.current?.startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
-        if (mpFinishedCodeRef.current === code) return;
-        mpFinishedCodeRef.current = code;
-        try {
-          const outcome = await finishMultiplayerRaceAndClaim(
-            code,
-            playerId,
-            myName,
-            finishTimeMs
-          );
-          if (outcome.newMoneyEgp !== null) {
-            recordCloudMoney(playerId, outcome.newMoneyEgp);
-            skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
-            moneyRef.current = outcome.newMoneyEgp;
-            setMoneyEgp(outcome.newMoneyEgp);
-          }
-          if (outcome.won) {
-            setMpWins((prev) => prev + 1);
-          }
-          setRacesCompleted((prev) => prev + 1);
-          setMpResult({
-            won: outcome.won,
-            winnerName: outcome.winnerName,
-            potEgp: outcome.potEgp,
-            trackNameAr: activeRoom.trackNameAr,
+      const multiplayerEngine = engineRef.current;
+      if (multiplayerEngine) {
+        void multiplayerEngine
+          .startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
+            if (mpFinishedCodeRef.current === code) return;
+            mpFinishedCodeRef.current = code;
+            try {
+              const outcome = await finishMultiplayerRaceAndClaim(
+                code,
+                playerId,
+                myName,
+                finishTimeMs
+              );
+              if (outcome.newMoneyEgp !== null) {
+                recordCloudMoney(playerId, outcome.newMoneyEgp);
+                skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
+                moneyRef.current = outcome.newMoneyEgp;
+                setMoneyEgp(outcome.newMoneyEgp);
+              }
+              if (outcome.won) {
+                setMpWins((prev) => prev + 1);
+              }
+              setRacesCompleted((prev) => prev + 1);
+              setMpResult({
+                won: outcome.won,
+                winnerName: outcome.winnerName,
+                potEgp: outcome.potEgp,
+                trackNameAr: activeRoom.trackNameAr,
+              });
+            } catch {
+              setMpResult({
+                won: false,
+                winnerName: activeRoom.winnerName || 'الفائز',
+                potEgp: activeRoom.potEgp,
+                trackNameAr: activeRoom.trackNameAr,
+              });
+            }
+          })
+          .then(() => {
+            const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
+            if (track) setSelectedMapId(track.mapId);
+            setMpRaceActive(true);
+            if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
+              window.setTimeout(() => {
+                void markRoomRacing(code);
+              }, 3800);
+            }
+          })
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('Failed to load the selected multiplayer race map:', error);
+            setRoomError(message);
+            mpStartedCodeRef.current = null;
+            multiplayerEngine.stopMultiplayerRace();
+            setMpRaceActive(false);
+            setScreen('lobby');
           });
-        } catch {
-          setMpResult({
-            won: false,
-            winnerName: activeRoom.winnerName || 'الفائز',
-            potEgp: activeRoom.potEgp,
-            trackNameAr: activeRoom.trackNameAr,
-          });
-        }
-      });
-
-      if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
-        window.setTimeout(() => {
-          void markRoomRacing(code);
-        }, 3800);
+      } else {
+        setRoomError('محرك اللعبة غير جاهز بعد.');
+        setMpRaceActive(false);
+        setScreen('lobby');
       }
+
     }
 
     if (activeRoom.status === 'finished' && mpRaceActive && mpFinishedCodeRef.current !== activeRoom.code) {
@@ -1064,7 +1001,7 @@ export default function App() {
 
   const applyCloudAccountSnapshot = useCallback((cloudDoc: PlayerAccountDoc) => {
     setMoneyEgp(cloudDoc.moneyEgp);
-    setOwnedCarIds(cloudDoc.ownedCarIds);
+    setOwnedCarIds(Array.from(new Set([...ALL_AVAILABLE_CAR_IDS, ...cloudDoc.ownedCarIds])));
     setSelectedCarId(cloudDoc.selectedCarId);
     setSelectedColor(cloudDoc.selectedColor);
     setSelectedRim(cloudDoc.selectedRim);
@@ -1487,11 +1424,12 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
-    // Tablets (Android & iPadOS) have larger screen pixel counts paired with mobile GPU/RAM limits;
-    // boot cleanly in lightweight direct-render mode with compact textures & low traffic so WebGL never stalls or crashes.
-    const tabletLikeDevice =
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
-      Math.min(window.screen.width, window.screen.height) >= 600;
+    // Mobile browsers can terminate a tab when a large 3D scene allocates too much GPU memory.
+    // Keep the full detailed world and vivid color grade, but use a phone-safe render budget.
+    // Phone-only profile: exclude tablets even when they have touch screens.
+    const mobileDevice =
+      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
     let lastStartFailed = false;
     try {
       lastStartFailed = localStorage.getItem('fares_boot_pending') === '1';
@@ -1502,30 +1440,48 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    const startupSettings: GraphicsSettings = tabletLikeDevice && lastStartFailed
+    // Compact phones use a balanced mobile preset instead of forcing Ultra on weak GPUs.
+    // This keeps the road and player car detailed while disabling the most expensive optional passes.
+    const compactPhone =
+      ((navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
+        window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches) ||
+      (navigator.hardwareConcurrency || 8) <= 4 ||
+      (Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) > 0 &&
+        Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) <= 4);
+    const mobileSafeSettings: GraphicsSettings = compactPhone
       ? {
-          ...initialPrefs.current.settings,
-          quality: 'low',
+          ...getGraphicsPresetOverrides('low'),
+          quality: 'medium',
           shadowQuality: 'off',
-          shadows: false,
           reflectionQuality: 'off',
-          reflections: false,
           lightingQuality: 'low',
-          textureQuality: 'low',
+          textureQuality: 'medium',
           trafficDensity: 'low',
           drawDistance: 'medium',
-          motionBlur: false,
-          ambientOcclusion: false,
+          targetFps: 60,
           adaptiveQuality: true,
+          motionBlur: false,
+          reflections: false,
+          ambientOcclusion: false,
+          shadows: false,
+          weatherMode: initialPrefs.current.settings.weatherMode,
+          steeringUi: initialPrefs.current.settings.steeringUi,
         }
-      : initialPrefs.current.settings;
+      : {
+          ...initialPrefs.current.settings,
+          ...getGraphicsPresetOverrides('ultra'),
+          weatherMode: initialPrefs.current.settings.weatherMode,
+          steeringUi: initialPrefs.current.settings.steeringUi,
+          adaptiveQuality: true,
+        };
+    const startupSettings: GraphicsSettings = mobileSafeSettings;
 
     void (async () => {
       // Let initial Firestore connection probe finish before heavy WebGL/world construction monopolizes the main thread
       await Promise.race([
         testFirestoreConnection(),
         new Promise<void>((resolve) => {
-          connWaitTimer = window.setTimeout(resolve, 650);
+          connWaitTimer = window.setTimeout(resolve, 200);
         }),
       ]);
       window.clearTimeout(connWaitTimer);
@@ -1590,6 +1546,11 @@ export default function App() {
         .catch((err) => {
           if (aborted) return;
           console.error('Failed to initialize 3D engine:', err);
+          try {
+            localStorage.removeItem('fares_boot_pending');
+          } catch {
+            // storage unavailable
+          }
           const reason = err instanceof Error ? err.message : String(err);
           setEngineError(
             `تعذر تشغيل اللعبة. سبب الخطأ: ${reason || 'خطأ غير معروف'}. افتح اللعبة في متصفح Chrome محدّث وتأكد من تفعيل تسريع الرسومات.`
@@ -1686,12 +1647,24 @@ export default function App() {
     setRacesOpen(true);
   };
 
-  const handleStartRace = (trackId: string, diff: RaceDifficulty) => {
+  const handleStartRace = async (trackId: string, diff: RaceDifficulty) => {
     lastRaceRef.current = { trackId, difficulty: diff };
     setDifficulty(diff);
     setRaceResult(null);
     setMissionResult(null);
-    engineRef.current?.startRace(trackId, diff);
+    const engine = engineRef.current;
+    if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
+    await engine.startRace(trackId, diff);
+    const track = RACE_TRACKS.find((item) => item.id === trackId);
+    if (track) setSelectedMapId(track.mapId);
+  };
+
+  const handleSelectMap = async (mapId: RaceMapId) => {
+    const engine = engineRef.current;
+    if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
+    await engine.setRaceMap(mapId);
+    setSelectedMapId(mapId);
+    setMapSelectionError('');
   };
 
   const handleStartMission = (missionId: string) => {
@@ -1700,9 +1673,23 @@ export default function App() {
     engineRef.current?.startMission(missionId);
   };
 
-  const handleEnterGameFromLobby = () => {
+  const handleEnterGameFromLobby = async () => {
+    const engine = engineRef.current;
+    if (!engine) {
+      setMapSelectionError('محرك اللعبة غير جاهز بعد.');
+      setMapsOpen(true);
+      return;
+    }
+    try {
+      await engine.setRaceMap(selectedMapId);
+    } catch (error) {
+      setMapSelectionError(error instanceof Error ? error.message : String(error));
+      setMapsOpen(true);
+      return;
+    }
     const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
-    engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+    engine.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, ownedUpgrades);
+    engine.startFreeDrive();
     setPreviewCarId(selectedCarId);
     setPreviewColor(selectedColor);
     setScreen('playing');
@@ -2091,7 +2078,7 @@ export default function App() {
       {!ready && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-[#07111d] bg-cover bg-center text-center p-6"
-          style={{ backgroundImage: artBackdrop('pyramids') }}
+          style={{ backgroundImage: arenaBackdrop }}
         >
           <div className="max-w-md">
             <h1 className="text-5xl sm:text-6xl font-black text-[#42d9ff] drop-shadow-[0_0_24px_rgba(0,170,255,0.65)]">
@@ -2132,7 +2119,7 @@ export default function App() {
           className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
             ready ? 'bg-[#060e189e]' : 'bg-[#07111d] bg-cover bg-center'
           }`}
-          style={ready ? undefined : { backgroundImage: artBackdrop('nile') }}
+          style={ready ? undefined : { backgroundImage: arenaBackdrop }}
           dir="rtl"
         >
           <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
@@ -2290,7 +2277,7 @@ export default function App() {
                   />
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  جاري تجهيز المدينة والسيارات في الخلفية... ({loadProgress}%)
+                  جاري تجهيز السيارات وخريطة السباق في الخلفية... ({loadProgress}%)
                 </div>
               </div>
             )}
@@ -2331,7 +2318,7 @@ export default function App() {
 
       {/* Main Waiting-Room Lobby (opens once signed in with Player Name + unique ID) */}
       <MainLobby
-        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen}
+        open={ready && authReady && hasAccount && !accountBanned && screen === 'lobby' && !garageOpen && !settingsOpen && !adminOpen && !mapsOpen}
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
@@ -2356,6 +2343,7 @@ export default function App() {
         }}
         onBuyCar={handleBuyCar}
         onEnterGame={handleEnterGameFromLobby}
+        onOpenMaps={() => setMapsOpen(true)}
         onOpenGarage={() => {
           const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
           engineRef.current?.restoreOwnedPlayerCar(selectedCarId, selectedColor, selectedRim, upg);
@@ -2501,7 +2489,7 @@ export default function App() {
           }
         }}
         onOpenGarage={() => setGarageOpen(true)}
-        onOpenGovernorates={() => setGovernoratesOpen(true)}
+        onOpenMaps={() => setMapsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
@@ -2531,7 +2519,7 @@ export default function App() {
           setXp((prev) => prev + rewardXp);
           engineRef.current?.setEconomyStats(xp + rewardXp, driftBest, radarBestKmh);
           engineRef.current?.playPurchaseChime();
-          engineRef.current?.say(`🎁 مكافأة اليوم ${nextStreak}! +${rewardEgp.toLocaleString('en-US')} ج.م`, 3200);
+          engineRef.current?.say(`🎁 مكافأة اليوم ${nextStreak}! +${rewardEgp.toLocaleString('en-US')} رصيد`, 3200);
         }}
         onTogglePhotoMode={() => {
           setPhotoMode((prev) => {
@@ -2603,24 +2591,12 @@ export default function App() {
         onClose={() => setRacesOpen(false)}
       />
 
-      {/* Full Interactive World Map & Quick-Travel Modal */}
-      <GovernoratesModal
-        open={governoratesOpen}
-        currentDistrict={hud.districtName}
-        playerX={hud.playerX}
-        playerZ={hud.playerZ}
-        playerHeading={hud.playerHeading}
-        rivalsPositions={hud.rivalsPositions}
-        pois={
-          engineRef.current?.getMapPois() || {
-            fuelStations: [],
-            checkpoints: [],
-          }
-        }
-        onTeleport={(x, z, labelAr, heading) => {
-          engineRef.current?.teleportTo(x, z, labelAr, heading ?? 0);
-        }}
-        onClose={() => setGovernoratesOpen(false)}
+      <RaceMapSelectorModal
+        open={mapsOpen}
+        selectedMapId={selectedMapId}
+        errorMessage={mapSelectionError}
+        onSelectMap={handleSelectMap}
+        onClose={() => setMapsOpen(false)}
       />
 
       {/* Graphics, Audio & Tablet Controls Settings Modal */}

@@ -129,9 +129,10 @@
     transform-origin: top left;
   }
 
+  .hud-minimap-btn { border-radius: 9999px !important; }
   .hud-minimap-btn canvas {
-    width: 56px !important;
-    height: 56px !important;
+    width: 104px !important;
+    height: 104px !important;
   }
 
   .hud-telemetry-extra {
@@ -203,6 +204,9 @@ canvas {
   letter-spacing: 0.02em;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
   cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
   transition: transform 70ms ease-out, box-shadow 70ms ease-out, filter 70ms;
 }
 
@@ -243,4 +247,394 @@ button.hud-surface:active {
   .game-btn--nitro, .game-btn--drift { width: 48px !important; height: 48px !important; }
   .game-btn--brake { width: 56px !important; height: 68px !important; }
   .game-btn--gas { width: 64px !important; height: 86px !important; }
+}
+
+
+/* Enhanced landscape driving layout: keep map and pedals clearly visible on phones. */
+@media (max-width: 920px) and (max-height: 500px) {
+  .hud-minimap-btn {
+    border-width: 2px !important;
+    border-radius: 12px !important;
+    box-shadow: 0 5px 18px rgba(0,0,0,.55), 0 0 0 1px rgba(80,190,230,.18);
+  }
+  .hud-minimap-btn { border-radius: 9999px !important; }
+  .hud-minimap-btn canvas {
+    width: 104px !important;
+    height: 104px !important;
+  }
+  .hud-bottom-controls {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+  .hud-right-controls {
+    gap: 9px !important;
+  }
+  .game-btn--brake {
+    width: 66px !important;
+    height: 78px !important;
+    border-radius: 18px !important;
+  }
+  .game-btn--gas {
+    width: 76px !important;
+    height: 100px !important;
+    border-radius: 22px !important;
+  }
+  .game-btn--brake span,
+  .game-btn--gas span {
+    font-size: 11px !important;
+    letter-spacing: .02em;
+  }
+}
+
+
+/* Realistic circular navigation map and metallic racing pedals */
+.hud-minimap-btn {
+  border-radius: 9999px !important;
+  aspect-ratio: 1 / 1;
+  background: #101820;
+  isolation: isolate;
+}
+.hud-minimap-btn canvas {
+  border-radius: 9999px;
+  object-fit: cover;
+}
+.game-btn--gas,
+.game-btn--brake {
+  color: #17212b !important;
+  border: 3px solid #dce5ed !important;
+  background:
+    radial-gradient(circle at 24% 22%, rgba(13, 24, 34, .72) 0 4px, transparent 5px) 0 0 / 25px 25px,
+    radial-gradient(circle at 24% 22%, rgba(13, 24, 34, .72) 0 4px, transparent 5px) 12px 12px / 25px 25px,
+    linear-gradient(145deg, #f4f7fa 0%, #aeb9c4 42%, #e8edf2 72%, #8996a2 100%) padding-box,
+    linear-gradient(145deg, #ffffff, #526170) border-box !important;
+  box-shadow:
+    0 7px 0 rgba(3, 8, 14, .82),
+    0 12px 22px rgba(0, 0, 0, .5),
+    inset 0 1px 3px rgba(255,255,255,.9),
+    inset 0 -5px 8px rgba(20,32,44,.25) !important;
+  text-shadow: 0 1px 1px rgba(255,255,255,.75) !important;
+}
+.game-btn--gas svg,
+.game-btn--brake svg {
+  color: #1b2732;
+  filter: drop-shadow(0 1px 1px rgba(255,255,255,.75));
+}
+.game-btn--gas span,
+.game-btn--brake span {
+  color: #17212b;
+  text-shadow: 0 1px 1px rgba(255,255,255,.8);
+  font-weight: 1000;
+}
+.game-btn--gas:active,
+.game-btn--brake:active {
+  filter: brightness(.94) !important;
+  box-shadow: 0 2px 0 rgba(3,8,14,.8), inset 0 2px 5px rgba(0,0,0,.25) !important;
+}
+@media (max-width: 920px) and (max-height: 500px) {
+  .hud-minimap-btn canvas {
+    width: 104px !important;
+    height: 104px !important;
+  }
+}
+
+
+/* Phone-friendly dialogs and form controls: keep every field and action reachable. */
+@media (max-width: 640px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    width: min(96vw, 760px) !important;
+    max-width: 96vw !important;
+    height: auto !important;
+    max-height: calc(100dvh - 16px) !important;
+    min-height: 0 !important;
+    border-radius: 18px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] input,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] select,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] textarea {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    font-size: 14px !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] button {
+    min-width: 0;
+    min-height: 36px !important;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 640px) and (max-height: 520px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 10px) !important;
+    padding: 12px !important;
+    border-radius: 14px !important;
+  }
+}
+
+
+/* Final phone layout overrides: use the real dynamic viewport and avoid clipped menus. */
+@media (max-width: 600px), (max-width: 950px) and (max-height: 450px) {
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #root > div {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #root canvas {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+  }
+
+  /* Every full-screen menu becomes a compact, scrollable card with safe-area spacing. */
+  [class*="fixed"][class*="inset-0"][class*="z-50"] {
+    box-sizing: border-box !important;
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left)) !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    box-sizing: border-box !important;
+    width: min(96vw, 720px) !important;
+    max-width: 96vw !important;
+    height: auto !important;
+    max-height: calc(100dvh - 16px) !important;
+    min-height: 0 !important;
+    border-radius: 16px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] .overflow-y-auto {
+    min-height: 0 !important;
+    max-height: 62dvh !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] input,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] select,
+  [class*="fixed"][class*="inset-0"][class*="z-50"] textarea {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    font-size: 16px !important;
+  }
+
+  [class*="fixed"][class*="inset-0"][class*="z-50"] button {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 36px !important;
+    padding: 7px 10px !important;
+    font-size: 13px;
+    white-space: normal;
+  }
+
+  .hud-top-right, .hud-top-left {
+    max-width: 44vw;
+    transform: scale(.82);
+  }
+  .hud-top-right { transform-origin: top right; }
+  .hud-top-left { transform-origin: top left; }
+
+  .hud-bottom-controls {
+    left: max(6px, env(safe-area-inset-left)) !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .game-btn--steer {
+    width: clamp(48px, 8vw, 62px) !important;
+    height: clamp(48px, 8vw, 62px) !important;
+  }
+  .game-btn--nitro, .game-btn--drift {
+    width: clamp(40px, 6.5vw, 50px) !important;
+    height: clamp(40px, 6.5vw, 50px) !important;
+  }
+  .game-btn--brake {
+    width: clamp(52px, 8vw, 66px) !important;
+    height: clamp(62px, 11vh, 78px) !important;
+  }
+  .game-btn--gas {
+    width: clamp(60px, 9vw, 76px) !important;
+    height: clamp(72px, 14vh, 96px) !important;
+  }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 16px) !important;
+    width: min(96vw, 560px) !important;
+  }
+}
+
+@media (max-width: 950px) and (orientation: landscape) and (max-height: 450px) {
+  [class*="fixed"][class*="inset-0"][class*="z-50"] > .hud-surface {
+    max-height: calc(100dvh - 10px) !important;
+    padding: 10px !important;
+    border-radius: 12px !important;
+  }
+  [class*="fixed"][class*="inset-0"][class*="z-50"] .overflow-y-auto {
+    max-height: 48dvh !important;
+  }
+  .hud-telemetry-extra { display: none !important; }
+}
+
+
+/* Compact mobile HUD: keep the driving view open and controls reachable. */
+@media (max-width: 760px), (max-height: 520px) {
+  .hud-top-right,
+  .hud-top-left {
+    transform: scale(.68) !important;
+    max-width: 42vw !important;
+  }
+  .hud-top-right { transform-origin: top right !important; }
+  .hud-top-left { transform-origin: top left !important; }
+
+  .hud-top-right .hud-surface,
+  .hud-top-left .hud-surface {
+    padding: 4px 6px !important;
+    border-radius: 9px !important;
+  }
+
+  .hud-top-left button,
+  .hud-top-right button {
+    min-height: 28px !important;
+    padding: 3px 6px !important;
+    font-size: 10px !important;
+  }
+
+  .hud-minimap-btn canvas {
+    width: 66px !important;
+    height: 66px !important;
+  }
+  .hud-minimap-btn {
+    border-width: 2px !important;
+  }
+
+  .hud-bottom-controls {
+    left: 5px !important;
+    right: 5px !important;
+    bottom: max(4px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .game-btn--steer {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  .game-btn--steer svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+  .game-btn--nitro,
+  .game-btn--drift {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    font-size: 7px !important;
+  }
+  .game-btn--nitro svg,
+  .game-btn--drift svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .game-btn--brake {
+    width: 48px !important;
+    height: 58px !important;
+    min-width: 48px !important;
+    min-height: 58px !important;
+    border-width: 2px !important;
+    border-radius: 13px !important;
+  }
+  .game-btn--gas {
+    width: 56px !important;
+    height: 68px !important;
+    min-width: 56px !important;
+    min-height: 68px !important;
+    border-width: 2px !important;
+    border-radius: 15px !important;
+  }
+  .game-btn--brake svg,
+  .game-btn--gas svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .game-btn--brake span,
+  .game-btn--gas span {
+    font-size: 8px !important;
+  }
+  .hud-right-controls {
+    gap: 4px !important;
+  }
+}
+
+/* Extra-short landscape screens: shrink HUD again to expose more road. */
+@media (max-width: 950px) and (orientation: landscape) and (max-height: 430px) {
+  .hud-top-right,
+  .hud-top-left {
+    transform: scale(.58) !important;
+  }
+  .hud-minimap-btn canvas {
+    width: 54px !important;
+    height: 54px !important;
+  }
+  .game-btn--steer {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .game-btn--brake {
+    width: 43px !important;
+    height: 52px !important;
+    min-width: 43px !important;
+    min-height: 52px !important;
+  }
+  .game-btn--gas {
+    width: 50px !important;
+    height: 60px !important;
+    min-width: 50px !important;
+    min-height: 60px !important;
+  }
 }

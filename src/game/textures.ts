@@ -54,6 +54,9 @@ export function makeCanvasTex(
   tex.wrapS = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   if (opts.repeatX && opts.repeatY) tex.repeat.set(opts.repeatX, opts.repeatY);
   if (opts.anisotropy) tex.anisotropy = opts.anisotropy;
   return tex;
@@ -116,7 +119,7 @@ export function makeNormalMapFromHeight(
   opts: { repeatX?: number; repeatY?: number; anisotropy?: number } = {}
 ): THREE.DataTexture {
   const texScale = w >= 256 && h >= 256 ? _textureDetailScale : 1;
-  const maxNormalSize = Math.min(_maxTextureSize, 256);
+  const maxNormalSize = Math.min(_maxTextureSize, 512);
   const cw = Math.max(32, Math.min(maxNormalSize, Math.round(w * texScale)));
   const ch = Math.max(32, Math.min(maxNormalSize, Math.round(h * texScale)));
   const c = document.createElement('canvas');
@@ -1180,8 +1183,8 @@ export function createAsphaltTextures(anisotropy: number) {
 
 export function createHighwaySignTexture(
   anisotropy: number,
-  arText = 'الإسكندرية ◄   القاهرة ▲   شرم الشيخ ►',
-  enText = 'ALEXANDRIA  ·  CAIRO  ·  SHARM EL SHEIKH'
+  arText = 'المسار الأيسر ◄   الساحة المفتوحة ▲   المسار الأيمن ►',
+  enText = 'WEST LOOP  ·  OPEN ARENA  ·  EAST LOOP'
 ): THREE.CanvasTexture {
   return makeCanvasTex(
     512,
@@ -1530,7 +1533,7 @@ export function createCarbonNormalMap(anisotropy: number): THREE.DataTexture {
 
 export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
-    512,
+    1024,
     1024,
     (g, w, h) => {
       // Deep vulcanized carbon-black sidewall rubber vs matte dark-charcoal contact tread
@@ -1616,7 +1619,7 @@ export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture 
 
 export function createTireTreadNormalMap(anisotropy: number): THREE.DataTexture {
   return makeNormalMapFromHeight(
-    512,
+    1024,
     1024,
     (g, w, h) => {
       g.fillStyle = '#dcdcdc';
@@ -2135,7 +2138,7 @@ export function createLicensePlateTexture(anisotropy: number): THREE.CanvasTextu
       g.font = 'bold 21px sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText('EGYPT   ·   مـصـر   ·   FARES', w * 0.5, 19);
+      g.fillText('FARES   ·   RACING   ·   01', w * 0.5, 19);
 
       // Brushed border frame & corner mounting screws
       g.strokeStyle = '#181c22';
@@ -2192,7 +2195,7 @@ export function createCustomPlateTexture(text: string, anisotropy: number): THRE
       g.font = 'bold 21px sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText('EGYPT   ·   مـصـر   ·   VIP', w * 0.5, 19);
+      g.fillText('FARES   ·   VIP   ·   01', w * 0.5, 19);
 
       g.strokeStyle = '#181c22';
       g.lineWidth = 7;
@@ -2753,8 +2756,8 @@ export function createBuildingMaterial(
 
 export function createShopMaterial(anisotropy: number): THREE.MeshStandardMaterial {
   const shopBays: { label: string; bg: string; acc: string; kind: 'cafe' | 'market' | 'pharmacy' | 'lobby' }[] = [
-    { label: 'كافيه النيل', bg: '#0c4a6e', acc: '#38bdf8', kind: 'cafe' },
-    { label: 'سوبرماركت مصر', bg: '#14532d', acc: '#4ade80', kind: 'market' },
+    { label: 'كافيه الساحة', bg: '#0c4a6e', acc: '#38bdf8', kind: 'cafe' },
+    { label: 'سوبرماركت الفارس', bg: '#14532d', acc: '#4ade80', kind: 'market' },
     { label: 'صيدلية المدينة', bg: '#7f1d1d', acc: '#fca5a5', kind: 'pharmacy' },
     { label: 'برج الأعمال · بنك', bg: '#111827', acc: '#eab308', kind: 'lobby' },
   ];
@@ -3074,7 +3077,7 @@ export function createPoliceDoorCrestTexture(anisotropy: number): THREE.CanvasTe
       g.fillText('شرطة المرور · 122', w / 2, 58);
       g.fillStyle = '#fde047';
       g.font = 'bold 21px monospace';
-      g.fillText('EGYPT TRAFFIC POLICE', w / 2, 98);
+      g.fillText('FARES TRAFFIC POLICE', w / 2, 98);
     },
     { srgb: true, anisotropy, clamp: true }
   );

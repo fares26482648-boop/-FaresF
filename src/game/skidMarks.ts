@@ -62,7 +62,7 @@ export class SkidMarkSystem {
     scene.add(this.mesh, this.sandMesh);
   }
 
-  emit(wheelIdx: 0 | 1, x: number, z: number, heading: number, intensity: number) {
+  emit(wheelIdx: 0 | 1, x: number, z: number, heading: number, intensity: number, y = 0.095) {
     const prev = this.lastPos[wheelIdx];
     if (!prev) {
       this.lastPos[wheelIdx] = { x, z };
@@ -83,7 +83,7 @@ export class SkidMarkSystem {
     const midZ = (prev.z + z) * 0.5;
     const angle = Math.atan2(dx, dz);
 
-    this.dummy.position.set(midX, 0.095, midZ);
+    this.dummy.position.set(midX, y, midZ);
     this.dummy.rotation.order = 'YXZ';
     this.dummy.rotation.set(0, angle || heading, 0);
     this.dummy.scale.set(0.85 + intensity * 0.35, 1, dist + 0.14);

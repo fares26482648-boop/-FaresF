@@ -1,60 +1,63 @@
 const { chromium } = require('playwright');
+const fs = require('fs');
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
   await page.route((u) => u.hostname !== 'localhost', (r) => r.abort());
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('CONSOLE', m.type(), m.text().slice(0, 300)); });
   await page.addInitScript(() => {
     localStorage.setItem('fares_racer_name_v1', 'test');
     localStorage.setItem('fares_player_id_v1', 'FR-TEST1234');
     localStorage.setItem('fares_racing_state_v4', JSON.stringify({ settings: { quality: 'medium', adaptiveQuality: false } }));
+    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
     const gp = WebGL2RenderingContext.prototype.getParameter;
     WebGL2RenderingContext.prototype.getParameter = function (p) { return p === 0x9246 ? 'ANGLE (NVIDIA GeForce)' : gp.call(this, p); };
   });
   await page.goto('http://localhost:4173/', { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__dbg, null, { timeout: 200000 });
-  await page.waitForTimeout(15000);
+  await page.waitForFunction(() => window.__dbg, null, { timeout: 240000 });
+  await page.waitForTimeout(20000);
+  await page.screenshot({ path: '/tmp/out/00_menu.png' });
   await page.locator('text=ابدأ القيادة الحرة').first().click({ timeout: 120000 }).catch(() => console.log('NO START BUTTON'));
   await page.waitForTimeout(30000);
-  // draw-call breakdown
-  console.log('BREAKDOWN', JSON.stringify(await page.evaluate(() => {
-    const e = window.__dbg, out = {};
-    e.cam.updateMatrixWorld();
-    const walk = (o, key) => {
-      if (!o.visible) return;
-      if (o.isMesh || o.isSprite || o.isPoints || o.isLine) {
-        const k = key + '|' + (o.isInstancedMesh ? 'inst' : o.type) + '|' + (o.material?.type || 'multi').replace('Mesh', '').replace('Material', '');
-        out[k] = (out[k] || 0) + 1;
+  await page.screenshot({ path: '/tmp/out/01_start.png' });
+  const stats = (tag) => page.evaluate((tag) => {
+    const e = window.__dbg, a = e.ambient, p = e.playerCar.group.position;
+    if (!a) return tag + ' NO AMBIENT';
+    const cars = a.cars.map((c) => ({ ready: c.modelReady, vis: c.group.visible, parked: c.parked, d: Math.round(Math.hypot(c.group.position.x - p.x, c.group.position.z - p.z)), dy: +(c.group.position.y - p.y).toFixed(2) }));
+    return tag + ' ' + JSON.stringify({ map: e.city.mapId, pathLen: Math.round(a.path.length), total: cars.length, ready: cars.filter((c) => c.ready).length, visible: cars.filter((c) => c.vis).length, parked: cars.filter((c) => c.parked).length, parkedVisible: cars.filter((c) => c.parked && c.vis).length, within100: cars.filter((c) => c.vis && c.d < 100).length, within250: cars.filter((c) => c.vis && c.d < 250).length, player: [p.x | 0, p.y.toFixed(2), p.z | 0], playerVisible: e.playerCar.group.visible, dyRange: [Math.min(...cars.map((c) => c.dy)), Math.max(...cars.map((c) => c.dy))] });
+  }, tag);
+  const shots = async (id) => {
+    console.log(await stats('STATS ' + id));
+    await page.screenshot({ path: `/tmp/out/${id}_chase.png` });
+    // overview camera
+    await page.evaluate(() => {
+      const e = window.__dbg;
+      if (!e.__hooked) {
+        e.__hooked = true;
+        const orig = e.renderer.render.bind(e.renderer);
+        e.renderer.render = (s, c) => { if (e.__ov) { const p = e.playerCar.group.position; c.position.set(p.x + e.__ov[0], p.y + e.__ov[1], p.z + e.__ov[2]); c.lookAt(p.x, p.y + 1, p.z); c.updateMatrixWorld(); } return orig(s, c); };
+        if (e.composer) { const oc = e.composer.render.bind(e.composer); e.composer.render = (d) => { if (e.__ov) { const c = e.cam, p = e.playerCar.group.position; c.position.set(p.x + e.__ov[0], p.y + e.__ov[1], p.z + e.__ov[2]); c.lookAt(p.x, p.y + 1, p.z); c.updateMatrixWorld(); } return oc(d); }; }
       }
-      o.children.forEach((c) => walk(c, key));
-    };
-    const cars = new Map();
-    e.traffic.forEach((t) => cars.set(t.car.group, 'traffic')); e.rivals.forEach((r) => cars.set(r.car.group, 'rival')); cars.set(e.playerCar.group, 'player');
-    e.scene.children.forEach((c) => walk(c, cars.get(c) || (c.isGroup ? 'group' : c.type)));
-    return { info: { calls: e.renderer.info.render.calls, tris: e.renderer.info.render.triangles, geos: e.renderer.info.memory.geometries, tex: e.renderer.info.memory.textures, programs: e.renderer.info.programs.length }, pr: e.renderer.getPixelRatio(), meshes: Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, 30) };
-  })));
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Profiler.enable');
-  await cdp.send('Profiler.setSamplingInterval', { interval: 1000 });
-  await page.evaluate(() => window.__dbg.teleportTo(160, -700, 'test', 0));
-  await page.waitForTimeout(3000);
-  await cdp.send('Profiler.start');
+      e.__ov = [0, 70, 60];
+    });
+    await page.waitForTimeout(4000);
+    await page.screenshot({ path: `/tmp/out/${id}_overview.png` });
+    await page.evaluate(() => { window.__dbg.__ov = [30, 12, -40]; });
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: `/tmp/out/${id}_ahead.png` });
+    await page.evaluate(() => { window.__dbg.__ov = null; });
+  };
+  await shots('detroit');
+  for (const map of ['highway', 'paris', 'rio']) {
+    await page.evaluate((m) => window.__dbg.setRaceMap(m), map).catch((e) => console.log('SETMAP FAIL', map, e.message));
+    await page.waitForTimeout(25000);
+    await shots(map);
+  }
+  // drive forward on the last map and check collisions don't throw
   await page.keyboard.down('ArrowUp');
-  await page.waitForTimeout(40000);
-  const { profile } = await cdp.send('Profiler.stop');
-  const self = new Map(), byId = new Map(profile.nodes.map((n) => [n.id, n]));
-  const parent = new Map(); profile.nodes.forEach((n) => (n.children || []).forEach((c) => parent.set(c, n.id)));
-  const total = new Map();
-  let all = 0;
-  profile.samples.forEach((id, i) => {
-    const dt = profile.timeDeltas[i] || 0; all += dt;
-    const n = byId.get(id), k = n.callFrame.functionName + ' @' + n.callFrame.url.split('/').pop() + ':' + n.callFrame.lineNumber;
-    self.set(k, (self.get(k) || 0) + dt);
-    const seen = new Set(); let c = id;
-    while (c) { const m = byId.get(c), kk = m.callFrame.functionName + ':' + m.callFrame.lineNumber + ':' + m.callFrame.columnNumber; if (m.callFrame.functionName && !seen.has(kk)) { seen.add(kk); total.set(kk, (total.get(kk) || 0) + dt); } c = parent.get(c); }
-  });
-  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => (v / all * 100).toFixed(1) + '% ' + k);
-  console.log('SELF\n' + top(self, 45).join('\n'));
-  console.log('TOTAL\n' + top(total, 45).join('\n'));
+  await page.waitForTimeout(15000);
+  console.log(await stats('STATS drive'));
+  await page.screenshot({ path: '/tmp/out/zz_drive.png' });
   await browser.close();
 })();
