@@ -404,7 +404,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   for (const gltf of loadedBuildings) {
     const sourceRoot = gltf.scene;
     sourceRoot.updateMatrixWorld(true);
-    const materialGeometryMap = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const materialGeometryMap = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
     sourceRoot.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh || !(mesh.geometry instanceof THREE.BufferGeometry)) return;
@@ -412,17 +412,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       const material = materials[0];
       if (!material) return;
       buildingSharedMaterials.add(material);
+      const signature = Object.keys(mesh.geometry.attributes).sort().join('|');
+      const key = material.uuid + ':' + signature;
       const geometry = mesh.geometry.clone();
       geometry.applyMatrix4(mesh.matrixWorld);
       geometry.computeVertexNormals();
-      const list = materialGeometryMap.get(material) ?? [];
-      list.push(geometry);
-      materialGeometryMap.set(material, list);
+      const bucket = materialGeometryMap.get(key) ?? { material, geometries: [] };
+      bucket.geometries.push(geometry);
+      materialGeometryMap.set(key, bucket);
     });
 
     const mergedRoot = new THREE.Group();
     mergedRoot.name = 'OptimizedRoadsideBuilding';
-    for (const [material, geometries] of materialGeometryMap) {
+    for (const { material, geometries } of materialGeometryMap.values()) {
       const merged = mergeGeometries(geometries, false);
       geometries.forEach((geometry) => geometry.dispose());
       if (!merged) continue;
