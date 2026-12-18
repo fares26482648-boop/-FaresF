@@ -2759,35 +2759,12 @@ export class FaresRacingEngine {
   }
 
   private roadElevationAt(x: number, z: number, fallback = 0): number {
-    // Only snap the chassis to a road surface when it is genuinely close to
-    // the rendered asphalt. A 60-unit height query can grab a distant or
-    // overlapping road segment and pull the car vertically toward it.
-    const surface = this.city?.getRoadSurfaceAt(x, z, 18, fallback);
-    if (surface) return surface.y;
-    const waypoints = this.city?.waypoints;
-    if (!waypoints || waypoints.length < 2) return fallback;
-    let bestDistanceSq = Infinity;
-    let bestHeight = fallback;
-    for (let i = 0; i < waypoints.length; i++) {
-      const a = waypoints[i];
-      const b = waypoints[(i + 1) % waypoints.length];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const lengthSq = dx * dx + dz * dz;
-      const t = lengthSq > 0
-        ? THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / lengthSq, 0, 1)
-        : 0;
-      const nearestX = a.x + dx * t;
-      const nearestZ = a.z + dz * t;
-      const distanceSq = (x - nearestX) ** 2 + (z - nearestZ) ** 2;
-      if (distanceSq < bestDistanceSq) {
-        bestDistanceSq = distanceSq;
-        bestHeight = THREE.MathUtils.lerp(a.y ?? fallback, b.y ?? fallback, t);
-      }
-    }
-    // Waypoints are a recovery approximation, not an invisible magnet:
-    // never pull the vehicle toward the route when it is far off the road.
-    return bestDistanceSq <= 32 * 32 ? bestHeight : fallback;
+    // Height is taken only from asphalt directly beneath the car. A wide
+    // nearest-edge search can select a neighboring bridge, curb or road layer
+    // and gradually lift the chassis even while the car stays on a flat lane.
+    const surface = this.city?.getRoadSurfaceAt(x, z, 2.5, fallback);
+    if (!surface || surface.distance > 1.35) return fallback;
+    return surface.y;
   }
 
   private roadDistance(_x: number, _z: number): number {
