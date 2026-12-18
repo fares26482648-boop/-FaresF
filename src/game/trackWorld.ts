@@ -35,73 +35,134 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const shoulderWidth = 5;
   const roadStart = -roadLength / 2;
   const roadEnd = roadLength / 2;
+  // Keep vertex coordinates local to short sections. Huge single planes lose float precision
+  // as the car moves far down the 80 km track, making markings appear to tear or flicker.
+  const sectionLength = 2000;
+  const sectionCount = Math.ceil(roadLength / sectionLength);
+  const roadGeometries: THREE.BufferGeometry[] = [];
+  const groundGeometries: THREE.BufferGeometry[] = [];
+  const markingGeometries: THREE.BufferGeometry[] = [];
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(roadLength + 500, 900),
-    new THREE.MeshStandardMaterial({ color: 0x777b72, roughness: 1 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.12;
-  ground.receiveShadow = true;
-  root.add(ground);
-
-  // Broad asphalt strip and realistic paved shoulders, all level with the ground.
-  const asphalt = new THREE.Mesh(
-    new THREE.PlaneGeometry(roadLength, roadHalfWidth * 2),
-    new THREE.MeshPhysicalMaterial({ color: 0x292d31, roughness: 0.78, metalness: 0.015 })
-  );
-  asphalt.rotation.x = -Math.PI / 2;
-  asphalt.position.y = 0.012;
-  asphalt.receiveShadow = true;
-  root.add(asphalt);
-
-  const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x9b9b91, roughness: 0.95 });
-  for (const side of [-1, 1]) {
-    const shoulder = new THREE.Mesh(
-      new THREE.PlaneGeometry(roadLength, shoulderWidth),
-      shoulderMaterial
-    );
-    shoulder.rotation.x = -Math.PI / 2;
-    shoulder.position.set(0, 0.002, side * (roadHalfWidth + shoulderWidth / 2));
-    shoulder.receiveShadow = true;
-    root.add(shoulder);
+  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x777b72, roughness: 1 });
+  const asphaltMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x34383b, roughness: 0.88, metalness: 0.025,
+    clearcoat: 0.08, clearcoatRoughness: 0.92,
+  });
+  // Procedural fine aggregate texture: deterministic speckle, subtle tire wear and grain.
+  const asphaltCanvas = document.createElement('canvas');
+  asphaltCanvas.width = 512;
+  asphaltCanvas.height = 512;
+  const asphaltCtx = asphaltCanvas.getContext('2d');
+  if (asphaltCtx) {
+    asphaltCtx.fillStyle = '#34383b';
+    asphaltCtx.fillRect(0, 0, 512, 512);
+    let seed = 80421;
+    for (let i = 0; i < 24000; i++) {
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const x = (seed >>> 16) & 511;
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const y = (seed >>> 16) & 511;
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const shade = 38 + (seed & 31);
+      const alpha = 0.08 + ((seed >>> 8) & 15) / 100;
+      asphaltCtx.fillStyle = 'rgba(' + shade + ',' + shade + ',' + (shade + 2) + ',' + alpha + ')';
+      asphaltCtx.fillRect(x, y, 1 + (seed & 1), 1 + ((seed >>> 1) & 1));
+    }
+    // Faint elongated wheel-track scuffs, not a high-contrast repeating pattern.
+    for (const z of [154, 210, 300, 358]) {
+      const gradient = asphaltCtx.createLinearGradient(0, z - 8, 0, z + 8);
+      gradient.addColorStop(0, 'rgba(18,20,22,0)');
+      gradient.addColorStop(0.5, 'rgba(18,20,22,0.12)');
+      gradient.addColorStop(1, 'rgba(18,20,22,0)');
+      asphaltCtx.fillStyle = gradient;
+      asphaltCtx.fillRect(0, z - 8, 512, 16);
+    }
   }
+  const asphaltTexture = new THREE.CanvasTexture(asphaltCanvas);
+  asphaltTexture.colorSpace = THREE.SRGBColorSpace;
+  asphaltTexture.wrapS = THREE.RepeatWrapping;
+  asphaltTexture.wrapT = THREE.RepeatWrapping;
+  asphaltTexture.repeat.set(4, 2);
+  asphaltTexture.anisotropy = 8;
+  asphaltMaterial.map = asphaltTexture;
 
+  const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x9b9b91, roughness: 0.96 });
   const markingMaterial = new THREE.MeshBasicMaterial({ color: 0xf4f0df });
-  const yellowMaterial = new THREE.MeshBasicMaterial({ color: 0xf2c329 });
-  const addStripe = (x: number, z: number, length: number, width: number, material: THREE.Material) => {
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(length, width), material);
-    stripe.rotation.x = -Math.PI / 2;
-    stripe.position.set(x, 0.045, z);
-    root.add(stripe);
+  const yellowMaterial = new THREE.MeshBasicMaterial({ color: 0xe6bd28 });
+
+  const addPlaneSection = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    collection: THREE.BufferGeometry[],
+    receiveShadow = false,
+  ) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = receiveShadow;
+    root.add(mesh);
+    collection.push(geometry);
   };
 
-  // Solid edge lines and a dashed center line for a long, straight racing stretch.
-  addStripe(0, -roadHalfWidth + 1.1, roadLength, 0.32, markingMaterial);
-  addStripe(0, roadHalfWidth - 1.1, roadLength, 0.32, markingMaterial);
-  addStripe(0, 0, roadLength, 0.22, yellowMaterial);
-  // Batch thousands of dashed center-line segments into one geometry to keep an 80 km road performant.
-  const dashPositions: number[] = [];
-  const dashIndices: number[] = [];
-  for (let x = roadStart + 12; x < roadEnd - 12; x += 22) {
-    const halfLength = 5;
-    const halfWidth = 0.09;
-    const base = dashPositions.length / 3;
-    dashPositions.push(
-      x - halfLength, 0.047, -halfWidth,
-      x + halfLength, 0.047, -halfWidth,
-      x + halfLength, 0.047, halfWidth,
-      x - halfLength, 0.047, halfWidth,
-    );
-    dashIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-  }
-  const dashGeometry = new THREE.BufferGeometry();
-  dashGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dashPositions, 3));
-  dashGeometry.setIndex(dashIndices);
-  dashGeometry.computeVertexNormals();
-  root.add(new THREE.Mesh(dashGeometry, markingMaterial));
+  for (let section = 0; section < sectionCount; section++) {
+    const centerX = roadStart + section * sectionLength + sectionLength / 2;
+    const actualLength = Math.min(sectionLength, roadEnd - (roadStart + section * sectionLength));
+    // Split distant ground into smaller local meshes too, but keep it visually seamless.
+    const groundGeometry = new THREE.PlaneGeometry(actualLength + 20, 900);
+    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 0, groundGeometries, true);
 
-  // Subtle start/finish marking across the track.
+    const asphaltGeometry = new THREE.PlaneGeometry(actualLength, roadHalfWidth * 2);
+    addPlaneSection(asphaltGeometry, asphaltMaterial, centerX, 0.012, 0, roadGeometries, true);
+
+    for (const side of [-1, 1]) {
+      const shoulderGeometry = new THREE.PlaneGeometry(actualLength, shoulderWidth);
+      addPlaneSection(
+        shoulderGeometry, shoulderMaterial, centerX, 0.002,
+        side * (roadHalfWidth + shoulderWidth / 2), roadGeometries, true
+      );
+    }
+
+    // Per-section solid edge lines and double yellow center marking use bounded local geometry.
+    for (const edgeZ of [-roadHalfWidth + 1.1, roadHalfWidth - 1.1]) {
+      const edgeGeometry = new THREE.PlaneGeometry(actualLength, 0.32);
+      addPlaneSection(edgeGeometry, markingMaterial, centerX, 0.045, edgeZ, markingGeometries);
+    }
+    const centerLineGeometry = new THREE.PlaneGeometry(actualLength, 0.22);
+    addPlaneSection(centerLineGeometry, yellowMaterial, centerX, 0.045, 0, markingGeometries);
+
+    // Batch dashes within each section so no vertex uses the full ±40 km world coordinate.
+    const localDashPositions: number[] = [];
+    const localDashIndices: number[] = [];
+    const sectionStart = roadStart + section * sectionLength;
+    const sectionEnd = sectionStart + actualLength;
+    const firstDash = Math.ceil((sectionStart + 12 - (roadStart + 12)) / 22) * 22 + roadStart + 12;
+    for (let dashX = firstDash; dashX < sectionEnd - 12; dashX += 22) {
+      const localX = dashX - centerX;
+      const halfLength = 5;
+      const halfWidth = 0.09;
+      const base = localDashPositions.length / 3;
+      localDashPositions.push(
+        localX - halfLength, 0.047, -halfWidth,
+        localX + halfLength, 0.047, -halfWidth,
+        localX + halfLength, 0.047, halfWidth,
+        localX - halfLength, 0.047, halfWidth,
+      );
+      localDashIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+    const dashGeometry = new THREE.BufferGeometry();
+    dashGeometry.setAttribute('position', new THREE.Float32BufferAttribute(localDashPositions, 3));
+    dashGeometry.setIndex(localDashIndices);
+    dashGeometry.computeVertexNormals();
+    const dashMesh = new THREE.Mesh(dashGeometry, markingMaterial);
+    dashMesh.position.set(centerX, 0, 0);
+    root.add(dashMesh);
+    markingGeometries.push(dashGeometry);
+  }
+
+  // Subtle start/finish marking, localized around the start line.
   const finish = new THREE.Mesh(new THREE.PlaneGeometry(3.2, roadHalfWidth * 2 - 2), markingMaterial);
   finish.rotation.x = -Math.PI / 2;
   finish.position.set(roadStart + 65, 0.05, 0);
@@ -146,20 +207,22 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     ready: Promise.resolve(),
     setDrawDistance: () => {},
     setDayNightState: () => {},
-    setTextureAnisotropy: () => {},
+    setTextureAnisotropy: (anisotropy) => { asphaltTexture.anisotropy = Math.max(1, anisotropy); },
     update: () => {},
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
     dispose: () => {
       scene.remove(root);
-      (asphalt.geometry as THREE.BufferGeometry).dispose();
-      dashGeometry.dispose();
-      (asphalt.material as THREE.Material).dispose();
+      roadGeometries.forEach((geometry) => geometry.dispose());
+      groundGeometries.forEach((geometry) => geometry.dispose());
+      markingGeometries.forEach((geometry) => geometry.dispose());
+      asphaltTexture.dispose();
+      groundMaterial.dispose();
+      asphaltMaterial.dispose();
       shoulderMaterial.dispose();
       markingMaterial.dispose();
       yellowMaterial.dispose();
-      (ground.geometry as THREE.BufferGeometry).dispose();
-      (ground.material as THREE.Material).dispose();
+      (finish.geometry as THREE.BufferGeometry).dispose();
     },
   };
 }
