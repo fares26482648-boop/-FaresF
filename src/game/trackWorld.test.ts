@@ -63,7 +63,7 @@ test('builds the road index from transformed map mesh triangles', () => {
   const grid = buildRoadSurfaceGrid(
     scene,
     'highway',
-    new THREE.Vector3(1, 0, 1),
+    new THREE.Vector3(1, 7, 1),
     1,
     2
   );

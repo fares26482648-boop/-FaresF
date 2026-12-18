@@ -230,6 +230,8 @@ export function buildRoadSurfaceGrid(
     }
   };
   const vertices = new THREE.Vector3();
+  // Ensure imported node transforms are applied before reading road vertices.
+  scene.updateMatrixWorld(true);
 
   scene.traverse((node) => {
     const mesh = node as THREE.Mesh;
@@ -242,11 +244,15 @@ export function buildRoadSurfaceGrid(
     const indexCount = indices?.count ?? positions.count;
     const vertexAt = (index: number) => {
       const positionIndex = indices ? indices.getX(index) : index;
-      return vertices.fromBufferAttribute(positions, positionIndex)
-        .applyMatrix4(mesh.matrixWorld)
+      const vertex = vertices.fromBufferAttribute(positions, positionIndex)
+        .applyMatrix4(mesh.matrixWorld);
+      // Match the rendered map transform: (worldY - routeHeight) * scale.
+      // X/Z are centered around sourceCenter, but Y is centered around routeHeight only.
+      const worldY = vertex.y;
+      return vertex
         .sub(sourceCenter)
         .multiplyScalar(scale)
-        .setY(vertices.y - routeHeight * scale);
+        .setY((worldY - routeHeight) * scale);
     };
 
     for (let i = 0; i + 2 < indexCount; i += 3) {
