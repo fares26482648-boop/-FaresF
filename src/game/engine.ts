@@ -2759,6 +2759,8 @@ export class FaresRacingEngine {
   }
 
   private roadElevationAt(x: number, z: number, fallback = 0): number {
+    const surface = this.city?.getRoadSurfaceAt(x, z, 60, fallback);
+    if (surface) return surface.y;
     const waypoints = this.city?.waypoints;
     if (!waypoints || waypoints.length < 2) return fallback;
     let bestDistanceSq = Infinity;
@@ -2784,24 +2786,9 @@ export class FaresRacingEngine {
   }
 
   private roadDistance(_x: number, _z: number): number {
-    const waypoints = this.city?.waypoints;
-    if (!waypoints || waypoints.length < 2) return Infinity;
-    let bestDistanceSq = Infinity;
-    for (let i = 0; i < waypoints.length; i++) {
-      const a = waypoints[i];
-      const b = waypoints[(i + 1) % waypoints.length];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const lengthSq = dx * dx + dz * dz;
-      const t =
-        lengthSq > 0
-          ? THREE.MathUtils.clamp(((_x - a.x) * dx + (_z - a.z) * dz) / lengthSq, 0, 1)
-          : 0;
-      const nearestX = a.x + dx * t;
-      const nearestZ = a.z + dz * t;
-      bestDistanceSq = Math.min(bestDistanceSq, (_x - nearestX) ** 2 + (_z - nearestZ) ** 2);
-    }
-    return Math.sqrt(bestDistanceSq);
+    const surface = this.city?.getRoadSurfaceAt(_x, _z, 60);
+    if (surface) return surface.distance;
+    return Infinity;
   }
 
   private smoothLift(car: BuiltCar, targetLift: number, dt: number, airHeight = 0): number {

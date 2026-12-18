@@ -12,6 +12,15 @@ interface SolidBox {
   maxY?: number;
   obb?: { hw: number; hl: number; heading: number };
 }
+export interface RoadTriangle {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  c: THREE.Vector3;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
 interface CheckpointZone { id: string; x: number; z: number; speedLimit: number; nameAr: string }
 interface SpeedBumpZone { x: number; z: number; radius: number; ux: number; uz: number; halfW: number; halfL: number }
@@ -21,6 +30,12 @@ export interface TrackWorld {
   mapId: RaceMapId;
   nameAr: string;
   waypoints: { x: number; y: number; z: number }[];
+  getRoadSurfaceAt: (
+    _x: number,
+    _z: number,
+    _maxDistance?: number,
+    _referenceY?: number
+  ) => { distance: number; y: number } | null;
   startHeading: number;
   distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -57,6 +72,7 @@ const loader = new GLTFLoader();
 const modelCache = new Map<string, Promise<GLTF>>();
 const COLLISION_CELL_SIZE = 80;
 const COLLISION_VOXEL_SIZE = 8;
+const ROAD_SURFACE_CELL_SIZE = 32;
 
 function createAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -178,6 +194,155 @@ function buildCollisionGrid(
   return solids;
 }
 
+function getRouteSegmentOrder(name: string, mapId: RaceMapId): number[] | null {
+  if (mapId === 'detroit') {
+    const match = name.match(/_Track(\d+)(?:\.\d+)?_Track01(?:\.\d+)?_0$/);
+    return match ? [-Number.parseInt(match[1], 10)] : null;
+  }
+  if (mapId === 'highway') {
+    const match = name.match(/_Road2\.(\d+)_0$/);
+    return match ? [Number.parseInt(match[1], 10)] : null;
+  }
+  const match = name.match(/^shaidao_(\d+)_(\d+)_D_lujian_4_0$/);
+  return match
+    ? [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)]
+    : null;
+}
+
+function buildRoadSurfaceGrid(
+  scene: THREE.Group,
+  mapId: RaceMapId,
+  sourceCenter: THREE.Vector3,
+  routeHeight: number,
+  scale: number
+): Record<string, RoadTriangle[]> {
+  const grid: Record<string, RoadTriangle[]> = {};
+  const addTriangle = (triangle: RoadTriangle) => {
+    const minCellX = Math.floor(triangle.minX / ROAD_SURFACE_CELL_SIZE);
+    const maxCellX = Math.floor(triangle.maxX / ROAD_SURFACE_CELL_SIZE);
+    const minCellZ = Math.floor(triangle.minZ / ROAD_SURFACE_CELL_SIZE);
+    const maxCellZ = Math.floor(triangle.maxZ / ROAD_SURFACE_CELL_SIZE);
+    if ((maxCellX - minCellX + 1) * (maxCellZ - minCellZ + 1) > 4096) return;
+    for (let cx = minCellX; cx <= maxCellX; cx++) {
+      for (let cz = minCellZ; cz <= maxCellZ; cz++) {
+        (grid[`${cx},${cz}`] ||= []).push(triangle);
+      }
+    }
+  };
+  const vertices = new THREE.Vector3();
+
+  scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    if (!getRouteSegmentOrder(name, mapId)) return;
+    const positions = mesh.geometry.getAttribute('position');
+    if (!positions || positions.count < 3) return;
+    const indices = mesh.geometry.getIndex();
+    const indexCount = indices?.count ?? positions.count;
+    const vertexAt = (index: number) => {
+      const positionIndex = indices ? indices.getX(index) : index;
+      return vertices.fromBufferAttribute(positions, positionIndex)
+        .applyMatrix4(mesh.matrixWorld)
+        .sub(sourceCenter)
+        .multiplyScalar(scale)
+        .setY(vertices.y - routeHeight * scale);
+    };
+
+    for (let i = 0; i + 2 < indexCount; i += 3) {
+      const a = vertexAt(i).clone();
+      const b = vertexAt(i + 1).clone();
+      const c = vertexAt(i + 2).clone();
+      const projectedArea = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+      if (Math.abs(projectedArea) < 0.02) continue;
+      addTriangle({
+        a,
+        b,
+        c,
+        minX: Math.min(a.x, b.x, c.x),
+        maxX: Math.max(a.x, b.x, c.x),
+        minZ: Math.min(a.z, b.z, c.z),
+        maxZ: Math.max(a.z, b.z, c.z),
+      });
+    }
+  });
+  return grid;
+}
+
+export function sampleRoadTriangle(
+  x: number,
+  z: number,
+  triangle: RoadTriangle
+): { distanceSq: number; y: number } {
+  const { a, b, c } = triangle;
+  const denominator = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+  const weightA = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / denominator;
+  const weightB = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / denominator;
+  const weightC = 1 - weightA - weightB;
+  if (weightA >= 0 && weightB >= 0 && weightC >= 0) {
+    return { distanceSq: 0, y: weightA * a.y + weightB * b.y + weightC * c.y };
+  }
+
+  let closestDistanceSq = Infinity;
+  let closestY = a.y;
+  const edges: [THREE.Vector3, THREE.Vector3][] = [[a, b], [b, c], [c, a]];
+  for (const [start, end] of edges) {
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq > 0
+      ? THREE.MathUtils.clamp(((x - start.x) * dx + (z - start.z) * dz) / lengthSq, 0, 1)
+      : 0;
+    const nearestX = start.x + dx * t;
+    const nearestZ = start.z + dz * t;
+    const distanceSq = (x - nearestX) ** 2 + (z - nearestZ) ** 2;
+    if (distanceSq < closestDistanceSq) {
+      closestDistanceSq = distanceSq;
+      closestY = THREE.MathUtils.lerp(start.y, end.y, t);
+    }
+  }
+  return { distanceSq: closestDistanceSq, y: closestY };
+}
+
+export function sampleRoadSurface(
+  grid: Record<string, RoadTriangle[]>,
+  x: number,
+  z: number,
+  maxDistance: number,
+  referenceY?: number
+): { distance: number; y: number } | null {
+  const cellX = Math.floor(x / ROAD_SURFACE_CELL_SIZE);
+  const cellZ = Math.floor(z / ROAD_SURFACE_CELL_SIZE);
+  const radius = Math.max(1, Math.ceil(maxDistance / ROAD_SURFACE_CELL_SIZE));
+  const seen = new Set<RoadTriangle>();
+  let bestDistanceSq = Infinity;
+  let bestY = referenceY ?? 0;
+  let bestHeightDelta = Infinity;
+  for (let ox = -radius; ox <= radius; ox++) {
+    for (let oz = -radius; oz <= radius; oz++) {
+      const candidates = grid[`${cellX + ox},${cellZ + oz}`];
+      if (!candidates) continue;
+      for (const triangle of candidates) {
+        if (seen.has(triangle)) continue;
+        seen.add(triangle);
+        if (x < triangle.minX - maxDistance || x > triangle.maxX + maxDistance ||
+          z < triangle.minZ - maxDistance || z > triangle.maxZ + maxDistance) continue;
+        const sample = sampleRoadTriangle(x, z, triangle);
+        const heightDelta = referenceY === undefined ? 0 : Math.abs(sample.y - referenceY);
+        if (sample.distanceSq < bestDistanceSq - 1e-4 ||
+          (Math.abs(sample.distanceSq - bestDistanceSq) <= 1e-4 && heightDelta < bestHeightDelta)) {
+          bestDistanceSq = sample.distanceSq;
+          bestHeightDelta = heightDelta;
+          bestY = sample.y;
+        }
+      }
+    }
+  }
+  return bestDistanceSq <= maxDistance * maxDistance
+    ? { distance: Math.sqrt(bestDistanceSq), y: bestY }
+    : null;
+}
+
 function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: number[]; center: THREE.Vector3 }[] {
   const segments: { order: number[]; center: THREE.Vector3 }[] = [];
   scene.updateMatrixWorld(true);
@@ -185,17 +350,7 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
-    let order: number[] | null = null;
-    if (mapId === 'detroit') {
-      const match = name.match(/_Track(\d+)(?:\.\d+)?_Track01(?:\.\d+)?_0$/);
-      if (match) order = [-Number.parseInt(match[1], 10)];
-    } else if (mapId === 'highway') {
-      const match = name.match(/_Road2\.(\d+)_0$/);
-      if (match) order = [Number.parseInt(match[1], 10)];
-    } else {
-      const match = name.match(/^shaidao_(\d+)_(\d+)_D_lujian_4_0$/);
-      if (match) order = [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)];
-    }
+    const order = getRouteSegmentOrder(name, mapId);
     if (!order) return;
     const bounds = new THREE.Box3().setFromObject(mesh);
     if (bounds.isEmpty()) return;
@@ -281,6 +436,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     throw new Error(`Race map "${map.id}" does not contain enough track segments.`);
   }
   const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
+  const roadSurfaceGrid = buildRoadSurfaceGrid(gltf.scene, mapId, sourceCenter, routeHeight, scale);
   const waypoints = segments.map(({ center }) => ({
     x: (center.x - sourceCenter.x) * scale,
     y: (center.y - routeHeight) * scale,
@@ -373,6 +529,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     mapId,
     nameAr: map.nameAr,
     waypoints,
+    getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY) =>
+      sampleRoadSurface(roadSurfaceGrid, x, z, maxDistance, referenceY),
     startHeading: Math.atan2(-(waypoints[1].x - waypoints[0].x), -(waypoints[1].z - waypoints[0].z)),
     distanceLabelAr: `${(distance / 1000).toFixed(1)} كم`,
     bounds: {
