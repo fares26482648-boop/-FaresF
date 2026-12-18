@@ -133,10 +133,10 @@ function buildCollisionGrid(
     const isFenceOrWall =
       /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang|zhibei|luzhang/i.test(name);
     const isBuilding =
-      /peilou|build|tower|indus|res|stonewall|men_|tong|concrete/i.test(name);
+      /peilou|building|build_|tower|indus|stonewall|men_|concrete/i.test(name);
     const isOtherSolid =
       !excludedGeometry &&
-      /shaidao|dibiao|guangchang|huatang|peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
+      /peilou|zhibei|qiang|hulang|tiezhalan|luofugong|building|build_|wall|barrier|fence/i.test(name);
     if (!isFenceOrWall && !isBuilding && !isOtherSolid) return;
 
     const bounds = new THREE.Box3().setFromObject(mesh);
