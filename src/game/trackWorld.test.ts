@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import {
+  buildCollisionGrid,
   buildRoadSurfaceGrid,
   sampleRoadSurface,
   sampleRoadTriangle,
@@ -68,4 +69,40 @@ test('builds the road index from transformed map mesh triangles', () => {
     2
   );
   assert.deepEqual(sampleRoadSurface(grid, 8.6, 12.6, 1, 4), { distance: 0, y: 4 });
+});
+
+test('does not turn map road surfaces or plaza floors into collision walls', () => {
+  const scene = new THREE.Group();
+  for (const name of [
+    'shaidao_54_2_D_lujian_4_0',
+    'dibiao_26_3_D_dibiao_4_0',
+    'guangchang_1_4_D_concrete_0',
+  ]) {
+    const geometry = new THREE.BoxGeometry(12, 4, 12);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    mesh.name = name;
+    scene.add(mesh);
+  }
+  scene.updateMatrixWorld(true);
+
+  const solids = buildCollisionGrid(scene, 'paris', new THREE.Vector3(), 0, 1);
+  assert.equal(Object.keys(solids).length, 0);
+});
+
+test('retains collision on named fence and building geometry', () => {
+  const scene = new THREE.Group();
+  for (const [name, position] of [
+    ['shaidao_54_8_D_qiang_3_0', new THREE.Vector3(0, 2, 0)],
+    ['DC_2.013_BuildBase_0', new THREE.Vector3(24, 4, 0)],
+  ] as const) {
+    const geometry = new THREE.BoxGeometry(8, 6, 1);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    mesh.name = name;
+    mesh.position.copy(position);
+    scene.add(mesh);
+  }
+  scene.updateMatrixWorld(true);
+
+  const solids = buildCollisionGrid(scene, 'paris', new THREE.Vector3(), 0, 1);
+  assert.ok(Object.values(solids).flat().length >= 2);
 });

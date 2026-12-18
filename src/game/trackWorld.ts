@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { getRaceMap, type RaceMapId } from './raceMaps';
 
-interface SolidBox {
+export interface SolidBox {
   x: number;
   z: number;
   hw: number;
@@ -103,8 +103,9 @@ function createAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
   return texture;
 }
 
-function buildCollisionGrid(
+export function buildCollisionGrid(
   scene: THREE.Group,
+  mapId: RaceMapId,
   sourceCenter: THREE.Vector3,
   routeHeight: number,
   scale: number
@@ -126,15 +127,16 @@ function buildCollisionGrid(
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
+    if (getRouteSegmentOrder(name, mapId)) return;
     const excludedGeometry =
-      /track|road|ground|grass|tree|water|shadow|ads|marker|direction|arrow|tires|wheel|car|vehicle|pickup|plant|flower/i.test(name);
+      /track|road|ground|grass|tree|water|shadow|ads|marker|direction|arrow|tires|wheel|car|vehicle|pickup|plant|flower|lujian|raceway|dibiao|guangchang|huatang/i.test(name);
     const isFenceOrWall =
       /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang|zhibei|luzhang/i.test(name);
     const isBuilding =
-      /peilou|build|tower|indus|res|stonewall|men_|tong|concrete/i.test(name);
+      /peilou|build|tower|indus|(?:^|[_\\.])res(?:\\d|[_\\.])|stonewall|men_|tong/i.test(name);
     const isOtherSolid =
       !excludedGeometry &&
-      /shaidao|dibiao|guangchang|huatang|peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
+      /peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
     if (!isFenceOrWall && !isBuilding && !isOtherSolid) return;
 
     const bounds = new THREE.Box3().setFromObject(mesh);
@@ -504,7 +506,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     mesh.receiveShadow = true;
     if (mesh.geometry && !mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   });
-  const solids = buildCollisionGrid(gltf.scene, sourceCenter, routeHeight, scale);
+  const solids = buildCollisionGrid(gltf.scene, mapId, sourceCenter, routeHeight, scale);
   root.add(model);
 
   const width = sourceSize.x * scale;
