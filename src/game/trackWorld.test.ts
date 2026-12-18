@@ -112,3 +112,26 @@ test('uses the road surface area centroid instead of an oversized bounding-box c
   assert.ok(center.z > 0 && center.z < 5);
   assert.equal(center.y, 2);
 });
+
+test('ignores steep side faces when building the drivable road height index', () => {
+  const scene = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([
+      // Flat asphalt triangle at Y=0.
+      0, 0, 0, 10, 0, 0, 0, 0, 10,
+      // A steep side face over the same X/Z footprint.
+      0, 0, 0, 10, 42, 0, 0, 0, 10,
+    ], 3)
+  );
+  const road = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  road.name = 'DC_Road2.001_0';
+  scene.add(road);
+
+  const grid = buildRoadSurfaceGrid(scene, 'highway', new THREE.Vector3(), 0, 1);
+  const sample = sampleRoadSurface(grid, 2, 2, 1, 0);
+  assert.ok(sample);
+  assert.equal(sample.y, 0);
+  assert.equal(Object.values(grid).flat().length, 1);
+});
