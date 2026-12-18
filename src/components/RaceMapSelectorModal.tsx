@@ -76,7 +76,9 @@ export const RaceMapSelectorModal: React.FC<RaceMapSelectorModalProps> = ({
             </p>
           )}
           <div className="grid grid-cols-1 gap-3">
-            {RACE_MAPS.slice(0, 1).map((map, index) => {
+            {RACE_MAPS.length === 0 ? (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300">تم حذف جميع الخرائط المستوردة من المستودع.</div>
+          ) : RACE_MAPS.slice(0, 1).map((map, index) => {
               const selected = selectedMapId === map.id;
               const loading = loadingMapId === map.id;
               return (
