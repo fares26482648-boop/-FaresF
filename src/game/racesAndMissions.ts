@@ -138,15 +138,15 @@ function mapTrack(mapId: RaceMapId): { waypoints: Waypoint[]; startHeading: numb
 
 export const RACE_TRACKS: RaceTrackDef[] = [
   {
-    id: 'practice_oval',
-    mapId: 'practice',
-    nameAr: 'ساحة تدريب مولّدة',
-    regionAr: 'مسار افتراضي',
-    descAr: 'مسار بيضاوي بسيط يتم توليده برمجيًا.',
+    id: 'highway_battle',
+    mapId: 'highway',
+    nameAr: 'طريق السباق السريع',
+    regionAr: 'ساحة مفتوحة',
+    descAr: 'طريق سريع واسع مناسب للسرعات العالية.',
     country: 'arena',
     basePrizeEgp: 250_000,
-    distanceLabelAr: '1.3 كم',
-    ...mapTrack('practice'),
+    distanceLabelAr: '7.6 كم',
+    ...mapTrack('highway'),
   },
 ];
 

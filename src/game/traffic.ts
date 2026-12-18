@@ -88,10 +88,11 @@ class TrafficPath {
   readonly samples: PathSample[] = [];
   readonly cum: number[] = [];
   length = 0;
+  onRoad = 0;
 
   constructor(
     waypoints: { x: number; z: number }[],
-    groundY: (_x: number, _z: number) => number
+    groundY: (_x: number, _z: number) => number | null
   ) {
     const curve = new THREE.CatmullRomCurve3(
       waypoints.map((w) => new THREE.Vector3(w.x, 0, w.z)),
@@ -102,13 +103,17 @@ class TrafficPath {
     const pts = curve.getSpacedPoints(n);
     pts.pop();
     let acc = 0;
+    let lastY = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i];
       const b = pts[(i + 1) % pts.length];
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const len = Math.hypot(dx, dz) || 1;
-      this.samples.push({ x: a.x, z: a.z, y: groundY(a.x, a.z), tx: dx / len, tz: dz / len });
+      const gy = groundY(a.x, a.z);
+      if (gy !== null) this.onRoad++;
+      lastY = gy ?? lastY;
+      this.samples.push({ x: a.x, z: a.z, y: lastY, tx: dx / len, tz: dz / len });
       this.cum.push(acc);
       acc += len;
     }
@@ -149,14 +154,17 @@ export class AmbientTrafficSystem {
   private updateAccumulator = 0;
   private path: TrafficPath;
   private bodies: TrafficBody[] = [];
+  private groundY: (_x: number, _z: number) => number | null;
+  get roadCoverage() { return this.path.onRoad / this.path.samples.length; }
 
   constructor(
     private scene: THREE.Scene,
     waypoints: { x: number; z: number }[],
-    groundY: (_x: number, _z: number) => number,
+    groundY: (_x: number, _z: number) => number | null,
     mobile: boolean,
     private avoidS = 0
   ) {
+    this.groundY = groundY;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     if (!sharedLensGeo) sharedLensGeo = new THREE.BoxGeometry(0.19, 0.085, 0.035);
@@ -177,6 +185,12 @@ export class AmbientTrafficSystem {
   }
 
   private addCar(index: number, along: number, direction: 1 | -1, parked: boolean) {
+    if (parked) {
+      const p = this.path.at(along);
+      const rx = p.x - p.tz * direction * PARK_OFFSET;
+      const rz = p.z + p.tx * direction * PARK_OFFSET;
+      if (this.groundY(rx, rz) === null) return;
+    }
     const group = new THREE.Group();
     group.name = parked ? 'AmbientParkedCar' : 'AmbientTrafficRealCar';
     group.visible = false;

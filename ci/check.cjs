@@ -20,7 +20,7 @@ const { chromium } = require('playwright');
     await page.locator('text=ابدأ القيادة الحرة').first().click({ timeout: 120000 }).catch(() => console.log('NO START BUTTON'));
 
     await page.waitForTimeout(20000);
-    console.log('TRAFFIC', await page.evaluate(() => { const a = window.__dbg.ambient; return a ? a.cars.length + ' cars, ready ' + a.cars.filter(c => c.modelReady).length + ', visible ' + a.cars.filter(c => c.group.visible).length : 'NO AMBIENT'; }));
+    console.log('TRAFFIC', await page.evaluate(() => { const a = window.__dbg.ambient; return a ? a.cars.length + ' cov ' + a.roadCoverage.toFixed(2) + ' cars, ready ' + a.cars.filter(c => c.modelReady).length + ', visible ' + a.cars.filter(c => c.group.visible).length : 'NO AMBIENT'; }));
     await page.screenshot({ path: '/tmp/out/traffic-start.jpg', type: 'jpeg', quality: 85, timeout: 180000 });
     for (let k = 0; k < 3; k++) {
       const ok = await page.evaluate((k) => { const e = window.__dbg; const c = e.ambient.cars.filter(c => c.modelReady && !c.parked)[k * 3]; if (!c) return false; const p = c.group.position; const h = c.group.rotation.y; e.teleportTo(p.x + Math.sin(h) * 14, p.z + Math.cos(h) * 14, 'test', h); return true; }, k);
@@ -58,7 +58,7 @@ const { chromium } = require('playwright');
       'aston_martin_vantage_gte_2018', 'tuktuk_classic', 'jeep_gladiator_2020', 'brisbane_metro_bus_25', 'toyota_hiace_microbus'];
     for (const id of ids) {
       try {
-        await page.evaluate((id) => { window.__dbg.selectCar(id); window.__dbg.teleportTo(0, -165, 'test', window.__dbg.city.startHeading); }, id);
+        await page.evaluate((id) => { window.__dbg.selectCar(id); {const w=window.__dbg.city.waypoints[0]; window.__dbg.teleportTo(w.x, w.z, 'test', window.__dbg.city.startHeading);}; }, id);
         await page.waitForTimeout(14000);
         const big = id.includes('bus');
         await page.evaluate((v) => { window.__side = v; }, big ? [-15, 2.2, 0] : [-6, 1.1, -0.6]);

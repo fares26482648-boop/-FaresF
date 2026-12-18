@@ -2088,7 +2088,7 @@ export class FaresRacingEngine {
     this.ambient = new AmbientTrafficSystem(
       this.scene,
       city.waypoints,
-      (x, z) => city.getRenderedRoadY(x, z, 5) ?? 0,
+      (x, z) => city.getRenderedRoadY(x, z, 5),
       this.isMobileViewport()
     );
   }
