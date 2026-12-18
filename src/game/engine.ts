@@ -3515,17 +3515,26 @@ export class FaresRacingEngine {
     const carHalfW = this.playerSpec.width * 0.62 * CAR_SCALE;
     const carHalfLen = Math.max(1.4, getCarTargetLength(this.playerSpec) * 0.48 * CAR_SCALE);
 
-    // Building and barrier collisions (2D SAT with a short swept path to prevent tunneling)
-    const cx0 = Math.floor(px / 80);
-    const cz0 = Math.floor(pz / 80);
+    // Building and barrier collisions: collect solids across the full swept corridor.
+    // The former 3x3 lookup around the final position missed barriers/buildings
+    // whenever the vehicle moved across several spatial cells in one physics tick.
+    const collisionMargin = carHalfLen + carHalfW + 2;
+    const minCellX = Math.floor((Math.min(previousPx, px) - collisionMargin) / 80);
+    const maxCellX = Math.floor((Math.max(previousPx, px) + collisionMargin) / 80);
+    const minCellZ = Math.floor((Math.min(previousPz, pz) - collisionMargin) / 80);
+    const maxCellZ = Math.floor((Math.max(previousPz, pz) + collisionMargin) / 80);
     this.seenBuildings.clear();
-    for (let oxCell = -1; oxCell <= 1; oxCell++) {
-      for (let ozCell = -1; ozCell <= 1; ozCell++) {
-        const cellBuildings = this.city.solids[`${cx0 + oxCell},${cz0 + ozCell}`];
+    const corridorBuildings = new Set<typeof this.city.solids[string][number]>();
+    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+        const cellBuildings = this.city.solids[`${cellX},${cellZ}`];
         if (!cellBuildings) continue;
-        for (const b of cellBuildings) {
-          if (this.seenBuildings.has(b)) continue;
-          this.seenBuildings.add(b);
+        for (const building of cellBuildings) corridorBuildings.add(building);
+      }
+    }
+    for (const b of corridorBuildings) {
+      if (this.seenBuildings.has(b)) continue;
+      this.seenBuildings.add(b);
           if (
             Math.max(previousPx, px) < b.x - b.hw - carHalfLen - 1 ||
             Math.min(previousPx, px) > b.x + b.hw + carHalfLen + 1 ||
@@ -3559,7 +3568,7 @@ export class FaresRacingEngine {
           );
           if (!hit) {
             const travel = Math.hypot(px - previousPx, pz - previousPz);
-            const sweepSteps = Math.min(64, Math.ceil(travel / 0.75));
+            const sweepSteps = Math.min(512, Math.ceil(travel / 0.45));
             const headingDelta = wrapAngle(this.heading - previousHeading);
             for (let step = 1; step < sweepSteps; step++) {
               const t = step / sweepSteps;
