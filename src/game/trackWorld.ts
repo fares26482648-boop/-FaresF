@@ -455,7 +455,7 @@ function buildTemporaryMapWorld(scene: THREE.Scene, mapId: RaceMapId): TrackWorl
     const oz = (nz / norm) * roadHalfWidth;
     positions.push(cx + ox, 0, cz + oz, cx - ox, 0, cz - oz);
     const next = (i + 1) % count;
-    indices.push(i * 2, next * 2, i * 2 + 1, next * 2, next * 2 + 1, i * 2 + 1);
+    indices.push(i * 2, i * 2 + 1, next * 2, next * 2, i * 2 + 1, next * 2 + 1);
   }
   const roadGeometry = new THREE.BufferGeometry();
   roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
