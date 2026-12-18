@@ -831,7 +831,7 @@ export class FaresRacingEngine {
     if (this.destroyed || isAborted?.()) return;
 
     onProgress?.(42, 'جاري تحميل حلبة السباق...');
-    this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID);
+    this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID, onProgress);
     this.city.setDrawDistance(this.settings.drawDistance);
     this.city.setTextureAnisotropy(initAniso);
     this.rebuildAmbientTraffic();
