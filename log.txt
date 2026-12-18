@@ -1,0 +1,16 @@
+SOLIDS 19508 onRoad 41 [[628,30,-1.8,-0.1,-1.1],[540,-473,-1.8,-0.1,-1.3],[-8,-989,-2,-0.3,-1.6],[-217,-897,-1.6,-0.7,-1.6],[-219,-895,-1.6,-0.8,-1.6],[-221,-892,-1.6,-0.8,-1.6],[-224,-890,-1.6,-0.9,-1.6],[-226,-888,-1.6,-0.8,-1.6],[-212,-881,-1.6,-0.8,-1.6],[-210,-883,-1.6,-0.8,-1.6],[-208,-885,-1.6,-0.8,-1.6],[-205,-887,-1.6,-0.8,-1.6]]
+TRAFFIC 6 cov 0.96 cars, ready 6, visible 2
+BEHIND 0 true
+BEHIND 1 true
+BEHIND 2 false
+PARKED 0 false
+PARKED 1 false
+CAR chevrolet_camaro_1le tyre bottom: -1.124 -1.133 -1.125 -1.136 | bodyLift 0.000 road y -1.099
+CAR renault_megane_grand_tour_2009 tyre bottom: -1.104 -1.102 -1.104 -1.101 | bodyLift 0.000 road y -1.099
+CAR ford_e450_ambulance_2003 tyre bottom: -1.105 -1.101 -1.105 -1.101 | bodyLift 0.000 road y -1.099
+CAR lotus_exige_cup_380_2017 tyre bottom: -1.104 -1.102 -1.104 -1.101 | bodyLift 0.000 road y -1.099
+CAR aston_martin_vantage_gte_2018 tyre bottom: -1.104 -1.101 -1.104 -1.101 | bodyLift 0.000 road y -1.099
+CAR tuktuk_classic tyre bottom: -1.105 -1.103 -1.102 | bodyLift 0.000 road y -1.099
+CAR jeep_gladiator_2020 tyre bottom: -1.105 -1.102 -1.105 -1.101 | bodyLift 0.000 road y -1.099
+CAR brisbane_metro_bus_25 tyre bottom: -1.116 -1.099 -1.115 -1.098 -1.11 -1.11 -1.105 -1.106 | bodyLift 0.000 road y -1.099
+CAR toyota_hiace_microbus tyre bottom: -1.104 -1.102 -1.104 -1.101 | bodyLift 0.000 road y -1.099
