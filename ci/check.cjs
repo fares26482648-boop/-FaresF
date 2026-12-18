@@ -43,6 +43,16 @@ const { chromium } = require('playwright');
       await page.screenshot({ path: `/tmp/out/traffic-parked${k}.jpg`, type: 'jpeg', quality: 85, timeout: 180000 });
       console.log('PARKED', k, ok);
     }
+
+    await page.evaluate(() => { const w = window.__dbg.city.waypoints[0]; window.__dbg.teleportTo(w.x, w.z, 'test', window.__dbg.city.startHeading); });
+    await page.waitForTimeout(4000);
+    await page.keyboard.down('ArrowUp');
+    for (let k = 0; k < 6; k++) {
+      await page.waitForTimeout(6000);
+      console.log('DRIVE', k, JSON.stringify(await page.evaluate(() => { const e = window.__dbg, g = e.playerCar.group; const r = e.city.getRoadSurfaceAt(g.position.x, g.position.z, 60); return [Math.round(g.position.x), +g.position.y.toFixed(2), Math.round(g.position.z), r && +r.distance.toFixed(1), r && +r.y.toFixed(2), Math.round(e.speed * 3.6 || 0)]; })));
+      await page.screenshot({ path: `/tmp/out/drive${k}.jpg`, type: 'jpeg', quality: 80, timeout: 180000 });
+    }
+    await page.keyboard.up('ArrowUp');
     await page.addStyleTag({ content: 'body * { visibility: hidden !important; } canvas { visibility: visible !important; }' });
     await page.evaluate(() => {
       const e = window.__dbg;

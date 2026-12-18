@@ -207,6 +207,16 @@ function getRouteSegmentOrder(name: string, mapId: RaceMapId): number[] | null {
     : null;
 }
 
+/**
+ * GLTFLoader strips "." from node names ("Road2.003" -> "Road2003"), so the
+ * strict route pattern never matches the loaded scene. Accept both spellings
+ * so the drivable-road index and the rendered-road raycast are never empty.
+ */
+function isRoadSurfaceMesh(name: string, mapId: RaceMapId): boolean {
+  if (getRouteSegmentOrder(name, mapId)) return true;
+  return mapId === 'highway' && /_Road2\.?\d*_0$/.test(name);
+}
+
 export function buildRoadSurfaceGrid(
   scene: THREE.Group,
   mapId: RaceMapId,
@@ -235,7 +245,7 @@ export function buildRoadSurfaceGrid(
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
-    if (!getRouteSegmentOrder(name, mapId)) return;
+    if (!isRoadSurfaceMesh(name, mapId)) return;
     const positions = mesh.geometry.getAttribute('position');
     if (!positions || positions.count < 3) return;
     const indices = mesh.geometry.getIndex();
@@ -586,7 +596,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
-    if (getRouteSegmentOrder(name, mapId)) renderedRoadMeshes.push(mesh);
+    if (isRoadSurfaceMesh(name, mapId)) renderedRoadMeshes.push(mesh);
   });
   const roadRaycaster = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
