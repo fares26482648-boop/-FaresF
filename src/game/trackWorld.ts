@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { type RaceMapId } from './raceMaps';
+import { getRaceMap, type RaceMapId } from './raceMaps';
 
 interface SolidBox {
   x: number;
@@ -196,12 +196,7 @@ function buildCollisionGrid(
   return solids;
 }
 
-function getRouteSegmentOrder(name: string, mapIdRaw: RaceMapId): number[] | null {
-  const mapId = mapIdRaw as string;
-  if (mapId === 'detroit') {
-    const match = name.match(/_Track(\d+)(?:\.\d+)?_Track01(?:\.\d+)?_0$/);
-    return match ? [-Number.parseInt(match[1], 10)] : null;
-  }
+function getRouteSegmentOrder(name: string, mapId: RaceMapId): number[] | null {
   if (mapId === 'highway') {
     const match = name.match(/_Road2\.(\d+)_0$/);
     return match ? [Number.parseInt(match[1], 10)] : null;
@@ -490,115 +485,227 @@ function loadMap(file: string): Promise<GLTF> {
   return loading;
 }
 
-function buildTemporaryMapWorld(scene: THREE.Scene, mapId: RaceMapId): TrackWorld {
-  // Temporary replacement environment: all imported race-map GLBs remain in the repository,
-  // but none are loaded while this switch is active.
+export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Promise<TrackWorld> {
+  const map = getRaceMap(mapId);
+  const gltf = await loadMap(map.file);
   const root = new THREE.Group();
-  root.name = 'TemporaryMap:PracticeOval';
-  const asphalt = new THREE.MeshPhysicalMaterial({
-    color: 0x303438,
-    roughness: 0.88,
-    metalness: 0.02,
+  root.name = `RaceMap:${map.id}`;
+  const model = gltf.scene.clone(true);
+  model.updateMatrixWorld(true);
+  const sourceBounds = new THREE.Box3().setFromObject(model);
+  if (sourceBounds.isEmpty()) {
+    throw new Error(`Race map "${map.id}" contains no renderable geometry.`);
+  }
+  const sourceSize = sourceBounds.getSize(new THREE.Vector3());
+  const scale = 2400 / Math.max(sourceSize.x, sourceSize.z);
+  const sourceCenter = sourceBounds.getCenter(new THREE.Vector3());
+  const segments = getRacewaySegments(gltf.scene, mapId);
+  if (segments.length < 3) {
+    throw new Error(`Race map "${map.id}" does not contain enough track segments.`);
+  }
+  const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
+  const roadSurfaceGrid = buildRoadSurfaceGrid(gltf.scene, mapId, sourceCenter, routeHeight, scale);
+  const waypoints = segments.map(({ center }) => {
+    const x = (center.x - sourceCenter.x) * scale;
+    const z = (center.z - sourceCenter.z) * scale;
+    const fallbackY = (center.y - routeHeight) * scale;
+    // Waypoint height must come from the actual drivable asphalt at its X/Z,
+    // not the mesh bounding-box maximum (which may include curbs or rails).
+    const roadSample = sampleRoadSurface(
+      roadSurfaceGrid,
+      x,
+      z,
+      24,
+      fallbackY
+    );
+    return { x, y: roadSample?.y ?? fallbackY, z };
   });
-  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x777b72, roughness: 1 });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1400), groundMaterial);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.12;
+  const distance = waypoints.reduce((sum, point, index) => {
+    const next = waypoints[(index + 1) % waypoints.length];
+    return sum + Math.hypot(next.x - point.x, next.z - point.z);
+  }, 0);
+  model.scale.setScalar(scale);
+  model.position.set(-sourceCenter.x * scale, -routeHeight * scale, -sourceCenter.z * scale);
+  const asphaltTexture = createAsphaltTexture(Math.min(16, 16));
+  model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const isRoad = /road|track|ground|asphalt/i.test(name);
+    const isGlass = /glass|window/i.test(name);
+    const isBuilding = /building|house|facade|wall|roof|brick|concrete|store|tower|apartment/i.test(name);
+    const enhanced = materials.map((sourceMaterial) => {
+      if (!sourceMaterial) return sourceMaterial;
+      const physical = sourceMaterial instanceof THREE.MeshPhysicalMaterial
+        ? sourceMaterial
+        : sourceMaterial instanceof THREE.MeshStandardMaterial
+          ? sourceMaterial.clone() as THREE.MeshPhysicalMaterial
+          : null;
+      if (!physical) return sourceMaterial;
+
+      // Preserve imported textures and colors; tune PBR response for realistic city materials.
+      physical.envMapIntensity = isBuilding ? 0.72 : isGlass ? 0.9 : 1.0;
+      physical.roughness = isRoad
+        ? 0.72
+        : isGlass
+          ? 0.14
+          : isBuilding
+            ? THREE.MathUtils.clamp(physical.roughness, 0.68, 0.96)
+            : THREE.MathUtils.clamp(physical.roughness, 0.38, 0.94);
+      if (isBuilding) {
+        physical.metalness = Math.min(physical.metalness, 0.08);
+        physical.aoMapIntensity = physical.aoMap ? 1.25 : physical.aoMapIntensity;
+        if (physical.normalMap) physical.normalScale.multiplyScalar(1.18);
+      }
+      if (isRoad && !physical.map) physical.map = asphaltTexture;
+      if (isGlass) {
+        physical.transmission = 0.12;
+        physical.thickness = 0.06;
+        physical.clearcoat = 0.8;
+        physical.clearcoatRoughness = 0.06;
+      }
+      physical.needsUpdate = true;
+      return physical;
+    });
+    mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
+    mesh.castShadow =
+      !/ads|markers|directionarrow|grass|tree|water|shadow/i.test(name) &&
+      materials.some((material) => !material.transparent || material.alphaTest > 0);
+    mesh.receiveShadow = true;
+    if (mesh.geometry && !mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+  });
+  const solids = buildCollisionGrid(gltf.scene, sourceCenter, routeHeight, scale);
+  root.add(model);
+  root.updateMatrixWorld(true);
+
+  // Real rendered road geometry, used to calibrate ride height so the tyres
+  // touch exactly the asphalt that is drawn on screen.
+  const renderedRoadMeshes: THREE.Mesh[] = [];
+  model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name || mesh.parent?.name || '';
+    if (getRouteSegmentOrder(name, mapId)) renderedRoadMeshes.push(mesh);
+  });
+  const roadRaycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+  const sideBackup = new Map<THREE.Material, THREE.Side>();
+  for (const mesh of renderedRoadMeshes) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) if (m) sideBackup.set(m, m.side);
+  }
+
+  const width = sourceSize.x * scale;
+  const depth = sourceSize.z * scale;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(width + 160, depth + 160).rotateX(-Math.PI / 2),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x343b43,
+      map: asphaltTexture,
+      roughness: 0.82,
+      metalness: 0.04,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.38,
+    })
+  );
+  ground.position.y = Math.min(...waypoints.map((point) => point.y)) - 8;
   ground.receiveShadow = true;
   root.add(ground);
-
-  const count = 96;
-  const radiusX = 260;
-  const radiusZ = 165;
-  const roadHalfWidth = 16;
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const waypoints = Array.from({ length: 24 }, (_, i) => {
-    const angle = -Math.PI / 2 + (i / 24) * Math.PI * 2;
-    return { x: Math.cos(angle) * radiusX, y: 0, z: Math.sin(angle) * radiusZ };
-  });
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2;
-    const cx = Math.cos(angle) * radiusX;
-    const cz = Math.sin(angle) * radiusZ;
-    const nx = Math.cos(angle) / radiusX;
-    const nz = Math.sin(angle) / radiusZ;
-    const norm = Math.hypot(nx, nz);
-    const ox = (nx / norm) * roadHalfWidth;
-    const oz = (nz / norm) * roadHalfWidth;
-    positions.push(cx + ox, 0, cz + oz, cx - ox, 0, cz - oz);
-    const next = (i + 1) % count;
-    indices.push(i * 2, i * 2 + 1, next * 2, next * 2, i * 2 + 1, next * 2 + 1);
-  }
-  const roadGeometry = new THREE.BufferGeometry();
-  roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  roadGeometry.setIndex(indices);
-  roadGeometry.computeVertexNormals();
-  const road = new THREE.Mesh(roadGeometry, asphalt);
-  road.receiveShadow = true;
-  road.castShadow = false;
-  root.add(road);
-
-  const laneMaterial = new THREE.MeshBasicMaterial({ color: 0xe6e2c9 });
-  for (let i = 0; i < 24; i += 2) {
-    const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
-    const b = ((i + 0.8) / 24) * Math.PI * 2 - Math.PI / 2;
-    const points = [
-      new THREE.Vector3(Math.cos(a) * radiusX, 0.035, Math.sin(a) * radiusZ),
-      new THREE.Vector3(Math.cos(b) * radiusX, 0.035, Math.sin(b) * radiusZ),
-    ];
-    const dash = new THREE.Mesh(
-      new THREE.BoxGeometry(12, 0.035, 0.22),
-      laneMaterial
-    );
-    const mid = points[0].clone().add(points[1]).multiplyScalar(0.5);
-    dash.position.copy(mid);
-    dash.rotation.y = -Math.atan2(points[1].z - points[0].z, points[1].x - points[0].x);
-    root.add(dash);
-  }
-
-  const barrierMaterial = new THREE.MeshStandardMaterial({ color: 0xc3c6c8, metalness: 0.45, roughness: 0.5 });
-  const barrierCurve = new THREE.EllipseCurve(0, 0, radiusX + 22, radiusZ + 22, 0, Math.PI * 2, false, 0);
-  const barrierPoints = barrierCurve.getPoints(96).map(p => new THREE.Vector3(p.x, 0.8, p.y));
-  const barrier = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(barrierPoints), 96, 0.45, 6, true), barrierMaterial);
-  barrier.castShadow = true;
-  root.add(barrier);
   scene.add(root);
 
-  const roadSurfaceAt = (x: number, z: number, maxDistance: number) => {
-    const angle = Math.atan2(z / radiusZ, x / radiusX);
-    const centerX = Math.cos(angle) * radiusX;
-    const centerZ = Math.sin(angle) * radiusZ;
-    const distance = Math.hypot(x - centerX, z - centerZ);
-    return distance <= roadHalfWidth + maxDistance ? { distance: Math.max(0, distance - roadHalfWidth), y: 0 } : null;
-  };
-  return {
+  const world: TrackWorld = {
     mapId,
-    nameAr: 'ساحة مؤقتة للتجربة',
+    nameAr: map.nameAr,
     waypoints,
-    getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
-    getRenderedRoadY: () => null,
-    startHeading: 0,
-    distanceLabelAr: '1.3 كم',
-    bounds: { minX: -(radiusX + roadHalfWidth + 30), maxX: radiusX + roadHalfWidth + 30, minZ: -(radiusZ + roadHalfWidth + 30), maxZ: radiusZ + roadHalfWidth + 30 },
+    getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY) =>
+      sampleRoadSurface(roadSurfaceGrid, x, z, maxDistance, referenceY),
+    getRenderedRoadY: (x, z, fromY) => {
+      rayOrigin.set(x, fromY + 1.2, z);
+      roadRaycaster.set(rayOrigin, rayDown);
+      roadRaycaster.far = 4;
+      // Hit both faces so a flipped winding can never hide the road.
+      sideBackup.forEach((_, m) => { m.side = THREE.DoubleSide; });
+      const hits = roadRaycaster.intersectObjects(renderedRoadMeshes, false);
+      sideBackup.forEach((side, m) => { m.side = side; });
+      return hits.length ? hits[0].point.y : null;
+    },
+    startHeading: Math.atan2(-(waypoints[1].x - waypoints[0].x), -(waypoints[1].z - waypoints[0].z)),
+    distanceLabelAr: `${(distance / 1000).toFixed(1)} كم`,
+    bounds: {
+      minX: -width / 2,
+      maxX: width / 2,
+      minZ: -depth / 2,
+      maxZ: depth / 2,
+    },
     fuelStations: [],
     checkpoints: [],
-    solids: {},
+    solids,
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),
-    setDrawDistance: () => {},
-    setDayNightState: () => {},
-    setTextureAnisotropy: () => {},
+    setDrawDistance: (distance) => {
+      model.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const name = mesh.name || mesh.parent?.name || '';
+        if (/grass|plant|flower|tree|leaf|ads|billboard|marker/i.test(name)) {
+          mesh.visible = distance !== 'short';
+          mesh.castShadow = distance === 'far';
+        }
+        if (/shadowback|shadowfront|directionarrow/i.test(name)) {
+          mesh.visible = distance !== 'short';
+        }
+      });
+    },
+    setDayNightState: (nightBlend, goldenBlend) => {
+      model.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          if (!material) continue;
+          const name = `${mesh.name || ''} ${material.name || ''}`.toLowerCase();
+          if (/light|lamp|glow|emiss|neon|window|advert/i.test(name)) {
+            if ('emissive' in material) {
+              const emissive = (material as THREE.MeshStandardMaterial).emissive;
+              if (nightBlend > 0.15) {
+                emissive.setHex(/red|tail|neon/.test(name) ? 0xff3b24 : 0xffd18a);
+                (material as THREE.MeshStandardMaterial).emissiveIntensity =
+                  0.35 + nightBlend * 2.2;
+              } else {
+                emissive.setHex(0x000000);
+                (material as THREE.MeshStandardMaterial).emissiveIntensity =
+                  goldenBlend * 0.08;
+              }
+            }
+          }
+        }
+      });
+    },
+    setTextureAnisotropy: (anisotropy) => {
+      model.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          const textures = Object.values(material).filter(
+            (value): value is THREE.Texture => value instanceof THREE.Texture
+          );
+          for (const texture of textures) {
+            texture.anisotropy = anisotropy;
+            texture.needsUpdate = true;
+          }
+        }
+      });
+    },
     update: () => {},
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
-    dispose: () => { scene.remove(root); },
+    dispose: () => {
+      scene.remove(root);
+    },
   };
-}
-
-// All imported race-map files have been removed. Keep driving available on a
-// lightweight procedural practice oval instead of loading external map assets.
-export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Promise<TrackWorld> {
-  return buildTemporaryMapWorld(scene, mapId);
+  return world;
 }
