@@ -44,6 +44,7 @@ export interface TrackWorld {
   prewarm: (_px: number, _pz: number) => void;
   /** Height of the drivable surface just under (x, aboveY, z), or null when there is no road there. */
   probeRoad: (x: number, z: number, aboveY: number) => number | null;
+  roadMeshCount: number;
   checkLampHit: (
     _px: number,
     _pz: number,
@@ -330,6 +331,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     update: () => {},
     prewarm: () => {},
     probeRoad,
+    roadMeshCount: roadMeshes.length,
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
     dispose: () => {
       scene.remove(root);
