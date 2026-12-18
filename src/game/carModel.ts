@@ -3572,7 +3572,7 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.32), THREE.MathUtils.clamp(hsl.l * 0.96, 0.04, 0.88));
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.48), THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.90));
     return color;
   };
   enrichPaintSaturation(paint.value);
