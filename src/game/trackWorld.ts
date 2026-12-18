@@ -524,7 +524,6 @@ function buildTemporaryMapWorld(scene: THREE.Scene, mapId: RaceMapId): TrackWorl
 }
 
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Promise<TrackWorld> {
-  return buildTemporaryMapWorld(scene, mapId);
   const map = getRaceMap(mapId);
   const gltf = await loadMap(map.file);
   const root = new THREE.Group();
@@ -561,48 +560,41 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const isRoad = /road|track|ground|asphalt/i.test(name);
+    const isGlass = /glass|window/i.test(name);
+    const isBuilding = /building|house|facade|wall|roof|brick|concrete|store|tower|apartment/i.test(name);
     const enhanced = materials.map((sourceMaterial) => {
       if (!sourceMaterial) return sourceMaterial;
-      if (sourceMaterial instanceof THREE.MeshPhysicalMaterial) {
-        sourceMaterial.envMapIntensity = 1.25;
-        sourceMaterial.roughness = /road|track|ground|asphalt/i.test(name)
-          ? 0.68
-          : /glass|window/i.test(name)
-            ? 0.12
-            : THREE.MathUtils.clamp(sourceMaterial.roughness, 0.36, 0.92);
-        if (/road|track|ground|asphalt/i.test(name) && !sourceMaterial.map) {
-          sourceMaterial.map = asphaltTexture;
-          sourceMaterial.needsUpdate = true;
-        }
-        if (/glass|window/i.test(name)) {
-          sourceMaterial.transmission = 0.15;
-          sourceMaterial.thickness = 0.08;
-          sourceMaterial.clearcoat = 1;
-          sourceMaterial.clearcoatRoughness = 0.02;
-        }
-        return sourceMaterial;
+      const physical = sourceMaterial instanceof THREE.MeshPhysicalMaterial
+        ? sourceMaterial
+        : sourceMaterial instanceof THREE.MeshStandardMaterial
+          ? sourceMaterial.clone() as THREE.MeshPhysicalMaterial
+          : null;
+      if (!physical) return sourceMaterial;
+
+      // Preserve imported textures and colors; tune PBR response for realistic city materials.
+      physical.envMapIntensity = isBuilding ? 0.72 : isGlass ? 0.9 : 1.0;
+      physical.roughness = isRoad
+        ? 0.72
+        : isGlass
+          ? 0.14
+          : isBuilding
+            ? THREE.MathUtils.clamp(physical.roughness, 0.68, 0.96)
+            : THREE.MathUtils.clamp(physical.roughness, 0.38, 0.94);
+      if (isBuilding) {
+        physical.metalness = Math.min(physical.metalness, 0.08);
+        physical.aoMapIntensity = physical.aoMap ? 1.25 : physical.aoMapIntensity;
+        if (physical.normalMap) physical.normalScale.multiplyScalar(1.18);
       }
-      if (sourceMaterial instanceof THREE.MeshStandardMaterial) {
-        const physical = sourceMaterial.clone() as THREE.MeshPhysicalMaterial;
-        physical.envMapIntensity = 1.15;
-        physical.roughness = /road|track|ground|asphalt/i.test(name)
-          ? 0.68
-          : /glass|window/i.test(name)
-            ? 0.12
-            : THREE.MathUtils.clamp(physical.roughness, 0.36, 0.92);
-        if (/road|track|ground|asphalt/i.test(name) && !physical.map) {
-          physical.map = asphaltTexture;
-        }
-        if (/glass|window/i.test(name)) {
-          physical.transmission = 0.15;
-          physical.thickness = 0.08;
-          physical.clearcoat = 1;
-          physical.clearcoatRoughness = 0.02;
-        }
-        physical.needsUpdate = true;
-        return physical;
+      if (isRoad && !physical.map) physical.map = asphaltTexture;
+      if (isGlass) {
+        physical.transmission = 0.12;
+        physical.thickness = 0.06;
+        physical.clearcoat = 0.8;
+        physical.clearcoatRoughness = 0.06;
       }
-      return sourceMaterial;
+      physical.needsUpdate = true;
+      return physical;
     });
     mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
     mesh.castShadow =
