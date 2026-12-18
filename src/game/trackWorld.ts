@@ -613,11 +613,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   }
   const routeHeight = segments.reduce((sum, segment) => sum + segment.center.y, 0) / segments.length;
   const roadSurfaceGrid = buildRoadSurfaceGrid(gltf.scene, mapId, sourceCenter, routeHeight, scale);
-  const waypoints = segments.map(({ center }) => ({
-    x: (center.x - sourceCenter.x) * scale,
-    y: (center.y - routeHeight) * scale,
-    z: (center.z - sourceCenter.z) * scale,
-  }));
+  const waypoints = segments.map(({ center }) => {
+    const x = (center.x - sourceCenter.x) * scale;
+    const z = (center.z - sourceCenter.z) * scale;
+    const fallbackY = (center.y - routeHeight) * scale;
+    // Waypoint height must come from the actual drivable asphalt at its X/Z,
+    // not the mesh bounding-box maximum (which may include curbs or rails).
+    const roadSample = sampleRoadSurface(
+      roadSurfaceGrid,
+      x,
+      z,
+      24,
+      fallbackY
+    );
+    return { x, y: roadSample?.y ?? fallbackY, z };
+  });
   const distance = waypoints.reduce((sum, point, index) => {
     const next = waypoints[(index + 1) % waypoints.length];
     return sum + Math.hypot(next.x - point.x, next.z - point.z);
