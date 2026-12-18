@@ -1,12 +1,12 @@
 export const RACE_MAPS = [
   {
     id: 'practice',
-    nameAr: 'ساحة تدريب مولدة',
-    regionAr: 'مسار افتراضي',
-    descAr: 'مسار بيضاوي خفيف يولد داخل اللعبة دون خرائط مستوردة.',
+    nameAr: 'طريق سباق مستقيم',
+    regionAr: 'مسار سباق',
+    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
     file: '',
-    width: 520,
-    depth: 330,
+    width: 1400,
+    depth: 46,
   },
 ] as const;
 
@@ -19,13 +19,8 @@ export function getRaceMap(mapId: string) {
 }
 
 export function createMapWaypoints(_mapId: RaceMapId): { x: number; z: number }[] {
-  const radiusX = 260;
-  const radiusZ = 165;
-  return Array.from({ length: 24 }, (_, index) => {
-    const angle = -Math.PI / 2 + (index / 24) * Math.PI * 2;
-    return {
-      x: Math.cos(angle) * radiusX,
-      z: Math.sin(angle) * radiusZ,
-    };
-  });
+  return Array.from({ length: 29 }, (_, index) => ({
+    x: -700 + (index / 28) * 1400,
+    z: 0,
+  }));
 }
