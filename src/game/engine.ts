@@ -5115,15 +5115,11 @@ export class FaresRacingEngine {
           : this.cam.aspect < 0.8
             ? 46
             : 40;
-    const chaseSpeedWiden =
-      this.camMode === 0
-        ? 0
-        : 0;
+    // Chase camera FOV is fixed: speed and nitro must never make the car look smaller.
     const targetFov =
-      baseFov +
-      chaseSpeedWiden +
-      (this.camMode === 2 ? sv * 0.08 : 0) +
-      (nt && this.camMode === 2 ? 4 : 0);
+      this.camMode === 0
+        ? baseFov
+        : baseFov + (this.camMode === 2 ? sv * 0.08 : 0) + (nt && this.camMode === 2 ? 4 : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 6.5);
       this.cam.updateProjectionMatrix();
