@@ -783,14 +783,14 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, 1024)
+        ? Math.min(maxGpuTex, 768)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
     const texScale =
       this.isSoftwareGl
         ? 0.5
         : mobile
-          ? 0.72
+          ? 0.56
           : tq === 'low'
             ? 0.85
             : 1.0;
@@ -1463,7 +1463,7 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    const mobilePixelCap = 1.45;
+    const mobilePixelCap = 1.20;
     const desktopPixelCap =
       q === 'ultra' ? 2.25 : q === 'high' ? 2.0 : q === 'medium' ? 1.6 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -1471,7 +1471,7 @@ export class FaresRacingEngine {
       ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.90 : 0.78
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.56 : 0.68;
+    const minPr = mobileViewport ? 0.50 : 0.68;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
