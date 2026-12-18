@@ -209,7 +209,7 @@ function getRouteSegmentOrder(name: string, mapId: RaceMapId): number[] | null {
     : null;
 }
 
-function buildRoadSurfaceGrid(
+export function buildRoadSurfaceGrid(
   scene: THREE.Group,
   mapId: RaceMapId,
   sourceCenter: THREE.Vector3,

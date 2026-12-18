@@ -1,7 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { sampleRoadSurface, sampleRoadTriangle, type RoadTriangle } from './trackWorld';
+import {
+  buildRoadSurfaceGrid,
+  sampleRoadSurface,
+  sampleRoadTriangle,
+  type RoadTriangle,
+} from './trackWorld';
 
 const triangle: RoadTriangle = {
   a: new THREE.Vector3(0, 0, 0),
@@ -40,4 +45,27 @@ test('chooses the road height nearest the car when road surfaces overlap', () =>
   };
   const grid = { '0,0': [triangle, upperTriangle] };
   assert.deepEqual(sampleRoadSurface(grid, 2, 2, 10, 9), { distance: 0, y: 9 });
+});
+
+test('builds the road index from transformed map mesh triangles', () => {
+  const scene = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([0, 0, 0, 10, 0, 0, 0, 0, 10], 3)
+  );
+  const road = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  road.name = 'DC_Road2.001_0';
+  road.position.set(2, 3, 4);
+  scene.add(road);
+  scene.updateMatrixWorld(true);
+
+  const grid = buildRoadSurfaceGrid(
+    scene,
+    'highway',
+    new THREE.Vector3(1, 0, 1),
+    1,
+    2
+  );
+  assert.deepEqual(sampleRoadSurface(grid, 8.6, 12.6, 1, 4), { distance: 0, y: 4 });
 });
