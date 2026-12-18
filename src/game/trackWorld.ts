@@ -203,6 +203,46 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
     center.y = bounds.max.y;
     segments.push({ order, center });
   });
+  // Imported GLBs do not always preserve consistent mesh-name conventions.
+  // If the map-specific naming pattern yields too few segments, infer a fallback
+  // route from the flat road-like meshes so the map can still initialize.
+  if (segments.length < 3) {
+    const candidates: { center: THREE.Vector3; area: number }[] = [];
+    scene.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const name = `${mesh.name || ''} ${mesh.parent?.name || ''}`.toLowerCase();
+      if (!/(road|track|asphalt|shaidao|lujian|raceway)/i.test(name)) return;
+      if (/(roadside|road_sign|roadmark|arrow|shadow|rail|barrier|curb)/i.test(name)) return;
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      if (bounds.isEmpty()) return;
+      const size = bounds.getSize(new THREE.Vector3());
+      const horizontal = Math.max(size.x, size.z);
+      if (horizontal < 12 || size.y > horizontal * 0.45) return;
+      const center = bounds.getCenter(new THREE.Vector3());
+      center.y = bounds.max.y;
+      candidates.push({ center, area: size.x * size.z });
+    });
+    if (candidates.length >= 3) {
+      // Prefer one consistently inferred route over mixing partial named segments
+      // with fallback candidates, which can scramble waypoint order.
+      segments.length = 0;
+      const center = candidates.reduce(
+        (sum, item) => sum.add(item.center),
+        new THREE.Vector3()
+      ).multiplyScalar(1 / candidates.length);
+      candidates.sort((a, b) =>
+        Math.atan2(a.center.z - center.z, a.center.x - center.x) -
+        Math.atan2(b.center.z - center.z, b.center.x - center.x)
+      );
+      // Remove duplicate centers produced by multi-material/duplicate road meshes.
+      for (const candidate of candidates) {
+        if (segments.some((existing) => existing.center.distanceTo(candidate.center) < 8)) continue;
+        segments.push({ order: [segments.length], center: candidate.center });
+      }
+    }
+  }
+
   return segments.sort((a, b) => {
     for (let i = 0; i < Math.max(a.order.length, b.order.length); i++) {
       const difference = (a.order[i] ?? 0) - (b.order[i] ?? 0);

@@ -141,9 +141,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.90 },
-    uContrast: { value: 1.13 },
-    uSaturation: { value: 1.24 },
+    uSharpness: { value: 0.96 },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.10 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -665,7 +665,7 @@ export class FaresRacingEngine {
     container.appendChild(this.renderer.domElement);
     // A lightweight display-level grade boosts saturation and contrast without
     // adding another WebGL post-processing pass or touching any 3D model.
-    this.renderer.domElement.style.filter = 'saturate(1.34) contrast(1.06) brightness(0.99)';
+    this.renderer.domElement.style.filter = 'saturate(1.12) contrast(1.025) brightness(1.00)';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -1454,7 +1454,7 @@ export class FaresRacingEngine {
     );
     const mobilePixelCap = 1.30;
     const desktopPixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 1.75 : q === 'medium' ? 1.45 : 1.15;
+      q === 'ultra' ? 2.0 : q === 'high' ? 2.0 : q === 'medium' ? 1.60 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
       ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.90 : 0.78
@@ -1546,7 +1546,7 @@ export class FaresRacingEngine {
       this.composer.setSize(viewWidth, viewHeight);
       this.useComposer = true;
     }
-    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.34) contrast(1.06) brightness(0.99)';
+    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.12) contrast(1.025) brightness(1.00)';
 
     // Car & environment reflections
     if (this.scene && this.envTex) {
@@ -2942,7 +2942,7 @@ export class FaresRacingEngine {
       }
       if (this.dynamicResTimer >= 0.45) {
         this.dynamicResTimer = 0;
-        const minRes = isMob ? 0.56 : 0.68;
+        const minRes = isMob ? 0.95 : 0.68;
         if (this.fpsEma < targetFps * 0.90 && this.dynamicResScale > minRes) {
           this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.08);
           this.applyDynamicPixelRatio();
