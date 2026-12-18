@@ -412,7 +412,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       const material = materials[0];
       if (!material) return;
       buildingSharedMaterials.add(material);
-      const signature = Object.keys(mesh.geometry.attributes).sort().join('|');
+      const signature = Object.entries(mesh.geometry.attributes).sort(([a], [b]) => a.localeCompare(b)).map(([name, attribute]) => `${name}:${attribute.itemSize}:${attribute.normalized}:${attribute.array.constructor.name}`).join('|') + ':index=' + Boolean(mesh.geometry.index);
       const key = material.uuid + ':' + signature;
       const geometry = mesh.geometry.clone();
       geometry.applyMatrix4(mesh.matrixWorld);
@@ -425,17 +425,37 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     const mergedRoot = new THREE.Group();
     mergedRoot.name = 'OptimizedRoadsideBuilding';
     for (const { material, geometries } of materialGeometryMap.values()) {
-      const merged = mergeGeometries(geometries, false);
-      geometries.forEach((geometry) => geometry.dispose());
-      if (!merged) continue;
-      merged.computeBoundingBox();
-      merged.computeBoundingSphere();
-      buildingSharedGeometries.push(merged);
-      const mesh = new THREE.Mesh(merged, material);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = true;
-      mergedRoot.add(mesh);
+      let merged: THREE.BufferGeometry | null = null;
+      try {
+        merged = mergeGeometries(geometries, false);
+      } catch (error) {
+        // Some imported GLB assets contain unusual attribute layouts. Keep the
+        // game booting by retaining those meshes individually instead of failing
+        // the whole world build during geometry batching.
+        console.warn('Building geometry merge skipped; using source meshes.', error);
+      }
+      if (merged) {
+        geometries.forEach((geometry) => geometry.dispose());
+        merged.computeBoundingBox();
+        merged.computeBoundingSphere();
+        buildingSharedGeometries.push(merged);
+        const mesh = new THREE.Mesh(merged, material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = true;
+        mergedRoot.add(mesh);
+      } else {
+        for (const geometry of geometries) {
+          geometry.computeBoundingBox();
+          geometry.computeBoundingSphere();
+          buildingSharedGeometries.push(geometry);
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.frustumCulled = true;
+          mergedRoot.add(mesh);
+        }
+      }
     }
     mergedRoot.updateMatrixWorld(true);
     const modelBounds = new THREE.Box3().setFromObject(mergedRoot);
