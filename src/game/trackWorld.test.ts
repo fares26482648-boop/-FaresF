@@ -69,3 +69,27 @@ test('builds the road index from transformed map mesh triangles', () => {
   );
   assert.deepEqual(sampleRoadSurface(grid, 8.6, 12.6, 1, 4), { distance: 0, y: 4 });
 });
+
+
+test('prefers a nearby road layer that matches the current vehicle height', () => {
+  const lower = triangle;
+  const upper: RoadTriangle = {
+    ...triangle,
+    a: triangle.a.clone().add(new THREE.Vector3(0, 6, 0)),
+    b: triangle.b.clone().add(new THREE.Vector3(0, 6, 0)),
+    c: triangle.c.clone().add(new THREE.Vector3(0, 6, 0)),
+  };
+  const nearbyLower: RoadTriangle = {
+    a: new THREE.Vector3(2, 0, 2),
+    b: new THREE.Vector3(12, 0, 2),
+    c: new THREE.Vector3(2, 0, 12),
+    minX: 2,
+    maxX: 12,
+    minZ: 2,
+    maxZ: 12,
+  };
+  const grid = { '0,0': [upper, lower, nearbyLower] };
+  const sample = sampleRoadSurface(grid, 2.5, 2.5, 10, 0.1);
+  assert.ok(sample);
+  assert.ok(sample.y < 1);
+});
