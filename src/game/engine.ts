@@ -463,6 +463,10 @@ export class FaresRacingEngine {
   private duneRoll = 0;
   private prevRideBaseY = 0;
   private roadCalib = 0;
+  private groundTrim = 0;
+  private groundTrimTimer = 0;
+  private readonly trimBox = new THREE.Box3();
+  private readonly trimVec = new THREE.Vector3();
   private roadCalibFrame = 0;
   private brakeHeat = 0;
   private suspOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -1888,7 +1892,7 @@ export class FaresRacingEngine {
     this.safePx = x;
     this.safePz = z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(x, startY, z);
+    this.playerCar.group.position.set(x, startY + this.groundTrim, z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, targetHeading, 0);
@@ -3749,7 +3753,28 @@ export class FaresRacingEngine {
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
 
-    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight, pz);
+    // Measure the real lowest point of the rendered tyres (exact vertices) against
+    // the road under each wheel, and trim the car so the gap is zero.
+    this.groundTrimTimer -= dt;
+    if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
+      this.groundTrimTimer = 0.35;
+      let gapSum = 0;
+      let gapN = 0;
+      for (const w of this.playerCar.wheels) {
+        this.trimBox.makeEmpty();
+        this.trimBox.setFromObject(w.spinGroup, true);
+        if (this.trimBox.isEmpty()) continue;
+        w.steerPivot.getWorldPosition(this.trimVec);
+        const ground = this.roadElevationAt(this.trimVec.x, this.trimVec.z, this.visualRideY) + this.roadCalib;
+        gapSum += this.trimBox.min.y - ground;
+        gapN++;
+      }
+      if (gapN > 0) {
+        const gap = gapSum / gapN;
+        this.groundTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -1.5, 0.5);
+      }
+    }
+    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + this.groundTrim, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
 
