@@ -380,6 +380,126 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     z: 0,
   }));
 
+  // Realistic roadside architecture loaded from the repository's four GLB assets.
+  // Merge each static model by material to keep draw calls manageable, then reuse
+  // the merged geometry for randomized copies along both sides of the 80 km road.
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
+  const buildingLoader = new GLTFLoader();
+  const buildingFiles = [
+    'brooklyn_street_row_buildings_low_poly.glb',
+    'half_life_2_buildings__props_buildings.glb',
+    'new_york_buildings.glb',
+    'futuristic_building.glb',
+  ];
+  const buildingTemplates: THREE.Group[] = [];
+  const buildingSharedGeometries: THREE.BufferGeometry[] = [];
+  const buildingSharedMaterials = new Set<THREE.Material>();
+  const buildingInstances: { x: number; group: THREE.Group }[] = [];
+  const assetBase = new URL('assets/', window.location.href);
+  const loadedBuildings = await Promise.all(buildingFiles.map((file) =>
+    buildingLoader.loadAsync(new URL(file, assetBase).href)
+  ));
+
+  for (const gltf of loadedBuildings) {
+    const sourceRoot = gltf.scene;
+    sourceRoot.updateMatrixWorld(true);
+    const materialGeometryMap = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    sourceRoot.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh || !(mesh.geometry instanceof THREE.BufferGeometry)) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const material = materials[0];
+      if (!material) return;
+      buildingSharedMaterials.add(material);
+      const geometry = mesh.geometry.clone();
+      geometry.applyMatrix4(mesh.matrixWorld);
+      geometry.computeVertexNormals();
+      const list = materialGeometryMap.get(material) ?? [];
+      list.push(geometry);
+      materialGeometryMap.set(material, list);
+    });
+
+    const mergedRoot = new THREE.Group();
+    mergedRoot.name = 'OptimizedRoadsideBuilding';
+    for (const [material, geometries] of materialGeometryMap) {
+      const merged = mergeGeometries(geometries, false);
+      geometries.forEach((geometry) => geometry.dispose());
+      if (!merged) continue;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      buildingSharedGeometries.push(merged);
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+      mergedRoot.add(mesh);
+    }
+    mergedRoot.updateMatrixWorld(true);
+    const modelBounds = new THREE.Box3().setFromObject(mergedRoot);
+    if (!modelBounds.isEmpty()) {
+      const center = modelBounds.getCenter(new THREE.Vector3());
+      const bottom = modelBounds.min.y;
+      const normalized = new THREE.Group();
+      normalized.add(mergedRoot);
+      mergedRoot.position.set(-center.x, -bottom, -center.z);
+      normalized.name = 'NormalizedRoadsideBuilding';
+      buildingTemplates.push(normalized);
+    } else {
+      buildingTemplates.push(mergedRoot);
+    }
+
+    // Dispose the unmerged source meshes; merged buffers and materials are shared
+    // by all copies and remain alive until the TrackWorld is disposed.
+    sourceRoot.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
+    });
+  }
+
+  // Seeded randomization ensures buildings keep their positions and proportions
+  // consistent between sessions instead of visibly reshuffling.
+  let buildingSeed = 928371;
+  const buildingRandom = () => {
+    buildingSeed = (buildingSeed * 1664525 + 1013904223) | 0;
+    return (buildingSeed >>> 0) / 4294967296;
+  };
+  const buildingSpacingMin = 420;
+  const buildingSpacingMax = 720;
+  let buildingIndex = 0;
+  for (const side of [-1, 1]) {
+    let buildingX = roadStart + 280 + (side === 1 ? 190 : 0);
+    while (buildingX < roadEnd - 220) {
+      const templateIndex = (buildingIndex + Math.floor(buildingRandom() * buildingFiles.length)) % buildingTemplates.length;
+      const template = buildingTemplates[templateIndex];
+      const copy = template.clone(true);
+      copy.name = 'RoadsideBuilding_' + buildingFiles[templateIndex];
+      const scaleX = 0.78 + buildingRandom() * 0.62;
+      const scaleY = 0.78 + buildingRandom() * 0.78;
+      const scaleZ = 0.82 + buildingRandom() * 0.58;
+      copy.scale.set(scaleX, scaleY, scaleZ);
+      // The Brooklyn row is long along its imported Z axis; turn it to follow the road.
+      const baseYaw = templateIndex === 0 ? Math.PI / 2 : 0;
+      copy.rotation.y = baseYaw + (buildingRandom() < 0.22 ? Math.PI : 0);
+      const lateralOffset = 47 + buildingRandom() * 14;
+      copy.position.set(buildingX, 0, side * lateralOffset);
+      copy.visible = Math.abs(buildingX - (roadStart + 65)) < 8200;
+      copy.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+        }
+      });
+      root.add(copy);
+      buildingInstances.push({ x: buildingX, group: copy });
+      buildingIndex++;
+      buildingX += buildingSpacingMin + buildingRandom() * (buildingSpacingMax - buildingSpacingMin);
+    }
+  }
+
+  let lastBuildingPlayerX = roadStart + 65;
+  let activeBuildingDrawRadius = 8200;
   scene.add(root);
 
   const roadSurfaceAt = (x: number, z: number, maxDistance: number) => {
@@ -411,10 +531,23 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),
-    setDrawDistance: () => {},
+    setDrawDistance: (distance) => {
+      const drawRadius = typeof distance === 'number'
+        ? Math.max(1800, distance)
+        : distance === 'short' ? 8200 : distance === 'medium' ? 12800 : 16800;
+      buildingInstances.forEach(({ x, group }) => {
+        group.visible = Math.abs(x - lastBuildingPlayerX) <= drawRadius + 600;
+      });
+      activeBuildingDrawRadius = drawRadius;
+    },
     setDayNightState: () => {},
     setTextureAnisotropy: (anisotropy) => { asphaltTexture.anisotropy = Math.max(1, anisotropy); },
-    update: () => {},
+    update: (_dt, _now, _reflectionStrength, px, _pz) => {
+      lastBuildingPlayerX = px;
+      buildingInstances.forEach(({ x, group }) => {
+        group.visible = Math.abs(x - px) <= activeBuildingDrawRadius + 600;
+      });
+    },
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
     dispose: () => {
@@ -450,6 +583,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       barrierPostMaterial.dispose();
       barrierReflectorMaterial.dispose();
       (finish.geometry as THREE.BufferGeometry).dispose();
+      buildingSharedGeometries.forEach((geometry) => geometry.dispose());
+      buildingSharedMaterials.forEach((material) => {
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        material.dispose();
+      });
     },
   };
 }
