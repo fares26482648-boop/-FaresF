@@ -1219,6 +1219,7 @@ export class FaresRacingEngine {
     this.playerCar.group.position.set(0, 0, 0);
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
+    this.startFreeDrive();
     this.audio.setEngineType(this.playerSpec.engineType);
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -1832,6 +1833,9 @@ export class FaresRacingEngine {
   public teleportTo(x: number, z: number, labelAr?: string, targetHeading = 0) {
     this.raceStatus = 'free';
     this.cruiseActive = false;
+    if (this.playerCar) {
+      this.playerCar.group.visible = true;
+    }
     for (let i = 0; i < this.rivals.length; i++) {
       this.rivals[i].car.group.visible = false;
     }
@@ -2044,6 +2048,9 @@ export class FaresRacingEngine {
 
   public startFreeDrive(): void {
     const start = this.city.waypoints[0];
+    if (this.playerCar) {
+      this.playerCar.group.visible = true;
+    }
     this.teleportTo(start.x, start.z, this.city.nameAr, this.city.startHeading);
   }
 
@@ -2101,6 +2108,7 @@ export class FaresRacingEngine {
     this.safePx = startWp.x;
     this.safePz = startWp.z;
     this.skidMarks.clearAll();
+    this.playerCar.group.visible = true;
     this.playerCar.group.position.set(startWp.x, this.roadElevationAt(startWp.x, startWp.z), startWp.z);
     this.dunePitch = 0;
     this.duneRoll = 0;
@@ -2268,6 +2276,7 @@ export class FaresRacingEngine {
     this.safePx = sx;
     this.safePz = sz;
     this.skidMarks.clearAll();
+    this.playerCar.group.visible = true;
     this.playerCar.group.position.set(sx, this.roadElevationAt(sx, sz), sz);
     this.dunePitch = 0;
     this.duneRoll = 0;
