@@ -658,14 +658,14 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 0.90;
     this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
     // A lightweight display-level grade boosts saturation and contrast without
     // adding another WebGL post-processing pass or touching any 3D model.
-    this.renderer.domElement.style.filter = 'saturate(1.12) contrast(1.025) brightness(1.00)';
+    this.renderer.domElement.style.filter = 'saturate(1.12) contrast(1.025) brightness(0.96)';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -678,13 +678,13 @@ export class FaresRacingEngine {
     this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
-    this.hemiLight = new THREE.HemisphereLight(0x82caff, 0x75634e, 1.34);
+    this.hemiLight = new THREE.HemisphereLight(0x82caff, 0x75634e, 1.18);
     this.scene.add(this.hemiLight);
-    this.sunLight = new THREE.DirectionalLight(0xfff8e8, 3.45);
+    this.sunLight = new THREE.DirectionalLight(0xfff8e8, 3.05);
     this.sunLight.castShadow = false;
     this.scene.add(this.sunLight, this.sunLight.target);
     if (!this.isSoftwareGl && !this.isMobileViewport()) {
-      this.rimLight = new THREE.DirectionalLight(0x8ecfff, 1.05);
+      this.rimLight = new THREE.DirectionalLight(0x8ecfff, 0.82);
       this.scene.add(this.rimLight, this.rimLight.target);
     }
 
@@ -1546,7 +1546,7 @@ export class FaresRacingEngine {
       this.composer.setSize(viewWidth, viewHeight);
       this.useComposer = true;
     }
-    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.12) contrast(1.025) brightness(1.00)';
+    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.12) contrast(1.025) brightness(0.96)';
 
     // Car & environment reflections
     if (this.scene && this.envTex) {
@@ -1633,19 +1633,19 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.32 * db + 0.98 * gb + 0.28 * nb;
+    this.hemiLight.intensity = 1.18 * db + 0.88 * gb + 0.25 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.45 * db + 2.55 * gb + 0.14 * nb) * (1 - this.rainIntensity * 0.20);
+    this.sunLight.intensity = (3.05 * db + 2.25 * gb + 0.13 * nb) * (1 - this.rainIntensity * 0.20);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.88 * db + 0.52 * gb + 0.10 * nb;
+      this.rimLight.intensity = 0.72 * db + 0.44 * gb + 0.08 * nb;
     }
 
-    this.scene.environmentIntensity = 1.02 * db + 0.68 * gb + 0.18 * nb;
-    const qualityExposure = this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 0.99 : 0.95;
+    this.scene.environmentIntensity = 0.88 * db + 0.58 * gb + 0.16 * nb;
+    const qualityExposure = this.settings.quality === 'ultra' ? 0.96 : this.settings.quality === 'high' ? 0.93 : 0.90;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.95 * db + 0.89 * gb + 0.82 * nb);
+      qualityExposure * (0.91 * db + 0.85 * gb + 0.78 * nb);
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
