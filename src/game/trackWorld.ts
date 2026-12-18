@@ -179,7 +179,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     poleCtx.fillRect(0, 0, 128, 512);
     // Fine vertical brushed-metal streaks, subdued enough to avoid a cartoon sheen.
     let metalSeed = 36127;
-    for ( (let i = 0; i < 950; i++) {
+    for (let i = 0; i < 950; i++) {
       metalSeed = (metalSeed * 1664525 + 1013904223) | 0;
       const x = (metalSeed >>> 16) & 127;
       metalSeed = (metalSeed * 1664525 + 1013904223) | 0;
@@ -363,13 +363,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       shoulderMaterial.dispose();
       markingMaterial.dispose();
       yellowMaterial.dispose();
+      poleTexture.dispose();
       poleGeometry.dispose();
       baseGeometry.dispose();
+      collarGeometry.dispose();
+      boltGeometry.dispose();
       armGeometry.dispose();
       lampGeometry.dispose();
       lampLensGeometry.dispose();
       poleMaterial.dispose();
       baseMaterial.dispose();
+      collarMaterial.dispose();
+      boltMaterial.dispose();
       armMaterial.dispose();
       lampMaterial.dispose();
       lampLensMaterial.dispose();
