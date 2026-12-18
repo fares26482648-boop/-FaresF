@@ -121,7 +121,13 @@ function buildCarWithoutSceneLighting(
   assets: Parameters<typeof buildDetailedCar>[1],
   opts: Parameters<typeof buildDetailedCar>[2] = {}
 ): BuiltCar {
-  const car = buildDetailedCar(spec, assets, opts);
+  const car = buildDetailedCar(spec, assets, {
+    ...opts,
+    onReady: (group) => {
+      group.traverse((object) => object.layers.set(1));
+      opts.onReady?.(group);
+    },
+  });
   car.group.traverse((object) => object.layers.set(1));
 
   return car;
@@ -1835,9 +1841,6 @@ export class FaresRacingEngine {
     this.cruiseActive = false;
     if (this.playerCar) {
       this.playerCar.group.visible = true;
-      this.playerCar.group.traverse((object) => {
-        object.visible = true;
-      });
       if (this.playerCar.group.parent !== this.scene) {
         this.scene.add(this.playerCar.group);
       }

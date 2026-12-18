@@ -3839,6 +3839,24 @@ export function attachCarModel(
           mesh.receiveShadow = true;
         });
 
+        let hasVisibleBody = false;
+        carScene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (
+            mesh.isMesh &&
+            mesh.visible &&
+            !mesh.userData.__isWheelPart &&
+            mesh.geometry?.getAttribute('position')?.count
+          ) {
+            hasVisibleBody = true;
+          }
+        });
+        if (!hasVisibleBody) {
+          console.warn(`Car model has no visible body geometry (${targetUrl}), using procedural fallback.`);
+          attachFallback();
+          return;
+        }
+
         // 3-wheel configuration: keep front wheel[0] + rearL + rearR, remove unused extra front wheel
         if (template.isThreeWheeler && wheels.length >= 4) {
           const extraFrontIdx = wheels.findIndex((w, idx) => idx > 0 && w.isFront);
