@@ -496,13 +496,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       const template = buildingTemplates[templateIndex];
       const copy = template.clone(true);
       copy.name = 'RoadsideBuilding_' + buildingFiles[templateIndex];
-      const scaleX = 0.78 + buildingRandom() * 0.62;
-      const scaleY = 0.78 + buildingRandom() * 0.78;
-      const scaleZ = 0.82 + buildingRandom() * 0.58;
+      const scaleX = 1.35 + buildingRandom() * 0.55;
+      const scaleY = 1.45 + buildingRandom() * 0.75;
+      const scaleZ = 1.30 + buildingRandom() * 0.60;
       copy.scale.set(scaleX, scaleY, scaleZ);
-      // The Brooklyn row is long along its imported Z axis; turn it to follow the road.
+      // Keep each asset's long facade aligned with the road; avoid 180-degree
+      // flips that can make the street-facing facade point away from traffic.
       const baseYaw = templateIndex === 0 ? Math.PI / 2 : 0;
-      copy.rotation.y = baseYaw + (buildingRandom() < 0.22 ? Math.PI : 0);
+      copy.rotation.y = baseYaw + (buildingRandom() - 0.5) * 0.12;
       const lateralOffset = 47 + buildingRandom() * 14;
       copy.position.set(buildingX, 0, side * lateralOffset);
       copy.visible = Math.abs(buildingX - (roadStart + 65)) < 8200;
