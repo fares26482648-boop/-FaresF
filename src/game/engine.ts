@@ -2845,7 +2845,7 @@ export class FaresRacingEngine {
         ? THREE.MathUtils.clamp(cornerSurface - surface, -0.12, 0.12)
         : 0;
       const previousOffset = Number(w.suspPivot.userData._terrainOffset ?? 0);
-      const nextOffset = THREE.MathUtils.damp(previousOffset, terrainOffset, 18, dt);
+      const nextOffset = THREE.MathUtils.damp(previousOffset, terrainOffset, 12, dt);
       w.suspPivot.userData._terrainOffset = nextOffset;
       w.suspPivot.position.y = fit - this.bodyShiftAt(car, w) + nextOffset;
       if (w.contactPatch) {
@@ -3650,7 +3650,7 @@ export class FaresRacingEngine {
 
     const rideBaseY = this.roadElevationAt(px, pz, this.visualRideY);
     this.prevRideBaseY = rideBaseY;
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 18, dt);
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, rideBaseY, 10, dt);
     this.airHeight = 0;
     this.airVelY = 0;
     this.wasAirborne = false;
@@ -3674,8 +3674,8 @@ export class FaresRacingEngine {
       : rideBaseY;
     const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.18, 0.18);
     const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.12, 0.12);
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 12, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 12, dt);
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 8, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 8, dt);
 
     const roadTexture =
       this.airHeight <= 0.08 && sv > 4
@@ -3829,7 +3829,7 @@ export class FaresRacingEngine {
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
         curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect,
-        this.airHeight > 0.08 ? 8.5 : 16.5,
+        this.airHeight > 0.08 ? 8.5 : 12,
         dt
       );
       this.suspOffsets[idx] = nextSusp;
