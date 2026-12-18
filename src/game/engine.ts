@@ -2088,7 +2088,11 @@ export class FaresRacingEngine {
     this.ambient = new AmbientTrafficSystem(
       this.scene,
       city.waypoints,
-      (x, z) => city.getRenderedRoadY(x, z, 5),
+      (x, z) => {
+        const surf = city.getRoadSurfaceAt(x, z, 3);
+        if (!surf || surf.distance > 2.5) return null;
+        return city.getRenderedRoadY(x, z, surf.y) ?? surf.y;
+      },
       this.isMobileViewport()
     );
   }
