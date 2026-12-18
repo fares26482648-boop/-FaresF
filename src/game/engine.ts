@@ -3631,8 +3631,6 @@ export class FaresRacingEngine {
             }
           }
         }
-      }
-    }
 
     // Ambient traffic / parked cars: solid bodies for the player
     this.ambient?.forEachNear(px, pz, 9, (c) => {
