@@ -26,7 +26,7 @@ export interface TrackWorld {
   dispose: () => void;
 }
 
-export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Promise<TrackWorld> {
+export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
   const root = new THREE.Group();
   root.name = 'GeneratedStraightRaceRoad';
 
@@ -397,11 +397,31 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const buildingSharedMaterials = new Set<THREE.Material>();
   const buildingInstances: { x: number; group: THREE.Group }[] = [];
   const assetBase = new URL('assets/', window.location.href);
-  const loadedBuildings = await Promise.all(buildingFiles.map((file) =>
-    buildingLoader.loadAsync(new URL(file, assetBase).href)
+  // Track aggregate download progress for the four large GLB assets instead of
+  // leaving the loading screen frozen at 42% while the files transfer.
+  const buildingByteWeights = [7767092, 4555372, 12038476, 9085076];
+  const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
+  const buildingBytesLoaded = buildingFiles.map(() => 0);
+  const reportBuildingDownload = () => {
+    const fraction = buildingBytesLoaded.reduce((sum, value) => sum + value, 0) / buildingByteTotal;
+    onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل المباني ثلاثية الأبعاد... ${Math.round(Math.min(1, fraction) * 100)}%`);
+  };
+  const loadedBuildings = await Promise.all(buildingFiles.map((file, index) =>
+    buildingLoader.loadAsync(new URL(file, assetBase).href, (event) => {
+      if (event.total > 0) {
+        buildingBytesLoaded[index] = buildingByteWeights[index] * Math.min(1, event.loaded / event.total);
+        reportBuildingDownload();
+      }
+    }).then((gltf) => {
+      buildingBytesLoaded[index] = buildingByteWeights[index];
+      reportBuildingDownload();
+      return gltf;
+    })
   ));
 
-  for (const gltf of loadedBuildings) {
+  onProgress?.(46, 'اكتمل تحميل ملفات المباني، جاري تحسين المجسمات...');
+  for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
+    const gltf = loadedBuildings[modelIndex];
     const sourceRoot = gltf.scene;
     sourceRoot.updateMatrixWorld(true);
     const materialGeometryMap = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
@@ -477,6 +497,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
     });
+    onProgress?.(46 + ((modelIndex + 1) / loadedBuildings.length), `جاري تحسين مجسمات المباني... ${modelIndex + 1}/${loadedBuildings.length}`);
+    // Give the browser a frame between models so the loading indicator stays responsive.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
 
   // Seeded randomization ensures buildings keep their positions and proportions
@@ -518,8 +541,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       buildingInstances.push({ x: buildingX, group: copy });
       buildingIndex++;
       buildingX += buildingSpacingMin + buildingRandom() * (buildingSpacingMax - buildingSpacingMin);
+      if (buildingIndex % 20 === 0) {
+        onProgress?.(47 + Math.min(0.9, (buildingIndex / 300) * 0.9), 'جاري توزيع المباني على جانبي الطريق...');
+        // Yield periodically while creating hundreds of roadside copies.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
     }
   }
+  onProgress?.(48, 'اكتمل تجهيز المباني والخريطة...');
 
   let lastBuildingPlayerX = roadStart + 65;
   let activeBuildingDrawRadius = 8200;
