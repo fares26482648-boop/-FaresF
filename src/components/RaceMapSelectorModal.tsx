@@ -90,7 +90,6 @@ export const RaceMapSelectorModal: React.FC<RaceMapSelectorModalProps> = ({
               رجوع
             </button>
           </div>
-          </div>
         </div>
       </div>
     </div>
