@@ -162,6 +162,89 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     markingGeometries.push(dashGeometry);
   }
 
+  // High-detail roadside streetlights. Instanced per 2 km segment to keep rendering efficient
+  // and coordinates local to each segment to minimize precision shimmer at high vehicle speeds.
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x454a50, metalness: 0.72, roughness: 0.34 });
+  const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x62686d, metalness: 0.58, roughness: 0.48 });
+  const armMaterial = new THREE.MeshStandardMaterial({ color: 0x3d4349, metalness: 0.68, roughness: 0.36 });
+  const lampMaterial = new THREE.MeshStandardMaterial({
+    color: 0xddd9c9, emissive: 0xffe6a6, emissiveIntensity: 1.35,
+    metalness: 0.18, roughness: 0.42,
+  });
+  const poleGeometry = new THREE.CylinderGeometry(0.105, 0.19, 9.2, 12, 1);
+  const baseGeometry = new THREE.CylinderGeometry(0.32, 0.38, 0.52, 12, 1);
+  const armGeometry = new THREE.CylinderGeometry(0.055, 0.075, 2.15, 8, 1);
+  const lampGeometry = new THREE.BoxGeometry(0.72, 0.16, 0.34);
+  const lampLensGeometry = new THREE.BoxGeometry(0.56, 0.035, 0.24);
+  const lampLensMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
+
+  const poleSpacing = 120;
+  const poleStart = roadStart + 60;
+  const polesPerSection = Math.ceil(sectionLength / poleSpacing) + 2;
+  for (let section = 0; section < sectionCount; section++) {
+    const centerX = roadStart + section * sectionLength + sectionLength / 2;
+    const sectionStart = roadStart + section * sectionLength;
+    const sectionEnd = sectionStart + Math.min(sectionLength, roadEnd - sectionStart);
+    const firstPoleX = poleStart + Math.ceil((sectionStart - poleStart) / poleSpacing) * poleSpacing;
+    const poleCount = Math.max(0, Math.floor((sectionEnd - 1 - firstPoleX) / poleSpacing) + 1);
+    if (!poleCount) continue;
+
+    const poleInstances = new THREE.InstancedMesh(poleGeometry, poleMaterial, poleCount * 2);
+    const baseInstances = new THREE.InstancedMesh(baseGeometry, baseMaterial, poleCount * 2);
+    const armInstances = new THREE.InstancedMesh(armGeometry, armMaterial, poleCount * 2);
+    const lampInstances = new THREE.InstancedMesh(lampGeometry, lampMaterial, poleCount * 2);
+    const lensInstances = new THREE.InstancedMesh(lampLensGeometry, lampLensMaterial, poleCount * 2);
+    const dummy = new THREE.Object3D();
+    let instance = 0;
+    for (let poleX = firstPoleX; poleX < sectionEnd - 1; poleX += poleSpacing) {
+      const localX = poleX - centerX;
+      for (const side of [-1, 1]) {
+        const z = side * (roadHalfWidth + shoulderWidth + 2.4);
+        dummy.position.set(localX, 4.85, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        poleInstances.setMatrixAt(instance, dummy.matrix);
+
+        dummy.position.set(localX, 0.26, z);
+        dummy.updateMatrix();
+        baseInstances.setMatrixAt(instance, dummy.matrix);
+
+        // Cantilever arm reaches toward the roadway from each shoulder.
+        const armDirection = new THREE.Vector3(0, 0.16, -side);
+        dummy.position.set(localX, 8.95, z - side * 0.78);
+        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        armInstances.setMatrixAt(instance, dummy.matrix);
+
+        dummy.position.set(localX, 9.05, z - side * 1.62);
+        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampInstances.setMatrixAt(instance, dummy.matrix);
+
+        dummy.position.set(localX, 8.955, z - side * 1.62);
+        dummy.updateMatrix();
+        lensInstances.setMatrixAt(instance, dummy.matrix);
+        instance++;
+      }
+    }
+    poleInstances.count = instance;
+    baseInstances.count = instance;
+    armInstances.count = instance;
+    lampInstances.count = instance;
+    lensInstances.count = instance;
+    for (const instanced of [poleInstances, baseInstances, armInstances, lampInstances, lensInstances]) {
+      instanced.computeBoundingSphere();
+      instanced.castShadow = true;
+      instanced.receiveShadow = true;
+      instanced.frustumCulled = true;
+      instanced.position.x = centerX;
+      root.add(instanced);
+    }
+  }
+
   // Subtle start/finish marking, localized around the start line.
   const finish = new THREE.Mesh(new THREE.PlaneGeometry(3.2, roadHalfWidth * 2 - 2), markingMaterial);
   finish.rotation.x = -Math.PI / 2;
@@ -222,6 +305,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       shoulderMaterial.dispose();
       markingMaterial.dispose();
       yellowMaterial.dispose();
+      poleGeometry.dispose();
+      baseGeometry.dispose();
+      armGeometry.dispose();
+      lampGeometry.dispose();
+      lampLensGeometry.dispose();
+      poleMaterial.dispose();
+      baseMaterial.dispose();
+      armMaterial.dispose();
+      lampMaterial.dispose();
+      lampLensMaterial.dispose();
       (finish.geometry as THREE.BufferGeometry).dispose();
     },
   };
