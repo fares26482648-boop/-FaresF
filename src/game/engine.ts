@@ -1562,7 +1562,13 @@ export class FaresRacingEngine {
       // Keep nearby track geometry crisp while avoiding excess distant rendering on phones.
       const targetFar = this.isMobileViewport()
         ? (this.adaptiveLevel >= 2 ? 3600 : this.adaptiveLevel === 1 ? 4500 : 5400)
-        : (effDraw === 'short' ? 7600 : effDraw === 'medium' ? 11500 : 15500);
+        : (effDraw === 'short'
+          ? 7600
+          : effDraw === 'medium'
+            ? 12500
+            : this.settings.quality === 'ultra'
+              ? 18000
+              : 15500);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -1637,7 +1643,9 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 1.02 * db + 0.68 * gb + 0.18 * nb;
-    this.renderer.toneMappingExposure = 0.95 * db + 0.89 * gb + 0.82 * nb;
+    const qualityExposure = this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 0.99 : 0.95;
+    this.renderer.toneMappingExposure =
+      qualityExposure * (0.95 * db + 0.89 * gb + 0.82 * nb);
     // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
@@ -5076,10 +5084,17 @@ export class FaresRacingEngine {
       this._v3b.set(lookX, lookY, lookZ);
       this._v3CamLook.lerp(this._v3b, glideAlpha);
     } else if (this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
-      // Locking camMode 0 directly to the car's live position eliminates v/k rubber-band lag at 250+ km/h
-      // while camHeading still sweeps smoothly around corners!
-      this.cam.position.set(targetCamX, targetCamY, targetCamZ);
-      this._v3CamLook.set(lookX, lookY, lookZ);
+      // Smooth spring response for chase views, with direct tracking retained for cockpit cameras.
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 12.5 : 18));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 15 : 20));
+      if (this.camMode === 2) {
+        this.cam.position.set(targetCamX, targetCamY, targetCamZ);
+      } else {
+        this._v3b.set(targetCamX, targetCamY, targetCamZ);
+        this.cam.position.lerp(this._v3b, positionAlpha);
+      }
+      this._v3b.set(lookX, lookY, lookZ);
+      this._v3CamLook.lerp(this._v3b, lookAlpha);
     } else {
       this._v3b.set(targetCamX, targetCamY, targetCamZ);
       this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 6.5));
@@ -5107,13 +5122,21 @@ export class FaresRacingEngine {
       this.camMode === 0
         ? this.cam.aspect < 0.8
           ? 40
-          : 27
+          : 31
         : this.camMode === 2
           ? 76
           : this.cam.aspect < 0.8
             ? 46
             : 40;
-    const targetFov = baseFov + (this.camMode === 2 ? sv * 0.08 : 0) + (nt ? (this.camMode === 2 ? 4 : 0) : 0);
+    const chaseSpeedWiden =
+      this.camMode === 0
+        ? THREE.MathUtils.clamp((sv - 18) * 0.018, 0, 2.2) + (nt ? 1.25 : 0)
+        : 0;
+    const targetFov =
+      baseFov +
+      chaseSpeedWiden +
+      (this.camMode === 2 ? sv * 0.08 : 0) +
+      (nt && this.camMode === 2 ? 4 : 0);
     if (Math.abs(targetFov - this.cam.fov) > 0.005) {
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 6.5);
       this.cam.updateProjectionMatrix();

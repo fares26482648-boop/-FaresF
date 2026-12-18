@@ -58,6 +58,35 @@ const modelCache = new Map<string, Promise<GLTF>>();
 const COLLISION_CELL_SIZE = 80;
 const COLLISION_VOXEL_SIZE = 8;
 
+function createAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.fillStyle = '#25282b';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    let seed = 91741;
+    for (let i = 0; i < image.data.length; i += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const noise = (seed % 24) - 12;
+      image.data[i] = 34 + noise;
+      image.data[i + 1] = 36 + noise;
+      image.data[i + 2] = 38 + noise;
+      image.data[i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(24, 24);
+  texture.anisotropy = Math.max(1, anisotropy);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 function buildCollisionGrid(
   scene: THREE.Group,
   sourceCenter: THREE.Vector3,
@@ -223,11 +252,56 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   }, 0);
   model.scale.setScalar(scale);
   model.position.set(-sourceCenter.x * scale, -routeHeight * scale, -sourceCenter.z * scale);
+  const asphaltTexture = createAsphaltTexture(Math.min(16, 16));
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const enhanced = materials.map((sourceMaterial) => {
+      if (!sourceMaterial) return sourceMaterial;
+      if (sourceMaterial instanceof THREE.MeshPhysicalMaterial) {
+        sourceMaterial.envMapIntensity = 1.25;
+        sourceMaterial.roughness = /road|track|ground|asphalt/i.test(name)
+          ? 0.68
+          : /glass|window/i.test(name)
+            ? 0.12
+            : THREE.MathUtils.clamp(sourceMaterial.roughness, 0.36, 0.92);
+        if (/road|track|ground|asphalt/i.test(name) && !sourceMaterial.map) {
+          sourceMaterial.map = asphaltTexture;
+          sourceMaterial.needsUpdate = true;
+        }
+        if (/glass|window/i.test(name)) {
+          sourceMaterial.transmission = 0.15;
+          sourceMaterial.thickness = 0.08;
+          sourceMaterial.clearcoat = 1;
+          sourceMaterial.clearcoatRoughness = 0.02;
+        }
+        return sourceMaterial;
+      }
+      if (sourceMaterial instanceof THREE.MeshStandardMaterial) {
+        const physical = sourceMaterial.clone() as THREE.MeshPhysicalMaterial;
+        physical.envMapIntensity = 1.15;
+        physical.roughness = /road|track|ground|asphalt/i.test(name)
+          ? 0.68
+          : /glass|window/i.test(name)
+            ? 0.12
+            : THREE.MathUtils.clamp(physical.roughness, 0.36, 0.92);
+        if (/road|track|ground|asphalt/i.test(name) && !physical.map) {
+          physical.map = asphaltTexture;
+        }
+        if (/glass|window/i.test(name)) {
+          physical.transmission = 0.15;
+          physical.thickness = 0.08;
+          physical.clearcoat = 1;
+          physical.clearcoatRoughness = 0.02;
+        }
+        physical.needsUpdate = true;
+        return physical;
+      }
+      return sourceMaterial;
+    });
+    mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
     mesh.castShadow =
       !/ads|markers|directionarrow|grass|tree|water|shadow/i.test(name) &&
       materials.some((material) => !material.transparent || material.alphaTest > 0);
@@ -241,7 +315,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   const depth = sourceSize.z * scale;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(width + 160, depth + 160).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x343b43, roughness: 0.94, metalness: 0.02 })
+    new THREE.MeshPhysicalMaterial({
+      color: 0x343b43,
+      map: asphaltTexture,
+      roughness: 0.82,
+      metalness: 0.04,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.38,
+    })
   );
   ground.position.y = Math.min(...waypoints.map((point) => point.y)) - 8;
   ground.receiveShadow = true;
@@ -266,8 +347,45 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),
-    setDrawDistance: () => {},
-    setDayNightState: () => {},
+    setDrawDistance: (distance) => {
+      model.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const name = mesh.name || mesh.parent?.name || '';
+        if (/grass|plant|flower|tree|leaf|ads|billboard|marker/i.test(name)) {
+          mesh.visible = distance !== 'short';
+          mesh.castShadow = distance === 'far';
+        }
+        if (/shadowback|shadowfront|directionarrow/i.test(name)) {
+          mesh.visible = distance !== 'short';
+        }
+      });
+    },
+    setDayNightState: (nightBlend, goldenBlend) => {
+      model.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          if (!material) continue;
+          const name = `${mesh.name || ''} ${material.name || ''}`.toLowerCase();
+          if (/light|lamp|glow|emiss|neon|window|advert/i.test(name)) {
+            if ('emissive' in material) {
+              const emissive = (material as THREE.MeshStandardMaterial).emissive;
+              if (nightBlend > 0.15) {
+                emissive.setHex(/red|tail|neon/.test(name) ? 0xff3b24 : 0xffd18a);
+                (material as THREE.MeshStandardMaterial).emissiveIntensity =
+                  0.35 + nightBlend * 2.2;
+              } else {
+                emissive.setHex(0x000000);
+                (material as THREE.MeshStandardMaterial).emissiveIntensity =
+                  goldenBlend * 0.08;
+              }
+            }
+          }
+        }
+      });
+    },
     setTextureAnisotropy: (anisotropy) => {
       model.traverse((node) => {
         const mesh = node as THREE.Mesh;
