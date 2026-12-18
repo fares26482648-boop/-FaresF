@@ -2759,7 +2759,10 @@ export class FaresRacingEngine {
   }
 
   private roadElevationAt(x: number, z: number, fallback = 0): number {
-    const surface = this.city?.getRoadSurfaceAt(x, z, 60, fallback);
+    // Only snap the chassis to a road surface when it is genuinely close to
+    // the rendered asphalt. A 60-unit height query can grab a distant or
+    // overlapping road segment and pull the car vertically toward it.
+    const surface = this.city?.getRoadSurfaceAt(x, z, 18, fallback);
     if (surface) return surface.y;
     const waypoints = this.city?.waypoints;
     if (!waypoints || waypoints.length < 2) return fallback;
@@ -2782,7 +2785,9 @@ export class FaresRacingEngine {
         bestHeight = THREE.MathUtils.lerp(a.y ?? fallback, b.y ?? fallback, t);
       }
     }
-    return bestHeight;
+    // Waypoints are a recovery approximation, not an invisible magnet:
+    // never pull the vehicle toward the route when it is far off the road.
+    return bestDistanceSq <= 32 * 32 ? bestHeight : fallback;
   }
 
   private roadDistance(_x: number, _z: number): number {
