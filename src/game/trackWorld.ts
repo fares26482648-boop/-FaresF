@@ -353,6 +353,53 @@ export function sampleRoadSurface(
     : null;
 }
 
+/**
+ * Finds the area-weighted center of a road mesh in world space.
+ * A bounding-box center is often outside curved/diagonal road pieces, which
+ * makes the generated route drift away from the visible asphalt.
+ */
+export function getRoadMeshPlanarCentroid(mesh: THREE.Mesh): THREE.Vector3 {
+  mesh.updateWorldMatrix(true, false);
+  const positions = mesh.geometry.getAttribute('position');
+  if (!positions || positions.count < 3) {
+    return new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+  }
+  const indices = mesh.geometry.getIndex();
+  const count = indices?.count ?? positions.count;
+  const pointA = new THREE.Vector3();
+  const pointB = new THREE.Vector3();
+  const pointC = new THREE.Vector3();
+  let weightedX = 0;
+  let weightedY = 0;
+  let weightedZ = 0;
+  let totalArea = 0;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const ia = indices ? indices.getX(i) : i;
+    const ib = indices ? indices.getX(i + 1) : i + 1;
+    const ic = indices ? indices.getX(i + 2) : i + 2;
+    pointA.fromBufferAttribute(positions, ia).applyMatrix4(mesh.matrixWorld);
+    pointB.fromBufferAttribute(positions, ib).applyMatrix4(mesh.matrixWorld);
+    pointC.fromBufferAttribute(positions, ic).applyMatrix4(mesh.matrixWorld);
+    const area = Math.abs(
+      (pointB.x - pointA.x) * (pointC.z - pointA.z) -
+      (pointB.z - pointA.z) * (pointC.x - pointA.x)
+    ) * 0.5;
+    if (area < 1e-8) continue;
+    weightedX += ((pointA.x + pointB.x + pointC.x) / 3) * area;
+    weightedY += ((pointA.y + pointB.y + pointC.y) / 3) * area;
+    weightedZ += ((pointA.z + pointB.z + pointC.z) / 3) * area;
+    totalArea += area;
+  }
+  if (totalArea <= 1e-8) {
+    return new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+  }
+  return new THREE.Vector3(
+    weightedX / totalArea,
+    weightedY / totalArea,
+    weightedZ / totalArea
+  );
+}
+
 function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: number[]; center: THREE.Vector3 }[] {
   const segments: { order: number[]; center: THREE.Vector3 }[] = [];
   scene.updateMatrixWorld(true);
@@ -364,7 +411,9 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
     if (!order) return;
     const bounds = new THREE.Box3().setFromObject(mesh);
     if (bounds.isEmpty()) return;
-    const center = bounds.getCenter(new THREE.Vector3());
+    const center = getRoadMeshPlanarCentroid(mesh);
+    // Keep the route at the top of the rendered road surface, not the mesh's
+    // vertical centroid (which can include the road underside/thickness).
     center.y = bounds.max.y;
     segments.push({ order, center });
   });
@@ -384,7 +433,7 @@ function getRacewaySegments(scene: THREE.Group, mapId: RaceMapId): { order: numb
       const size = bounds.getSize(new THREE.Vector3());
       const horizontal = Math.max(size.x, size.z);
       if (horizontal < 12 || size.y > horizontal * 0.45) return;
-      const center = bounds.getCenter(new THREE.Vector3());
+      const center = getRoadMeshPlanarCentroid(mesh);
       center.y = bounds.max.y;
       candidates.push({ center, area: size.x * size.z });
     });
