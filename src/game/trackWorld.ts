@@ -417,7 +417,114 @@ function loadMap(file: string): Promise<GLTF> {
   return loading;
 }
 
+function buildTemporaryMapWorld(scene: THREE.Scene, mapId: RaceMapId): TrackWorld {
+  // Temporary replacement environment: all imported race-map GLBs remain in the repository,
+  // but none are loaded while this switch is active.
+  const root = new THREE.Group();
+  root.name = 'TemporaryMap:PracticeOval';
+  const asphalt = new THREE.MeshPhysicalMaterial({
+    color: 0x303438,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x777b72, roughness: 1 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1400), groundMaterial);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.12;
+  ground.receiveShadow = true;
+  root.add(ground);
+
+  const count = 96;
+  const radiusX = 260;
+  const radiusZ = 165;
+  const roadHalfWidth = 16;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const waypoints = Array.from({ length: 24 }, (_, i) => {
+    const angle = -Math.PI / 2 + (i / 24) * Math.PI * 2;
+    return { x: Math.cos(angle) * radiusX, y: 0, z: Math.sin(angle) * radiusZ };
+  });
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const cx = Math.cos(angle) * radiusX;
+    const cz = Math.sin(angle) * radiusZ;
+    const nx = Math.cos(angle) / radiusX;
+    const nz = Math.sin(angle) / radiusZ;
+    const norm = Math.hypot(nx, nz);
+    const ox = (nx / norm) * roadHalfWidth;
+    const oz = (nz / norm) * roadHalfWidth;
+    positions.push(cx + ox, 0, cz + oz, cx - ox, 0, cz - oz);
+    const next = (i + 1) % count;
+    indices.push(i * 2, i * 2 + 1, next * 2, next * 2, i * 2 + 1, next * 2 + 1);
+  }
+  const roadGeometry = new THREE.BufferGeometry();
+  roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  roadGeometry.setIndex(indices);
+  roadGeometry.computeVertexNormals();
+  const road = new THREE.Mesh(roadGeometry, asphalt);
+  road.receiveShadow = true;
+  road.castShadow = false;
+  root.add(road);
+
+  const laneMaterial = new THREE.MeshBasicMaterial({ color: 0xe6e2c9 });
+  for (let i = 0; i < 24; i += 2) {
+    const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
+    const b = ((i + 0.8) / 24) * Math.PI * 2 - Math.PI / 2;
+    const points = [
+      new THREE.Vector3(Math.cos(a) * radiusX, 0.035, Math.sin(a) * radiusZ),
+      new THREE.Vector3(Math.cos(b) * radiusX, 0.035, Math.sin(b) * radiusZ),
+    ];
+    const dash = new THREE.Mesh(
+      new THREE.BoxGeometry(12, 0.035, 0.22),
+      laneMaterial
+    );
+    const mid = points[0].clone().add(points[1]).multiplyScalar(0.5);
+    dash.position.copy(mid);
+    dash.rotation.y = -Math.atan2(points[1].z - points[0].z, points[1].x - points[0].x);
+    root.add(dash);
+  }
+
+  const barrierMaterial = new THREE.MeshStandardMaterial({ color: 0xc3c6c8, metalness: 0.45, roughness: 0.5 });
+  const barrierCurve = new THREE.EllipseCurve(0, 0, radiusX + 22, radiusZ + 22, 0, Math.PI * 2, false, 0);
+  const barrierPoints = barrierCurve.getPoints(96).map(p => new THREE.Vector3(p.x, 0.8, p.y));
+  const barrier = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(barrierPoints), 96, 0.45, 6, true), barrierMaterial);
+  barrier.castShadow = true;
+  root.add(barrier);
+  scene.add(root);
+
+  const roadSurfaceAt = (x: number, z: number, maxDistance: number) => {
+    const angle = Math.atan2(z / radiusZ, x / radiusX);
+    const centerX = Math.cos(angle) * radiusX;
+    const centerZ = Math.sin(angle) * radiusZ;
+    const distance = Math.hypot(x - centerX, z - centerZ);
+    return distance <= roadHalfWidth + maxDistance ? { distance: Math.max(0, distance - roadHalfWidth), y: 0 } : null;
+  };
+  return {
+    mapId,
+    nameAr: 'ساحة مؤقتة للتجربة',
+    waypoints,
+    getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
+    startHeading: 0,
+    distanceLabelAr: '1.3 كم',
+    bounds: { minX: -(radiusX + roadHalfWidth + 30), maxX: radiusX + roadHalfWidth + 30, minZ: -(radiusZ + roadHalfWidth + 30), maxZ: radiusZ + roadHalfWidth + 30 },
+    fuelStations: [],
+    checkpoints: [],
+    solids: {},
+    speedBumps: [],
+    challengeGates: [],
+    ready: Promise.resolve(),
+    setDrawDistance: () => {},
+    setDayNightState: () => {},
+    setTextureAnisotropy: () => {},
+    update: () => {},
+    prewarm: () => {},
+    checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
+    dispose: () => { scene.remove(root); },
+  };
+}
+
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Promise<TrackWorld> {
+  return buildTemporaryMapWorld(scene, mapId);
   const map = getRaceMap(mapId);
   const gltf = await loadMap(map.file);
   const root = new THREE.Group();
