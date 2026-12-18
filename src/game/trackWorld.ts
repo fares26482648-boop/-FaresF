@@ -238,28 +238,45 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     const mesh = node as THREE.Mesh;
     if (mesh.isMesh && isRoadName(mesh.name || mesh.parent?.name || '')) roadMeshes.push(mesh);
   });
+  // Spatial hash so a probe only tests the few road pieces near it.
+  const PROBE_CELL = 32;
+  const cellKey = (cx: number, cz: number) => (cx + 4000) * 8192 + (cz + 4000);
+  const roadGrid = new Map<number, THREE.Mesh[]>();
+  const roadEverywhere: THREE.Mesh[] = [];
+  const meshBox = new THREE.Box3();
+  for (const mesh of roadMeshes) {
+    meshBox.setFromObject(mesh);
+    if (meshBox.isEmpty()) continue;
+    const x0 = Math.floor(meshBox.min.x / PROBE_CELL);
+    const x1 = Math.floor(meshBox.max.x / PROBE_CELL);
+    const z0 = Math.floor(meshBox.min.z / PROBE_CELL);
+    const z1 = Math.floor(meshBox.max.z / PROBE_CELL);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 600) {
+      roadEverywhere.push(mesh);
+      continue;
+    }
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = cellKey(cx, cz);
+        const list = roadGrid.get(k);
+        if (list) list.push(mesh);
+        else roadGrid.set(k, [mesh]);
+      }
+    }
+  }
   const probeRay = new THREE.Raycaster();
   const probeOrigin = new THREE.Vector3();
   const probeDown = new THREE.Vector3(0, -1, 0);
   const probeRoad = (x: number, z: number, aboveY: number): number | null => {
-    if (!roadMeshes.length) return null;
+    const near = roadGrid.get(cellKey(Math.floor(x / PROBE_CELL), Math.floor(z / PROBE_CELL)));
+    if (!near && !roadEverywhere.length) return null;
     probeOrigin.set(x, aboveY + 3, z);
     probeRay.set(probeOrigin, probeDown);
     probeRay.far = 40;
-    const hits = probeRay.intersectObjects(roadMeshes, false);
+    const hits = probeRay.intersectObjects(roadEverywhere.length ? (near ? near.concat(roadEverywhere) : roadEverywhere) : near!, false);
     return hits.length ? hits[0].point.y : null;
   };
-  model.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const name = mesh.name || mesh.parent?.name || '';
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    mesh.castShadow =
-      !/ads|markers|directionarrow|grass|tree|water|shadow/i.test(name) &&
-      materials.some((material) => !material.transparent || material.alphaTest > 0);
-    mesh.receiveShadow = true;
-    if (mesh.geometry && !mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-  });
+
   const solids = buildCollisionGrid(gltf.scene, sourceCenter, routeHeight, scale);
   root.add(model);
 

@@ -133,62 +133,120 @@ export function buildTrafficPath(
   return path;
 }
 
-const PROBE_OFFSETS = [1.5, 3, 4.5, 6, 8, 10, 12.5, 15];
+const SCAN_STEP = 1.5;
+const SCAN_HALF = 14; // steps each side => +-21 m
 
-/** Measures how far the road extends either side of the centre line and snaps heights to the real surface. */
+/**
+ * The race waypoints are bounding-box centres of road pieces, so on bends they drift off the asphalt.
+ * Scan across the road with rays, move each sample to the middle of the asphalt and record how wide it is.
+ */
 function probeRoadWidth(path: TrafficPath, probe: RoadProbe) {
-  const every = 3;
-  let found = 0;
+  const n = path.count;
+  const every = 2;
+  const lo = new Float32Array(n).fill(NaN);
+  const hi = new Float32Array(n).fill(NaN);
+  const rxs = new Float32Array(n);
+  const rzs = new Float32Array(n);
   let tried = 0;
-  const stepped: number[] = [];
-  for (let i = 0; i < path.count; i += every) {
+  let found = 0;
+  const hit = new Array<boolean>(SCAN_HALF * 2 + 1);
+  for (let i = 0; i < n; i += every) {
     const a = i * 3;
-    const b = ((i + 1) % path.count) * 3;
+    const b = ((i + 1) % n) * 3;
     const dx = path.pts[b] - path.pts[a];
     const dz = path.pts[b + 2] - path.pts[a + 2];
     const len = Math.hypot(dx, dz) || 1;
     const rx = -dz / len;
     const rz = dx / len;
+    rxs[i] = rx;
+    rzs[i] = rz;
     const cx = path.pts[a];
     const cz = path.pts[a + 2];
     const baseY = path.pts[a + 1];
     tried++;
-    const cy = probe(cx, cz, baseY);
-    let reachR = 0;
-    let reachL = 0;
-    if (cy !== null) {
-      found++;
-      path.pts[a + 1] = cy;
-      for (const o of PROBE_OFFSETS) {
-        const y = probe(cx + rx * o, cz + rz * o, cy);
-        if (y === null || Math.abs(y - cy) > 1.2) break;
-        reachR = o;
+    let any = false;
+    for (let k = -SCAN_HALF; k <= SCAN_HALF; k++) {
+      const y = probe(cx + rx * k * SCAN_STEP, cz + rz * k * SCAN_STEP, baseY);
+      const ok = y !== null && Math.abs(y - baseY) < 7;
+      hit[k + SCAN_HALF] = ok;
+      if (ok) any = true;
+    }
+    if (!any) continue;
+    // Close single-ray gaps (lane markings, seams), then take the run nearest the centre.
+    for (let k = 1; k < hit.length - 1; k++) if (!hit[k] && hit[k - 1] && hit[k + 1]) hit[k] = true;
+    let bestA = -1;
+    let bestB = -1;
+    let bestDist = Infinity;
+    let k = 0;
+    while (k < hit.length) {
+      if (!hit[k]) {
+        k++;
+        continue;
       }
-      for (const o of PROBE_OFFSETS) {
-        const y = probe(cx - rx * o, cz - rz * o, cy);
-        if (y === null || Math.abs(y - cy) > 1.2) break;
-        reachL = o;
+      let e = k;
+      while (e + 1 < hit.length && hit[e + 1]) e++;
+      const mid = SCAN_HALF;
+      const dist = mid >= k && mid <= e ? 0 : Math.min(Math.abs(k - mid), Math.abs(e - mid));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestA = k;
+        bestB = e;
+      }
+      k = e + 1;
+    }
+    if (bestA < 0 || (bestB - bestA) * SCAN_STEP < 3) continue;
+    lo[i] = (bestA - SCAN_HALF - 0.5) * SCAN_STEP;
+    hi[i] = (bestB - SCAN_HALF + 0.5) * SCAN_STEP;
+    found++;
+  }
+  path.probed = tried > 0 && found / tried > 0.55;
+  if (!path.probed) return;
+  // Fill holes (junction gaps) from the nearest probed samples around the loop.
+  const valid: number[] = [];
+  for (let i = 0; i < n; i += every) if (!Number.isNaN(lo[i])) valid.push(i);
+  for (let i = 0; i < n; i += every) {
+    if (!Number.isNaN(lo[i])) continue;
+    let prev = valid[valid.length - 1];
+    let next = valid[0];
+    for (const v of valid) {
+      if (v < i) prev = v;
+      else {
+        next = v;
+        break;
       }
     }
-    for (let k = 0; k < every && i + k < path.count; k++) {
-      path.reachR[i + k] = reachR;
-      path.reachL[i + k] = reachL;
-      stepped.push(i + k);
+    lo[i] = (lo[prev] + lo[next]) / 2;
+    hi[i] = (hi[prev] + hi[next]) / 2;
+  }
+  // Smooth the road-centre offset so the car lane does not wiggle.
+  const centre = new Float32Array(n);
+  const half = new Float32Array(n);
+  const m = Math.ceil(n / every);
+  for (let q = 0; q < m; q++) {
+    let sc = 0;
+    let sh = 0;
+    for (let d = -3; d <= 3; d++) {
+      const j = (((q + d) % m) + m) % m * every;
+      sc += (lo[j] + hi[j]) / 2;
+      sh += (hi[j] - lo[j]) / 2;
     }
+    centre[q * every] = sc / 7;
+    half[q * every] = sh / 7;
   }
-  path.probed = tried > 0 && found / tried > 0.6;
-  if (!path.probed) {
-    path.reachR.fill(6);
-    path.reachL.fill(6);
-    return;
-  }
-  // Fill heights of unprobed samples by interpolating the probed ones.
-  for (let i = 0; i < path.count; i++) {
-    if (i % every === 0) continue;
-    const lo = i - (i % every);
-    const hi = (lo + every) % path.count;
-    const t = (i - lo) / every;
-    path.pts[i * 3 + 1] = path.pts[lo * 3 + 1] + (path.pts[hi * 3 + 1] - path.pts[lo * 3 + 1]) * t;
+  for (let i = 0; i < n; i++) {
+    const q = Math.floor(i / every) * every;
+    const q2 = (q + every) % n;
+    const t = (i - q) / every;
+    const c = centre[q] + (centre[q2 < n ? q2 : 0] - centre[q]) * t;
+    const h = half[q] + (half[q2 < n ? q2 : 0] - half[q]) * t;
+    const rx = rxs[q];
+    const rz = rzs[q];
+    path.pts[i * 3] += rx * c;
+    path.pts[i * 3 + 2] += rz * c;
+    path.reachR[i] = Math.max(0, h);
+    path.reachL[i] = Math.max(0, h);
+    const y = probe(path.pts[i * 3], path.pts[i * 3 + 2], path.pts[i * 3 + 1]);
+    if (y !== null) path.pts[i * 3 + 1] = y;
   }
 }
 
