@@ -2941,7 +2941,7 @@ export class FaresRacingEngine {
       }
       if (this.dynamicResTimer >= 0.45) {
         this.dynamicResTimer = 0;
-        const minRes = isMob ? 0.64 : 0.68;
+        const minRes = isMob ? 0.95 : 0.68;
         if (this.fpsEma < targetFps * 0.90 && this.dynamicResScale > minRes) {
           this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.08);
           this.applyDynamicPixelRatio();
