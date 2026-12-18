@@ -91,7 +91,7 @@ test('does not turn map road surfaces or plaza floors into collision walls', () 
   assert.equal(Object.keys(solids).length, 0);
 });
 
-test('retains collision on named fence and building geometry', () => {
+test('removes fence and roadside barrier collisions but retains buildings', () => {
   const scene = new THREE.Group();
   for (const [name, position] of [
     ['DC_2b.004_WallsA.001_0', new THREE.Vector3(0, 2, 0)],
@@ -106,7 +106,9 @@ test('retains collision on named fence and building geometry', () => {
   scene.updateMatrixWorld(true);
 
   const solids = buildCollisionGrid(scene, 'highway', new THREE.Vector3(), 0, 1);
-  assert.ok(Object.values(solids).flat().length >= 2);
+  const boxes = [...new Set(Object.values(solids).flat())];
+  assert.equal(boxes.length, 1);
+  assert.equal(boxes[0].x, 24);
 });
 
 test('prefers a nearby road layer that matches the current vehicle height', () => {

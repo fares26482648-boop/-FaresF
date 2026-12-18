@@ -78,8 +78,8 @@ const ROAD_SURFACE_CELL_SIZE = 32;
 
 function createAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const context = canvas.getContext('2d');
   if (context) {
     context.fillStyle = '#25282b';
@@ -132,13 +132,14 @@ export function buildCollisionGrid(
     if (isRoadSurfaceMesh(name, mapId)) return;
     const excludedGeometry =
       /track|road|ground|grass|tree|water|shadow|ads|marker|direction|arrow|tires|wheel|car|vehicle|pickup|plant|flower|lujian|raceway|dibiao|guangchang|huatang/i.test(name);
-    const isFenceOrWall =
-      /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang|zhibei|luzhang/i.test(name);
+    // Decorative fences, roadside rails and low barriers must never become
+    // invisible walls in the imported map. Keep large buildings as the only
+    // vehicle-blocking map geometry.
+    const isFenceOrWall = false;
     const isBuilding =
-      /peilou|build|tower|indus|stonewall|men_|tong/i.test(name);
-    const isOtherSolid =
-      !excludedGeometry &&
-      /peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
+      /peilou|build/i.test(name) ||
+      /tower|indus|stonewall/i.test(name);
+    const isOtherSolid = false;
     if (!isFenceOrWall && !isBuilding && !isOtherSolid) return;
 
     const bounds = new THREE.Box3().setFromObject(mesh);
@@ -581,10 +582,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
       return physical;
     });
     mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bounds = mesh.geometry.boundingBox;
+    const size = bounds?.getSize(new THREE.Vector3()) ?? new THREE.Vector3();
+    const substantialMesh = Math.max(size.x, size.y, size.z) > 2.5;
     mesh.castShadow =
+      substantialMesh &&
       !/ads|markers|directionarrow|grass|tree|water|shadow/i.test(name) &&
       materials.some((material) => !material.transparent || material.alphaTest > 0);
     mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
     if (mesh.geometry && !mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   });
   const solids = buildCollisionGrid(gltf.scene, mapId, sourceCenter, routeHeight, scale);
