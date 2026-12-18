@@ -1,19 +1,21 @@
-export const RACE_MAPS = [] as const;
+export const RACE_MAPS = [
+  {
+    id: 'practice',
+    nameAr: 'ساحة تدريب مولّدة',
+    regionAr: 'مسار افتراضي',
+    descAr: 'مسار بيضاوي بسيط يتم توليده برمجيًا، دون ملفات خرائط مستوردة.',
+    file: '',
+    width: 520,
+    depth: 330,
+  },
+] as const;
 
-export type RaceMapId = 'detroit' | 'highway' | 'paris' | 'rio' | 'practice';
+export type RaceMapId = (typeof RACE_MAPS)[number]['id'];
 
 export const DEFAULT_RACE_MAP_ID: RaceMapId = 'practice';
 
 export function getRaceMap(mapId: string) {
-  return {
-    id: mapId,
-    nameAr: 'ساحة تدريب مولّدة',
-    regionAr: 'بدون خرائط مستوردة',
-    descAr: 'مسار تدريبي مولّد داخل اللعبة.',
-    file: '',
-    width: 520,
-    depth: 330,
-  };
+  return RACE_MAPS.find((map) => map.id === mapId) ?? RACE_MAPS[0];
 }
 
 export function createMapWaypoints(_mapId: RaceMapId): { x: number; z: number }[] {
