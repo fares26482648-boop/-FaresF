@@ -81,11 +81,16 @@ function buildCollisionGrid(
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
+    const excludedGeometry =
+      /track|road|ground|grass|tree|water|shadow|ads|marker|direction|arrow|tires|wheel|car|vehicle|pickup|plant|flower/i.test(name);
     const isFenceOrWall =
-      /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang/i.test(name);
+      /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang|zhibei|luzhang/i.test(name);
     const isBuilding =
-      /peilou|build|tower|indus|res|stonewall|men_/i.test(name);
-    if (!isFenceOrWall && !isBuilding) return;
+      /peilou|build|tower|indus|res|stonewall|men_|tong|concrete/i.test(name);
+    const isOtherSolid =
+      !excludedGeometry &&
+      /shaidao|dibiao|guangchang|huatang|peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
+    if (!isFenceOrWall && !isBuilding && !isOtherSolid) return;
 
     const bounds = new THREE.Box3().setFromObject(mesh);
     if (bounds.isEmpty()) return;

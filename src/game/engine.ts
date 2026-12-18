@@ -2027,9 +2027,12 @@ export class FaresRacingEngine {
 
   public async setRaceMap(mapId: RaceMapId): Promise<void> {
     if (this.destroyed) throw new Error('محرك اللعبة غير متاح لتحميل الخريطة.');
-    if (this.city?.mapId === mapId) return;
     if (this.raceStatus !== 'free' && this.raceStatus !== 'fin') {
       throw new Error('أوقف السباق قبل تغيير الخريطة.');
+    }
+    if (this.city?.mapId === mapId) {
+      if (this.playerCar) this.startFreeDrive();
+      return;
     }
     const token = ++this.mapLoadToken;
     const nextWorld = await buildTrackWorld(this.scene, mapId);
