@@ -566,10 +566,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     setDayNightState: () => {},
     setTextureAnisotropy: (anisotropy) => { asphaltTexture.anisotropy = Math.max(1, anisotropy); },
     update: (_dt, _now, _reflectionStrength, px, _pz) => {
-      lastBuildingPlayerX = px;
-      buildingInstances.forEach(({ x, group }) => {
-        group.visible = Math.abs(x - px) <= activeBuildingDrawRadius + 600;
-      });
+      // Recompute building visibility only after meaningful movement; checking every
+      // roadside clone on every rendered frame wastes CPU on mobile devices.
+      if (Math.abs(px - lastBuildingPlayerX) >= 90) {
+        lastBuildingPlayerX = px;
+        buildingInstances.forEach(({ x, group }) => {
+          group.visible = Math.abs(x - px) <= activeBuildingDrawRadius + 600;
+        });
+      }
     },
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
