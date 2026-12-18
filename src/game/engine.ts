@@ -60,6 +60,7 @@ import {
 } from './carModel';
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
+import { AmbientTrafficSystem } from './traffic';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
 
@@ -232,6 +233,8 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: TrackWorld;
+  private ambient: AmbientTrafficSystem | null = null;
+  private nightBlendNow = 0;
   private mapLoadToken = 0;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
@@ -831,6 +834,7 @@ export class FaresRacingEngine {
     this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID);
     this.city.setDrawDistance(this.settings.drawDistance);
     this.city.setTextureAnisotropy(initAniso);
+    this.rebuildAmbientTraffic();
     this.horizon = new HorizonRidge(this.scene);
     onProgress?.(48, `تم تحميل ${this.city.nameAr}، جاري تجهيز السيارة...`);
     if (this.destroyed || isAborted?.()) return;
@@ -1592,6 +1596,7 @@ export class FaresRacingEngine {
     if (!this.skySystem) return;
     const st = this.skySystem.setDayCycle(phase);
     const nb = st.nightBlend;
+    this.nightBlendNow = nb;
     const gb = st.goldenBlend * (1 - nb);
     const db = Math.max(0, 1 - nb - gb);
 
@@ -2069,8 +2074,23 @@ export class FaresRacingEngine {
     const previousWorld = this.city;
     this.city = nextWorld;
     previousWorld?.dispose();
+    this.rebuildAmbientTraffic();
     this.buildMinimapBase();
     if (this.playerCar) this.startFreeDrive();
+  }
+
+  /** Ambient cars driving and parked on the arena road so the track never looks empty. */
+  private rebuildAmbientTraffic() {
+    this.ambient?.dispose();
+    this.ambient = null;
+    if (!this.city || this.destroyed) return;
+    const city = this.city;
+    this.ambient = new AmbientTrafficSystem(
+      this.scene,
+      city.waypoints,
+      (x, z) => city.getRenderedRoadY(x, z, 5) ?? 0,
+      this.isMobileViewport()
+    );
   }
 
   public startFreeDrive(): void {
@@ -3601,6 +3621,22 @@ export class FaresRacingEngine {
       }
     }
 
+    // Ambient traffic / parked cars: solid bodies for the player
+    this.ambient?.forEachNear(px, pz, 9, (c) => {
+      const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, c.x, c.z, c.hw, c.hl, c.heading);
+      if (!hit) return;
+      px += hit.nx * hit.pen;
+      pz += hit.nz * hit.pen;
+      const vn = this.vx * hit.nx + this.vz * hit.nz;
+      if (vn < 0) {
+        const impact = Math.abs(vn);
+        this.vx -= hit.nx * vn * 1.18;
+        this.vz -= hit.nz * vn * 1.18;
+        c.slow(0.35);
+        if (impact > 3.5) this.crash(Math.min(1.3, impact / 34 + 0.25), px - hit.nx * carHalfW, pz - hit.nz * carHalfW);
+      }
+    });
+
     // Lamp collisions (ground level only; skip while cruising overhead on كوبري الدائري)
     if (this.visualRideY < 3.2) {
       let lampRes = this.city.checkLampHit(px, pz, sv, this.vx, this.vz, (s) => this.crash(s, px, pz));
@@ -5045,6 +5081,7 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.ambient?.update(dt, px, pz, this.nightBlendNow);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
     if (coinsGot > 0) {
@@ -5437,6 +5474,7 @@ export class FaresRacingEngine {
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
+    this.ambient?.dispose();
     this.city?.dispose();
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
