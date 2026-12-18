@@ -1886,7 +1886,7 @@ export class FaresRacingEngine {
     this.safePx = x;
     this.safePz = z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(x, startY, z);
+    this.playerCar.group.position.set(x, startY - 0.20, z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, targetHeading, 0);
@@ -3737,7 +3737,7 @@ export class FaresRacingEngine {
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
 
-    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight, pz);
+    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight - 0.20, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
 
