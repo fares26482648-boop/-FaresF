@@ -24,10 +24,12 @@ const fs = require('fs');
   const stats = (tag) => page.evaluate((tag) => {
     const e = window.__dbg, a = e.ambient, p = e.playerCar.group.position;
     if (!a) return tag + ' NO AMBIENT';
-    const cars = a.cars.map((c) => ({ ready: c.modelReady, vis: c.group.visible, parked: c.parked, d: Math.round(Math.hypot(c.group.position.x - p.x, c.group.position.z - p.z)), dy: +(c.group.position.y - p.y).toFixed(2) }));
-    return tag + ' ' + JSON.stringify({ map: e.city.mapId, pathLen: Math.round(a.path.length), total: cars.length, ready: cars.filter((c) => c.ready).length, visible: cars.filter((c) => c.vis).length, parked: cars.filter((c) => c.parked).length, parkedVisible: cars.filter((c) => c.parked && c.vis).length, within100: cars.filter((c) => c.vis && c.d < 100).length, within250: cars.filter((c) => c.vis && c.d < 250).length, player: [p.x | 0, p.y.toFixed(2), p.z | 0], playerVisible: e.playerCar.group.visible, dyRange: [Math.min(...cars.map((c) => c.dy)), Math.max(...cars.map((c) => c.dy))] });
+    const pr = e.city.probeRoad;
+    const cars = a.cars.map((c) => ({ off: c.group.visible && pr(c.group.position.x, c.group.position.z, c.group.position.y) === null, ready: c.modelReady, vis: c.group.visible, parked: c.parked, d: Math.round(Math.hypot(c.group.position.x - p.x, c.group.position.z - p.z)), dy: +(c.group.position.y - p.y).toFixed(2) }));
+    return tag + ' ' + JSON.stringify({ map: e.city.mapId, pathLen: Math.round(a.path.length), total: cars.length, ready: cars.filter((c) => c.ready).length, visible: cars.filter((c) => c.vis).length, parked: cars.filter((c) => c.parked).length, parkedVisible: cars.filter((c) => c.parked && c.vis).length, within100: cars.filter((c) => c.vis && c.d < 100).length, within250: cars.filter((c) => c.vis && c.d < 250).length, player: [p.x | 0, p.y.toFixed(2), p.z | 0], offRoad: cars.filter((c) => c.off).length, probed: a.path.probed, playerVisible: e.playerCar.group.visible, dyRange: [Math.min(...cars.map((c) => c.dy)), Math.max(...cars.map((c) => c.dy))] });
   }, tag);
   const shots = async (id) => {
+    await page.locator('text=رفض').first().click({ timeout: 1500 }).catch(() => {});
     console.log(await stats('STATS ' + id));
     await page.screenshot({ path: `/tmp/out/${id}_chase.png` });
     // overview camera

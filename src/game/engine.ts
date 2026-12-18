@@ -1335,7 +1335,7 @@ export class FaresRacingEngine {
     this.ambient = null;
     const world = this.city;
     if (!world) return;
-    const path = buildTrafficPath(world.waypoints);
+    const path = buildTrafficPath(world.waypoints, world.probeRoad);
     if (!path) return;
     const solids = world.solids;
     const blocked = (x: number, z: number, r: number) => {

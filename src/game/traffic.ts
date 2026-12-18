@@ -61,13 +61,24 @@ export interface TrafficPath {
   count: number;
   step: number;
   length: number;
+  /** Drivable width to the right / left of the centre line at each sample (0 = no road found). */
+  reachR: Float32Array;
+  reachL: Float32Array;
+  /** True when ray probes found the road surface, so the reach values can be trusted. */
+  probed: boolean;
 }
+
+export type RoadProbe = (x: number, z: number, aboveY: number) => number | null;
 
 const catmull = (p0: number, p1: number, p2: number, p3: number, t: number) =>
   0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 
 /** Smooths the race waypoints into a loop sampled every ~3 m. */
-export function buildTrafficPath(waypoints: { x: number; y?: number; z: number }[], step = 3): TrafficPath | null {
+export function buildTrafficPath(
+  waypoints: { x: number; y?: number; z: number }[],
+  probe?: RoadProbe,
+  step = 3
+): TrafficPath | null {
   const n = waypoints.length;
   if (n < 3) return null;
   const dense: number[] = [];
@@ -109,7 +120,83 @@ export function buildTrafficPath(waypoints: { x: number; y?: number; z: number }
     pts[i * 3 + 1] = dense[a + 1] + (dense[b + 1] - dense[a + 1]) * t;
     pts[i * 3 + 2] = dense[a + 2] + (dense[b + 2] - dense[a + 2]) * t;
   }
-  return { pts, count, step: length / count, length };
+  const path: TrafficPath = {
+    pts,
+    count,
+    step: length / count,
+    length,
+    reachR: new Float32Array(count).fill(6),
+    reachL: new Float32Array(count).fill(6),
+    probed: false,
+  };
+  if (probe) probeRoadWidth(path, probe);
+  return path;
+}
+
+const PROBE_OFFSETS = [1.5, 3, 4.5, 6, 8, 10, 12.5, 15];
+
+/** Measures how far the road extends either side of the centre line and snaps heights to the real surface. */
+function probeRoadWidth(path: TrafficPath, probe: RoadProbe) {
+  const every = 3;
+  let found = 0;
+  let tried = 0;
+  const stepped: number[] = [];
+  for (let i = 0; i < path.count; i += every) {
+    const a = i * 3;
+    const b = ((i + 1) % path.count) * 3;
+    const dx = path.pts[b] - path.pts[a];
+    const dz = path.pts[b + 2] - path.pts[a + 2];
+    const len = Math.hypot(dx, dz) || 1;
+    const rx = -dz / len;
+    const rz = dx / len;
+    const cx = path.pts[a];
+    const cz = path.pts[a + 2];
+    const baseY = path.pts[a + 1];
+    tried++;
+    const cy = probe(cx, cz, baseY);
+    let reachR = 0;
+    let reachL = 0;
+    if (cy !== null) {
+      found++;
+      path.pts[a + 1] = cy;
+      for (const o of PROBE_OFFSETS) {
+        const y = probe(cx + rx * o, cz + rz * o, cy);
+        if (y === null || Math.abs(y - cy) > 1.2) break;
+        reachR = o;
+      }
+      for (const o of PROBE_OFFSETS) {
+        const y = probe(cx - rx * o, cz - rz * o, cy);
+        if (y === null || Math.abs(y - cy) > 1.2) break;
+        reachL = o;
+      }
+    }
+    for (let k = 0; k < every && i + k < path.count; k++) {
+      path.reachR[i + k] = reachR;
+      path.reachL[i + k] = reachL;
+      stepped.push(i + k);
+    }
+  }
+  path.probed = tried > 0 && found / tried > 0.6;
+  if (!path.probed) {
+    path.reachR.fill(6);
+    path.reachL.fill(6);
+    return;
+  }
+  // Fill heights of unprobed samples by interpolating the probed ones.
+  for (let i = 0; i < path.count; i++) {
+    if (i % every === 0) continue;
+    const lo = i - (i % every);
+    const hi = (lo + every) % path.count;
+    const t = (i - lo) / every;
+    path.pts[i * 3 + 1] = path.pts[lo * 3 + 1] + (path.pts[hi * 3 + 1] - path.pts[lo * 3 + 1]) * t;
+  }
+}
+
+/** Reach (m) on the given side at distance s along the path. side 1 = right of the path direction. */
+function reachAt(path: TrafficPath, s: number, side: number): number {
+  const L = path.length;
+  const i = Math.floor((((s % L) + L) % L) / path.step) % path.count;
+  return side > 0 ? path.reachR[i] : path.reachL[i];
 }
 
 const _pa = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
@@ -201,15 +288,20 @@ export class AmbientTrafficSystem {
   }
 
   private addParked(slot: number, index: number) {
-    const side = slot % 2 === 0 ? 1 : -1;
-    const along = 28 + slot * 46 + (slot % 3) * 9;
-    for (const lateral of [7.2, 5.6, 4.6]) {
-      const p = pathPoint(this.path, along);
-      const x = p.x - p.tz * lateral * side;
-      const z = p.z + p.tx * lateral * side;
-      if (this.blocked(x, z, 2.6)) continue;
-      this.addCar(index, 0, { along, lane: lateral * side, parked: true });
-      return;
+    const wanted = slot % 2 === 0 ? 1 : -1;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const along = 28 + slot * 46 + (slot % 3) * 9 + attempt * 17;
+      for (const side of [wanted, -wanted]) {
+        const room = this.path.probed ? reachAt(this.path, along, side) : 7;
+        if (room < 4.6) continue;
+        const lateral = Math.min(7, room * 0.78);
+        const p = pathPoint(this.path, along);
+        const x = p.x - p.tz * lateral * side;
+        const z = p.z + p.tx * lateral * side;
+        if (this.blocked(x, z, 2.6)) continue;
+        this.addCar(index, 0, { along, lane: lateral * side, parked: true });
+        return;
+      }
     }
   }
 
@@ -358,12 +450,17 @@ export class AmbientTrafficSystem {
     car.fz = dz;
     if (car.parked) {
       // Parked cars sit at a fixed side offset and face along the road.
-      const side = Math.sign(car.lane);
-      car.group.position.set(p.x - p.tz * Math.abs(car.lane) * side, p.y + 0.03, p.z + p.tx * Math.abs(car.lane) * side);
-      car.group.rotation.y = Math.atan2(-p.tx, -p.tz);
+      const side = Math.sign(car.lane) || 1;
+      car.group.position.set(p.x - p.tz * car.lane, p.y + 0.03, p.z + p.tx * car.lane);
+      // Right-hand side faces the traffic direction, left-hand side faces oncoming.
+      car.group.rotation.y = Math.atan2(-p.tx * side, -p.tz * side);
       return;
     }
-    car.group.position.set(p.x - dz * car.lane, p.y + 0.03, p.z + dx * car.lane);
+    // Keep inside the real road: never further out than 60% of the room on that side.
+    const side = car.direction;
+    const room = this.path.probed ? reachAt(this.path, car.along, side) : 99;
+    const lane = Math.max(0.6, Math.min(car.lane, room * 0.6));
+    car.group.position.set(p.x - dz * lane, p.y + 0.03, p.z + dx * lane);
     car.group.rotation.y = Math.atan2(-dx, -dz);
   }
 

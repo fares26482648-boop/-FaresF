@@ -42,6 +42,8 @@ export interface TrackWorld {
     _roadWetness?: number
   ) => void;
   prewarm: (_px: number, _pz: number) => void;
+  /** Height of the drivable surface just under (x, aboveY, z), or null when there is no road there. */
+  probeRoad: (x: number, z: number, aboveY: number) => number | null;
   checkLampHit: (
     _px: number,
     _pz: number,
@@ -223,6 +225,30 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
   }, 0);
   model.scale.setScalar(scale);
   model.position.set(-sourceCenter.x * scale, -routeHeight * scale, -sourceCenter.z * scale);
+  model.updateMatrixWorld(true);
+  // Road surface meshes (the same pieces the route is built from) for ray probes.
+  const roadMeshes: THREE.Mesh[] = [];
+  const isRoadName = (name: string) =>
+    mapId === 'detroit'
+      ? /_Track01(\d*)_0$/.test(name)
+      : mapId === 'highway'
+        ? /_Road20(\d+)_0$/.test(name)
+        : /^shaidao_(\d+)_(\d+)_D_lujian_4_0$/.test(name);
+  model.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && isRoadName(mesh.name || mesh.parent?.name || '')) roadMeshes.push(mesh);
+  });
+  const probeRay = new THREE.Raycaster();
+  const probeOrigin = new THREE.Vector3();
+  const probeDown = new THREE.Vector3(0, -1, 0);
+  const probeRoad = (x: number, z: number, aboveY: number): number | null => {
+    if (!roadMeshes.length) return null;
+    probeOrigin.set(x, aboveY + 3, z);
+    probeRay.set(probeOrigin, probeDown);
+    probeRay.far = 40;
+    const hits = probeRay.intersectObjects(roadMeshes, false);
+    return hits.length ? hits[0].point.y : null;
+  };
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -286,6 +312,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     },
     update: () => {},
     prewarm: () => {},
+    probeRoad,
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
     dispose: () => {
       scene.remove(root);
