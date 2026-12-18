@@ -324,7 +324,7 @@ export function sampleRoadSurface(
   let bestDistanceSq = Infinity;
   let bestScore = Infinity;
   let bestY = referenceY ?? 0;
-  const heightContinuityWeight = referenceY === undefined ? 0 : 0.35;
+  const heightContinuityWeight = referenceY === undefined ? 0 : 4.0;
   for (let ox = -radius; ox <= radius; ox++) {
     for (let oz = -radius; oz <= radius; oz++) {
       const candidates = grid[`${cellX + ox},${cellZ + oz}`];
