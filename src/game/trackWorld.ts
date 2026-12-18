@@ -261,6 +261,17 @@ export function buildRoadSurfaceGrid(
       const c = vertexAt(i + 2).clone();
       const projectedArea = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
       if (Math.abs(projectedArea) < 0.02) continue;
+
+      // Road meshes also contain side walls, curbs and underside faces.
+      // Their X/Z projection can still look like a valid triangle and produce
+      // false height samples. Keep only surfaces whose normal is predominantly
+      // vertical (Y-facing), allowing ordinary road banking and ramps.
+      const edgeAB = new THREE.Vector3().subVectors(b, a);
+      const edgeAC = new THREE.Vector3().subVectors(c, a);
+      const faceNormal = new THREE.Vector3().crossVectors(edgeAB, edgeAC);
+      const normalLength = faceNormal.length();
+      if (normalLength < 1e-8 || Math.abs(faceNormal.y) / normalLength < 0.68) continue;
+
       addTriangle({
         a,
         b,
