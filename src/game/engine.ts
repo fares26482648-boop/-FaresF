@@ -1835,6 +1835,12 @@ export class FaresRacingEngine {
     this.cruiseActive = false;
     if (this.playerCar) {
       this.playerCar.group.visible = true;
+      this.playerCar.group.traverse((object) => {
+        object.visible = true;
+      });
+      if (this.playerCar.group.parent !== this.scene) {
+        this.scene.add(this.playerCar.group);
+      }
     }
     for (let i = 0; i < this.rivals.length; i++) {
       this.rivals[i].car.group.visible = false;
