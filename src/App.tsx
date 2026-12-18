@@ -88,6 +88,7 @@ const PLAYER_ID_KEY = 'fares_player_id_v1';
 const ADMIN_MONEY_SEQ_KEY = 'fares_admin_money_seq_v1';
 const LAST_CLOUD_MONEY_KEY = 'fares_last_cloud_money_v1';
 const ACTIVE_DB_ID_KEY = 'fares_active_db_id_v1';
+const ALL_AVAILABLE_CAR_IDS = CARS_CATALOG.map((car) => car.id);
 
 // Reset stale cloud-tracking keys whenever the app switches to a clean/new Firestore database
 try {
@@ -246,11 +247,11 @@ function loadPrefs(): SavedPrefs {
       const ownedList: string[] = Array.isArray(parsed.ownedCarIds)
         ? Array.from(
             new Set([
-              STARTER_CAR_ID,
+              ...ALL_AVAILABLE_CAR_IDS,
               ...parsed.ownedCarIds.filter((id: unknown): id is string => typeof id === 'string' && validIds.has(id)),
             ])
           )
-        : [STARTER_CAR_ID];
+        : ALL_AVAILABLE_CAR_IDS;
       // First run since the starter car changed: put the player in the new one once.
       const newStarter = !(Array.isArray(parsed.ownedCarIds) && parsed.ownedCarIds.includes(STARTER_CAR_ID));
       const safeCarId =
@@ -311,7 +312,7 @@ function loadPrefs(): SavedPrefs {
       const legacy = JSON.parse(legacyRaw);
       return {
         moneyEgp: INITIAL_MONEY_EGP,
-        ownedCarIds: [STARTER_CAR_ID],
+        ownedCarIds: ALL_AVAILABLE_CAR_IDS,
         ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
         equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
         completedMissionIds: [],
@@ -330,7 +331,7 @@ function loadPrefs(): SavedPrefs {
 
   return {
     moneyEgp: INITIAL_MONEY_EGP,
-    ownedCarIds: [STARTER_CAR_ID],
+    ownedCarIds: ALL_AVAILABLE_CAR_IDS,
     ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
     equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
     completedMissionIds: [],
@@ -1000,7 +1001,7 @@ export default function App() {
 
   const applyCloudAccountSnapshot = useCallback((cloudDoc: PlayerAccountDoc) => {
     setMoneyEgp(cloudDoc.moneyEgp);
-    setOwnedCarIds(cloudDoc.ownedCarIds);
+    setOwnedCarIds(Array.from(new Set([...ALL_AVAILABLE_CAR_IDS, ...cloudDoc.ownedCarIds])));
     setSelectedCarId(cloudDoc.selectedCarId);
     setSelectedColor(cloudDoc.selectedColor);
     setSelectedRim(cloudDoc.selectedRim);

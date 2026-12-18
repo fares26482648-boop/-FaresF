@@ -12,6 +12,7 @@ export const CAR_PRICES_EGP: Record<string, number> = {
   chevrolet_camaro_1le: 0, // Starter car (unlocked)
   tuktuk_classic: 75_000,
   tuktuk_taxi: 120_000,
+  tuktuk_detail: 95_000,
   toyota_hiace_microbus: 195_000,
   renault_megane_grand_tour_2009: 280_000,
   ford_e450_ambulance_2003: 600_000,
