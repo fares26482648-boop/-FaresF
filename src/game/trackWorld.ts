@@ -162,25 +162,62 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     markingGeometries.push(dashGeometry);
   }
 
-  // High-detail roadside streetlights. Instanced per 2 km segment to keep rendering efficient
-  // and coordinates local to each segment to minimize precision shimmer at high vehicle speeds.
-  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x454a50, metalness: 0.72, roughness: 0.34 });
-  const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x62686d, metalness: 0.58, roughness: 0.48 });
-  const armMaterial = new THREE.MeshStandardMaterial({ color: 0x3d4349, metalness: 0.68, roughness: 0.36 });
-  const lampMaterial = new THREE.MeshStandardMaterial({
-    color: 0xddd9c9, emissive: 0xffe6a6, emissiveIntensity: 1.35,
-    metalness: 0.18, roughness: 0.42,
+  // Photorealistic roadside lighting hardware: brushed galvanized steel, tapered shaft,
+  // engineered flange, visible anchor bolts, welded collars and a shaped LED luminaire.
+  const poleCanvas = document.createElement('canvas');
+  poleCanvas.width = 128; poleCanvas.height = 512;
+  const poleCtx = poleCanvas.getContext('2d');
+  if (poleCtx) {
+    const metalGradient = poleCtx.createLinearGradient(0, 0, 128, 0);
+    metalGradient.addColorStop(0, '#353a3e');
+    metalGradient.addColorStop(0.18, '#70777b');
+    metalGradient.addColorStop(0.36, '#969da0');
+    metalGradient.addColorStop(0.52, '#5d6468');
+    metalGradient.addColorStop(0.78, '#858b8e');
+    metalGradient.addColorStop(1, '#3b4145');
+    poleCtx.fillStyle = metalGradient;
+    poleCtx.fillRect(0, 0, 128, 512);
+    // Fine vertical brushed-metal streaks, subdued enough to avoid a cartoon sheen.
+    let metalSeed = 36127;
+    for ( (let i = 0; i < 950; i++) {
+      metalSeed = (metalSeed * 1664525 + 1013904223) | 0;
+      const x = (metalSeed >>> 16) & 127;
+      metalSeed = (metalSeed * 1664525 + 1013904223) | 0;
+      const alpha = 0.025 + ((metalSeed >>> 8) & 15) / 500;
+      poleCtx.fillStyle = (metalSeed & 1) ? 'rgba(255,255,255,' + alpha + ')' : 'rgba(10,12,14,' + alpha + ')';
+      poleCtx.fillRect(x, 0, 1, 512);
+    }
+  }
+  const poleTexture = new THREE.CanvasTexture(poleCanvas);
+  poleTexture.colorSpace = THREE.SRGBColorSpace;
+  poleTexture.wrapS = THREE.RepeatWrapping;
+  poleTexture.wrapT = THREE.ClampToEdgeWrapping;
+  poleTexture.anisotropy = 8;
+  const poleMaterial = new THREE.MeshStandardMaterial({
+    color: 0xb0b5b7, map: poleTexture, metalness: 0.78, roughness: 0.42,
   });
-  const poleGeometry = new THREE.CylinderGeometry(0.105, 0.19, 9.2, 12, 1);
-  const baseGeometry = new THREE.CylinderGeometry(0.32, 0.38, 0.52, 12, 1);
-  const armGeometry = new THREE.CylinderGeometry(0.055, 0.075, 2.15, 8, 1);
-  const lampGeometry = new THREE.BoxGeometry(0.72, 0.16, 0.34);
-  const lampLensGeometry = new THREE.BoxGeometry(0.56, 0.035, 0.24);
-  const lampLensMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
+  const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x555b60, metalness: 0.72, roughness: 0.58 });
+  const armMaterial = new THREE.MeshStandardMaterial({ color: 0x555c61, metalness: 0.76, roughness: 0.4 });
+  const collarMaterial = new THREE.MeshStandardMaterial({ color: 0x737a7e, metalness: 0.82, roughness: 0.36 });
+  const boltMaterial = new THREE.MeshStandardMaterial({ color: 0x9da2a4, metalness: 0.88, roughness: 0.3 });
+  const lampMaterial = new THREE.MeshStandardMaterial({
+    color: 0x777d82, metalness: 0.58, roughness: 0.38,
+  });
+  const poleGeometry = new THREE.CylinderGeometry(0.085, 0.17, 9.2, 20, 8, false);
+  const baseGeometry = new THREE.CylinderGeometry(0.34, 0.39, 0.48, 20, 2);
+  const collarGeometry = new THREE.CylinderGeometry(0.13, 0.13, 0.12, 20, 1);
+  const boltGeometry = new THREE.CylinderGeometry(0.045, 0.045, 0.065, 6, 1);
+  const armGeometry = new THREE.CylinderGeometry(0.045, 0.07, 2.35, 12, 3);
+  // Slightly tapered, low-profile LED streetlight body and a separate luminous diffuser.
+  const lampGeometry = new THREE.BoxGeometry(0.88, 0.19, 0.42);
+  const lampLensGeometry = new THREE.BoxGeometry(0.68, 0.025, 0.29);
+  const lampLensMaterial = new THREE.MeshStandardMaterial({
+    color: 0xfff1d0, emissive: 0xffd98a, emissiveIntensity: 0.85,
+    metalness: 0.05, roughness: 0.28,
+  });
 
   const poleSpacing = 120;
   const poleStart = roadStart + 60;
-  const polesPerSection = Math.ceil(sectionLength / poleSpacing) + 2;
   for (let section = 0; section < sectionCount; section++) {
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const sectionStart = roadStart + section * sectionLength;
@@ -189,13 +226,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     const poleCount = Math.max(0, Math.floor((sectionEnd - 1 - firstPoleX) / poleSpacing) + 1);
     if (!poleCount) continue;
 
-    const poleInstances = new THREE.InstancedMesh(poleGeometry, poleMaterial, poleCount * 2);
-    const baseInstances = new THREE.InstancedMesh(baseGeometry, baseMaterial, poleCount * 2);
-    const armInstances = new THREE.InstancedMesh(armGeometry, armMaterial, poleCount * 2);
-    const lampInstances = new THREE.InstancedMesh(lampGeometry, lampMaterial, poleCount * 2);
-    const lensInstances = new THREE.InstancedMesh(lampLensGeometry, lampLensMaterial, poleCount * 2);
+    const capacity = poleCount * 2;
+    const poleInstances = new THREE.InstancedMesh(poleGeometry, poleMaterial, capacity);
+    const baseInstances = new THREE.InstancedMesh(baseGeometry, baseMaterial, capacity);
+    const collarInstances = new THREE.InstancedMesh(collarGeometry, collarMaterial, capacity * 2);
+    const boltInstances = new THREE.InstancedMesh(boltGeometry, boltMaterial, capacity * 4);
+    const armInstances = new THREE.InstancedMesh(armGeometry, armMaterial, capacity);
+    const lampInstances = new THREE.InstancedMesh(lampGeometry, lampMaterial, capacity);
+    const lensInstances = new THREE.InstancedMesh(lampLensGeometry, lampLensMaterial, capacity);
     const dummy = new THREE.Object3D();
     let instance = 0;
+    let collarIndex = 0;
+    let boltIndex = 0;
     for (let poleX = firstPoleX; poleX < sectionEnd - 1; poleX += poleSpacing) {
       const localX = poleX - centerX;
       for (const side of [-1, 1]) {
@@ -206,25 +248,39 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
         dummy.updateMatrix();
         poleInstances.setMatrixAt(instance, dummy.matrix);
 
-        dummy.position.set(localX, 0.26, z);
+        dummy.position.set(localX, 0.24, z);
         dummy.updateMatrix();
         baseInstances.setMatrixAt(instance, dummy.matrix);
 
-        // Cantilever arm reaches toward the roadway from each shoulder.
-        const armDirection = new THREE.Vector3(0, 0.16, -side);
-        dummy.position.set(localX, 8.95, z - side * 0.78);
+        // Raised metal collars and four real-looking flange anchor bolts per base.
+        for (const collarY of [0.57, 8.42]) {
+          dummy.position.set(localX, collarY, z);
+          dummy.updateMatrix();
+          collarInstances.setMatrixAt(collarIndex++, dummy.matrix);
+        }
+        for (let bolt = 0; bolt < 4; bolt++) {
+          const angle = bolt * Math.PI / 2 + Math.PI / 4;
+          dummy.position.set(localX + Math.cos(angle) * 0.245, 0.49, z + Math.sin(angle) * 0.245);
+          dummy.rotation.set(0, 0, 0);
+          dummy.updateMatrix();
+          boltInstances.setMatrixAt(boltIndex++, dummy.matrix);
+        }
+
+        // Curved-looking outreach arm oriented toward the carriageway.
+        const armDirection = new THREE.Vector3(0, 0.12, -side);
+        dummy.position.set(localX, 8.92, z - side * 0.82);
         dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         armInstances.setMatrixAt(instance, dummy.matrix);
 
-        dummy.position.set(localX, 9.05, z - side * 1.62);
+        dummy.position.set(localX, 9.02, z - side * 1.72);
         dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         lampInstances.setMatrixAt(instance, dummy.matrix);
 
-        dummy.position.set(localX, 8.955, z - side * 1.62);
+        dummy.position.set(localX, 8.915, z - side * 1.72);
         dummy.updateMatrix();
         lensInstances.setMatrixAt(instance, dummy.matrix);
         instance++;
@@ -232,10 +288,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId): Pro
     }
     poleInstances.count = instance;
     baseInstances.count = instance;
+    collarInstances.count = collarIndex;
+    boltInstances.count = boltIndex;
     armInstances.count = instance;
     lampInstances.count = instance;
     lensInstances.count = instance;
-    for (const instanced of [poleInstances, baseInstances, armInstances, lampInstances, lensInstances]) {
+    for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, lampInstances, lensInstances]) {
       instanced.computeBoundingSphere();
       instanced.castShadow = true;
       instanced.receiveShadow = true;
