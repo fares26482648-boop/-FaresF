@@ -105,6 +105,21 @@ function createAsphaltTexture(anisotropy: number): THREE.CanvasTexture {
   return texture;
 }
 
+type SolidKind = 'wall' | 'building';
+
+/** Which loaded meshes are physically solid. Names come from the Highway Battle GLB. */
+function classifySolid(name: string): SolidKind | null {
+  if (/rd_?brdr|wallsa|tunnelwall|stonewall|afence|fence0|barrier|guardrail/i.test(name)) return 'wall';
+  if (/_(build|res\d|hr\d|indus|bui_|barn|apt\d|buildng|scaffold|sfront)/i.test(name)) return 'building';
+  return null;
+}
+
+/**
+ * Collision boxes hug the REAL geometry: every solid mesh is rasterised from its
+ * triangles into small cells and each cell gets a box fitted to the points
+ * inside it. (A box around a whole mesh covers empty road/air for curved
+ * walls, which is what produced invisible walls.)
+ */
 function buildCollisionGrid(
   scene: THREE.Group,
   sourceCenter: THREE.Vector3,
@@ -124,72 +139,95 @@ function buildCollisionGrid(
     }
   };
 
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const toMap = (v: THREE.Vector3) => {
+    v.x = (v.x - sourceCenter.x) * scale;
+    v.z = (v.z - sourceCenter.z) * scale;
+    v.y = (v.y - routeHeight) * scale;
+  };
+  const stack: number[] = [];
+
+  scene.updateMatrixWorld(true);
   scene.traverse((node) => {
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name || mesh.parent?.name || '';
-    const excludedGeometry =
-      /track|road|ground|grass|tree|water|shadow|ads|marker|direction|arrow|tires|wheel|car|vehicle|pickup|plant|flower/i.test(name);
-    const isFenceOrWall =
-      /fence|barrier|wall|tunnelwall|rd_brdr|tiezhalan|hulang|qiang|zhibei|luzhang/i.test(name);
-    const isBuilding =
-      /peilou|build|tower|indus|res|stonewall|men_|tong|concrete/i.test(name);
-    const isOtherSolid =
-      !excludedGeometry &&
-      /shaidao|dibiao|guangchang|huatang|peilou|zhibei|qiang|hulang|tiezhalan|luofugong|build|wall|barrier|fence/i.test(name);
-    if (!isFenceOrWall && !isBuilding && !isOtherSolid) return;
-
-    const bounds = new THREE.Box3().setFromObject(mesh);
-    if (bounds.isEmpty()) return;
-    const size = bounds.getSize(new THREE.Vector3()).multiplyScalar(scale);
-    if (size.y < 0.7 || Math.max(size.x, size.z) < 0.55) return;
-
-    const center = bounds.getCenter(new THREE.Vector3());
-    const box: SolidBox = {
-      x: (center.x - sourceCenter.x) * scale,
-      z: (center.z - sourceCenter.z) * scale,
-      hw: size.x * 0.5,
-      hd: size.z * 0.5,
-      h: size.y,
-      minY: (bounds.min.y - routeHeight) * scale,
-      maxY: (bounds.max.y - routeHeight) * scale,
-    };
-
-    if (Math.max(size.x, size.z) <= 55) {
-      addBox(box);
-      return;
-    }
-    if (!isFenceOrWall) return;
-
+    const kind = classifySolid(name);
+    if (!kind) return;
     const position = mesh.geometry.getAttribute('position');
-    if (!position) return;
-    const cells = new Map<string, { minX: number; maxX: number; minZ: number; maxZ: number }>();
-    const sampleStep = Math.max(1, Math.ceil(position.count / 120_000));
-    const point = new THREE.Vector3();
-    for (let i = 0; i < position.count; i += sampleStep) {
-      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      const x = (point.x - sourceCenter.x) * scale;
-      const z = (point.z - sourceCenter.z) * scale;
-      const cellX = Math.floor(x / COLLISION_VOXEL_SIZE);
-      const cellZ = Math.floor(z / COLLISION_VOXEL_SIZE);
-      const key = `${cellX},${cellZ}`;
+    if (!position || position.count < 3) return;
+    const index = mesh.geometry.getIndex();
+    const count = index?.count ?? position.count;
+    const cellSize = kind === 'wall' ? 2.2 : 4;
+    const bandSize = kind === 'wall' ? 2.5 : 1e6;
+    const maxEdge = cellSize * 0.8;
+    const cells = new Map<string, { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number }>();
+    const mark = (x: number, y: number, z: number) => {
+      const key = `${Math.floor(x / cellSize)},${Math.floor(z / cellSize)},${Math.floor(y / bandSize)}`;
       const cell = cells.get(key);
       if (cell) {
-        cell.minX = Math.min(cell.minX, x);
-        cell.maxX = Math.max(cell.maxX, x);
-        cell.minZ = Math.min(cell.minZ, z);
-        cell.maxZ = Math.max(cell.maxZ, z);
+        if (x < cell.x0) cell.x0 = x;
+        if (x > cell.x1) cell.x1 = x;
+        if (z < cell.z0) cell.z0 = z;
+        if (z > cell.z1) cell.z1 = z;
+        if (y < cell.y0) cell.y0 = y;
+        if (y > cell.y1) cell.y1 = y;
       } else {
-        cells.set(key, { minX: x, maxX: x, minZ: z, maxZ: z });
+        cells.set(key, { x0: x, x1: x, z0: z, z1: z, y0: y, y1: y });
+      }
+    };
+    let budget = 400_000;
+    for (let i = 0; i + 2 < count; i += 3) {
+      a.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(position, index ? index.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
+      toMap(a); toMap(b); toMap(c);
+      // Split triangles until every edge is shorter than the cell, marking each piece.
+      stack.length = 0;
+      stack.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      let depth = 0;
+      while (stack.length && budget > 0) {
+        const cz = stack.pop()!, cy = stack.pop()!, cx = stack.pop()!;
+        const bz = stack.pop()!, by = stack.pop()!, bx = stack.pop()!;
+        const az = stack.pop()!, ay = stack.pop()!, ax = stack.pop()!;
+        const eab = Math.hypot(bx - ax, by - ay, bz - az);
+        const ebc = Math.hypot(cx - bx, cy - by, cz - bz);
+        const eca = Math.hypot(ax - cx, ay - cy, az - cz);
+        const longest = Math.max(eab, ebc, eca);
+        if (longest <= maxEdge || ++depth > 4000) {
+          mark(ax, ay, az); mark(bx, by, bz); mark(cx, cy, cz);
+          mark((ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3);
+          budget--;
+          continue;
+        }
+        // Split the longest edge in two.
+        if (longest === eab) {
+          const mx = (ax + bx) / 2, my = (ay + by) / 2, mz = (az + bz) / 2;
+          stack.push(ax, ay, az, mx, my, mz, cx, cy, cz, mx, my, mz, bx, by, bz, cx, cy, cz);
+        } else if (longest === ebc) {
+          const mx = (bx + cx) / 2, my = (by + cy) / 2, mz = (bz + cz) / 2;
+          stack.push(ax, ay, az, bx, by, bz, mx, my, mz, ax, ay, az, mx, my, mz, cx, cy, cz);
+        } else {
+          const mx = (cx + ax) / 2, my = (cy + ay) / 2, mz = (cz + az) / 2;
+          stack.push(ax, ay, az, bx, by, bz, mx, my, mz, mx, my, mz, bx, by, bz, cx, cy, cz);
+        }
       }
     }
+    const pad = kind === 'wall' ? 0.3 : 0.15;
     for (const cell of cells.values()) {
+      const height = cell.y1 - cell.y0;
+      // Flat scraps (road decals, thin trim near the ground) are not obstacles.
+      if (cell.y1 - 0 < 0.2 && height < 0.3) continue;
       addBox({
-        ...box,
-        x: (cell.minX + cell.maxX) * 0.5,
-        z: (cell.minZ + cell.maxZ) * 0.5,
-        hw: Math.max(0.65, (cell.maxX - cell.minX) * 0.5 + 0.55),
-        hd: Math.max(0.65, (cell.maxZ - cell.minZ) * 0.5 + 0.55),
+        x: (cell.x0 + cell.x1) * 0.5,
+        z: (cell.z0 + cell.z1) * 0.5,
+        hw: Math.max(0.35, (cell.x1 - cell.x0) * 0.5 + pad),
+        hd: Math.max(0.35, (cell.z1 - cell.z0) * 0.5 + pad),
+        h: Math.max(height, 0.1),
+        minY: cell.y0,
+        maxY: cell.y1,
       });
     }
   });

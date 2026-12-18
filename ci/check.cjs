@@ -21,14 +21,17 @@ const { chromium } = require('playwright');
 
     await page.waitForTimeout(20000);
 
-    console.log('DIAG2', JSON.stringify(await page.evaluate(() => { const e = window.__dbg, c = e.city; const out = {};
-      const names = []; e.scene.traverse(o => { if (o.isMesh && /road/i.test((o.name || '') + (o.parent && o.parent.name))) names.push(o.name + '|' + (o.parent && o.parent.name)); });
-      out.roadMeshes = names.length; out.sample = names.slice(0, 4);
-      let hits = 0, tot = 0, rhits = 0; const pts = [];
-      for (let x = -900; x <= 900; x += 15) for (let z = -1200; z <= 1200; z += 15) { tot++; const r = c.getRoadSurfaceAt(x, z, 2); if (r) { hits++; if (pts.length < 5) pts.push([x, z, +r.y.toFixed(1)]); } }
-      out.hits = hits; out.tot = tot; out.pts = pts;
-      const w = c.waypoints[0]; const ys = []; for (let y = -3; y <= 30; y += 3) ys.push(c.getRenderedRoadY(w.x, w.z, y)); out.rend = ys; out.wp0 = [w.x, w.y, w.z];
-      return out; })));
+    const dbgRes = await page.evaluate(() => { const e = window.__dbg, c = e.city; const seen = new Set(); const boxes = [];
+      for (const k in c.solids) for (const b of c.solids[k]) if (!seen.has(b)) { seen.add(b); boxes.push(b); }
+      let onRoad = 0; const bad = [];
+      for (const b of boxes) { const r = c.getRoadSurfaceAt(b.x, b.z, 0.6); if (r && r.y >= b.minY - 0.3 && r.y <= b.maxY - 0.3 && r.y + 2.2 > b.minY && b.maxY - r.y > 0.5) { onRoad++; if (bad.length < 12) bad.push([Math.round(b.x), Math.round(b.z), +b.minY.toFixed(1), +b.maxY.toFixed(1), +r.y.toFixed(1)]); } }
+      const W = 640, H = 860, sc = 0.355; const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, W, H);
+      const X = (x) => W / 2 + x * sc, Z = (z) => H / 2 + z * sc;
+      g.fillStyle = '#556'; for (let x = -900; x <= 900; x += 4) for (let z = -1200; z <= 1200; z += 4) if (c.getRoadSurfaceAt(x, z, 1.5)) g.fillRect(X(x), Z(z), 2, 2);
+      g.strokeStyle = '#f33'; g.lineWidth = 1; for (const b of boxes) g.strokeRect(X(b.x - b.hw), Z(b.z - b.hd), Math.max(1, b.hw * 2 * sc), Math.max(1, b.hd * 2 * sc));
+      return { n: boxes.length, onRoad, bad, png: cv.toDataURL('image/png') }; });
+    require('fs').writeFileSync('/tmp/out/solids.png', Buffer.from(dbgRes.png.split(',')[1], 'base64'));
+    console.log('SOLIDS', dbgRes.n, 'onRoad', dbgRes.onRoad, JSON.stringify(dbgRes.bad));
     console.log('TRAFFIC', await page.evaluate(() => { const a = window.__dbg.ambient; return a ? a.cars.length + ' cov ' + a.roadCoverage.toFixed(2) + ' cars, ready ' + a.cars.filter(c => c.modelReady).length + ', visible ' + a.cars.filter(c => c.group.visible).length : 'NO AMBIENT'; }));
     await page.screenshot({ path: '/tmp/out/traffic-start.jpg', type: 'jpeg', quality: 85, timeout: 180000 });
     for (let k = 0; k < 3; k++) {
@@ -43,16 +46,6 @@ const { chromium } = require('playwright');
       await page.screenshot({ path: `/tmp/out/traffic-parked${k}.jpg`, type: 'jpeg', quality: 85, timeout: 180000 });
       console.log('PARKED', k, ok);
     }
-
-    await page.evaluate(() => { const w = window.__dbg.city.waypoints[0]; window.__dbg.teleportTo(w.x, w.z, 'test', window.__dbg.city.startHeading); });
-    await page.waitForTimeout(4000);
-    await page.keyboard.down('ArrowUp');
-    for (let k = 0; k < 6; k++) {
-      await page.waitForTimeout(6000);
-      console.log('DRIVE', k, JSON.stringify(await page.evaluate(() => { const e = window.__dbg, g = e.playerCar.group; const r = e.city.getRoadSurfaceAt(g.position.x, g.position.z, 60); return [Math.round(g.position.x), +g.position.y.toFixed(2), Math.round(g.position.z), r && +r.distance.toFixed(1), r && +r.y.toFixed(2), Math.round(e.speed * 3.6 || 0)]; })));
-      await page.screenshot({ path: `/tmp/out/drive${k}.jpg`, type: 'jpeg', quality: 80, timeout: 180000 });
-    }
-    await page.keyboard.up('ArrowUp');
     await page.addStyleTag({ content: 'body * { visibility: hidden !important; } canvas { visibility: visible !important; }' });
     await page.evaluate(() => {
       const e = window.__dbg;
