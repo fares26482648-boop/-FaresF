@@ -463,6 +463,7 @@ export class FaresRacingEngine {
   private duneRoll = 0;
   private prevRideBaseY = 0;
   private roadCalib = 0;
+  private rayBudget = 0;
   private groundTrim = 0;
   private groundTrimTimer = 0;
   private readonly trimBox = new THREE.Box3();
@@ -2769,8 +2770,15 @@ export class FaresRacingEngine {
     // nearest-edge search can select a neighboring bridge, curb or road layer
     // and gradually lift the chassis even while the car stays on a flat lane.
     const surface = this.city?.getRoadSurfaceAt(x, z, 2.5, fallback);
-    if (!surface || surface.distance > 1.35) return fallback;
-    return surface.y;
+    if (surface && surface.distance <= 1.35) return surface.y;
+    // Off the sampled lanes (junctions, shoulders, ramps): follow the drawn road
+    // instead of freezing at the last height. Budgeted to keep frames cheap.
+    if (this.city && this.rayBudget > 0) {
+      this.rayBudget--;
+      const drawn = this.city.getRenderedRoadY(x, z, fallback);
+      if (drawn !== null && Math.abs(drawn - fallback) < 2.5) return drawn;
+    }
+    return fallback;
   }
 
   private roadDistance(_x: number, _z: number): number {
@@ -3636,6 +3644,7 @@ export class FaresRacingEngine {
     this.safePx = px;
     this.safePz = pz;
 
+    this.rayBudget = 6;
     const sampledRideY = this.roadElevationAt(px, pz, this.visualRideY);
     // ~12 Hz: compare the sampled height with the road mesh that is really
     // drawn and keep the difference as a calibration, so the tyres touch it.
@@ -3679,10 +3688,10 @@ export class FaresRacingEngine {
     const leftRoadY = routeGrade
       ? this.roadElevationAt(px - gradeRx * 2, pz - gradeRz * 2, this.visualRideY)
       : rideBaseY;
-    const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.18, 0.18);
-    const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.12, 0.12);
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 8, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 8, dt);
+    const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.3, 0.3);
+    const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.2, 0.2);
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 10, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 10, dt);
 
     const roadTexture =
       this.airHeight <= 0.08 && sv > 4
