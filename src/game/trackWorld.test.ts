@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import {
   buildRoadSurfaceGrid,
+  getRoadMeshPlanarCentroid,
   sampleRoadSurface,
   sampleRoadTriangle,
   type RoadTriangle,
@@ -92,4 +93,22 @@ test('prefers a nearby road layer that matches the current vehicle height', () =
   const sample = sampleRoadSurface(grid, 2.5, 2.5, 10, 0.1);
   assert.ok(sample);
   assert.ok(sample.y < 1);
+});
+
+
+test('uses the road surface area centroid instead of an oversized bounding-box center', () => {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([
+      0, 0, 0, 10, 0, 0, 0, 0, 10,
+      0, 0, 0, 0, 0, 10, 2, 0, 10,
+    ], 3)
+  );
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  mesh.position.set(5, 2, -3);
+  const center = getRoadMeshPlanarCentroid(mesh);
+  assert.ok(center.x > 2 && center.x < 5);
+  assert.ok(center.z > 0 && center.z < 5);
+  assert.equal(center.y, 2);
 });
