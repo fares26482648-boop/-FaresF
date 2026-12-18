@@ -3783,11 +3783,17 @@ export class FaresRacingEngine {
       // Independent 4-corner terrain, bump & subtle tire load compliance (outside tire presses down in turns)
       const wx = px + (w.xLocal * cosH + w.zLocal * sinH) * CAR_SCALE;
       const wz = pz + (-w.xLocal * sinH + w.zLocal * cosH) * CAR_SCALE;
+      // Sample the road beneath each wheel independently so tires follow small
+      // elevation changes instead of floating at a single chassis-wide height.
       let curbDelta = 0;
       if (this.airHeight > 0.08) {
         curbDelta = -Math.min(0.14, this.airHeight * 0.28);
-      } else if (currRoadDist < -999) {
-        curbDelta = 0;
+      } else {
+        const cornerSurface = this.roadSurfaceAt(wx, wz, centerSurface);
+        const cornerHeightDelta = Number.isFinite(cornerSurface - centerSurface)
+          ? THREE.MathUtils.clamp(cornerSurface - centerSurface, -0.12, 0.12)
+          : 0;
+        curbDelta = cornerHeightDelta;
       }
       const cornerBump =
         this.airHeight <= 0.08 && sv > 4
@@ -3805,7 +3811,14 @@ export class FaresRacingEngine {
       this.suspOffsets[idx] = nextSusp;
       // Every tire stays firmly seated ON TOP of the painted asphalt while the chassis squats, dives & rolls
       const fit = this.wheelFit(w);
-      w.suspPivot.position.y = Math.max(fit - 0.004, nextSusp + fit - this.bodyShiftAt(this.playerCar, w));
+      // Allow real suspension droop and compression within a small safe travel range.
+      // The former lower clamp pinned every wheel at rest height and prevented droop.
+      const suspensionRest = fit - this.bodyShiftAt(this.playerCar, w);
+      w.suspPivot.position.y = THREE.MathUtils.clamp(
+        nextSusp + suspensionRest,
+        suspensionRest - 0.085,
+        suspensionRest + 0.065
+      );
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 - this.airHeight * 0.96;
         w.contactPatch.visible = this.airHeight < 1.8;
