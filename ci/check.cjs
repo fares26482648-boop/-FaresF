@@ -21,10 +21,14 @@ const { chromium } = require('playwright');
 
     await page.waitForTimeout(20000);
 
-    console.log('DIAG', JSON.stringify(await page.evaluate(() => { const e = window.__dbg, c = e.city, w = c.waypoints; const out = { n: w.length, wp: [] };
-      for (let i = 0; i < w.length; i += Math.max(1, Math.floor(w.length / 6))) { const p = w[i]; const s3 = c.getRoadSurfaceAt(p.x, p.z, 3); const s30 = c.getRoadSurfaceAt(p.x, p.z, 30); out.wp.push([Math.round(p.x), +p.y.toFixed(1), Math.round(p.z), s3 && +s3.distance.toFixed(1), s30 && +s30.distance.toFixed(1), s30 && +s30.y.toFixed(1), c.getRenderedRoadY(p.x, p.z, s30 ? s30.y : p.y)]); }
-      const a = e.ambient.path.samples; out.s = [0, 60, 120, 180, 240, 300].map(i => { const q = a[i]; if (!q) return null; const r = c.getRoadSurfaceAt(q.x, q.z, 30); return [Math.round(q.x), Math.round(q.z), r && +r.distance.toFixed(1)]; });
-      out.len = e.ambient.path.length; return out; })));
+    console.log('DIAG2', JSON.stringify(await page.evaluate(() => { const e = window.__dbg, c = e.city; const out = {};
+      const names = []; e.scene.traverse(o => { if (o.isMesh && /road/i.test((o.name || '') + (o.parent && o.parent.name))) names.push(o.name + '|' + (o.parent && o.parent.name)); });
+      out.roadMeshes = names.length; out.sample = names.slice(0, 4);
+      let hits = 0, tot = 0, rhits = 0; const pts = [];
+      for (let x = -900; x <= 900; x += 15) for (let z = -1200; z <= 1200; z += 15) { tot++; const r = c.getRoadSurfaceAt(x, z, 2); if (r) { hits++; if (pts.length < 5) pts.push([x, z, +r.y.toFixed(1)]); } }
+      out.hits = hits; out.tot = tot; out.pts = pts;
+      const w = c.waypoints[0]; const ys = []; for (let y = -3; y <= 30; y += 3) ys.push(c.getRenderedRoadY(w.x, w.z, y)); out.rend = ys; out.wp0 = [w.x, w.y, w.z];
+      return out; })));
     console.log('TRAFFIC', await page.evaluate(() => { const a = window.__dbg.ambient; return a ? a.cars.length + ' cov ' + a.roadCoverage.toFixed(2) + ' cars, ready ' + a.cars.filter(c => c.modelReady).length + ', visible ' + a.cars.filter(c => c.group.visible).length : 'NO AMBIENT'; }));
     await page.screenshot({ path: '/tmp/out/traffic-start.jpg', type: 'jpeg', quality: 85, timeout: 180000 });
     for (let k = 0; k < 3; k++) {
