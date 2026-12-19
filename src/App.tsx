@@ -71,6 +71,7 @@ import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';
+import { artBackground } from './components/FullScreenShell';
 import {
   ensurePlayerAccountRegistered,
   fetchPlayerAccountById,
@@ -2286,13 +2287,11 @@ export default function App() {
       {/* Mandatory Clean Player Entry Gate (New Registration or Cloud Account Restore) */}
       {authReady && !hasAccount && !engineError && (
         <div
-          className={`fixed inset-0 z-[52] grid place-items-center p-3 sm:p-5 ${
-            ready ? 'bg-[#060e189e]' : 'bg-[#07111d] bg-cover bg-center'
-          }`}
-          style={ready ? undefined : { backgroundImage: arenaBackdrop }}
+          className="fixed inset-0 z-[52] grid place-items-center p-3 sm:p-5 fs-in"
+          style={artBackground('pyramids')}
           dir="rtl"
         >
-          <div className="w-full max-w-[310px] sm:max-w-xs rounded-2xl border border-white/15 bg-[#071422f2] backdrop-blur-md p-4 sm:p-5 shadow-2xl text-center space-y-3.5">
+          <div className="card-pop w-full max-w-sm sm:max-w-md rounded-3xl border border-white/20 bg-[#071422]/85 backdrop-blur-xl p-5 sm:p-8 shadow-2xl text-center space-y-4">
             <div className="space-y-1">
               <div
                 className="text-2xl sm:text-3xl font-black tracking-tight text-[#42d9ff]"
@@ -2611,8 +2610,8 @@ export default function App() {
 
       {/* Online Multiplayer Betting Race Result Modal */}
       {mpResult && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e6] p-3" dir="rtl">
-          <div className="hud-surface max-w-xs w-full rounded-2xl p-4 text-center space-y-3 border border-amber-400/50">
+        <div className="fixed inset-0 z-50 grid place-items-center p-3 fs-in" style={artBackground('nile')} dir="rtl">
+          <div className="hud-surface card-pop max-w-md w-full rounded-2xl p-5 sm:p-8 text-center space-y-4 border border-amber-400/50">
             <h2 className="text-lg font-black text-white">
               {mpResult.won ? '🏆 مبروك الفوز بالرهان!' : 'انتهى السباق الجماعي'}
             </h2>

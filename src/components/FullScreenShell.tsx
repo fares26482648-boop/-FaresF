@@ -69,7 +69,7 @@ export const FullScreenShell: React.FC<FullScreenShellProps> = ({
 }) => (
   <div
     data-lobby-interactive
-    className="fixed inset-0 flex flex-col"
+    className="fixed inset-0 flex flex-col fs-in"
     style={{ ...artBackground(art), zIndex }}
     dir="rtl"
     role="dialog"
@@ -104,7 +104,7 @@ export const FullScreenShell: React.FC<FullScreenShellProps> = ({
       </div>
     </header>
 
-    <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6" style={{ touchAction: 'pan-y' }}>
+    <div className="flex-1 min-h-0 overflow-y-auto fs-scroll p-3 sm:p-6" style={{ touchAction: 'pan-y' }}>
       {children}
     </div>
   </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { artBackground } from './FullScreenShell';
 import {
   ArrowDownToLine,
   Camera,
@@ -945,8 +946,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Race Result Reward Banner */}
       {raceResult && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3" dir="rtl">
-          <div className="hud-surface w-full max-w-xs sm:max-w-sm rounded-2xl border border-amber-400/55 p-3.5 sm:p-4 space-y-3 shadow-2xl">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center p-3 fs-in" style={artBackground('nile')} dir="rtl">
+          <div className="hud-surface card-pop w-full max-w-sm sm:max-w-lg rounded-2xl border border-amber-400/55 p-4 sm:p-7 space-y-4 shadow-2xl">
             <div className="text-center space-y-0.5">
               <Trophy className="w-8 h-8 text-[#ffd24a] mx-auto" />
               <div className="text-base sm:text-lg font-black text-white">
@@ -1025,9 +1026,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Mission Result Banner */}
       {missionResult && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3" dir="rtl">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center p-3 fs-in" style={artBackground('pyramids')} dir="rtl">
           <div
-            className={`hud-surface w-full max-w-xs sm:max-w-sm rounded-2xl border p-3.5 sm:p-4 space-y-3 shadow-2xl ${
+            className={`hud-surface card-pop w-full max-w-sm sm:max-w-lg rounded-2xl border p-4 sm:p-7 space-y-4 shadow-2xl ${
               missionResult.success ? 'border-emerald-400/55' : 'border-rose-400/55'
             }`}
           >
