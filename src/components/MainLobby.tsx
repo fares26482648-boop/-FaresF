@@ -88,6 +88,8 @@ interface MainLobbyProps {
 }
 
 const BET_PRESETS = [0, 10_000, 25_000, 50_000, 100_000, 250_000];
+// Egyptian-pound balances are much smaller than coin balances, so they get small stakes.
+const EGP_BET_PRESETS = [0, 100, 250, 500, 1_000, 2_000];
 const formatWager = (amount: number, currency: BetCurrency = 'coins') => `${Math.round(amount).toLocaleString('en-US')} ${currency === 'egp' ? 'جنيه مصري' : 'عملات'}`;
 
 const TILE_ACCENTS = {
@@ -1142,10 +1144,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       <div className="space-y-1">
                         <label className="text-[10px] text-slate-300 font-semibold">عملة الرهان</label>
                         <div className="grid grid-cols-2 gap-1.5">
-                          <button type="button" onClick={() => setSelectedBetCurrency('coins')} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'coins' ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                          <button type="button" onClick={() => { setSelectedBetCurrency('coins'); setBetAmount(25_000); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'coins' ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
                             عملات · {moneyEgp.toLocaleString('en-US')}
                           </button>
-                          <button type="button" onClick={() => setSelectedBetCurrency('egp')} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'egp' ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                          <button type="button" onClick={() => { setSelectedBetCurrency('egp'); setBetAmount(Math.min(500, Math.max(0, Math.floor(egyptianPoundBalance)))); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'egp' ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
                             جنيه · {egyptianPoundBalance.toLocaleString('en-US')}
                           </button>
                         </div>
@@ -1156,7 +1158,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           قيمة الرهان — {selectedBetCurrency === 'egp' ? 'جنيه مصري' : 'عملات'}
                         </label>
                         <div className="grid grid-cols-3 gap-1">
-                          {BET_PRESETS.map((amt) => (
+                          {(selectedBetCurrency === 'egp' ? EGP_BET_PRESETS : BET_PRESETS).map((amt) => (
                             <button
                               key={amt}
                               type="button"
@@ -1171,6 +1173,18 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                             </button>
                           ))}
                         </div>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          dir="ltr"
+                          value={betAmount}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/[^0-9]/g, '');
+                            setBetAmount(Math.min(5_000_000, Number(digits || '0')));
+                          }}
+                          placeholder="قيمة مخصصة"
+                          className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
+                        />
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
