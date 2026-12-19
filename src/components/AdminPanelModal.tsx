@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { CARS_CATALOG } from '../game/carsCatalog';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   formatEgp,
   GOVERNORATE_MISSIONS,
@@ -34,6 +35,7 @@ import {
   adminSetPlayerBanned,
   adminSyncGameConfig,
   adminUpdatePlayerMoney,
+  adminUpdatePlayerBalances,
   fetchGameConfig,
   isAdminUser,
   subscribeAllPlayerAccounts,
@@ -93,6 +95,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [moneyDrafts, setMoneyDrafts] = useState<Record<string, string>>({});
+  const [poundDrafts, setPoundDrafts] = useState<Record<string, string>>({});
+  const [dbInfoOpen, setDbInfoOpen] = useState(false);
   const [banReasonDrafts, setBanReasonDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -160,10 +164,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const stats = useMemo(() => {
     let bannedCount = 0;
     let totalMoney = 0;
+    let totalPounds = 0;
     let totalRaces = 0;
     for (const p of players) {
       if (p.banned) bannedCount++;
       totalMoney += p.moneyEgp || 0;
+      totalPounds += p.egyptianPoundBalance || 0;
       totalRaces += p.racesCompleted || 0;
     }
     return {
@@ -171,6 +177,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       active: players.length - bannedCount,
       banned: bannedCount,
       totalMoney,
+      totalPounds,
       totalRaces,
     };
   }, [players]);
@@ -260,6 +267,40 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setError(formatAdminError(err, 'تعذر إنشاء حساب اللاعب الجديد.'));
     } finally {
       setCreatingPlayer(false);
+    }
+  };
+
+  const handleSaveBalances = async (player: PlayerAccountDoc) => {
+    const coins = parseMoneyInput(moneyDrafts[player.playerId] ?? String(player.moneyEgp));
+    const pounds = parseMoneyInput(poundDrafts[player.playerId] ?? String(player.egyptianPoundBalance ?? 0));
+    if (coins === null || pounds === null) {
+      setError('اكتب قيمة العملات وقيمة الجنيه بالأرقام قبل الحفظ.');
+      return;
+    }
+    setBusyId(player.playerId);
+    setError('');
+    try {
+      const updated = await adminUpdatePlayerBalances(player, { moneyEgp: coins, egyptianPoundBalance: pounds });
+      if (player.playerId === currentPlayerId) {
+        onActivePlayerMoneyUpdated(updated.moneyEgp, updated.adminMoneySeq);
+      }
+      setMoneyDrafts((prev) => {
+        const next = { ...prev };
+        delete next[player.playerId];
+        return next;
+      });
+      setPoundDrafts((prev) => {
+        const next = { ...prev };
+        delete next[player.playerId];
+        return next;
+      });
+      flashNotice(
+        `تم حفظ ${player.displayName}: ${updated.moneyEgp.toLocaleString('en-US')} عملات · ${updated.egyptianPoundBalance.toLocaleString('en-US')} جنيه`
+      );
+    } catch (err) {
+      setError(formatAdminError(err, 'فشل حفظ الرصيدين، حاول مرة أخرى.'));
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -434,15 +475,59 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </div>
                 <div className="rounded-lg bg-amber-500/10 border border-amber-400/25 p-2">
-                  <div className="text-[10px] text-amber-300">إجمالي الأموال</div>
-                  <div className="text-xs sm:text-sm font-black text-amber-200 font-telemetry truncate">
-                    {formatEgp(stats.totalMoney)}
+                  <div className="text-[10px] text-amber-300">إجمالي العملات / الجنيه</div>
+                  <div className="text-[11px] sm:text-xs font-black text-amber-200 font-telemetry truncate" dir="ltr">
+                    {stats.totalMoney.toLocaleString('en-US')} / {stats.totalPounds.toLocaleString('en-US')}
                   </div>
                 </div>
                 <div className="rounded-lg bg-sky-500/10 border border-sky-400/25 p-2">
                   <div className="text-[10px] text-sky-300">السباقات المكتملة</div>
                   <div className="text-base font-black text-sky-200 font-telemetry">{stats.totalRaces}</div>
                 </div>
+              </div>
+
+              {/* Database details */}
+              <div className="rounded-xl border border-sky-400/30 bg-sky-950/25 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDbInfoOpen((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2 cursor-pointer text-sky-200 font-bold"
+                >
+                  <span className="inline-flex items-center gap-2"><Database className="w-4 h-4" /> تفاصيل قاعدة البيانات (Firebase Firestore)</span>
+                  <span>{dbInfoOpen ? '▲' : '▼'}</span>
+                </button>
+                {dbInfoOpen && (
+                  <div className="px-3.5 pb-3 space-y-2 text-slate-200" dir="ltr">
+                    <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1 font-telemetry text-[11px]">
+                      <div>Project ID: <b className="text-white">{firebaseConfig.projectId}</b></div>
+                      <div>Database ID: <b className="text-white break-all">{firebaseConfig.firestoreDatabaseId}</b></div>
+                      <div>Auth domain: <b className="text-white">{firebaseConfig.authDomain}</b></div>
+                      <div>Players loaded: <b className="text-white">{stats.total}</b> (active {stats.active}, banned {stats.banned})</div>
+                      <div>Total coins (moneyEgp): <b className="text-amber-300">{stats.totalMoney.toLocaleString('en-US')}</b></div>
+                      <div>Total pounds (egyptianPoundBalance): <b className="text-emerald-300">{stats.totalPounds.toLocaleString('en-US')}</b></div>
+                      <div>Game config: <b className="text-white">{gameConfig ? `v${gameConfig.version} · ${gameConfig.carsCount} cars · ${gameConfig.tracksCount} tracks · ${gameConfig.missionsCount} missions` : 'not synced'}</b></div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-[10px] font-telemetry border-collapse">
+                        <thead>
+                          <tr className="text-sky-300 text-left"><th className="p-1">Collection</th><th className="p-1">Purpose</th><th className="p-1">Main fields</th></tr>
+                        </thead>
+                        <tbody className="align-top">
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">playerAccounts/{'{playerId}'}</td><td className="p-1">Player wallet + progress. Admin edits both currencies here.</td><td className="p-1">displayName, <b className="text-amber-300">moneyEgp (coins)</b>, <b className="text-emerald-300">egyptianPoundBalance (pounds)</b>, banned, banReason, adminMoneySeq, selectedCarId, ownedCarIds, completedMissionIds, equippedUpgrades, ownedUpgrades, xp, driftBest, radarBestKmh, bestRaceTime, mpWins, racesCompleted, dailyLastClaimDate, dailyStreak, lastSeenMs</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">users/{'{uid}'}</td><td className="p-1">Private signed-in profile + cloud save</td><td className="p-1">displayName, moneyEgp, wins, races, selectedCarId, selectedColor, selectedRim, ownedCarIds, xp</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">presence/{'{playerId}'}</td><td className="p-1">Who is online right now</td><td className="p-1">uid, displayName, carId, status, roomCode, online, lastSeenMs</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">rooms/{'{code}'} (+ players)</td><td className="p-1">Multiplayer betting rooms</td><td className="p-1">hostUid, trackId, betEgp, potEgp, currencyType (coins | egp), maxPlayers, status, winnerUid</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">invites/{'{toUid_code}'}</td><td className="p-1">Direct race challenges</td><td className="p-1">fromUid, toUid, roomCode, betEgp, currencyType</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">gameConfig/{'{id}'}</td><td className="p-1">Cars / tracks / missions / starter money (admin-written)</td><td className="p-1">version, starterCarId, starterMoneyEgp, cars, tracks, missions</td></tr>
+                          <tr className="border-t border-white/10"><td className="p-1 text-white">admins/{'{uid}'}</td><td className="p-1">Admin marker (server-managed, read-only)</td><td className="p-1">—</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Rules: only verified admin emails can list/edit/ban/delete players; players can only sync their own progress. Admin page link: add <b>?admin=1</b> to the game address.
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Current Active In-Game Session Banner */}
@@ -579,6 +664,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 filtered.map((player) => {
                   const isBusy = busyId === player.playerId;
                   const draftMoney = moneyDrafts[player.playerId] ?? String(player.moneyEgp);
+                  const draftPounds = poundDrafts[player.playerId] ?? String(player.egyptianPoundBalance ?? 0);
                   const banDraft = banReasonDrafts[player.playerId] ?? player.banReason;
                   const isConfirmingDelete = confirmDeleteId === player.playerId;
                   const carName = carLabelMap.get(player.selectedCarId) || player.selectedCarId;
@@ -659,6 +745,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             <Wallet className="w-3.5 h-3.5" />
                             <span>{formatEgp(player.moneyEgp)}</span>
                           </div>
+                          <div className="text-emerald-300 font-black text-right">
+                            {Math.round(player.egyptianPoundBalance || 0).toLocaleString('en-US')} جنيه
+                          </div>
                           <div className="text-[10px] text-slate-300 flex items-center gap-2 justify-end flex-wrap">
                             <span className="inline-flex items-center gap-1">
                               <Car className="w-3 h-3 text-sky-300" />
@@ -673,6 +762,40 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             XP {player.xp} · سيارات {player.ownedCarIds.length} · مهام {player.completedMissionIds.length} · درفت {player.driftBest} · رادار {player.radarBestKmh} كم/س
                           </div>
                         </div>
+                      </div>
+
+                      {/* Two-currency editor */}
+                      <div className="rounded-xl border border-amber-400/25 bg-black/20 p-2.5 grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                        <label className="text-[10px] text-amber-300 font-bold space-y-1 block">
+                          العملات (Coins)
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            value={draftMoney}
+                            onChange={(e) => setMoneyDrafts((prev) => ({ ...prev, [player.playerId]: e.target.value }))}
+                            className="w-full rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-xs font-telemetry text-white focus:border-amber-400 focus:outline-none"
+                          />
+                        </label>
+                        <label className="text-[10px] text-emerald-300 font-bold space-y-1 block">
+                          الجنيه المصري (EGP)
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            value={draftPounds}
+                            onChange={(e) => setPoundDrafts((prev) => ({ ...prev, [player.playerId]: e.target.value }))}
+                            className="w-full rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-xs font-telemetry text-white focus:border-emerald-400 focus:outline-none"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveBalances(player)}
+                          className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
+                        >
+                          حفظ الاثنين
+                        </button>
                       </div>
 
                       {/* Money Controls */}

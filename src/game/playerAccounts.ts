@@ -685,6 +685,31 @@ export async function adminUpdatePlayerMoney(
   }
 }
 
+/** Admin: set both game currencies (coins = moneyEgp, Egyptian pounds = egyptianPoundBalance). */
+export async function adminUpdatePlayerBalances(
+  player: PlayerAccountDoc,
+  balances: { moneyEgp?: number; egyptianPoundBalance?: number }
+): Promise<{ moneyEgp: number; egyptianPoundBalance: number; adminMoneySeq: number }> {
+  const path = `playerAccounts/${player.playerId}`;
+  const coins = Math.round(clampNumber(balances.moneyEgp ?? player.moneyEgp, 0, 1_000_000_000_000));
+  const pounds = Math.round(
+    clampNumber(balances.egyptianPoundBalance ?? player.egyptianPoundBalance ?? 0, 0, 1_000_000_000_000)
+  );
+  const nextSeq = Math.min(1_000_000, Math.round(player.adminMoneySeq || 0) + 1);
+  const payload: Record<string, unknown> = {
+    moneyEgp: coins,
+    adminMoneySeq: nextSeq,
+    updatedAt: serverTimestamp(),
+  };
+  if (!useLegacyAccountSchema) payload.egyptianPoundBalance = pounds;
+  try {
+    await updateDoc(doc(db, 'playerAccounts', player.playerId), payload);
+    return { moneyEgp: coins, egyptianPoundBalance: pounds, adminMoneySeq: nextSeq };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminSetPlayerBanned(
   player: PlayerAccountDoc,
   banned: boolean,
