@@ -34,3 +34,16 @@ jobs:
     steps:
       - id: d
         uses: actions/deploy-pages@v4
+
+  # Deploy Firestore rules alongside game updates when a Firebase deploy token is configured.
+  deploy-firestore-rules:
+    if: ${{ secrets.FIREBASE_TOKEN != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global firebase-tools
+      - name: Publish Firestore security rules
+        run: firebase deploy --only firestore:rules --project nodal-comfort-5klwk --token "${{ secrets.FIREBASE_TOKEN }}"
