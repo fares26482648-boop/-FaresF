@@ -51,6 +51,7 @@ type LayoutGroupKey = 'steer' | 'pedals' | 'actions';
 interface HudOverlayProps {
   hud: HudState;
   moneyEgp: number;
+  egyptianPoundBalance: number;
   carLabel: string;
   steeringUi: SteeringUiMode;
   controlSettings: ControlSettings;
@@ -104,6 +105,7 @@ function formatTimerSec(sec: number): string {
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
   moneyEgp,
+  egyptianPoundBalance,
   carLabel,
   steeringUi,
   controlSettings,
@@ -343,6 +345,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               {formatEgp(moneyEgp)}
             </span>
           </button>
+          <div className="hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1.5 border border-emerald-400/35 text-[9px] md:text-[10px] font-bold text-emerald-200 whitespace-nowrap">
+            جنيه مصري: {Math.round(egyptianPoundBalance).toLocaleString('en-US')}
+          </div>
         </div>
 
         {/* Live Drift Combo Score Popup */}
