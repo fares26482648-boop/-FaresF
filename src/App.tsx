@@ -557,6 +557,10 @@ export default function App() {
   const mpCountdownTimerRef = useRef<number | null>(null);
   const roomPlayersRef = useRef<RoomPlayerDoc[]>([]);
   roomPlayersRef.current = roomPlayers;
+  const lastValidRoomPlayersRef = useRef<{ code: string; players: RoomPlayerDoc[] }>({
+    code: '',
+    players: [],
+  });
   const moneyRef = useRef(moneyEgp);
   moneyRef.current = moneyEgp;
 
@@ -881,6 +885,17 @@ export default function App() {
     const unsubPlayers = subscribeRoomPlayers(
       activeRoomCode,
       (players) => {
+        // Guard against transient empty reconnect snapshots wiping visible cars in the room.
+        if (
+          players.length === 0 &&
+          lastValidRoomPlayersRef.current.code === activeRoomCode &&
+          lastValidRoomPlayersRef.current.players.length > 0
+        ) {
+          return;
+        }
+        if (players.length > 0) {
+          lastValidRoomPlayersRef.current = { code: activeRoomCode, players };
+        }
         setRoomPlayers(players);
         const me = players.find((p) => p.uid === playerId);
         if (me && Number.isFinite(me.slotIndex)) {
@@ -897,14 +912,37 @@ export default function App() {
     };
   }, [playerId, activeRoomCode]);
 
-  // Feed remote opponent poses to 3D engine smoothly
+  // Feed remote opponent cars into the 3D engine both in the waiting room and during the race
   useEffect(() => {
-    if (!mpRaceActive || !playerId) return;
+    const engine = engineRef.current;
+    if (!engine || !playerId) return;
+    if (!activeRoomCode) {
+      engine.setRoomShowcaseOpponents([]);
+      return;
+    }
     const remotes = roomPlayers
       .filter((p) => p.uid !== playerId)
       .map(decodeRoomPlayerPose);
-    engineRef.current?.setMultiplayerOpponents(remotes);
-  }, [roomPlayers, mpRaceActive, playerId]);
+    if (mpRaceActive) {
+      engine.setMultiplayerOpponents(remotes);
+    } else if (screen === 'lobby' && (!activeRoom || activeRoom.status === 'waiting')) {
+      engine.setRoomShowcaseOpponents(remotes);
+    }
+  }, [roomPlayers, mpRaceActive, activeRoomCode, activeRoom, screen, playerId]);
+
+  // Keep the local player's chosen car & paint synced inside the waiting room so friends see updates live
+  useEffect(() => {
+    if (!activeRoomCode || !playerId || !activeRoom || activeRoom.status !== 'waiting') return;
+    const me = roomPlayersRef.current.find((p) => p.uid === playerId);
+    if (!me) return;
+    if (me.carId === selectedCarId && me.colorHex === selectedColor) return;
+    void updateRoomPlayerPreRace(activeRoomCode, playerId, {
+      ready: me.ready,
+      carId: selectedCarId,
+      colorHex: selectedColor,
+      name: racerName.trim() || me.name || 'متسابق',
+    }).catch(() => {});
+  }, [selectedCarId, selectedColor, activeRoomCode, activeRoom, playerId, racerName]);
 
   // React to room lifecycle transitions (countdown -> race -> finished)
   useEffect(() => {

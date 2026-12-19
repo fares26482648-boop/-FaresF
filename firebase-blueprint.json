@@ -5,109 +5,31 @@
       "description": "Private player profile, wallet balance, full cloud save, and multiplayer race stats.",
       "type": "object",
       "properties": {
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48,
-          "description": "Player display name."
-        },
-        "moneyEgp": {
-          "type": "number",
-          "description": "Player in-game wallet balance in EGP."
-        },
-        "wins": {
-          "type": "number",
-          "description": "Total online multiplayer wins."
-        },
-        "races": {
-          "type": "number",
-          "description": "Total online multiplayer races completed."
-        },
-        "selectedCarId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Currently selected car catalog ID."
-        },
-        "selectedColor": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 16,
-          "pattern": "^#[0-9a-fA-F]{3,8}$",
-          "description": "Selected paint hex color."
-        },
-        "selectedRim": {
-          "type": "string",
-          "enum": ["silver", "black", "gold"],
-          "description": "Selected rim finish."
-        },
-        "ownedCarIds": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "List of owned car IDs saved in the cloud."
-        },
-        "completedMissionIds": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "List of completed mission IDs."
-        },
-        "equippedUpgradesJson": {
-          "type": "string",
-          "maxLength": 4000,
-          "description": "Compact JSON of equipped upgrades per car."
-        },
-        "ownedUpgradesJson": {
-          "type": "string",
-          "maxLength": 4000,
-          "description": "Compact JSON of owned upgrades per car."
-        },
-        "bestRaceTimesJson": {
-          "type": "string",
-          "maxLength": 2000,
-          "description": "Compact JSON of best lap/track times."
-        },
-        "xp": {
-          "type": "number",
-          "description": "Driver experience points."
-        },
-        "driftBest": {
-          "type": "number",
-          "description": "Best drift combo score."
-        },
-        "radarBestKmh": {
-          "type": "number",
-          "description": "Fastest radar speed recorded."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Account creation server timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp."
-        }
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "moneyEgp": { "type": "number" },
+        "wins": { "type": "number" },
+        "races": { "type": "number" },
+        "selectedCarId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "selectedColor": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "selectedRim": { "type": "string", "enum": ["silver", "black", "gold"] },
+        "ownedCarIds": { "type": "array", "items": { "type": "string" } },
+        "completedMissionIds": { "type": "array", "items": { "type": "string" } },
+        "equippedUpgradesJson": { "type": "string", "maxLength": 4000 },
+        "ownedUpgradesJson": { "type": "string", "maxLength": 4000 },
+        "bestRaceTimesJson": { "type": "string", "maxLength": 2000 },
+        "xp": { "type": "number" },
+        "driftBest": { "type": "number" },
+        "radarBestKmh": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "displayName",
-        "moneyEgp",
-        "wins",
-        "races",
-        "selectedCarId",
-        "selectedColor",
-        "selectedRim",
-        "ownedCarIds",
-        "completedMissionIds",
-        "equippedUpgradesJson",
-        "ownedUpgradesJson",
-        "bestRaceTimesJson",
-        "xp",
-        "driftBest",
-        "radarBestKmh",
-        "createdAt",
-        "updatedAt"
+        "displayName", "moneyEgp", "wins", "races",
+        "selectedCarId", "selectedColor", "selectedRim",
+        "ownedCarIds", "completedMissionIds",
+        "equippedUpgradesJson", "ownedUpgradesJson", "bestRaceTimesJson",
+        "xp", "driftBest", "radarBestKmh",
+        "createdAt", "updatedAt"
       ]
     },
     "OnlinePresence": {
@@ -115,63 +37,20 @@
       "description": "Public zero-PII online presence status of real players currently in the game.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 9,
-          "maxLength": 14,
-          "pattern": "^FR-[A-Z0-9]{6,10}$"
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48
-        },
-        "photoURL": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "carId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "colorHex": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 16,
-          "pattern": "^#[0-9a-fA-F]{3,8}$"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["lobby", "in_room", "racing", "driving"]
-        },
-        "roomCode": {
-          "type": "string",
-          "maxLength": 6
-        },
-        "online": {
-          "type": "boolean"
-        },
-        "lastSeenMs": {
-          "type": "number"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "photoURL": { "type": "string", "maxLength": 300 },
+        "carId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "status": { "type": "string", "enum": ["lobby", "in_room", "racing", "driving"] },
+        "roomCode": { "type": "string", "maxLength": 6 },
+        "online": { "type": "boolean" },
+        "lastSeenMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "uid",
-        "displayName",
-        "photoURL",
-        "carId",
-        "colorHex",
-        "status",
-        "roomCode",
-        "online",
-        "lastSeenMs",
-        "updatedAt"
+        "uid", "displayName", "photoURL", "carId", "colorHex",
+        "status", "roomCode", "online", "lastSeenMs", "updatedAt"
       ]
     },
     "RaceInvite": {
@@ -179,60 +58,22 @@
       "description": "Direct real-time race challenge invite sent from one online player to another.",
       "type": "object",
       "properties": {
-        "fromUid": {
-          "type": "string",
-          "minLength": 9,
-          "maxLength": 14,
-          "pattern": "^FR-[A-Z0-9]{6,10}$"
-        },
-        "fromName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 48
-        },
-        "toUid": {
-          "type": "string",
-          "minLength": 9,
-          "maxLength": 14,
-          "pattern": "^FR-[A-Z0-9]{6,10}$"
-        },
-        "roomCode": {
-          "type": "string",
-          "minLength": 6,
-          "maxLength": 6,
-          "pattern": "^[A-Z0-9]{6}$"
-        },
-        "trackNameAr": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 96
-        },
-        "betEgp": {
-          "type": "number"
-        },
-        "currencyType": {
-          "type": "string",
-          "enum": ["coins", "egp"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "fromUid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "toUid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "trackNameAr": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "betEgp": { "type": "number" },
+        "currencyType": { "type": "string", "enum": ["coins", "egp"] },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "fromUid",
-        "fromName",
-        "toUid",
-        "roomCode",
-        "trackNameAr",
-        "betEgp",
-        "currencyType",
-        "createdAt"
+        "fromUid", "fromName", "toUid", "roomCode", "trackNameAr", "betEgp", "createdAt"
       ]
     },
     "RaceRoom": {
       "title": "RaceRoom",
-      "description": "Public online multiplayer betting race room with no PII.",
+      "description": "Public online multiplayer betting race room supporting up to 8 cars with zero PII.",
       "type": "object",
       "properties": {
         "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
@@ -260,13 +101,14 @@
     },
     "RoomPlayer": {
       "title": "RoomPlayer",
-      "description": "Participant state, car choice, bet flag, and throttled telemetry inside a race room.",
+      "description": "Participant state, persistent car appearance, grid slot, heartbeat, and full 80 km telemetry inside a race room.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 48 },
         "carId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "colorHex": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "rimFinish": { "type": "string", "enum": ["silver", "black", "gold"] },
         "slotIndex": { "type": "number" },
         "ready": { "type": "boolean" },
         "betPaid": { "type": "boolean" },
@@ -279,6 +121,7 @@
         "wpIndex": { "type": "number" },
         "finished": { "type": "boolean" },
         "finishTimeMs": { "type": "number" },
+        "lastSeenMs": { "type": "number" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -291,158 +134,44 @@
     },
     "PlayerAccount": {
       "title": "PlayerAccount",
-      "description": "Registered player account keyed by unique game ID (FR-XXXXXXXX) with full game progression, wallet balance, garage inventory, upgrades, missions, records, and admin controls.",
+      "description": "Registered player account keyed by unique game ID (FR-XXXXXXXX) with full progression, dual currency wallet, garage inventory, upgrades, missions, records, and admin controls.",
       "type": "object",
       "properties": {
-        "playerId": {
-          "type": "string",
-          "minLength": 9,
-          "maxLength": 14,
-          "pattern": "^FR-[A-Z0-9]{6,10}$",
-          "description": "Unique generated player ID."
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "Chosen player display name."
-        },
-        "moneyEgp": {
-          "type": "number",
-          "description": "Player wallet balance in coins."
-        },
-        "egyptianPoundBalance": {
-          "type": "number",
-          "description": "Player virtual Egyptian pound balance."
-        },
-        "banned": {
-          "type": "boolean",
-          "description": "Whether the player account is banned by the admin."
-        },
-        "banReason": {
-          "type": "string",
-          "maxLength": 120,
-          "description": "Optional reason shown to a banned player."
-        },
-        "adminMoneySeq": {
-          "type": "number",
-          "description": "Monotonic counter incremented whenever admin sets player money."
-        },
-        "selectedCarId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Current selected car ID."
-        },
-        "selectedColor": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 16,
-          "pattern": "^#[0-9a-fA-F]{3,8}$",
-          "description": "Selected paint hex color."
-        },
-        "selectedRim": {
-          "type": "string",
-          "enum": ["silver", "black", "gold"],
-          "description": "Selected wheel rim finish."
-        },
-        "ownedCarIds": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "List of owned car catalog IDs."
-        },
-        "ownedCarCount": {
-          "type": "number",
-          "description": "Number of owned cars."
-        },
-        "completedMissionIds": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "List of completed governorate mission IDs."
-        },
-        "equippedUpgrades": {
-          "type": "object",
-          "description": "Map of carId -> equipped stage & kit upgrades."
-        },
-        "ownedUpgrades": {
-          "type": "object",
-          "description": "Map of carId -> unlocked upgrade stages & kits."
-        },
-        "xp": {
-          "type": "number",
-          "description": "Driver experience points."
-        },
-        "driftBest": {
-          "type": "number",
-          "description": "Highest drift combo score."
-        },
-        "radarBestKmh": {
-          "type": "number",
-          "description": "Highest speed trap record in km/h."
-        },
-        "bestRaceTime": {
-          "type": "number",
-          "description": "Best single-player race time in seconds (-1 if none)."
-        },
-        "mpWins": {
-          "type": "number",
-          "description": "Total online multiplayer race wins."
-        },
-        "racesCompleted": {
-          "type": "number",
-          "description": "Total solo and multiplayer races completed."
-        },
-        "dailyLastClaimDate": {
-          "type": "string",
-          "maxLength": 16,
-          "description": "YYYY-MM-DD date of last daily reward claim."
-        },
-        "dailyStreak": {
-          "type": "number",
-          "description": "Current daily reward login streak."
-        },
-        "lastSeenMs": {
-          "type": "number",
-          "description": "Client heartbeat epoch ms."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Account registration server timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update server timestamp."
-        }
+        "playerId": { "type": "string", "minLength": 9, "maxLength": 14, "pattern": "^FR-[A-Z0-9]{6,10}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "moneyEgp": { "type": "number" },
+        "egyptianPoundBalance": { "type": "number" },
+        "banned": { "type": "boolean" },
+        "banReason": { "type": "string", "maxLength": 120 },
+        "adminMoneySeq": { "type": "number" },
+        "selectedCarId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "selectedColor": { "type": "string", "minLength": 4, "maxLength": 16, "pattern": "^#[0-9a-fA-F]{3,8}$" },
+        "selectedRim": { "type": "string", "enum": ["silver", "black", "gold"] },
+        "ownedCarIds": { "type": "array", "items": { "type": "string" } },
+        "ownedCarCount": { "type": "number" },
+        "completedMissionIds": { "type": "array", "items": { "type": "string" } },
+        "equippedUpgrades": { "type": "object" },
+        "ownedUpgrades": { "type": "object" },
+        "xp": { "type": "number" },
+        "driftBest": { "type": "number" },
+        "radarBestKmh": { "type": "number" },
+        "bestRaceTime": { "type": "number" },
+        "mpWins": { "type": "number" },
+        "racesCompleted": { "type": "number" },
+        "dailyLastClaimDate": { "type": "string", "maxLength": 16 },
+        "dailyStreak": { "type": "number" },
+        "lastSeenMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "playerId",
-        "displayName",
-        "moneyEgp",
-        "banned",
-        "banReason",
-        "adminMoneySeq",
-        "selectedCarId",
-        "selectedColor",
-        "selectedRim",
-        "ownedCarIds",
-        "ownedCarCount",
-        "completedMissionIds",
-        "equippedUpgrades",
-        "ownedUpgrades",
-        "xp",
-        "driftBest",
-        "radarBestKmh",
-        "bestRaceTime",
-        "mpWins",
-        "racesCompleted",
-        "dailyLastClaimDate",
-        "dailyStreak",
-        "lastSeenMs",
-        "createdAt",
-        "updatedAt"
+        "playerId", "displayName", "moneyEgp", "banned", "banReason", "adminMoneySeq",
+        "selectedCarId", "selectedColor", "selectedRim",
+        "ownedCarIds", "ownedCarCount", "completedMissionIds",
+        "equippedUpgrades", "ownedUpgrades",
+        "xp", "driftBest", "radarBestKmh", "bestRaceTime",
+        "mpWins", "racesCompleted", "dailyLastClaimDate", "dailyStreak",
+        "lastSeenMs", "createdAt", "updatedAt"
       ]
     },
     "GameConfig": {
@@ -465,19 +194,9 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "configId",
-        "gameTitle",
-        "version",
-        "starterCarId",
-        "starterMoneyEgp",
-        "carsCount",
-        "tracksCount",
-        "missionsCount",
-        "cars",
-        "tracks",
-        "missions",
-        "updatedByEmail",
-        "updatedAt"
+        "configId", "gameTitle", "version", "starterCarId", "starterMoneyEgp",
+        "carsCount", "tracksCount", "missionsCount",
+        "cars", "tracks", "missions", "updatedByEmail", "updatedAt"
       ]
     }
   },
@@ -496,15 +215,15 @@
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/RaceRoom" },
-      "description": "Online multiplayer betting race rooms."
+      "description": "Online multiplayer betting race rooms (2 to 8 players)."
     },
     "/rooms/{roomId}/players/{playerId}": {
       "schema": { "$ref": "#/entities/RoomPlayer" },
-      "description": "Players joined inside a race room with live position telemetry."
+      "description": "Persistent room players with car choice, appearance, heartbeat, and live 80 km telemetry."
     },
     "/playerAccounts/{playerId}": {
       "schema": { "$ref": "#/entities/PlayerAccount" },
-      "description": "Registered player accounts with unique game IDs, full progression, money balances, and ban flags managed by the admin."
+      "description": "Registered player accounts with unique game IDs, full progression, dual currency balances, and ban flags."
     },
     "/gameConfig/{configId}": {
       "schema": { "$ref": "#/entities/GameConfig" },

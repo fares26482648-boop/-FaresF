@@ -31,7 +31,7 @@ import {
 } from './types';
 
 export const ADMIN_EMAIL = 'hazataame@gmail.com';
-const ADMIN_EMAILS = new Set(['hazataame@gmail.com', 'edxf542@gmail.com']);
+const ADMIN_EMAILS = new Set(['fares26482648@gmail.com', 'hazataame@gmail.com', 'edxf542@gmail.com']);
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export interface CloudCarOwnedUpgrades {

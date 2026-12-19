@@ -319,6 +319,7 @@ export class FaresRacingEngine {
 
   // Live Online Multiplayer state
   private multiplayerActive = false;
+  private roomShowcaseActive = false;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
   private lobbyPreviewKey = '';
@@ -2286,7 +2287,10 @@ export class FaresRacingEngine {
     onFinish: (finishTimeMs: number) => void
   ): Promise<void> {
     const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
-    await this.setRaceMap(baseTrack.mapId);
+    this.roomShowcaseActive = false;
+    if (this.city?.mapId !== baseTrack.mapId && (this.raceStatus === 'free' || this.raceStatus === 'fin')) {
+      await this.setRaceMap(baseTrack.mapId);
+    }
     const track: RaceTrackDef = {
       ...baseTrack,
       waypoints: this.city.waypoints,
@@ -2359,7 +2363,7 @@ export class FaresRacingEngine {
     this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
   }
 
-  /** Shared starting grid: tight 2x2 formation so friends see each other right away. */
+  /** Shared starting grid: tight 2x4 formation supporting up to 8 cars in clear view. */
   private gridPoseForSlot(slotIndex: number): { x: number; z: number; heading: number } {
     const wps = this.city.waypoints;
     const startWp = wps[0];
@@ -2369,9 +2373,9 @@ export class FaresRacingEngine {
     const rz = -Math.sin(heading);
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);
-    const lateralSlots = [-2.7, 2.7, -2.7, 2.7];
-    const rowStagger = [0, 0, -6.8, -6.8];
-    const slot = Math.max(0, Math.min(3, Math.round(slotIndex || 0)));
+    const lateralSlots = [-2.7, 2.7, -2.7, 2.7, -2.7, 2.7, -2.7, 2.7];
+    const rowStagger = [0, 0, -6.8, -6.8, -13.6, -13.6, -20.4, -20.4];
+    const slot = Math.max(0, Math.min(7, Math.round(slotIndex || 0)));
     return {
       x: startWp.x + rx * lateralSlots[slot] + fx * rowStagger[slot],
       z: startWp.z + rz * lateralSlots[slot] + fz * rowStagger[slot],
@@ -2381,6 +2385,7 @@ export class FaresRacingEngine {
 
   public stopMultiplayerRace() {
     this.multiplayerActive = false;
+    this.roomShowcaseActive = false;
     this.onMultiplayerFinish = undefined;
     if (this.raceStatus !== 'free') {
       this.raceStatus = 'free';
@@ -2394,16 +2399,97 @@ export class FaresRacingEngine {
     this.remoteRacers.clear();
   }
 
-  public setMultiplayerOpponents(rawPoses: RemoteRacerPose[]) {
+  /** Line up all room friends' cars right beside the player's car in the 3D waiting room. */
+  public setRoomShowcaseOpponents(rawPoses: RemoteRacerPose[]) {
+    if (this.multiplayerActive) return;
+    if (rawPoses.length === 0) {
+      if (this.roomShowcaseActive) {
+        this.roomShowcaseActive = false;
+        this.remoteRacers.forEach((entry) => {
+          this.scene.remove(entry.car.group);
+          entry.car.dispose();
+          (entry.label.material as THREE.SpriteMaterial).dispose();
+          entry.labelTex.dispose();
+        });
+        this.remoteRacers.clear();
+      }
+      return;
+    }
+    this.roomShowcaseActive = true;
+    const basePos = this.playerCar.group.position;
+    const baseHdg = this.playerCar.group.rotation.y;
+    const rx = Math.cos(baseHdg);
+    const rz = -Math.sin(baseHdg);
+    const fx = -Math.sin(baseHdg);
+    const fz = -Math.cos(baseHdg);
+    // Fan friends neatly beside and slightly behind the player's showroom car
+    const offsets = [
+      { lat: 3.3, fwd: -0.6 },
+      { lat: -3.3, fwd: -0.6 },
+      { lat: 6.5, fwd: -2.0 },
+      { lat: -6.5, fwd: -2.0 },
+      { lat: 3.3, fwd: -6.2 },
+      { lat: -3.3, fwd: -6.2 },
+      { lat: 0, fwd: -6.6 },
+    ];
+    const showcasePoses: RemoteRacerPose[] = rawPoses.map((pose, idx) => {
+      const off = offsets[idx % offsets.length];
+      const wx = basePos.x + rx * off.lat + fx * off.fwd;
+      const wz = basePos.z + rz * off.lat + fz * off.fwd;
+      const wy = this.roadElevationAt(wx, wz, basePos.y);
+      return {
+        ...pose,
+        x: wx,
+        y: wy,
+        z: wz,
+        heading: baseHdg,
+      };
+    });
+    this.setMultiplayerOpponents(showcasePoses, { allowClearAll: true, forceSnap: true });
+  }
+
+  public setMultiplayerOpponents(
+    rawPoses: RemoteRacerPose[],
+    opts?: { allowClearAll?: boolean; forceSnap?: boolean }
+  ) {
+    // Guard against transient empty Firestore snapshots wiping out active room cars.
+    if (rawPoses.length === 0 && !opts?.allowClearAll && (this.multiplayerActive || this.roomShowcaseActive)) {
+      return;
+    }
     const aliveIds = new Set<string>();
+    // Deduplicate overlapping slotIndex values so simultaneous joins never hide inside each other.
+    const usedSlots = new Set<number>();
+    const assignedSlotByUid = new Map<string, number>();
+    for (const pose of rawPoses) {
+      let desired = Number.isFinite(pose.slotIndex)
+        ? Math.max(0, Math.min(7, Math.round(Number(pose.slotIndex))))
+        : 0;
+      if (usedSlots.has(desired)) {
+        for (let s = 0; s < 8; s++) {
+          if (!usedSlots.has(s)) {
+            desired = s;
+            break;
+          }
+        }
+      }
+      usedSlots.add(desired);
+      assignedSlotByUid.set(pose.uid, desired);
+    }
+
     const poses = rawPoses.map((pose) => {
+      const safeSlot = assignedSlotByUid.get(pose.uid) ?? 0;
+      const safeX = Number.isFinite(pose.x) ? pose.x : 0;
+      const safeY = Number.isFinite(pose.y) ? pose.y : 0;
+      const safeZ = Number.isFinite(pose.z) ? pose.z : 0;
+      const safeHdg = Number.isFinite(pose.heading) ? wrapAngle(pose.heading) : 0;
       // A room player that has not streamed telemetry yet still holds the default
       // (0,0,0) pose: park the car on its own grid slot instead of mid-field.
-      const isUnstreamed = pose.x === 0 && pose.y === 0 && pose.z === 0;
+      const isUnstreamed = safeX === 0 && safeY === 0 && safeZ === 0;
       if (isUnstreamed && this.city) {
-        const grid = this.gridPoseForSlot(pose.slotIndex ?? 0);
+        const grid = this.gridPoseForSlot(safeSlot);
         return {
           ...pose,
+          slotIndex: safeSlot,
           x: grid.x,
           y: this.roadElevationAt(grid.x, grid.z, 0) + this.groundTrim,
           z: grid.z,
@@ -2413,6 +2499,11 @@ export class FaresRacingEngine {
       }
       return {
         ...pose,
+        slotIndex: safeSlot,
+        x: safeX,
+        y: safeY,
+        z: safeZ,
+        heading: safeHdg,
         _synced: !isUnstreamed,
       };
     });
@@ -2428,23 +2519,22 @@ export class FaresRacingEngine {
         existing.targetY = pose.y;
         existing.targetZ = pose.z;
         existing.targetHeading = wrapAngle(pose.heading);
-        // Snap immediately on first real telemetry packet or after a large desync jump
+        // Snap immediately on first real telemetry packet, showcase layout, or large desync jump
         // so friends appear right next to you instead of gliding across the highway.
-        if ((pose._synced && !existing.hasSyncedTelemetry) || jumpDist > 35) {
+        if (opts?.forceSnap || (pose._synced && !existing.hasSyncedTelemetry) || jumpDist > 35) {
           existing.car.group.position.set(pose.x, pose.y, pose.z);
           existing.car.group.rotation.y = existing.targetHeading;
         }
         if (pose._synced) {
           existing.hasSyncedTelemetry = true;
         }
-        // Keep remote cars attached to the active render scene even if another
-        // lifecycle operation detached their group while the room stayed active.
         if (existing.car.group.parent !== this.scene) {
           this.scene.add(existing.car.group);
         }
         existing.car.group.traverse((object) => object.layers.set(1));
         existing.label.layers.set(1);
         existing.car.group.visible = true;
+        existing.label.visible = true;
         continue;
       }
       if (existing) {
@@ -2462,11 +2552,13 @@ export class FaresRacingEngine {
         lightweightPaint: true,
         onReady: this.compileObjectShadersAsync,
       });
+      car.setEnvMap(this.scene.environment);
       const { sprite, tex } = makeNameTagSprite(pose.name || 'صديق');
       car.group.add(sprite);
       car.group.traverse((object) => object.layers.set(1));
       sprite.layers.set(1);
       car.group.visible = true;
+      sprite.visible = true;
       car.group.position.set(pose.x, pose.y, pose.z);
       car.group.rotation.y = wrapAngle(pose.heading);
       this.scene.add(car.group);
@@ -3142,12 +3234,23 @@ export class FaresRacingEngine {
           );
         }
       }
-      const dist = cache.fitDist * (this.showroomDist / 4.6);
+      const groupScale = this.roomShowcaseActive && this.remoteRacers.size > 0
+        ? Math.min(2.35, 1.45 + this.remoteRacers.size * 0.22)
+        : 1.0;
+      const dist = cache.fitDist * (this.showroomDist / 4.6) * groupScale;
       const focusY = isBusShowroom ? 1.25 : 0.6;
       const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       const cy = target.y + focusY + Math.sin(this.showroomPitch) * dist;
       const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       this.seatCar(this.playerCar, dt);
+      if (this.roomShowcaseActive && this.remoteRacers.size > 0) {
+        this.remoteRacers.forEach((entry) => {
+          if (entry.car.group.parent !== this.scene) this.scene.add(entry.car.group);
+          entry.car.group.visible = true;
+          entry.label.visible = true;
+          this.seatCar(entry.car, dt);
+        });
+      }
       this.cam.position.set(cx, cy, cz);
       this.cam.lookAt(target.x, target.y + focusY, target.z);
       this.skySystem.update(now, this.cam.position);
@@ -5154,6 +5257,14 @@ export class FaresRacingEngine {
     if (this.remoteRacers.size > 0) {
       const k = 1 - Math.exp(-dt * 11);
       this.remoteRacers.forEach((entry) => {
+        if (entry.car.group.parent !== this.scene) {
+          this.scene.add(entry.car.group);
+        }
+        entry.car.group.visible = true;
+        entry.label.visible = true;
+        if (!Number.isFinite(entry.targetX) || !Number.isFinite(entry.targetY) || !Number.isFinite(entry.targetZ)) {
+          return;
+        }
         const gp = entry.car.group.position;
         const prevX = gp.x;
         const prevZ = gp.z;

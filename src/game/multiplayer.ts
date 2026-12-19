@@ -150,18 +150,24 @@ function wrapTelemetryHeading(rad: number): number {
 }
 
 export function decodeRoomPlayerPose(p: RoomPlayerDoc): RemoteRacerPose {
-  const isUnstreamed = p.x === 0 && p.y === 0 && p.z === 0;
+  const rawX = Number.isFinite(p.x) ? p.x : 0;
+  const rawY = Number.isFinite(p.y) ? p.y : 0;
+  const rawZ = Number.isFinite(p.z) ? p.z : 0;
+  const rawHeading = Number.isFinite(p.heading) ? p.heading : 0;
+  const rawSpeed = Number.isFinite(p.speedKmh) ? Math.max(0, Math.min(650, p.speedKmh)) : 0;
+  const rawSlot = Number.isFinite(p.slotIndex) ? Math.max(0, Math.min(7, Math.round(p.slotIndex))) : 0;
+  const isUnstreamed = rawX === 0 && rawY === 0 && rawZ === 0;
   return {
     uid: p.uid,
-    name: p.name,
-    carId: p.carId,
-    colorHex: p.colorHex,
-    x: isUnstreamed ? 0 : p.x / MULTIPLAYER_X_WIRE_SCALE,
-    y: p.y,
-    z: p.z,
-    heading: wrapTelemetryHeading(p.heading),
-    speedKmh: p.speedKmh,
-    slotIndex: p.slotIndex,
+    name: p.name || 'صديق',
+    carId: p.carId || 'chevrolet_camaro_1le',
+    colorHex: clampColor(p.colorHex || '#e61414'),
+    x: isUnstreamed ? 0 : rawX / MULTIPLAYER_X_WIRE_SCALE,
+    y: rawY,
+    z: rawZ,
+    heading: wrapTelemetryHeading(rawHeading),
+    speedKmh: rawSpeed,
+    slotIndex: rawSlot,
   };
 }
 
@@ -1357,13 +1363,35 @@ export function subscribeRoomPlayers(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = `rooms/${code}/players`;
-  const q = query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8));
+  const q = query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(12));
   return onSnapshot(
     q,
     (snap) => {
       const players = snap.docs
-        .map((d) => d.data() as RoomPlayerDoc)
-        .sort((a, b) => a.slotIndex - b.slotIndex);
+        .map((d) => {
+          const data = d.data() as Partial<RoomPlayerDoc>;
+          return {
+            uid: String(data.uid || d.id),
+            name: clampName(data.name, 'متسابق'),
+            carId: clampCarId(String(data.carId || 'chevrolet_camaro_1le')),
+            colorHex: clampColor(String(data.colorHex || '#e61414')),
+            slotIndex: Number.isFinite(data.slotIndex)
+              ? Math.max(0, Math.min(7, Math.round(Number(data.slotIndex))))
+              : 0,
+            ready: Boolean(data.ready),
+            betPaid: Boolean(data.betPaid),
+            payoutClaimed: Boolean(data.payoutClaimed),
+            x: Number.isFinite(data.x) ? Number(data.x) : 0,
+            y: Number.isFinite(data.y) ? Number(data.y) : 0,
+            z: Number.isFinite(data.z) ? Number(data.z) : 0,
+            heading: Number.isFinite(data.heading) ? Number(data.heading) : 0,
+            speedKmh: Number.isFinite(data.speedKmh) ? Number(data.speedKmh) : 0,
+            wpIndex: Number.isFinite(data.wpIndex) ? Number(data.wpIndex) : 0,
+            finished: Boolean(data.finished),
+            finishTimeMs: Number.isFinite(data.finishTimeMs) ? Number(data.finishTimeMs) : 0,
+          } satisfies RoomPlayerDoc;
+        })
+        .sort((a, b) => a.slotIndex - b.slotIndex || a.uid.localeCompare(b.uid));
       onUpdate(players);
     },
     (error) => {

@@ -1,24 +1,27 @@
-# Security Specification — FARES RACING Online Challenges & Player Accounts
+# Security Specification — FARES RACING v2 (Full Database & Persistent Room Cars)
 
 ## Data Invariants
-1. **Admin Authority (`hazataame@gmail.com`)**: Only a verified Firebase Auth user whose email is `hazataame@gmail.com` (or listed in `/admins/{uid}`) can list all `/playerAccounts`, create player accounts with custom starting balances, edit `adminMoneySeq` / `moneyEgp` / `displayName`, ban/unban players, delete player accounts, or write `/gameConfig/{configId}`.
-2. **Player Account Identity & Cloud Progression**: Players register with a unique ID matching `^FR-[A-Z0-9]{6,10}$` in `/playerAccounts/{playerId}`. Non-admin starter balance on creation is capped at `150000`, `banned == false`, `adminMoneySeq == 0`. All garage cars, upgrades, missions, XP, drift/radar records, wins, and daily streaks are stored using bounded native maps and lists (no arbitrary JSON strings). Banned players cannot update their account or create/join race rooms.
-3. **Global Game Catalog (`/gameConfig/{configId}`)**: Publicly readable via single-doc `get` (no `list`), writable only by the verified admin (`hazataame@gmail.com`), containing bounded lists of cars, tracks, and missions.
-4. **Room Identity & State Integrity**: Room IDs match `^[A-Z0-9]{6}$`. `hostUid` (`FR-...`) and `createdAt` are immutable. Transitions strictly follow `waiting -> countdown -> racing -> finished`. Once `finished`, rooms are permanently locked against edits.
-5. **Participant Integrity**: A player document in `/rooms/{roomId}/players/{playerId}` requires `isValidPlayerId(playerId)`, a non-banned existing `/playerAccounts/{playerId}`, an active `waiting` parent room (`existsAfter`/`getAfter`), and `betPaid == true` / `payoutClaimed == false` on creation.
-6. **Bounded Values**: All strings enforce explicit min/max lengths; `betEgp` is bounded `[0, 5000000]`; `potEgp` is bounded `[0, 20000000]`; `maxPlayers` is `[2, 4]`; `playerCount` is `[0, 4]`; `speedKmh` is `[0, 650]`.
-7. **Server Timestamps**: All `createdAt`, `joinedAt`, and `updatedAt` fields must equal `request.time`.
+1. **Verified Admin Authority**: Only verified Firebase Auth users (`email_verified == true`) whose email matches `fares26482648@gmail.com`, `hazataame@gmail.com`, or `edxf542@gmail.com` (or whose UID exists in `/admins/{uid}`) can list all `/playerAccounts`, grant/edit balances, ban/unban accounts, delete player accounts, manage `/gameConfig/{configId}`, or override locked room states.
+2. **Player Account Identity & Cloud Progression (`/playerAccounts/{playerId}`)**: Every player uses a unique ID matching `^FR-[A-Z0-9]{6,10}$`. Non-admin creation caps starter `moneyEgp` at `150000`, requires `banned == false`, `banReason == ''`, `adminMoneySeq == 0`, and optional `egyptianPoundBalance == 0` when present. All lists (`ownedCarIds`, `completedMissionIds`) and maps (`equippedUpgrades`, `ownedUpgrades`) are strictly bounded with index type checks.
+3. **Global Game Catalog (`/gameConfig/{configId}`)**: Public single-doc `get` only (`list` forbidden); writes restricted to verified admins.
+4. **Online Presence (`/presence/{playerId}`)**: Zero-PII live presence documents keyed by `FR-XXXXXXXX`. `allow list` requires `resource.data.online == true`.
+5. **Direct Race Invites (`/invites/{inviteId}`)**: Invite IDs must equal `toUid + '_' + roomCode`. Self-invites are blocked (`fromUid != toUid`). Creating/updating requires an existing `playerAccounts/{fromUid}` and a `waiting` room at `/rooms/{roomCode}`. `currencyType` is optional for backward compatibility with legacy clients.
+6. **Multiplayer Race Rooms (`/rooms/{roomId}`)**: Room IDs match `^[A-Z0-9]{6}$`. Supports **2 to 8 players** (`maxPlayers ∈ [2, 8]`, `playerCount ∈ [0, 8]`, `potEgp ∈ [0, 40000000]`). State transitions strictly follow `waiting -> countdown -> racing -> finished`, locking terminal state permanently except for admins. Empty/abandoned `waiting` rooms (`playerCount <= 1`) can be deleted cleanly.
+7. **Persistent Room Participants (`/rooms/{roomId}/players/{playerId}`)**: Every joined racer stores exact car identity (`carId`, `colorHex`, optional `rimFinish`), grid slot (`slotIndex ∈ [0, 7]`), ready/bet/payout flags, full 80 km road coordinates (`x, z ∈ [-50000, 50000]`, `y ∈ [-500, 5000]`), wrapped `heading ∈ [-20, 20]`, `speedKmh ∈ [0, 650]`, full track `wpIndex ∈ [0, 500]`, finish state, optional `lastSeenMs`, and server timestamps. Requires a non-banned existing `playerAccounts/{playerId}` and an active parent room (`existsAfter`/`getAfter`).
+8. **Legacy Private Profiles (`/users/{userId}`)**: Strictly owner-only (`request.auth.uid == userId`), `list` forbidden, immutable `createdAt`, no deletes.
+9. **Admin Role Markers (`/admins/{userId}`)**: Read-only for the owning verified user, zero client writes.
+10. **Server Timestamps**: All `createdAt`, `joinedAt`, and `updatedAt` fields must equal `request.time`.
 
 ## Dirty Dozen Malicious Payloads (All Must Return PERMISSION_DENIED)
-1. Listing all `/playerAccounts` as an unauthenticated client or non-admin user.
-2. Creating a `/playerAccounts/{id}` doc with a shadow field `isAdmin: true` or `moneyEgp: 99999999` as a non-admin.
-3. Self-unbanning or bumping `adminMoneySeq` on `/playerAccounts/{id}`.
-4. Writing to `/gameConfig/live` as a non-admin client or listing `/gameConfig`.
-5. Creating a room with `status: "finished"` to skip the race lifecycle.
-6. Creating a room with a malformed `hostUid` (not `FR-...`) or non-existent/banned player account.
-7. Updating a room using a malformed room ID (`bad!id` or 200-char string).
-8. Updating a finished room (`status: "finished"`) to change `winnerUid`.
+1. Listing `/playerAccounts` as an unauthenticated client or non-admin user.
+2. Creating `/playerAccounts/{id}` with shadow field `isAdmin: true` or `moneyEgp: 99999999` as a non-admin.
+3. Self-unbanning, modifying `banReason`, or bumping `adminMoneySeq` on `/playerAccounts/{id}`.
+4. Writing `/gameConfig/live` as a non-admin or listing `/gameConfig`.
+5. Creating a room with `status: "finished"` or `playerCount: 5` on create.
+6. Creating a room with a malformed `hostUid`, non-existent player account, or banned player account.
+7. Accessing/updating a room with a malformed room ID (`bad!id` or 200-char string).
+8. Modifying `winnerUid` or `status` on an already `finished` room as a non-admin.
 9. Transitioning a room from `waiting` to `countdown` with fewer than 2 players.
-10. Creating a `/rooms/{roomId}/players/{id}` entry with a non-existent or banned `playerAccounts/{id}`.
-11. Joining a room that does not exist (orphan subcollection write).
-12. Sending a `/invites/{inviteId}` pointing to a non-existent or already-started room, or inviting oneself (`fromUid == toUid`).
+10. Creating `/rooms/{roomId}/players/{id}` for a non-existent/banned account or orphan non-existent room.
+11. Updating a room player's telemetry with shadow field `betPaid: true` / `payoutClaimed: true` or out-of-bounds `x: 999999`.
+12. Sending a self-invite (`fromUid == toUid`), inviting into a missing/started room, or spoofing admin email with `email_verified: false`.

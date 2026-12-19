@@ -705,9 +705,15 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     </div>
 
                     <div className="space-y-2">
-                      <div className="text-xs font-bold text-slate-300">اللاعبون في ساحة الانتظار</div>
-                      {roomPlayers.map((p) => {
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                        <span>سيارات اللاعبين في الغرفة</span>
+                        <span className="font-telemetry text-sky-300">
+                          {roomPlayers.length} / {activeRoom.maxPlayers}
+                        </span>
+                      </div>
+                      {roomPlayers.map((p, idx) => {
                         const car = CARS_CATALOG.find((c) => c.id === p.carId);
+                        const slotNum = Number.isFinite(p.slotIndex) ? p.slotIndex + 1 : idx + 1;
                         return (
                           <div
                             key={p.uid}
@@ -715,12 +721,12 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span
-                                className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                                className="w-4 h-4 rounded-full border-2 border-white/60 shrink-0 shadow"
                                 style={{ backgroundColor: p.colorHex }}
                               />
                               <div className="min-w-0">
                                 <div className="text-sm font-bold text-white truncate">
-                                  {p.name} {p.uid === effectiveHostUid ? '· المضيف' : ''}
+                                  #{slotNum} · {p.name} {p.uid === effectiveHostUid ? '· المضيف' : ''}
                                 </div>
                                 <div className="text-[11px] text-slate-300 truncate">
                                   {car?.arLabel || p.carId}
@@ -732,7 +738,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                 p.ready ? 'text-emerald-300' : 'text-amber-300'
                               }`}
                             >
-                              {p.ready ? 'جاهز ✓' : 'ينتظر'}
+                              {p.ready ? 'جاهز ✓' : 'متصل'}
                             </span>
                           </div>
                         );
