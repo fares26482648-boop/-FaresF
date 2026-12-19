@@ -999,6 +999,7 @@ export default function App() {
         won: activeRoom.winnerUid === playerId,
         winnerName: activeRoom.winnerName || 'الفائز',
         potEgp: activeRoom.potEgp,
+        currencyType: activeRoom.currencyType || 'coins',
         trackNameAr: activeRoom.trackNameAr,
       });
     }
@@ -1774,6 +1775,7 @@ export default function App() {
       playerId,
       displayName: racerName,
       moneyEgp: moneyRef.current,
+      egyptianPoundBalance,
       selectedCarId,
       selectedColor,
       selectedRim,
