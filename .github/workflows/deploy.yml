@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install
-      # Run the TypeScript check before creating the public build.
+      # Validate TypeScript and project checks before creating the public build.
       - run: npm run lint
       - run: npx vite build --base=./
       - uses: actions/upload-pages-artifact@v3
