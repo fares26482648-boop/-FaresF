@@ -350,11 +350,11 @@ const SKY_DOME_FRAG = `
     float moonDisc = smoothstep(0.99915, 0.99965, sunDot);
     float moonHalo = pow(sunDot, 22.0) * 0.34 + pow(sunDot, 160.0) * 0.55;
     float crater = 0.86 + 0.14 * noise2(dir.zy * 280.0);
-    vec3 moonSky = sky;
+    vec3 moonSky = sky + (uSunCore * moonDisc * crater * 1.35 + uSunGlow * moonHalo * 0.42) * smoothstep(-0.02, 0.08, y);
 
     float sunDisc = smoothstep(0.99925, 0.99972, sunDot);
     float corona = pow(sunDot, 12.0) * 0.32 + pow(sunDot, 72.0) * 0.65;
-    vec3 sunSky = sky;
+    vec3 sunSky = sky + (uSunCore * sunDisc * 2.4 + uSunGlow * corona * 0.62) * smoothstep(-0.03, 0.08, y);
 
     sky = mix(sunSky, moonSky, uMoonMode);
 

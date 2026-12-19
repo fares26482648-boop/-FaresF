@@ -1831,27 +1831,31 @@ export function createSandTexture(anisotropy: number): THREE.CanvasTexture {
 
 export function createMetallicFlakeNormalMap(anisotropy: number): THREE.DataTexture {
   return makeNormalMapFromHeight(
-    256,
-    256,
+    512,
+    512,
     (g, w, h) => {
       const img = g.createImageData(w, h);
       const d = img.data;
       let seed = 0x51a7c93d;
-      for (let i = 0; i < w * h; i++) {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        const n = (seed >>> 24) & 0xff;
-        // Subtle crisp metallic crystal micro-facets centered near mid-gray
-        const val = 120 + ((n % 17) - 8);
-        const idx = i * 4;
-        d[idx] = val;
-        d[idx + 1] = val;
-        d[idx + 2] = val;
-        d[idx + 3] = 255;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const fine = ((seed >>> 24) & 0xff) % 21 - 10;
+          // Subtle coarse pearl cluster variation for realistic metallic flop under sunlight
+          const coarse = Math.sin(x * 0.37 + y * 0.21) * Math.cos(x * 0.19 - y * 0.43) * 6;
+          const val = Math.max(96, Math.min(160, Math.round(128 + fine + coarse)));
+          const idx = i * 4;
+          d[idx] = val;
+          d[idx + 1] = val;
+          d[idx + 2] = val;
+          d[idx + 3] = 255;
+        }
       }
       g.putImageData(img, 0, 0);
     },
-    0.42,
-    { repeatX: 14, repeatY: 14, anisotropy }
+    0.48,
+    { repeatX: 18, repeatY: 18, anisotropy }
   );
 }
 

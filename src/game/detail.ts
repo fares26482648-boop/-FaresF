@@ -11,19 +11,43 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
     fragmentShader: `varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
-        vec3 sky = mix(vec3(0.008, 0.012, 0.026), vec3(0.012, 0.035, 0.105), pow(max(d.y, 0.0), 0.62));
-        vec3 ground = mix(vec3(0.018, 0.021, 0.028), vec3(0.035, 0.042, 0.055), pow(max(-d.y, 0.0), 0.52));
-        vec3 c = d.y > 0.0 ? sky : ground;
-        float s = max(dot(d, normalize(vec3(0.5, 0.65, 0.35))), 0.0);
-        c += vec3(0.32, 0.42, 0.68) * (pow(s, 420.0) * 0.32 + pow(s, 24.0) * 0.018);
-        float band = smoothstep(0.58, 0.98, sin(d.x * 7.0 + d.z * 3.0) * sin(d.z * 9.0 - d.x * 2.0));
-        c += vec3(0.018, 0.026, 0.045) * band * smoothstep(0.08, 0.3, d.y) * smoothstep(0.75, 0.4, d.y);
+        // Realistic linear HDR-range daylight sky + warm horizon + crisp studio reflection bands
+        vec3 zenith = vec3(0.14, 0.34, 0.82);
+        vec3 midSky = vec3(0.32, 0.56, 0.92);
+        vec3 horizon = vec3(0.72, 0.80, 0.90);
+        float up = max(d.y, 0.0);
+        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.28, up));
+        sky = mix(sky, zenith, smoothstep(0.22, 0.88, up));
+
+        // Ground asphalt/sand bounce so lower car doors & curves stay grounded with realistic contrast
+        vec3 gHorizon = vec3(0.28, 0.26, 0.24);
+        vec3 gNadir = vec3(0.07, 0.075, 0.085);
+        vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.55));
+        vec3 c = d.y >= 0.0 ? sky : ground;
+
+        // Crisp high-contrast cloud & horizon skyline reflection ribbons gliding across bodywork
+        float band1 = smoothstep(0.45, 0.92, sin(d.x * 6.5 + d.z * 2.8) * sin(d.z * 8.2 - d.x * 2.1));
+        float band2 = smoothstep(0.55, 0.95, cos(d.x * 11.0 - d.z * 5.0));
+        float cloudMask = smoothstep(0.06, 0.28, d.y) * smoothstep(0.82, 0.36, d.y);
+        c += vec3(0.42, 0.46, 0.52) * band1 * cloudMask;
+        c += vec3(0.24, 0.28, 0.34) * band2 * smoothstep(0.14, 0.42, d.y) * smoothstep(0.78, 0.48, d.y);
+
+        // Subtle dark horizon break line so clearcoat & chrome show sharp automotive horizon contrast
+        float horizonBreak = exp(-abs(d.y + 0.025) * 26.0);
+        c = mix(c, vec3(0.16, 0.18, 0.22), horizonBreak * 0.45);
+
+        // Dual directional specular lobes: primary warm sun + cool sky fill softbox
+        float sunDot = max(dot(d, normalize(vec3(0.48, 0.62, 0.36))), 0.0);
+        c += vec3(3.4, 3.05, 2.55) * pow(sunDot, 480.0) + vec3(0.62, 0.54, 0.42) * pow(sunDot, 22.0);
+        float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
+        c += vec3(0.55, 0.72, 1.05) * pow(fillDot, 16.0);
+
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
   scene.add(new THREE.Mesh(geo, mat));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(scene, 0.008).texture;
+  const tex = pmrem.fromScene(scene, 0.006).texture;
   pmrem.dispose();
   geo.dispose();
   mat.dispose();

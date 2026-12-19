@@ -39,6 +39,7 @@ import { auth, firestoreDatabaseId, testFirestoreConnection } from './firebase';
 import {
   consumeGoogleRedirectResult,
   createBettingRoom,
+  decodeRoomPlayerPose,
   dismissRaceInvite,
   finishMultiplayerRaceAndClaim,
   formatGoogleAuthErrorAr,
@@ -554,6 +555,8 @@ export default function App() {
   const mpFinishedCodeRef = useRef<string | null>(null);
   const mySlotIndexRef = useRef<number | null>(null);
   const mpCountdownTimerRef = useRef<number | null>(null);
+  const roomPlayersRef = useRef<RoomPlayerDoc[]>([]);
+  roomPlayersRef.current = roomPlayers;
   const moneyRef = useRef(moneyEgp);
   moneyRef.current = moneyEgp;
 
@@ -899,18 +902,7 @@ export default function App() {
     if (!mpRaceActive || !playerId) return;
     const remotes = roomPlayers
       .filter((p) => p.uid !== playerId)
-      .map((p) => ({
-        uid: p.uid,
-        name: p.name,
-        carId: p.carId,
-        colorHex: p.colorHex,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        heading: p.heading,
-        speedKmh: p.speedKmh,
-        slotIndex: p.slotIndex,
-      }));
+      .map(decodeRoomPlayerPose);
     engineRef.current?.setMultiplayerOpponents(remotes);
   }, [roomPlayers, mpRaceActive, playerId]);
 
@@ -987,23 +979,15 @@ export default function App() {
             const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
             if (track) setSelectedMapId(track.mapId);
             // Re-apply the room's latest opponent snapshots after the shared race map
-            // finishes loading. The room-player listener can fire before map setup,
-            // so remote cars may otherwise be attached during the previous scene state.
-            const initialRemotePoses = roomPlayers
+            // finishes loading using roomPlayersRef to avoid reading a stale closure.
+            const initialRemotePoses = roomPlayersRef.current
               .filter((p) => p.uid !== playerId)
-              .map((p) => ({
-                uid: p.uid,
-                name: p.name,
-                carId: p.carId,
-                colorHex: p.colorHex,
-                x: p.x,
-                y: p.y,
-                z: p.z,
-                heading: p.heading,
-                speedKmh: p.speedKmh,
-                slotIndex: p.slotIndex,
-              }));
+              .map(decodeRoomPlayerPose);
             multiplayerEngine.setMultiplayerOpponents(initialRemotePoses);
+            const initialTel = multiplayerEngine.getLocalRaceTelemetry();
+            if (initialTel) {
+              void pushLocalRaceTelemetry(code, playerId, initialTel);
+            }
             setMpRaceActive(true);
             if (activeRoom.status === 'countdown') {
               if (mpCountdownTimerRef.current !== null) {
@@ -1058,16 +1042,18 @@ export default function App() {
     mpRaceActive,
   ]);
 
-  // Throttled live position sync (250ms = 4 Hz) while racing online
+  // Live position sync (180ms ≈ 5.5 Hz) while racing online, firing immediately on join
   useEffect(() => {
     if (!mpRaceActive || !activeRoomCode || !playerId) return;
     if (activeRoom?.status === 'finished') return;
-    const timer = window.setInterval(() => {
+    const pushNow = () => {
       const tel = engineRef.current?.getLocalRaceTelemetry();
       if (tel) {
         void pushLocalRaceTelemetry(activeRoomCode, playerId, tel);
       }
-    }, 250);
+    };
+    pushNow();
+    const timer = window.setInterval(pushNow, 180);
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, playerId, activeRoom?.status]);
 

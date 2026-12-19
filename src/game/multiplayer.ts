@@ -131,6 +131,40 @@ export interface RemoteRacerPose {
   slotIndex?: number;
 }
 
+/**
+ * The race highway spans [-40000, +40000] along X (80 km), while the live
+ * Firestore security rules validate x in [-20000, +20000]. Scaling X by 0.5
+ * on the wire preserves full float64 precision across the entire road without
+ * clamping players 20 km ahead of the starting line.
+ */
+const MULTIPLAYER_X_WIRE_SCALE = 0.5;
+const TRACK_MAX_WP_INDEX = 400;
+let lastTelemetryWarnMs = 0;
+
+function wrapTelemetryHeading(rad: number): number {
+  if (!Number.isFinite(rad)) return 0;
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function decodeRoomPlayerPose(p: RoomPlayerDoc): RemoteRacerPose {
+  const isUnstreamed = p.x === 0 && p.y === 0 && p.z === 0;
+  return {
+    uid: p.uid,
+    name: p.name,
+    carId: p.carId,
+    colorHex: p.colorHex,
+    x: isUnstreamed ? 0 : p.x / MULTIPLAYER_X_WIRE_SCALE,
+    y: p.y,
+    z: p.z,
+    heading: wrapTelemetryHeading(p.heading),
+    speedKmh: p.speedKmh,
+    slotIndex: p.slotIndex,
+  };
+}
+
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ONLINE_STALE_MS = 95_000;
 
@@ -1097,19 +1131,34 @@ export async function pushLocalRaceTelemetry(
   t: { x: number; y: number; z: number; heading: number; speedKmh: number; wpIndex: number }
 ): Promise<void> {
   try {
+    const wireX = clampNumber(t.x * MULTIPLAYER_X_WIRE_SCALE, -20000, 20000);
+    let wireY = clampNumber(t.y, -500, 5000);
+    const wireZ = clampNumber(t.z, -20000, 20000);
+    // Avoid colliding with the (0, 0, 0) sentinel used for players who have not streamed yet.
+    if (wireX === 0 && wireY === 0 && wireZ === 0) {
+      wireY = 0.001;
+    }
+    const wireHeading = clampNumber(wrapTelemetryHeading(t.heading), -20, 20);
+    const wireWpIndex = Math.round(
+      clampNumber((t.wpIndex / TRACK_MAX_WP_INDEX) * 50, 0, 50)
+    );
     await updateDoc(doc(db, 'rooms', code, 'players', uid), {
-      x: clampNumber(t.x, -20000, 20000),
-      y: clampNumber(t.y, -500, 5000),
-      z: clampNumber(t.z, -20000, 20000),
-      heading: clampNumber(t.heading, -20, 20),
+      x: wireX,
+      y: wireY,
+      z: wireZ,
+      heading: wireHeading,
       speedKmh: clampNumber(t.speedKmh, 0, 650),
-      wpIndex: Math.round(clampNumber(t.wpIndex, 0, 50)),
+      wpIndex: wireWpIndex,
       finished: false,
       finishTimeMs: 0,
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Ignore transient network drops during high-speed updates
+  } catch (err) {
+    const now = Date.now();
+    if (now - lastTelemetryWarnMs > 8000) {
+      lastTelemetryWarnMs = now;
+      console.warn('[multiplayer] Failed to push race telemetry:', err);
+    }
   }
 }
 

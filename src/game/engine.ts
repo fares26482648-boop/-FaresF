@@ -74,6 +74,7 @@ interface RemoteRacerEntry {
   targetY: number;
   targetZ: number;
   targetHeading: number;
+  hasSyncedTelemetry: boolean;
   carId: string;
   colorHex: string;
   name: string;
@@ -86,9 +87,9 @@ function makeNameTagSprite(name: string): { sprite: THREE.Sprite; tex: THREE.Can
   const g = c.getContext('2d');
   if (g) {
     g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = 'rgba(6, 14, 24, 0.88)';
-    g.strokeStyle = 'rgba(56, 189, 248, 0.9)';
-    g.lineWidth = 3;
+    g.fillStyle = 'rgba(6, 14, 24, 0.9)';
+    g.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+    g.lineWidth = 4;
     g.beginPath();
     g.roundRect(12, 10, 232, 44, 14);
     g.fill();
@@ -103,8 +104,8 @@ function makeNameTagSprite(name: string): { sprite: THREE.Sprite; tex: THREE.Can
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(3.4, 0.85, 1);
-  sprite.position.y = 2.6;
+  sprite.scale.set(4.1, 1.02, 1);
+  sprite.position.y = 2.85;
   sprite.renderOrder = 20;
   return { sprite, tex };
 }
@@ -142,9 +143,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.96 },
-    uContrast: { value: 1.06 },
-    uSaturation: { value: 1.10 },
+    uSharpness: { value: 0.78 },
+    uContrast: { value: 1.04 },
+    uSaturation: { value: 1.08 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -673,9 +674,9 @@ export class FaresRacingEngine {
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
     container.appendChild(this.renderer.domElement);
-    // A lightweight display-level grade boosts saturation and contrast without
-    // adding another WebGL post-processing pass or touching any 3D model.
-    this.renderer.domElement.style.filter = 'saturate(1.12) contrast(1.025) brightness(0.96)';
+    // Rely on ACESFilmicToneMapping + optional WebGL composer instead of a CSS filter
+    // pass so the browser never runs an extra full-screen compositor blur/grade every frame.
+    this.renderer.domElement.style.filter = '';
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -1254,14 +1255,22 @@ export class FaresRacingEngine {
     const rendererAny = this.renderer as unknown as {
       compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
     };
-    if (typeof rendererAny.compileAsync === 'function' && !this.destroyed && !mobile) {
-      try {
-        await Promise.race([
-          rendererAny.compileAsync(this.scene, this.cam),
-          new Promise<void>((res) => setTimeout(res, 1800)),
-        ]);
-      } catch {
-        // Fallback smoothly if compileAsync is unsupported
+    if (!this.isSoftwareGl && !this.destroyed && !mobile) {
+      if (typeof rendererAny.compileAsync === 'function') {
+        try {
+          await Promise.race([
+            rendererAny.compileAsync(this.scene, this.cam),
+            new Promise<void>((res) => setTimeout(res, 1800)),
+          ]);
+        } catch {
+          // Fallback smoothly if compileAsync is unsupported
+        }
+      } else {
+        try {
+          this.renderer.compile(this.scene, this.cam);
+        } catch {
+          // Ignore compile warnings on older drivers
+        }
       }
     }
     if (this.destroyed || isAborted?.()) return;
@@ -1405,7 +1414,7 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      const targetSamples = maxSamples >= 2 ? 2 : 0;
+      const targetSamples = q === 'ultra' && maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1414,11 +1423,12 @@ export class FaresRacingEngine {
       composer.setPixelRatio(pr);
       composer.setSize(viewW, viewH);
       composer.addPass(new RenderPass(this.scene, this.cam));
+      // Half-resolution bloom cuts fill-rate cost ~4x with identical smooth cinematic glow
       const bloom = new UnrealBloomPass(
-        new THREE.Vector2(viewW, viewH),
-        q === 'ultra' ? 0.16 : 0.11,
-        0.14,
-        2.65
+        new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
+        q === 'ultra' ? 0.14 : 0.10,
+        0.28,
+        1.15
       );
       bloom.enabled = false;
       composer.addPass(bloom);
@@ -1463,15 +1473,15 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    const mobilePixelCap = 1.20;
+    const mobilePixelCap = 1.45;
     const desktopPixelCap =
-      q === 'ultra' ? 2.25 : q === 'high' ? 2.0 : q === 'medium' ? 1.6 : 1.25;
+      q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.90 : 0.78
-      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82
+      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.93 : 0.85;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.50 : 0.68;
+    const minPr = mobileViewport ? 0.72 : q === 'ultra' ? 0.78 : 0.7;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -1490,6 +1500,12 @@ export class FaresRacingEngine {
     this.renderer.setPixelRatio(nextPr);
     if (this.useComposer && this.composer) {
       this.composer.setPixelRatio(nextPr);
+      if (this.bloomPass) {
+        this.bloomPass.resolution.set(
+          Math.max(1, Math.floor(viewWidth * 0.5)),
+          Math.max(1, Math.floor(viewHeight * 0.5))
+        );
+      }
     }
   }
 
@@ -1520,17 +1536,21 @@ export class FaresRacingEngine {
           (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
             ? 2048
             : 1024;
-        const ortho = targetMapSize >= 2048 ? 27 : 25;
+        // Tighter frustum on Ultra gives ~2.1cm shadow texels around cars & spoilers at 2048 speed
+        const ortho = q === 'ultra' && targetMapSize >= 2048 ? 22 : targetMapSize >= 2048 ? 25 : 24;
         const sc = this.sunLight.shadow.camera;
-        sc.left = -ortho;
-        sc.right = ortho;
-        sc.top = ortho;
-        sc.bottom = -ortho;
-        sc.near = 40;
-        sc.far = 780;
-        sc.updateProjectionMatrix();
-        this.sunLight.shadow.bias = -0.00025;
-        this.sunLight.shadow.normalBias = 0.015;
+        if (sc.right !== ortho || sc.far !== 780) {
+          sc.left = -ortho;
+          sc.right = ortho;
+          sc.top = ortho;
+          sc.bottom = -ortho;
+          sc.near = 40;
+          sc.far = 780;
+          sc.updateProjectionMatrix();
+        }
+        this.sunLight.shadow.radius = 2.0;
+        this.sunLight.shadow.bias = -0.00022;
+        this.sunLight.shadow.normalBias = 0.018;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -1555,9 +1575,15 @@ export class FaresRacingEngine {
     } else if (this.composer) {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
+      if (this.bloomPass) {
+        this.bloomPass.resolution.set(
+          Math.max(1, Math.floor(viewWidth * 0.5)),
+          Math.max(1, Math.floor(viewHeight * 0.5))
+        );
+      }
       this.useComposer = true;
     }
-    this.renderer.domElement.style.filter = this.useComposer ? '' : 'saturate(1.12) contrast(1.025) brightness(0.96)';
+    this.renderer.domElement.style.filter = '';
 
     // Car & environment reflections
     if (this.scene && this.envTex) {
@@ -1651,18 +1677,21 @@ export class FaresRacingEngine {
     this.sunLight.intensity = (3.05 * db + 2.25 * gb + 0.13 * nb) * (1 - this.rainIntensity * 0.20);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.72 * db + 0.44 * gb + 0.08 * nb;
+      this.rimLight.intensity = 0.88 * db + 0.54 * gb + 0.1 * nb;
     }
 
-    this.scene.environmentIntensity = 0.88 * db + 0.58 * gb + 0.16 * nb;
-    const qualityExposure = this.settings.quality === 'ultra' ? 0.96 : this.settings.quality === 'high' ? 0.93 : 0.90;
+    this.scene.environmentIntensity = 0.58 * db + 0.42 * gb + 0.12 * nb;
+    const qualityExposure = this.settings.quality === 'ultra' ? 0.98 : this.settings.quality === 'high' ? 0.95 : 0.92;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.91 * db + 0.85 * gb + 0.78 * nb);
-    // التوهج للأنوار العميقة ليلاً فقط حتى تبقى صورة النهار والغروب نقية 100% بلا أي ضبابية
+      qualityExposure * (0.94 * db + 0.89 * gb + 0.82 * nb);
+    // Subtle bloom on headlights, taillights & streetlamps during golden hour and night
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.12 : 0.08;
-      this.bloomPass.strength = base * Math.max(0, (nb - 0.45) / 0.55);
-      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && nb > 0.45;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.10;
+      const nightAmt = Math.max(0, (nb - 0.30) / 0.70);
+      const goldAmt = Math.max(0, (gb - 0.55) / 0.45) * 0.45;
+      const bloomAmt = Math.max(nightAmt, goldAmt);
+      this.bloomPass.strength = base * bloomAmt;
+      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
     }
 
     if (
@@ -2330,7 +2359,7 @@ export class FaresRacingEngine {
     this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
   }
 
-  /** Shared starting grid: every player in a room lines up on the same road. */
+  /** Shared starting grid: tight 2x2 formation so friends see each other right away. */
   private gridPoseForSlot(slotIndex: number): { x: number; z: number; heading: number } {
     const wps = this.city.waypoints;
     const startWp = wps[0];
@@ -2340,8 +2369,8 @@ export class FaresRacingEngine {
     const rz = -Math.sin(heading);
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);
-    const lateralSlots = [-11.5, -3.8, 3.8, 11.5];
-    const rowStagger = [0, -4.5, 0, -4.5];
+    const lateralSlots = [-2.7, 2.7, -2.7, 2.7];
+    const rowStagger = [0, 0, -6.8, -6.8];
     const slot = Math.max(0, Math.min(3, Math.round(slotIndex || 0)));
     return {
       x: startWp.x + rx * lateralSlots[slot] + fx * rowStagger[slot],
@@ -2370,7 +2399,8 @@ export class FaresRacingEngine {
     const poses = rawPoses.map((pose) => {
       // A room player that has not streamed telemetry yet still holds the default
       // (0,0,0) pose: park the car on its own grid slot instead of mid-field.
-      if (pose.x === 0 && pose.y === 0 && pose.z === 0 && this.city) {
+      const isUnstreamed = pose.x === 0 && pose.y === 0 && pose.z === 0;
+      if (isUnstreamed && this.city) {
         const grid = this.gridPoseForSlot(pose.slotIndex ?? 0);
         return {
           ...pose,
@@ -2378,18 +2408,35 @@ export class FaresRacingEngine {
           y: this.roadElevationAt(grid.x, grid.z, 0) + this.groundTrim,
           z: grid.z,
           heading: grid.heading,
+          _synced: false,
         };
       }
-      return pose;
+      return {
+        ...pose,
+        _synced: !isUnstreamed,
+      };
     });
     for (const pose of poses) {
       aliveIds.add(pose.uid);
       const existing = this.remoteRacers.get(pose.uid);
       if (existing && existing.carId === pose.carId && existing.colorHex === pose.colorHex) {
+        const jumpDist = Math.hypot(
+          pose.x - existing.car.group.position.x,
+          pose.z - existing.car.group.position.z
+        );
         existing.targetX = pose.x;
         existing.targetY = pose.y;
         existing.targetZ = pose.z;
-        existing.targetHeading = pose.heading;
+        existing.targetHeading = wrapAngle(pose.heading);
+        // Snap immediately on first real telemetry packet or after a large desync jump
+        // so friends appear right next to you instead of gliding across the highway.
+        if ((pose._synced && !existing.hasSyncedTelemetry) || jumpDist > 35) {
+          existing.car.group.position.set(pose.x, pose.y, pose.z);
+          existing.car.group.rotation.y = existing.targetHeading;
+        }
+        if (pose._synced) {
+          existing.hasSyncedTelemetry = true;
+        }
         // Keep remote cars attached to the active render scene even if another
         // lifecycle operation detached their group while the room stayed active.
         if (existing.car.group.parent !== this.scene) {
@@ -2417,8 +2464,11 @@ export class FaresRacingEngine {
       });
       const { sprite, tex } = makeNameTagSprite(pose.name || 'صديق');
       car.group.add(sprite);
+      car.group.traverse((object) => object.layers.set(1));
+      sprite.layers.set(1);
+      car.group.visible = true;
       car.group.position.set(pose.x, pose.y, pose.z);
-      car.group.rotation.y = pose.heading;
+      car.group.rotation.y = wrapAngle(pose.heading);
       this.scene.add(car.group);
       this.remoteRacers.set(pose.uid, {
         car,
@@ -2427,7 +2477,8 @@ export class FaresRacingEngine {
         targetX: pose.x,
         targetY: pose.y,
         targetZ: pose.z,
-        targetHeading: pose.heading,
+        targetHeading: wrapAngle(pose.heading),
+        hasSyncedTelemetry: pose._synced,
         carId: pose.carId,
         colorHex: pose.colorHex,
         name: pose.name,
@@ -2449,7 +2500,7 @@ export class FaresRacingEngine {
       x: this.playerCar.group.position.x,
       y: this.playerCar.group.position.y,
       z: this.playerCar.group.position.z,
-      heading: this.heading,
+      heading: wrapAngle(this.heading),
       speedKmh: Math.round(Math.hypot(this.vx, this.vz) * 3.6),
       wpIndex: this.playerWpIndex,
     };
@@ -2918,6 +2969,12 @@ export class FaresRacingEngine {
       const pr = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
+      if (this.bloomPass) {
+        this.bloomPass.resolution.set(
+          Math.max(1, Math.floor(w * 0.5)),
+          Math.max(1, Math.floor(h * 0.5))
+        );
+      }
       if (this.clarityPass) {
         const size = this.renderer.getDrawingBufferSize(this._v2Buf);
         this.clarityPass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
@@ -2998,13 +3055,16 @@ export class FaresRacingEngine {
       }
       if (this.dynamicResTimer >= 0.45) {
         this.dynamicResTimer = 0;
-        const minRes = isMob ? 0.72 : 0.68;
-        // More responsive mobile resolution governor: trade a small amount of render resolution for steadier frame pacing before a visible hitch develops.
-        if (this.fpsEma < targetFps * 0.96 && this.dynamicResScale > minRes) {
-          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - (isMob ? 0.10 : 0.08));
+        const isUltra = this.settings.quality === 'ultra';
+        const minRes = isMob ? 0.75 : isUltra ? 0.78 : 0.7;
+        // Smooth dynamic resolution governor: keeps frame pacing locked with zero visible hitching
+        if (this.fpsEma < targetFps * 0.95 && this.dynamicResScale > minRes) {
+          const stepDown = isMob ? 0.08 : isUltra ? 0.05 : 0.07;
+          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - stepDown);
           this.applyDynamicPixelRatio();
-        } else if (this.dynamicResGoodTimer >= (isMob ? 3.0 : 1.8) && this.dynamicResScale < 1.0) {
-          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + (isMob ? 0.025 : 0.04));
+        } else if (this.dynamicResGoodTimer >= (isMob ? 2.6 : 1.6) && this.dynamicResScale < 1.0) {
+          const stepUp = isMob ? 0.03 : isUltra ? 0.035 : 0.04;
+          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + stepUp);
           this.applyDynamicPixelRatio();
         }
       }
@@ -3016,15 +3076,15 @@ export class FaresRacingEngine {
       } else {
         this.adaptiveGoodTimer = 0;
       }
-      if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.3)) {
+      if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.5)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = isMob ? 0.94 : 0.78;
+        const dropThreshold = isMob ? 0.92 : this.settings.quality === 'ultra' ? 0.72 : 0.76;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= (isMob ? 10 : 8) && this.adaptiveLevel > 0) {
+        } else if (this.adaptiveGoodTimer >= (isMob ? 9 : 7) && this.adaptiveLevel > 0) {
           this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
           this.applyRuntimeQualityState();
           this.adaptiveGoodTimer = 0;
@@ -3993,6 +4053,7 @@ export class FaresRacingEngine {
       THREE.MathUtils.clamp(this.brakeHeat / 2.2, 0, 1)
     );
     this.playerCar.rotorMaterial.emissiveIntensity = this.brakeHeat;
+    this.playerCar.setBrakeHeat?.(this.brakeHeat, this.playerCar.rotorMaterial.emissive);
     if (this.playerCar.activeWing) {
       const targetWingPitch = brk && sv > 18 ? 0.34 : nt ? -0.06 : 0;
       this.playerCar.activeWing.rotation.x = THREE.MathUtils.damp(
@@ -5179,17 +5240,20 @@ export class FaresRacingEngine {
     const lenExtra = Math.max(0, getCarTargetLength(this.playerSpec) - 4.8);
     const carHExtra = Math.max(0, (this.playerSpec.cabinProfile[1]?.[1] ?? 1.38) - 1.38) * 0.35;
     if (this.camMode === 0) {
-      // Hero close chase framing locked relative to the car so it stays BIG at EVERY speed (0 -> 350+ km/h)
-      // Slightly lower and farther chase view so the full rear of every car stays visible.
-      const d = 3.42; // Fixed chase distance: car framing never changes with speed or length heuristics.
+      // Pull back nicely during multiplayer races (especially countdown) so friends
+      // lined up beside you are always clearly visible inside the camera view.
+      const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
+      const d = isMpCountdown ? 10.6 : this.multiplayerActive ? 4.85 : 3.42;
+      const camLift = isMpCountdown ? 3.25 : this.multiplayerActive ? 1.88 : 1.46;
+      const lookAhead = isMpCountdown ? 2.4 : 1.52;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + smoothAirY + 1.46 + carHExtra;
+      targetCamY = this.visualRideY + smoothAirY + camLift + carHExtra;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 1.52;
-      lookY = this.visualRideY + smoothAirY + 0.66 + carHExtra * 0.55;
-      lookZ = pz - ch * 1.52;
+      lookX = px - sh * lookAhead;
+      lookY = this.visualRideY + smoothAirY + (isMpCountdown ? 0.85 : 0.66) + carHExtra * 0.55;
+      lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5264,12 +5328,20 @@ export class FaresRacingEngine {
       this.cam.rotateZ(this.camLean);
     }
 
-    // Telephoto hero chase FOV keeps the car huge & imposing with ZERO speed shrink or FOV widening
+    // Telephoto hero chase FOV solo; slightly wider during multiplayer so friends beside you stay in frame
     const baseFov =
       this.camMode === 0
-        ? this.cam.aspect < 0.8
-          ? 29
-          : 23
+        ? this.multiplayerActive && this.raceStatus === 'cd'
+          ? this.cam.aspect < 0.8
+            ? 52
+            : 44
+          : this.multiplayerActive
+            ? this.cam.aspect < 0.8
+              ? 36
+              : 31
+            : this.cam.aspect < 0.8
+              ? 29
+              : 23
         : this.camMode === 2
           ? 76
           : this.cam.aspect < 0.8
@@ -5407,6 +5479,29 @@ export class FaresRacingEngine {
           mg.fill();
         }
       }
+      // Draw live multiplayer friends on the minimap with bright cyan/gold markers
+      const friendColors = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'];
+      let friendIdx = 0;
+      this.remoteRacers.forEach((entry) => {
+        if (!entry.car.group.visible) return;
+        const fx = THREE.MathUtils.clamp((entry.car.group.position.x - mapMinX) * mmScaleX, 6, MM - 6);
+        const fz = THREE.MathUtils.clamp((entry.car.group.position.z - mapMinZ) * mmScaleZ, 6, MM - 6);
+        mg.save();
+        mg.fillStyle = friendColors[friendIdx % friendColors.length];
+        mg.strokeStyle = '#ffffff';
+        mg.lineWidth = 1.6;
+        mg.beginPath();
+        mg.arc(fx, fz, 5.2, 0, Math.PI * 2);
+        mg.fill();
+        mg.stroke();
+        mg.font = 'bold 10px Cairo, sans-serif';
+        mg.textAlign = 'center';
+        mg.textBaseline = 'bottom';
+        mg.fillStyle = '#e0f2fe';
+        mg.fillText((entry.name || 'صديق').slice(0, 8), fx, Math.max(12, fz - 7));
+        mg.restore();
+        friendIdx++;
+      });
       mg.save();
       mg.translate((px - mapMinX) * mmScaleX, (pz - mapMinZ) * mmScaleZ);
       mg.rotate(-this.heading);

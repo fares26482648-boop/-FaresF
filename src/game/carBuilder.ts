@@ -78,6 +78,7 @@ export interface BuiltCar {
   setRainWetness: (wetness: number) => void;
   setDust: (dust: number) => void;
   setTailGlow?: (glow: number) => void;
+  setBrakeHeat?: (heat: number, color: THREE.Color) => void;
   dispose: () => void;
 }
 
@@ -819,13 +820,20 @@ export function buildDetailedCar(
   const headGroundPools: THREE.Mesh[] = [];
   const targetLen = spec.targetLengthM ?? Math.abs(spec.wheelBaseRear - spec.wheelBaseFront) + 1.8;
   const frontNoseZ = Math.min(zFront, -targetLen * 0.5);
+  const beamHex =
+    upg.headlightTint === 'ice_blue'
+      ? 0xb8e4ff
+      : upg.headlightTint === 'amber_gt'
+        ? 0xffc668
+        : 0xf4f8ff;
+  const beamColor = new THREE.Color(beamHex);
   const headBeamMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xf0f6ff, emissive: 0xe6f2ff, emissiveIntensity: 0,
-    metalness: 0, roughness: 0.16,
+    color: beamHex, emissive: beamHex, emissiveIntensity: 0,
+    metalness: 0, roughness: 0.14,
   }));
   const headGroundMat = trackMat(new THREE.MeshBasicMaterial({
     map: assets.volBeamTex,
-    color: 0xfff6e5,
+    color: beamHex,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
@@ -849,7 +857,7 @@ export function buildDetailedCar(
     headBeams.push(lens);
 
     if (opts.withLights) {
-      const spot = new THREE.SpotLight(0xfff6e8, 0, 230, 0.42, 0.74, 1.2);
+      const spot = new THREE.SpotLight(beamHex, 0, 230, 0.42, 0.74, 1.2);
       spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
       spot.castShadow = false;
       spot.target.position.set(lampX * 0.85, 0.08, lampZ - 118);
@@ -887,7 +895,10 @@ export function buildDetailedCar(
     Boolean(opts.lightweightPaint),
     assets,
     opts.rimFinish ?? 'silver',
-    opts.onReady
+    opts.onReady,
+    isHeroCar ? rotorMaterial : undefined,
+    isHeroCar ? upg.windowTint : undefined,
+    isHeroCar ? (upg.caliperColor || undefined) : undefined
   );
   disposables.push(model);
 
@@ -929,8 +940,12 @@ export function buildDetailedCar(
         spot.visible = amount > 0.02;
       }
       headBeamMat.emissiveIntensity = amount * 8.5;
-      headBeamMat.color.setRGB(0.86 + amount * 0.14, 0.91 + amount * 0.09, 1);
-      headGroundMat.opacity = amount * 0.42;
+      headBeamMat.color.setRGB(
+        beamColor.r * (0.86 + amount * 0.14),
+        beamColor.g * (0.86 + amount * 0.14),
+        beamColor.b * (0.86 + amount * 0.14)
+      );
+      headGroundMat.opacity = amount * 0.44;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },
@@ -954,6 +969,9 @@ export function buildDetailedCar(
     },
     setTailGlow: (glow: number) => {
       model.setTailGlow(glow);
+    },
+    setBrakeHeat: (heat: number, color: THREE.Color) => {
+      model.setBrakeHeat(heat, color);
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());
