@@ -1888,7 +1888,7 @@ export default function App() {
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     try {
       await ensureSyncedPlayerAccount();
-      const { room, newMoneyEgp } = await createBettingRoom({
+      const { room, newMoneyEgp, newEgyptianPoundBalance } = await createBettingRoom({
         uid: playerId,
         playerName: racerName,
         trackId: track.id,
