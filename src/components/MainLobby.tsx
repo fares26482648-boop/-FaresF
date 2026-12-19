@@ -135,6 +135,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [idCopied, setIdCopied] = useState(false);
   const [currencyShopOpen, setCurrencyShopOpen] = useState(false);
   const [currencyShopMessage, setCurrencyShopMessage] = useState('');
+  const [customRechargeAmount, setCustomRechargeAmount] = useState('1000');
 
   const dragRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -1202,19 +1203,28 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
               </div>
               <button type="button" onClick={() => setCurrencyShopOpen(false)} className="w-8 h-8 rounded-lg bg-white/10 text-white text-xs cursor-pointer">✕</button>
             </div>
-            <p className="text-[10px] text-slate-300 mb-3">اختر باقة الشحن وسيتم فتح واتساب للتواصل بشأن الدفع والشحن. لا يتم خصم العملات داخل اللعبة.</p>
-            <div className="grid grid-cols-3 gap-2">
-              {[{amount:1000},{amount:5000},{amount:15000}].map((pack) => (
-                <button key={pack.amount} type="button" onClick={() => {
-                  const message = `السلام عليكم اريد شحن أموال في لعبة فارس ريسنج\nالباقة المطلوبة: ${pack.amount.toLocaleString('en-US')} جنيه مصري رصيد داخل اللعبة`;
-                  const whatsappUrl = `https://wa.me/201286117083?text=${encodeURIComponent(message)}`;
-                  window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-                }} className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-white p-2.5 text-center font-bold cursor-pointer">
-                  <div className="text-emerald-300 text-xs sm:text-sm font-telemetry">{pack.amount.toLocaleString('en-US')} جنيه</div>
-                  <div className="mt-1 text-[10px] text-slate-200">شحن مدفوع</div>
-                  <div className="mt-0.5 text-[9px] text-slate-400">تواصل واتساب</div>
-                </button>
-              ))}
+            <p className="text-[10px] text-slate-300 mb-3">اكتب كمية الأموال التي تريد شحنها، ثم اضغط متابعة لفتح واتساب والتواصل بشأن الدفع والشحن. لا يتم خصم العملات داخل اللعبة.</p>
+            <div className="space-y-2">
+              <label htmlFor="custom-recharge-amount" className="block text-xs font-bold text-slate-200">عدد الأموال المطلوب شحنها (جنيه مصري)</label>
+              <input
+                id="custom-recharge-amount"
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={customRechargeAmount}
+                onChange={(e) => setCustomRechargeAmount(e.target.value)}
+                placeholder="اكتب العدد هنا"
+                className="w-full rounded-xl border border-emerald-400/40 bg-[#0c1d30] px-3 py-3 text-center text-lg font-black text-white placeholder:text-slate-500 outline-none focus:border-emerald-300"
+              />
+              <button type="button" disabled={!Number.isSafeInteger(Number(customRechargeAmount)) || Number(customRechargeAmount) < 1} onClick={() => {
+                const amount = Number(customRechargeAmount);
+                const message = `السلام عليكم اريد شحن أموال في لعبة فارس ريسنج\nالكمية المطلوبة: ${amount.toLocaleString('en-US')} جنيه مصري رصيد داخل اللعبة`;
+                const whatsappUrl = `https://wa.me/201286117083?text=${encodeURIComponent(message)}`;
+                window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+              }} className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 text-white p-3 text-sm font-black cursor-pointer">
+                متابعة عبر واتساب
+              </button>
             </div>
             <div className="mt-3 rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-emerald-200">الدفع يتم بالتواصل مع مسؤول الشحن عبر واتساب، ولا يوجد دفع تلقائي داخل اللعبة.</div>
           </section>
