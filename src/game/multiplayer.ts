@@ -127,6 +127,7 @@ export interface RemoteRacerPose {
   z: number;
   heading: number;
   speedKmh: number;
+  slotIndex?: number;
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

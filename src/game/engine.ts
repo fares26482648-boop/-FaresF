@@ -2286,18 +2286,8 @@ export class FaresRacingEngine {
       r.car.flames.forEach((fl) => (fl.visible = false));
     });
 
-    const startWp = track.waypoints[0];
-    const nextWp = track.waypoints[1] || startWp;
-    const startHdg = Math.atan2(-(nextWp.x - startWp.x), -(nextWp.z - startWp.z));
-    const rxStart = Math.cos(startHdg);
-    const rzStart = -Math.sin(startHdg);
-    const fxStart = -Math.sin(startHdg);
-    const fzStart = -Math.cos(startHdg);
-    const lateralSlots = [-11.5, -3.8, 3.8, 11.5];
-    const rowStagger = [0, -4.5, 0, -4.5];
-    const clampedSlot = Math.max(0, Math.min(3, slotIndex));
-    const latOffset = lateralSlots[clampedSlot];
-    const fwdOffset = rowStagger[clampedSlot];
+    const startGrid = this.gridPoseForSlot(slotIndex);
+    const startHdg = startGrid.heading;
 
     this.heading = startHdg;
     this.vx = 0;
@@ -2322,13 +2312,15 @@ export class FaresRacingEngine {
     this.steer = 0;
     this.nitro = 100;
     this.fuel = 100;
-    const sx = startWp.x + rxStart * latOffset + fxStart * fwdOffset;
-    const sz = startWp.z + rzStart * latOffset + fzStart * fwdOffset;
+    const sx = startGrid.x;
+    const sz = startGrid.z;
     this.safePx = sx;
     this.safePz = sz;
     this.skidMarks.clearAll();
     this.playerCar.group.visible = true;
-    this.playerCar.group.position.set(sx, this.roadElevationAt(sx, sz), sz);
+    const gridY = this.roadElevationAt(sx, sz);
+    this.visualRideY = gridY;
+    this.playerCar.group.position.set(sx, gridY + this.groundTrim, sz);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
@@ -2336,6 +2328,26 @@ export class FaresRacingEngine {
     this.camHeading = startHdg;
     this.snapCam = true;
     this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
+  }
+
+  /** Shared starting grid: every player in a room lines up on the same road. */
+  private gridPoseForSlot(slotIndex: number): { x: number; z: number; heading: number } {
+    const wps = this.city.waypoints;
+    const startWp = wps[0];
+    const nextWp = wps[1] || startWp;
+    const heading = Math.atan2(-(nextWp.x - startWp.x), -(nextWp.z - startWp.z));
+    const rx = Math.cos(heading);
+    const rz = -Math.sin(heading);
+    const fx = -Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const lateralSlots = [-11.5, -3.8, 3.8, 11.5];
+    const rowStagger = [0, -4.5, 0, -4.5];
+    const slot = Math.max(0, Math.min(3, Math.round(slotIndex || 0)));
+    return {
+      x: startWp.x + rx * lateralSlots[slot] + fx * rowStagger[slot],
+      z: startWp.z + rz * lateralSlots[slot] + fz * rowStagger[slot],
+      heading,
+    };
   }
 
   public stopMultiplayerRace() {
@@ -2353,8 +2365,23 @@ export class FaresRacingEngine {
     this.remoteRacers.clear();
   }
 
-  public setMultiplayerOpponents(poses: RemoteRacerPose[]) {
+  public setMultiplayerOpponents(rawPoses: RemoteRacerPose[]) {
     const aliveIds = new Set<string>();
+    const poses = rawPoses.map((pose) => {
+      // A room player that has not streamed telemetry yet still holds the default
+      // (0,0,0) pose: park the car on its own grid slot instead of mid-field.
+      if (pose.x === 0 && pose.y === 0 && pose.z === 0 && this.city) {
+        const grid = this.gridPoseForSlot(pose.slotIndex ?? 0);
+        return {
+          ...pose,
+          x: grid.x,
+          y: this.roadElevationAt(grid.x, grid.z, 0) + this.groundTrim,
+          z: grid.z,
+          heading: grid.heading,
+        };
+      }
+      return pose;
+    });
     for (const pose of poses) {
       aliveIds.add(pose.uid);
       const existing = this.remoteRacers.get(pose.uid);

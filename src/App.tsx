@@ -876,6 +876,7 @@ export default function App() {
         z: p.z,
         heading: p.heading,
         speedKmh: p.speedKmh,
+        slotIndex: p.slotIndex,
       }));
     engineRef.current?.setMultiplayerOpponents(remotes);
   }, [roomPlayers, mpRaceActive, playerId]);
@@ -967,6 +968,7 @@ export default function App() {
                 z: p.z,
                 heading: p.heading,
                 speedKmh: p.speedKmh,
+                slotIndex: p.slotIndex,
               }));
             multiplayerEngine.setMultiplayerOpponents(initialRemotePoses);
             setMpRaceActive(true);
