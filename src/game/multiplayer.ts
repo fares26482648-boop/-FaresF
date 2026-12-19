@@ -75,9 +75,11 @@ export interface RaceInviteDoc {
   roomCode: string;
   trackNameAr: string;
   betEgp: number;
+  currencyType?: BetCurrency;
 }
 
 export type RoomStatus = 'waiting' | 'countdown' | 'racing' | 'finished';
+export type BetCurrency = 'coins' | 'egp';
 
 export interface RaceRoomDoc {
   code: string;
@@ -87,6 +89,7 @@ export interface RaceRoomDoc {
   trackNameAr: string;
   betEgp: number;
   potEgp: number;
+  currencyType?: BetCurrency;
   maxPlayers: number;
   playerCount: number;
   status: RoomStatus;
@@ -568,11 +571,13 @@ export async function createBettingRoom(opts: {
   trackId: string;
   trackNameAr: string;
   betEgp: number;
+  currencyType?: BetCurrency;
   maxPlayers: number;
   carId: string;
   colorHex: string;
-}): Promise<{ room: RaceRoomDoc; newMoneyEgp: number }> {
+}): Promise<{ room: RaceRoomDoc; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
   const betEgp = Math.round(clampNumber(opts.betEgp, 0, 5_000_000));
+  const currencyType: BetCurrency = opts.currencyType === 'egp' ? 'egp' : 'coins';
   const maxPlayers = Math.round(clampNumber(opts.maxPlayers, 2, 4));
   const hostName = clampName(opts.playerName);
   const trackId = clampCarId(opts.trackId);
@@ -588,6 +593,7 @@ export async function createBettingRoom(opts: {
 
     try {
       let newMoneyEgp = 0;
+      let newEgyptianPoundBalance = 0;
       await runTransaction(db, async (tx) => {
         const accountSnap = await tx.get(accountRef);
         if (!accountSnap.exists()) {
@@ -602,13 +608,16 @@ export async function createBettingRoom(opts: {
           throw new Error('ROOM_COLLISION');
         }
         const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
-        if (curMoney < betEgp) {
+        const curEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
+        if ((currencyType === 'coins' ? curMoney : curEgyptianPoundBalance) < betEgp) {
           throw new Error('INSUFFICIENT_FUNDS');
         }
-        newMoneyEgp = curMoney - betEgp;
+        newMoneyEgp = currencyType === 'coins' ? curMoney - betEgp : curMoney;
+        newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance - betEgp : curEgyptianPoundBalance;
 
         tx.update(accountRef, {
           moneyEgp: newMoneyEgp,
+          egyptianPoundBalance: newEgyptianPoundBalance,
           selectedCarId: carId,
           lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
@@ -621,6 +630,7 @@ export async function createBettingRoom(opts: {
           trackNameAr,
           betEgp,
           potEgp: betEgp,
+          currencyType,
           maxPlayers,
           playerCount: 1,
           status: 'waiting',
@@ -661,6 +671,7 @@ export async function createBettingRoom(opts: {
           trackNameAr,
           betEgp,
           potEgp: betEgp,
+          currencyType,
           maxPlayers,
           playerCount: 1,
           status: 'waiting',
@@ -669,6 +680,7 @@ export async function createBettingRoom(opts: {
           winnerName: '',
         },
         newMoneyEgp,
+        newEgyptianPoundBalance,
       };
     } catch (error) {
       if (error instanceof Error && error.message === 'ROOM_COLLISION' && attempt < 2) {
@@ -689,7 +701,7 @@ export async function joinBettingRoom(opts: {
   playerName: string;
   carId: string;
   colorHex: string;
-}): Promise<{ room: RaceRoomDoc; slotIndex: number; newMoneyEgp: number }> {
+}): Promise<{ room: RaceRoomDoc; slotIndex: number; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
   const code = normalizeRoomCode(opts.code);
   if (code.length !== 6) {
     throw new Error('INVALID_CODE');
@@ -704,6 +716,7 @@ export async function joinBettingRoom(opts: {
   try {
     let slotIndex = 0;
     let newMoneyEgp = 0;
+    let newEgyptianPoundBalance = 0;
     let outRoom!: RaceRoomDoc;
 
     await runTransaction(db, async (tx) => {
@@ -725,11 +738,15 @@ export async function joinBettingRoom(opts: {
         throw new Error('ACCOUNT_BANNED');
       }
       const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
+      const curEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
+      const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
+      const currentSelectedBalance = currencyType === 'coins' ? curMoney : curEgyptianPoundBalance;
 
       if (playerSnap.exists()) {
         const pd = playerSnap.data() as RoomPlayerDoc;
         slotIndex = pd.slotIndex;
         newMoneyEgp = curMoney;
+        newEgyptianPoundBalance = curEgyptianPoundBalance;
         outRoom = r;
         return;
       }
@@ -737,16 +754,18 @@ export async function joinBettingRoom(opts: {
         throw new Error('ROOM_FULL');
       }
       const bet = Math.max(0, Math.round(Number(r.betEgp || 0)));
-      if (curMoney < bet) {
+      if (currentSelectedBalance < bet) {
         throw new Error('INSUFFICIENT_FUNDS');
       }
       const nextCount = r.playerCount + 1;
       const nextPot = bet * nextCount;
       slotIndex = Math.min(3, r.playerCount);
-      newMoneyEgp = curMoney - bet;
+      newMoneyEgp = currencyType === 'coins' ? curMoney - bet : curMoney;
+      newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance - bet : curEgyptianPoundBalance;
 
       tx.update(accountRef, {
         moneyEgp: newMoneyEgp,
+        egyptianPoundBalance: newEgyptianPoundBalance,
         selectedCarId: carId,
         lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
@@ -780,7 +799,7 @@ export async function joinBettingRoom(opts: {
       outRoom = { ...r, playerCount: nextCount, potEgp: nextPot };
     });
 
-    return { room: outRoom, slotIndex, newMoneyEgp };
+    return { room: outRoom, slotIndex, newMoneyEgp, newEgyptianPoundBalance };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -795,7 +814,7 @@ export async function joinBettingRoom(opts: {
 export async function leaveBettingRoom(
   code: string,
   uid: string
-): Promise<{ refundedEgp: number; newMoneyEgp: number }> {
+): Promise<{ refundedEgp: number; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
   const accountRef = doc(db, 'playerAccounts', uid);
@@ -803,6 +822,7 @@ export async function leaveBettingRoom(
   try {
     let refundedEgp = 0;
     let newMoneyEgp = 0;
+    let newEgyptianPoundBalance = 0;
     let deleteEmptyHostRoom = false;
 
     await runTransaction(db, async (tx) => {
@@ -811,21 +831,27 @@ export async function leaveBettingRoom(
       const accountSnap = await tx.get(accountRef);
 
       if (!accountSnap.exists()) return;
-      const curMoney = Math.max(0, Math.round(Number(accountSnap.data().moneyEgp ?? 0)));
+      const accountData = accountSnap.data();
+      const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
+      const curEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
       newMoneyEgp = curMoney;
+      newEgyptianPoundBalance = curEgyptianPoundBalance;
 
       if (!roomSnap.exists() || !playerSnap.exists()) return;
       const r = roomSnap.data() as RaceRoomDoc;
       if (r.status !== 'waiting') return;
 
       const bet = Math.max(0, Math.round(Number(r.betEgp || 0)));
+      const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
       const nextCount = Math.max(0, r.playerCount - 1);
       const nextPot = bet * nextCount;
       refundedEgp = bet;
-      newMoneyEgp = curMoney + bet;
+      newMoneyEgp = currencyType === 'coins' ? curMoney + bet : curMoney;
+      newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance + bet : curEgyptianPoundBalance;
 
       tx.update(accountRef, {
         moneyEgp: newMoneyEgp,
+        egyptianPoundBalance: newEgyptianPoundBalance,
         lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
       });
@@ -844,7 +870,7 @@ export async function leaveBettingRoom(
       await deleteDoc(roomRef).catch(() => {});
     }
 
-    return { refundedEgp, newMoneyEgp };
+    return { refundedEgp, newMoneyEgp, newEgyptianPoundBalance };
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `rooms/${code}/players/${uid}`);
   }
@@ -922,7 +948,7 @@ export async function finishMultiplayerRaceAndClaim(
   uid: string,
   playerName: string,
   finishTimeMs: number
-): Promise<{ won: boolean; potEgp: number; winnerName: string; newMoneyEgp: number | null }> {
+): Promise<{ won: boolean; potEgp: number; winnerName: string; newMoneyEgp: number | null; newEgyptianPoundBalance: number | null }> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
   const accountRef = doc(db, 'playerAccounts', uid);
@@ -932,6 +958,7 @@ export async function finishMultiplayerRaceAndClaim(
     let potEgp = 0;
     let winnerName = '';
     let newMoneyEgp: number | null = null;
+    let newEgyptianPoundBalance: number | null = null;
 
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
@@ -946,6 +973,8 @@ export async function finishMultiplayerRaceAndClaim(
       potEgp = Math.max(0, Math.round(Number(r.potEgp || 0)));
       const clampedTime = Math.round(clampNumber(finishTimeMs, 1000, 3_600_000));
       const curMoney = Math.max(0, Math.round(Number(acc.moneyEgp ?? 0)));
+      const curEgyptianPoundBalance = Math.max(0, Math.round(Number(acc.egyptianPoundBalance ?? 0)));
+      const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
 
       if (r.status === 'racing' && !r.winnerUid) {
         won = true;
@@ -984,14 +1013,17 @@ export async function finishMultiplayerRaceAndClaim(
       }
 
       if (won && !p.payoutClaimed) {
-        newMoneyEgp = curMoney + potEgp;
+        newMoneyEgp = currencyType === 'coins' ? curMoney + potEgp : curMoney;
+        newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance + potEgp : curEgyptianPoundBalance;
         tx.update(accountRef, {
           moneyEgp: newMoneyEgp,
+          egyptianPoundBalance: newEgyptianPoundBalance,
           lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
         });
       } else {
         newMoneyEgp = curMoney;
+        newEgyptianPoundBalance = curEgyptianPoundBalance;
         tx.update(accountRef, {
           lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
@@ -1006,7 +1038,7 @@ export async function finishMultiplayerRaceAndClaim(
       }).catch(() => {});
     }
 
-    return { won, potEgp, winnerName, newMoneyEgp };
+    return { won, potEgp, winnerName, newMoneyEgp, newEgyptianPoundBalance };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${code}`);
   }
