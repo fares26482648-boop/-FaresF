@@ -504,6 +504,7 @@ export async function sendRaceInvite(opts: {
   roomCode: string;
   trackNameAr: string;
   betEgp: number;
+  currencyType?: BetCurrency;
 }): Promise<void> {
   const code = normalizeRoomCode(opts.roomCode);
   if (code.length !== 6 || opts.fromUid === opts.toUid) return;
@@ -517,6 +518,7 @@ export async function sendRaceInvite(opts: {
       roomCode: code,
       trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'تحدي أونلاين',
       betEgp: Math.round(clampNumber(opts.betEgp, 0, 5_000_000)),
+      currencyType: opts.currencyType === 'egp' ? 'egp' : 'coins',
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -543,6 +545,7 @@ export function subscribeIncomingInvites(
           roomCode: String(data.roomCode || ''),
           trackNameAr: String(data.trackNameAr || 'سباق أونلاين'),
           betEgp: Math.max(0, Math.round(Number(data.betEgp || 0))),
+          currencyType: data.currencyType === 'egp' ? 'egp' : 'coins',
         };
       });
       onUpdate(list);
