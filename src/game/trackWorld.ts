@@ -386,11 +386,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
   const buildingLoader = new GLTFLoader();
+  // Load one roadside asset at startup to avoid merging 34 MB before play.
   const buildingFiles = [
     'brooklyn_street_row_buildings_low_poly.glb',
-    'half_life_2_buildings__props_buildings.glb',
-    'new_york_buildings.glb',
-    'futuristic_building.glb',
   ];
   const buildingTemplates: THREE.Group[] = [];
   const buildingSharedGeometries: THREE.BufferGeometry[] = [];
@@ -399,7 +397,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const assetBase = new URL('assets/', window.location.href);
   // Track aggregate download progress for the four large GLB assets instead of
   // leaving the loading screen frozen at 42% while the files transfer.
-  const buildingByteWeights = [7767092, 4555372, 12038476, 9085076];
+  const buildingByteWeights = [7767092];
   const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
   const buildingBytesLoaded = buildingFiles.map(() => 0);
   const reportBuildingDownload = () => {
@@ -520,12 +518,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     buildingSeed = (buildingSeed * 1664525 + 1013904223) | 0;
     return (buildingSeed >>> 0) / 4294967296;
   };
-  const buildingSpacingMin = 420;
-  const buildingSpacingMax = 720;
+  const buildingSpacingMin = 1000;
+  const buildingSpacingMax = 1450;
   let buildingIndex = 0;
   for (const side of [-1, 1]) {
     let buildingX = roadStart + 280 + (side === 1 ? 190 : 0);
-    while (buildingX < roadEnd - 220) {
+    // Populate the first 16 km around the start; distant scenery won't block boot.
+    while (buildingX < roadStart + 16000) {
       const templateIndex = (buildingIndex + Math.floor(buildingRandom() * buildingFiles.length)) % buildingTemplates.length;
       const template = buildingTemplates[templateIndex];
       const copy = template.clone(true);
