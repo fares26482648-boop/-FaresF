@@ -532,6 +532,7 @@ export async function adminCreatePlayerAccount(opts: {
       playerId: assignedId,
       displayName: opts.displayName,
       moneyEgp: opts.moneyEgp,
+      egyptianPoundBalance: 0,
       selectedCarId: STARTER_CAR_ID,
       selectedColor: starterSpec.defaultColor,
       selectedRim: 'silver',
