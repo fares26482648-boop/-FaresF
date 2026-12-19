@@ -1424,10 +1424,10 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(2.45, 2.45),
+        normalScale: new THREE.Vector2(2.7, 2.7),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.94,
+        roughness: 0.91,
         metalness: 0.0,
         envMapIntensity: 0.32,
       })
@@ -1436,7 +1436,7 @@ function buildHighDetailWheelUpgrade(
     tireMat = new THREE.MeshStandardMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(2.45, 2.45),
+      normalScale: new THREE.Vector2(2.7, 2.7),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
       roughness: 0.94,
@@ -1507,10 +1507,10 @@ function buildHighDetailWheelUpgrade(
     new THREE.MeshPhysicalMaterial({
       color: rimTint,
       metalness: isCommercial ? 0.88 : 0.95,
-      roughness: rimFinish === 'black' ? 0.25 : 0.18,
+      roughness: rimFinish === 'black' ? 0.23 : 0.15,
       clearcoat: 0.95,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.65,
+      clearcoatRoughness: 0.035,
+      envMapIntensity: 1.85,
       side: THREE.DoubleSide,
     });
   const rimMat = assets
