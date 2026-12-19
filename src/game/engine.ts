@@ -2964,12 +2964,13 @@ export class FaresRacingEngine {
       }
       if (this.dynamicResTimer >= 0.45) {
         this.dynamicResTimer = 0;
-        const minRes = isMob ? 0.95 : 0.68;
-        if (this.fpsEma < targetFps * 0.90 && this.dynamicResScale > minRes) {
-          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.08);
+        const minRes = isMob ? 0.72 : 0.68;
+        // More responsive mobile resolution governor: trade a small amount of render resolution for steadier frame pacing before a visible hitch develops.
+        if (this.fpsEma < targetFps * 0.96 && this.dynamicResScale > minRes) {
+          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - (isMob ? 0.10 : 0.08));
           this.applyDynamicPixelRatio();
-        } else if (this.dynamicResGoodTimer >= 1.8 && this.dynamicResScale < 1.0) {
-          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + 0.04);
+        } else if (this.dynamicResGoodTimer >= (isMob ? 3.0 : 1.8) && this.dynamicResScale < 1.0) {
+          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + (isMob ? 0.025 : 0.04));
           this.applyDynamicPixelRatio();
         }
       }
@@ -2983,7 +2984,7 @@ export class FaresRacingEngine {
       }
       if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.3)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = isMob ? 0.88 : 0.78;
+        const dropThreshold = isMob ? 0.94 : 0.78;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
