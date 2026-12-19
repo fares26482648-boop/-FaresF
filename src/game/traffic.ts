@@ -51,7 +51,6 @@ const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
 );
 
 const modelMetricsCache = new Map<string, CachedModelMetrics>();
-let sharedLensGeo: THREE.BoxGeometry | null = null;
 const _tmpCenter = new THREE.Vector3();
 const _tmpSize = new THREE.Vector3();
 
@@ -168,7 +167,6 @@ export class AmbientTrafficSystem {
     this.groundY = groundY;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
-    if (!sharedLensGeo) sharedLensGeo = new THREE.BoxGeometry(0.19, 0.085, 0.035);
     this.path = new TrafficPath(waypoints, groundY);
     const moving = mobile ? 6 : 14;
     const parked = mobile ? 4 : 9;
@@ -258,19 +256,7 @@ export class AmbientTrafficSystem {
       car.rearZ = rearZ;
       car.lampX = metrics.scaledWidth * 0.29;
       car.lampY = lampY;
-      for (const side of [-1, 1]) {
-        const lampX = side * car.lampX;
-        const headLens = new THREE.Mesh(sharedLensGeo!, car.headlightMaterial);
-        headLens.position.set(lampX, lampY, frontZ - 0.025);
-        headLens.renderOrder = 4;
-        group.add(headLens);
-        car.headlightLenses.push(headLens);
-        const tailLens = new THREE.Mesh(sharedLensGeo!, car.taillightMaterial);
-        tailLens.position.set(lampX, lampY * 1.05, rearZ + 0.025);
-        tailLens.renderOrder = 4;
-        group.add(tailLens);
-        car.taillightLenses.push(tailLens);
-      }
+      // Lamps use the car model's own glow; no box lenses in front of them.
       const spinSign = yaw === Math.PI ? 1 : -1;
       model.traverse((node) => {
         const mesh = node as THREE.Mesh;

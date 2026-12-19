@@ -24,7 +24,7 @@ import {
 } from './textures';
 import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES } from './types';
 
-export const CAR_SCALE = 1.38;
+export const CAR_SCALE = 1.48;
 export const LONG_STRETCH = 1.0;
 
 export interface WheelAssembly {
@@ -843,7 +843,6 @@ export function buildDetailedCar(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   }));
-  const headLensGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.105, 0.035));
   const headPoolGeo = opts.withLights
     ? trackGeo(new THREE.PlaneGeometry(3.8, 22).rotateX(-Math.PI / 2))
     : null;
@@ -851,11 +850,7 @@ export function buildDetailedCar(
     const lampX = side * halfW * 0.64;
     const lampY = Math.max(0.58, spec.wheelRadius + 0.22);
     const lampZ = frontNoseZ - 0.05;
-    const lens = new THREE.Mesh(headLensGeo, headBeamMat);
-    lens.position.set(lampX, lampY, lampZ);
-    lens.renderOrder = 4;
-    root.add(lens);
-    headBeams.push(lens);
+    // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
       const spot = new THREE.SpotLight(beamHex, 0, 230, 0.42, 0.74, 1.2);
@@ -937,7 +932,7 @@ export function buildDetailedCar(
     setNightBeamIntensity: (factor: number) => {
       const amount = THREE.MathUtils.clamp(factor, 0, 1);
       for (const spot of headSpots) {
-        spot.intensity = amount * 390;
+        spot.intensity = amount * 760;
         spot.visible = amount > 0.02;
       }
       headBeamMat.emissiveIntensity = amount * 8.5;
@@ -946,7 +941,7 @@ export function buildDetailedCar(
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.44;
+      headGroundMat.opacity = amount * 0.62;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },

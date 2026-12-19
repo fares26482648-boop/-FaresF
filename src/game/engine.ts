@@ -5355,11 +5355,11 @@ export class FaresRacingEngine {
       // Exact rear-bumper frustum fit so tires, mirrors, rear/front bumpers, and roof show completely.
       const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
-      const distFromRearH = (realW * 0.72) / tanH;
-      const distFromRearV = (realRoofH * 1.18 + Math.max(0, tallExtra * 0.35)) / tanV;
+      const distFromRearH = (realW * 0.6) / tanH;
+      const distFromRearV = (realRoofH * 1.0 + Math.max(0, tallExtra * 0.3)) / tanV;
       const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV);
       const dBase =
-        (isMpCountdown ? 13.6 : this.multiplayerActive ? 8.6 : 7.4) +
+        (isMpCountdown ? 12.4 : this.multiplayerActive ? 7.5 : 6.3) +
         (isPortrait ? 0.65 : 0) +
         lenExtra * 0.48 +
         tallExtra * 0.9;

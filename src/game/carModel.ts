@@ -1733,7 +1733,7 @@ function hardenAndCloneGlbMaterial(
     tailMaterials.push(mat);
   } else if (isHeadLight) {
     mat.emissive.setRGB(0.92, 0.96, 1.0);
-    mat.emissiveIntensity = 0.95;
+    mat.emissiveIntensity = 1.6;
   } else if (!/sw_emiss|emiss_int|seg1_lights|seg2_lights|interior_lights/i.test(name)) {
     mat.emissive.setRGB(0, 0, 0);
     mat.emissiveIntensity = 0;
