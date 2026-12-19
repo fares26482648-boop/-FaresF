@@ -27,6 +27,10 @@ export const OVERLAY_PAGE =
 export const OVERLAY_CARD =
   'linear-gradient(180deg, rgba(4,10,18,0.10) 0%, rgba(4,10,18,0.55) 55%, rgba(4,10,18,0.92) 100%)';
 
+/** خلفية معرض (ستوديو) لكروت السيارات — الصورة الحقيقية للسيارة بتتحط فوقها. */
+export const SHOWROOM_BG =
+  'radial-gradient(ellipse at 50% 40%, rgba(56,189,248,0.30) 0%, rgba(14,40,66,0.88) 48%, rgba(4,10,18,0.98) 100%)';
+
 /** خلفية صورة + طبقة تعتيم لتبقى الكتابة واضحة. */
 export const artBackground = (key: ArtKey, overlay: string = OVERLAY_PAGE): React.CSSProperties => ({
   backgroundImage: `${overlay}, url("${artUrl(key)}")`,

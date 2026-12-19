@@ -22,10 +22,11 @@ import { CARS_CATALOG } from '../game/carsCatalog';
 import {
   FullScreenShell,
   OVERLAY_CARD,
+  SHOWROOM_BG,
   artBackground,
-  artByIndex,
   type ArtKey,
 } from './FullScreenShell';
+import { CarThumb } from './CarThumb';
 import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
 import type { BetCurrency } from '../game/multiplayer';
 import {
@@ -571,12 +572,17 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 return (
                   <div
                     key={car.id}
-                    className={`relative overflow-hidden rounded-2xl border-2 cursor-pointer min-h-[170px] sm:min-h-[210px] p-2.5 sm:p-3 flex flex-col justify-between gap-2 shadow-xl transition-transform hover:scale-[1.02] ${
+                    className={`relative isolate overflow-hidden rounded-2xl border-2 cursor-pointer min-h-[250px] sm:min-h-[300px] p-2.5 sm:p-3 flex flex-col justify-between gap-2 shadow-xl transition-transform hover:scale-[1.02] ${
                       isPreviewed ? 'border-[#38bdf8]' : 'border-white/20'
                     }`}
-                    style={artBackground(artByIndex(index), OVERLAY_CARD)}
+                    style={{ backgroundImage: SHOWROOM_BG }}
                     onClick={() => onPreviewCar(car.id, cardColor)}
                   >
+                    <CarThumb
+                      spec={car}
+                      colorHex={cardColor}
+                      className="absolute inset-x-1 top-7 bottom-[122px] -z-10"
+                    />
                     <div className="flex items-start justify-between gap-2">
                       <span
                         className={`px-2 py-0.5 rounded-md text-[10px] font-black ${

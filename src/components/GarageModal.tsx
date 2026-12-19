@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { OVERLAY_CARD, artBackground, artByIndex } from './FullScreenShell';
+import { SHOWROOM_BG, artBackground } from './FullScreenShell';
+import { CarThumb } from './CarThumb';
 import { X, Check, Gauge, Zap, Disc, Wrench, Sparkles, Lock, ShoppingBag, Wallet } from 'lucide-react';
 import { applyCarUpgrades, CARS_CATALOG } from '../game/carsCatalog';
 import {
@@ -372,8 +373,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   key={car.id}
                   type="button"
                   onClick={() => handleChooseCar(car)}
-                  style={artBackground(artByIndex(carIdx), OVERLAY_CARD)}
-                  className={`w-full text-right p-2 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                  style={{ backgroundImage: SHOWROOM_BG }}
+                  className={`relative isolate overflow-hidden min-h-[92px] w-full text-right p-2 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                     isSelected
                       ? carOwned
                         ? 'bg-[#0e324a] border-[#38bdf8]'
@@ -381,6 +382,11 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.07]'
                   }`}
                 >
+                  <CarThumb
+                    spec={car}
+                    colorHex={car.defaultColor}
+                    className="absolute left-0 top-0 h-full w-[62%] -z-10"
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       {!carOwned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
