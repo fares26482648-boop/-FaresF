@@ -952,6 +952,23 @@ export default function App() {
           .then(() => {
             const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
             if (track) setSelectedMapId(track.mapId);
+            // Re-apply the room's latest opponent snapshots after the shared race map
+            // finishes loading. The room-player listener can fire before map setup,
+            // so remote cars may otherwise be attached during the previous scene state.
+            const initialRemotePoses = roomPlayers
+              .filter((p) => p.uid !== playerId)
+              .map((p) => ({
+                uid: p.uid,
+                name: p.name,
+                carId: p.carId,
+                colorHex: p.colorHex,
+                x: p.x,
+                y: p.y,
+                z: p.z,
+                heading: p.heading,
+                speedKmh: p.speedKmh,
+              }));
+            multiplayerEngine.setMultiplayerOpponents(initialRemotePoses);
             setMpRaceActive(true);
             if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
               window.setTimeout(() => {
