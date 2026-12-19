@@ -1175,6 +1175,7 @@ export default function App() {
         if (
           initialDoc.moneyEgp !== moneyRef.current ||
           initialDoc.ownedCarIds.length !== ownedCarIds.length ||
+          initialDoc.egyptianPoundBalance !== egyptianPoundBalance ||
           initialDoc.xp !== xp ||
           initialDoc.racesCompleted !== racesCompleted
         ) {
