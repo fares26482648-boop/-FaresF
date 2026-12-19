@@ -991,10 +991,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                               </div>
                               <button
                                 type="button"
-                                disabled={roomBusy || moneyEgp < rm.betEgp}
+                                disabled={roomBusy || (rm.currencyType === 'egp' ? egyptianPoundBalance : moneyEgp) < rm.betEgp}
                                 onClick={() => onJoinRoom(rm.code)}
                                 className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
-                                  moneyEgp >= rm.betEgp
+                                  (rm.currencyType === 'egp' ? egyptianPoundBalance : moneyEgp) >= rm.betEgp
                                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
                                     : 'bg-white/10 text-slate-400 cursor-not-allowed'
                                 }`}
