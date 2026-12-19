@@ -1196,18 +1196,27 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3" dir="rtl" onClick={() => setCurrencyShopOpen(false)}>
           <section className="w-full max-w-sm sm:max-w-md rounded-2xl border border-emerald-400/40 bg-[#071827] p-3.5 sm:p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-2 mb-2">
-              <div><h2 className="text-base sm:text-lg font-black text-emerald-300">متجر الجنيه المصري</h2><p className="text-[11px] text-slate-300">رصيدك الحالي: {Math.round(egyptianPoundBalance).toLocaleString('en-US')} جنيه</p></div>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-emerald-300">متجر شحن الأموال</h2>
+                <p className="text-[11px] text-slate-300">رصيدك داخل اللعبة: {Math.round(egyptianPoundBalance).toLocaleString('en-US')} جنيه</p>
+              </div>
               <button type="button" onClick={() => setCurrencyShopOpen(false)} className="w-8 h-8 rounded-lg bg-white/10 text-white text-xs cursor-pointer">✕</button>
             </div>
-            <p className="text-[10px] text-slate-400 mb-3">شراء افتراضي داخل اللعبة بالعملات بدون دفع حقيقي.</p>
+            <p className="text-[10px] text-slate-300 mb-3">اختر باقة الشحن وسيتم فتح واتساب للتواصل بشأن الدفع والشحن. لا يتم خصم العملات داخل اللعبة.</p>
             <div className="grid grid-cols-3 gap-2">
-              {[{amount:1000,cost:25000},{amount:5000,cost:100000},{amount:15000,cost:250000}].map((pack) => (
-                <button key={pack.amount} type="button" disabled={moneyEgp < pack.cost} onClick={() => { const ok = onBuyEgyptianPoundPack(pack.amount, pack.cost); setCurrencyShopMessage(ok ? `تمت إضافة ${pack.amount.toLocaleString('en-US')} جنيه مصري إلى رصيدك.` : 'رصيد العملات غير كافٍ.'); }} className={`rounded-xl border p-2.5 text-center font-bold ${moneyEgp >= pack.cost ? 'border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-white cursor-pointer' : 'border-white/10 bg-white/5 text-slate-500 cursor-not-allowed'}`}>
-                  <div className="text-emerald-300 text-xs sm:text-sm font-telemetry">{pack.amount.toLocaleString('en-US')} ج.م</div><div className="mt-1 text-[10px] font-telemetry">{pack.cost.toLocaleString('en-US')} عملات</div><div className="mt-0.5 text-[9px] text-slate-400">شراء</div>
+              {[{amount:1000},{amount:5000},{amount:15000}].map((pack) => (
+                <button key={pack.amount} type="button" onClick={() => {
+                  const message = `السلام عليكم اريد شحن أموال في لعبة فارس ريسنج\nالباقة المطلوبة: ${pack.amount.toLocaleString('en-US')} جنيه مصري رصيد داخل اللعبة`;
+                  const whatsappUrl = `https://wa.me/201286117083?text=${encodeURIComponent(message)}`;
+                  window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+                }} className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-white p-2.5 text-center font-bold cursor-pointer">
+                  <div className="text-emerald-300 text-xs sm:text-sm font-telemetry">{pack.amount.toLocaleString('en-US')} جنيه</div>
+                  <div className="mt-1 text-[10px] text-slate-200">شحن مدفوع</div>
+                  <div className="mt-0.5 text-[9px] text-slate-400">تواصل واتساب</div>
                 </button>
               ))}
             </div>
-            {currencyShopMessage && <div className="mt-3 rounded-xl bg-white/10 p-2 text-center text-xs font-bold text-emerald-200">{currencyShopMessage}</div>}
+            <div className="mt-3 rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-emerald-200">الدفع يتم بالتواصل مع مسؤول الشحن عبر واتساب، ولا يوجد دفع تلقائي داخل اللعبة.</div>
           </section>
         </div>
       )}
