@@ -546,6 +546,7 @@ export default function App() {
     won: boolean;
     winnerName: string;
     potEgp: number;
+    currencyType: BetCurrency;
     trackNameAr: string;
   } | null>(null);
   const mpStartedCodeRef = useRef<string | null>(null);
@@ -935,6 +936,7 @@ export default function App() {
                 won: outcome.won,
                 winnerName: outcome.winnerName,
                 potEgp: outcome.potEgp,
+                currencyType: activeRoom.currencyType || 'coins',
                 trackNameAr: activeRoom.trackNameAr,
               });
             } catch {
@@ -942,6 +944,7 @@ export default function App() {
                 won: false,
                 winnerName: activeRoom.winnerName || 'الفائز',
                 potEgp: activeRoom.potEgp,
+                currencyType: activeRoom.currencyType || 'coins',
                 trackNameAr: activeRoom.trackNameAr,
               });
             }
@@ -2471,8 +2474,8 @@ export default function App() {
               <div className="text-lg font-extrabold text-amber-300">{mpResult.winnerName}</div>
               <div className="text-sm font-black text-emerald-300 font-telemetry pt-1">
                 {mpResult.won
-                  ? `+${formatEgp(mpResult.potEgp)} أضيفت لرصيدك`
-                  : `قيمة الجائزة: ${formatEgp(mpResult.potEgp)}`}
+                  ? `+${Math.round(mpResult.potEgp).toLocaleString('en-US')} ${mpResult.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'} أضيفت لرصيدك`
+                  : `قيمة الجائزة: ${Math.round(mpResult.potEgp).toLocaleString('en-US')} ${mpResult.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'}`}
               </div>
             </div>
             <button
