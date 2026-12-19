@@ -445,3 +445,25 @@ button.hud-surface:active {
   }
   .fixed.inset-0[class*="z-"] { padding: 0 !important; }
 }
+
+
+/* Final mobile menu layout: compact tiles, balanced spacing, full-page panels. */
+@media (max-width: 767px) {
+  .fixed.inset-0[class*="z-"] > .hud-surface,
+  [data-showroom-panel] {
+    box-sizing: border-box !important;
+    overflow: auto !important;
+    overscroll-behavior: contain;
+  }
+  .fixed.inset-0[class*="z-"] > .hud-surface .grid,
+  [data-showroom-panel] .grid {
+    gap: 8px !important;
+    min-width: 0;
+  }
+  .fixed.inset-0[class*="z-"] > .hud-surface button,
+  [data-showroom-panel] button {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
