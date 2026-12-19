@@ -1785,6 +1785,7 @@ export class FaresRacingEngine {
       this.playerUpgrades.engineStage === upgrades.engineStage &&
       this.playerUpgrades.handlingStage === upgrades.handlingStage &&
       this.playerUpgrades.nitroStage === upgrades.nitroStage &&
+      (this.playerUpgrades.speedStage ?? 0) === (upgrades.speedStage ?? 0) &&
       this.playerUpgrades.aeroKit === upgrades.aeroKit &&
       this.playerUpgrades.underglowColor === upgrades.underglowColor &&
       this.playerUpgrades.headlightTint === upgrades.headlightTint;
@@ -1857,6 +1858,7 @@ export class FaresRacingEngine {
       this.playerUpgrades.engineStage > 0 ||
       this.playerUpgrades.handlingStage > 0 ||
       this.playerUpgrades.nitroStage > 0 ||
+      (this.playerUpgrades.speedStage ?? 0) > 0 ||
       this.playerUpgrades.aeroKit !== 'stock';
     this.say(
       hasTuned ? `تم تجهيز ${spec.arLabel} بالتعديلات (${this.playerEffectiveSpec.horsepower} حصان)` : `تم تجهيز ${spec.arLabel}`,

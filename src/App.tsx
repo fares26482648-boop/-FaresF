@@ -1717,7 +1717,7 @@ export default function App() {
 
   const handleBuyUpgrade = (
     carId: string,
-    kind: 'engine' | 'handling' | 'nitro' | 'aero' | 'light',
+    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'aero' | 'light',
     value: number | AeroKit | HeadlightTint,
     priceEgp: number
   ): boolean => {
@@ -1745,6 +1745,9 @@ export default function App() {
       } else if (kind === 'nitro') {
         const s = value as 0 | 1 | 2 | 3;
         if (s > current.maxNitroStage) current.maxNitroStage = s;
+      } else if (kind === 'speed') {
+        const s = Math.max(0, Math.min(5, Math.round(Number(value)))) as 0 | 1 | 2 | 3 | 4 | 5;
+        if (s > (current.maxSpeedStage ?? 0)) current.maxSpeedStage = s;
       } else if (kind === 'aero') {
         const kit = value as AeroKit;
         if (!current.aeroKits.includes(kit)) current.aeroKits.push(kit);

@@ -110,10 +110,14 @@ export type UnderglowColor = 'none' | 'cyan' | 'red' | 'gold' | 'purple' | 'gree
 export type WindowTint = 'clear' | 'smoke' | 'limo';
 export type PhotoFilterId = 'none' | 'cinema' | 'golden' | 'neon' | 'bw';
 
+export type SpeedStage = 0 | 1 | 2 | 3 | 4 | 5;
+
 export interface CarUpgrades {
   engineStage: 0 | 1 | 2 | 3;
   handlingStage: 0 | 1 | 2 | 3;
   nitroStage: 0 | 1 | 2 | 3;
+  /** Extra top-speed packs, each one must be bought with coins before it can be equipped. */
+  speedStage?: SpeedStage;
   aeroKit: AeroKit;
   headlightTint: HeadlightTint;
   underglowColor?: UnderglowColor;
@@ -126,6 +130,7 @@ export const DEFAULT_CAR_UPGRADES: CarUpgrades = {
   engineStage: 0,
   handlingStage: 0,
   nitroStage: 0,
+  speedStage: 0,
   aeroKit: 'stock',
   headlightTint: 'xenon',
   underglowColor: 'none',

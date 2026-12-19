@@ -11,6 +11,8 @@ import {
   HANDLING_STAGE_PRICES,
   HEADLIGHT_TINT_PRICES,
   NITRO_STAGE_PRICES,
+  SPEED_STAGE_PRICES,
+  SPEED_STAGE_KMH,
 } from '../game/racesAndMissions';
 import {
   AeroKit,
@@ -26,6 +28,7 @@ export interface CarOwnedUpgrades {
   maxEngineStage: 0 | 1 | 2 | 3;
   maxHandlingStage: 0 | 1 | 2 | 3;
   maxNitroStage: 0 | 1 | 2 | 3;
+  maxSpeedStage?: 0 | 1 | 2 | 3 | 4 | 5;
   aeroKits: AeroKit[];
   headlightTints: HeadlightTint[];
 }
@@ -34,6 +37,7 @@ export const DEFAULT_OWNED_UPGRADES: CarOwnedUpgrades = {
   maxEngineStage: 0,
   maxHandlingStage: 0,
   maxNitroStage: 0,
+  maxSpeedStage: 0,
   aeroKits: ['stock'],
   headlightTints: ['xenon'],
 };
@@ -50,7 +54,7 @@ interface GarageModalProps {
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onBuyUpgrade: (
     carId: string,
-    kind: 'engine' | 'handling' | 'nitro' | 'aero' | 'light',
+    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'aero' | 'light',
     value: number | AeroKit | HeadlightTint,
     priceEgp: number
   ) => boolean;
@@ -160,6 +164,32 @@ export const GarageModal: React.FC<GarageModalProps> = ({
     const ok = onBuyCar(activeSpec.id, carPrice);
     if (ok) {
       showNotice(`🎉 مبروك! تم شراء ${activeSpec.arLabel}`);
+    }
+  };
+
+  const handleSpeedClick = (lvl: 0 | 1 | 2 | 3 | 4 | 5) => {
+    if (!isOwned) {
+      showNotice('اشترِ السيارة أولاً لتطويرها');
+      return;
+    }
+    const ownedMax = ownedUpgrades.maxSpeedStage ?? 0;
+    if (lvl <= ownedMax) {
+      setUpgrades((u) => ({ ...u, speedStage: lvl }));
+      return;
+    }
+    // Packs unlock in order so nobody can skip straight to the top one.
+    if (lvl > ownedMax + 1) {
+      showNotice(`اشترِ حزمة السرعة ${ownedMax + 1} أولاً`);
+      return;
+    }
+    const price = SPEED_STAGE_PRICES[lvl];
+    if (moneyEgp < price) {
+      showNotice(`رصيد غير كافٍ — تحتاج ${formatEgp(price - moneyEgp)}`);
+      return;
+    }
+    if (onBuyUpgrade(activeSpec.id, 'speed', lvl, price)) {
+      setUpgrades((u) => ({ ...u, speedStage: lvl }));
+      showNotice(`✅ تم شراء حزمة السرعة ${lvl} (${formatEgp(price)})`);
     }
   };
 
@@ -618,6 +648,40 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                         );
                       })}
                     </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-slate-300 mb-1.5">
+                    حزم زيادة السرعة القصوى <span className="text-slate-400">(كل حزمة +{SPEED_STAGE_KMH} كم/س، تُشترى بالعملات)</span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1">
+                    {([0, 1, 2, 3, 4, 5] as const).map((lvl) => {
+                      const owned = lvl <= (ownedUpgrades.maxSpeedStage ?? 0);
+                      const active = (upgrades.speedStage ?? 0) === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => handleSpeedClick(lvl)}
+                          title={owned ? 'مملوك' : formatEgp(SPEED_STAGE_PRICES[lvl])}
+                          className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                            active
+                              ? 'border-fuchsia-400 bg-fuchsia-950/60 text-white'
+                              : owned
+                                ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                          }`}
+                        >
+                          <span>{lvl === 0 ? 'STD' : `+${lvl * SPEED_STAGE_KMH}`}</span>
+                          {!owned && (
+                            <span className="text-[8px] opacity-85">
+                              🔒 {Math.round(SPEED_STAGE_PRICES[lvl] / 1000)}K
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

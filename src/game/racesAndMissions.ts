@@ -40,6 +40,17 @@ export const HANDLING_STAGE_PRICES: Record<0 | 1 | 2 | 3, number> = {
   3: 380_000,
 };
 
+/** Coin prices of the extra top-speed packs (each stage: +14 km/h and slightly quicker acceleration). */
+export const SPEED_STAGE_PRICES: Record<0 | 1 | 2 | 3 | 4 | 5, number> = {
+  0: 0,
+  1: 40_000,
+  2: 100_000,
+  3: 220_000,
+  4: 450_000,
+  5: 900_000,
+};
+export const SPEED_STAGE_KMH = 14;
+
 export const NITRO_STAGE_PRICES: Record<0 | 1 | 2 | 3, number> = {
   0: 0,
   1: 45_000,
