@@ -113,10 +113,10 @@ service cloud.firestore {
 
     function isValidRaceInvite(data, inviteId) {
       return data.keys().hasAll([
-          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'createdAt'
+          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'currencyType', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'createdAt'
+          'fromUid', 'fromName', 'toUid', 'roomCode', 'trackNameAr', 'betEgp', 'currencyType', 'createdAt'
         ])
         && isValidId(inviteId)
         && inviteId.matches('^FR-[A-Z0-9]{6,10}_[A-Z0-9]{6}$')
@@ -128,18 +128,19 @@ service cloud.firestore {
         && inviteId == data.toUid + '_' + data.roomCode
         && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
         && data.betEgp is number && data.betEgp >= 0 && data.betEgp <= 5000000
+        && data.currencyType in ['coins', 'egp']
         && data.createdAt is timestamp;
     }
 
     function isValidRaceRoom(data, roomId) {
       return data.keys().hasAll([
           'code', 'hostUid', 'hostName', 'trackId', 'trackNameAr',
-          'betEgp', 'potEgp', 'maxPlayers', 'playerCount', 'status',
+          'betEgp', 'potEgp', 'currencyType', 'maxPlayers', 'playerCount', 'status',
           'startAtMs', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'code', 'hostUid', 'hostName', 'trackId', 'trackNameAr',
-          'betEgp', 'potEgp', 'maxPlayers', 'playerCount', 'status',
+          'betEgp', 'potEgp', 'currencyType', 'maxPlayers', 'playerCount', 'status',
           'startAtMs', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
         ])
         && isValidRoomCode(roomId)
@@ -150,6 +151,7 @@ service cloud.firestore {
         && data.trackNameAr is string && data.trackNameAr.size() >= 1 && data.trackNameAr.size() <= 96
         && data.betEgp is number && data.betEgp >= 0 && data.betEgp <= 5000000
         && data.potEgp is number && data.potEgp >= 0 && data.potEgp <= 20000000
+        && (!data.keys().hasAny(['currencyType']) || data.currencyType in ['coins', 'egp'])
         && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 4
         && data.playerCount is number && data.playerCount >= 0 && data.playerCount <= 4
         && data.status in ['waiting', 'countdown', 'racing', 'finished']
@@ -196,7 +198,7 @@ service cloud.firestore {
 
     function isValidPlayerAccount(data, playerId) {
       return data.keys().hasAll([
-          'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
+          'playerId', 'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason'
           'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
           'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
           'equippedUpgrades', 'ownedUpgrades',
@@ -217,6 +219,7 @@ service cloud.firestore {
         && data.playerId is string && data.playerId == playerId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
         && data.moneyEgp is number && data.moneyEgp >= 0 && data.moneyEgp <= 1000000000000
+        && data.egyptianPoundBalance is number && data.egyptianPoundBalance >= 0 && data.egyptianPoundBalance <= 1000000000000
         && data.banned is bool
         && data.banReason is string && data.banReason.size() <= 120
         && data.adminMoneySeq is number && data.adminMoneySeq >= 0 && data.adminMoneySeq <= 1000000
@@ -462,7 +465,7 @@ service cloud.firestore {
           // Tier 1: Verified Game Owner / Admin (edxf542@gmail.com) can edit money, ban/unban, rename & bump sequence
           (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'moneyEgp', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'
+              'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason', 'adminMoneySeq', 'updatedAt'
             ]))
           ||
           // Tier 2: Active (non-banned) player self-syncs full game progress (cannot unban or override admin seq)
@@ -471,7 +474,7 @@ service cloud.firestore {
             && incoming().banReason == existing().banReason
             && incoming().adminMoneySeq == existing().adminMoneySeq
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'moneyEgp', 'selectedCarId', 'selectedColor', 'selectedRim',
+              'displayName', 'moneyEgp', 'egyptianPoundBalance', 'selectedCarId', 'selectedColor', 'selectedRim'
               'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
               'equippedUpgrades', 'ownedUpgrades',
               'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
