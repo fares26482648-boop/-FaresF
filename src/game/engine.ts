@@ -366,6 +366,7 @@ export class FaresRacingEngine {
     right: false,
     hb: false,
     nitro: false,
+    speedBoost: false,
     wheelAngle: 0,
     wheelDragging: false,
   };
@@ -3412,7 +3413,8 @@ export class FaresRacingEngine {
     const effSpec = this.playerEffectiveSpec;
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
     const maxMs = effSpec.maxSpeedKmh / 3.6;
-    const vm = nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
+    const speedBoost = gas && this.inputs.speedBoost && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
+    const vm = speedBoost ? maxMs * 1.55 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
     const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
@@ -3450,7 +3452,8 @@ export class FaresRacingEngine {
         } else {
           const launchBoost = 1 + 0.14 * Math.exp(-sv / 18);
           const nitroBoost = 1.38 + nitroStage * 0.08;
-          const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost;
+          const speedBoostAccel = speedBoost ? 1.65 : 1;
+          const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost * speedBoostAccel;
           a =
             accelBase *
             torqueBand *
