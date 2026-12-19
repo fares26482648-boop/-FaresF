@@ -62,6 +62,7 @@ import {
   type PresenceStatus,
   type RaceInviteDoc,
   type RaceRoomDoc,
+  type BetCurrency,
   type RoomPlayerDoc,
 } from './game/multiplayer';
 import { formatEgp } from './game/racesAndMissions';
@@ -1154,6 +1155,7 @@ export default function App() {
           // ignore
         }
       }
+      setEgyptianPoundBalance(Math.max(0, Math.round(initialDoc.egyptianPoundBalance ?? 0)));
       if (skipNextAutoHydrateRef.current) {
         skipNextAutoHydrateRef.current = false;
         recordCloudMoney(playerId, initialDoc.moneyEgp);
@@ -1181,6 +1183,7 @@ export default function App() {
             playerId,
             displayName: racerName,
             moneyEgp: targetMoney,
+            egyptianPoundBalance,
             selectedCarId,
             selectedColor,
             selectedRim,
@@ -1214,6 +1217,7 @@ export default function App() {
         playerId,
         displayName: racerName,
         moneyEgp: moneyRef.current,
+        egyptianPoundBalance,
         selectedCarId,
         selectedColor,
         selectedRim,
@@ -1264,6 +1268,7 @@ export default function App() {
       }
       setAccountBanned(false);
       setAccountBanReason('');
+      setEgyptianPoundBalance(Math.max(0, Math.round(liveDoc.egyptianPoundBalance ?? 0)));
 
       if (liveDoc.moneyEgp === inFlightSyncMoneyRef.current) {
         inFlightSyncMoneyRef.current = null;
@@ -1317,6 +1322,7 @@ export default function App() {
         playerId,
         displayName: racerName,
         moneyEgp: targetMoney,
+        egyptianPoundBalance,
         selectedCarId,
         selectedColor,
         selectedRim,
@@ -1835,7 +1841,7 @@ export default function App() {
     }
   };
 
-  const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number) => {
+  const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number, currencyType: BetCurrency) => {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
@@ -1848,6 +1854,7 @@ export default function App() {
         trackId: track.id,
         trackNameAr: track.nameAr,
         betEgp,
+        currencyType,
         maxPlayers,
         carId: selectedCarId,
         colorHex: selectedColor,
@@ -1856,6 +1863,8 @@ export default function App() {
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
+          if (newEgyptianPoundBalance !== null) setEgyptianPoundBalance(newEgyptianPoundBalance);
+      setEgyptianPoundBalance(room.currencyType === 'egp' ? Math.max(0, egyptianPoundBalance - betEgp) : egyptianPoundBalance);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
@@ -1870,7 +1879,8 @@ export default function App() {
   const handleChallengePlayer = async (
     target: OnlinePresenceDoc,
     trackId: string,
-    betEgp: number
+    betEgp: number,
+    currencyType: BetCurrency
   ) => {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
@@ -1884,6 +1894,7 @@ export default function App() {
         trackId: track.id,
         trackNameAr: track.nameAr,
         betEgp,
+        currencyType,
         maxPlayers: 2,
         carId: selectedCarId,
         colorHex: selectedColor,
@@ -1892,6 +1903,7 @@ export default function App() {
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
+      setEgyptianPoundBalance(room.currencyType === 'egp' ? Math.max(0, egyptianPoundBalance - betEgp) : egyptianPoundBalance);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([target.uid]);
@@ -1903,6 +1915,7 @@ export default function App() {
         roomCode: room.code,
         trackNameAr: room.trackNameAr,
         betEgp: room.betEgp,
+        currencyType: room.currencyType || 'coins',
       }).catch(() => {});
     } catch (err) {
       setRoomError(formatRoomActionError(err, 'تعذر إرسال التحدي، حاول مجدداً.'));
@@ -1917,7 +1930,7 @@ export default function App() {
     setRoomError('');
     try {
       await ensureSyncedPlayerAccount();
-      const { room, newMoneyEgp } = await joinBettingRoom({
+      const { room, newMoneyEgp, newEgyptianPoundBalance } = await joinBettingRoom({
         code,
         uid: playerId,
         playerName: racerName,
@@ -1928,6 +1941,7 @@ export default function App() {
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
+      setEgyptianPoundBalance(newEgyptianPoundBalance);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
@@ -1944,12 +1958,13 @@ export default function App() {
     setRoomBusy(true);
     setRoomError('');
     try {
-      const { newMoneyEgp } = await leaveBettingRoom(activeRoomCode, playerId);
+      const { newMoneyEgp, newEgyptianPoundBalance } = await leaveBettingRoom(activeRoomCode, playerId);
       if (newMoneyEgp > 0 || moneyEgp === 0) {
         recordCloudMoney(playerId, newMoneyEgp);
         skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
         moneyRef.current = newMoneyEgp;
         setMoneyEgp(newMoneyEgp);
+        setEgyptianPoundBalance(newEgyptianPoundBalance);
       }
       setActiveRoomCode(null);
       setActiveRoom(null);
