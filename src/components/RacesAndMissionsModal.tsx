@@ -110,7 +110,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
               <div className="text-sm font-bold text-white">تمت إزالة جميع السباقات ضد البوتات</div>
               <p className="text-xs text-slate-400">سباقات البوتات لم تعد متاحة. يمكنك الاستمرار في اللعب الحر أو سباقات الأونلاين مع لاعبين حقيقيين.</p>
             </div>
-           ) GOVERNORATE_MISSIONS.length === 0 ? (
+          ) : GOVERNORATE_MISSIONS.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
               <Target className="w-8 h-8 text-amber-400/70 mx-auto" />
               <div className="text-sm font-bold text-white">لا توجد مهمات حالياً</div>
