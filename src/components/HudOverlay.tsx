@@ -361,16 +361,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         )}
 
-        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-4 md:py-3 min-w-[120px] md:min-w-[196px]">
-          <div className="flex items-baseline justify-between gap-2 md:gap-3">
+        <div className="hud-surface rounded-xl md:rounded-2xl px-2 py-1.5 sm:px-2.5 sm:py-2 md:px-3.5 md:py-2.5 min-w-[104px] sm:min-w-[132px] md:min-w-[186px]">
+          <div className="flex items-baseline justify-between gap-1.5 md:gap-3">
             <span className="hidden md:inline text-[11px] font-semibold text-slate-200 truncate max-w-[108px]">{carLabel}</span>
-            <div className="font-telemetry text-xl md:text-[32px] font-bold text-white leading-none" dir="ltr">
+            <div className="font-telemetry text-lg sm:text-xl md:text-[30px] font-bold text-white leading-none" dir="ltr">
               {String(hud.speedKmh).padStart(3, '0')}
-              <span className="text-[9px] md:text-[10px] text-sky-300/90 mr-1 font-normal">KM/H</span>
+              <span className="text-[8px] sm:text-[9px] md:text-[10px] text-sky-300/90 mr-0.5 font-normal">KM/H</span>
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-[10px] md:text-xs mt-1 md:mt-2 text-slate-200 gap-2">
+          <div className="flex items-center justify-between text-[9px] sm:text-[10px] md:text-xs mt-1 md:mt-1.5 text-slate-200 gap-1.5">
             <span>
               غ: <b className="font-telemetry text-white">{hud.gear}</b>
             </span>
@@ -380,7 +380,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           {/* RPM Bar */}
-          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 md:mt-2 overflow-hidden" dir="ltr">
+          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 md:mt-1.5 overflow-hidden" dir="ltr">
             <div
               className="h-full rounded-full transition-[width] duration-75"
               style={{
@@ -391,7 +391,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           {/* Nitro Bar */}
-          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 md:mt-1.5 overflow-hidden" dir="ltr">
+          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 overflow-hidden" dir="ltr">
             <div
               className="h-full rounded-full transition-[width] duration-75"
               style={{
@@ -402,7 +402,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           {/* Car Health & Dust Mini Status (hidden on small screens unless critical damage) */}
-          <div className={`${(hud.carHealth ?? 100) < 45 ? 'flex' : 'hidden md:flex'} items-center justify-between text-[9px] font-semibold mt-1 md:mt-1.5 gap-2`}>
+          <div className={`${(hud.carHealth ?? 100) < 45 ? 'flex' : 'hidden md:flex'} items-center justify-between text-[8px] md:text-[9px] font-semibold mt-1 gap-2`}>
             <div className="flex items-center gap-1 flex-1">
               <span className={(hud.carHealth ?? 100) < 45 ? 'text-rose-400' : 'text-emerald-300'}>
                 الهيكل {hud.carHealth ?? 100}%
@@ -504,8 +504,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
 
           {/* Fuel Gauge Bar */}
-          <div className="mt-1 md:mt-2">
-            <div className="flex items-center justify-between text-[9px] md:text-[10px] font-bold mb-0.5">
+          <div className="mt-1 md:mt-1.5">
+            <div className="flex items-center justify-between text-[8px] sm:text-[9px] md:text-[10px] font-bold mb-0.5">
               <span className={hud.fuel <= 18 ? 'text-rose-400' : 'text-emerald-300'}>
                 ⛽ البنزين
               </span>
@@ -531,9 +531,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 onClick={onEmergencyRefuel}
-                className="pointer-events-auto mt-1.5 md:mt-2 w-full py-1 md:py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] md:text-[11px] font-bold cursor-pointer transition-colors"
+                className="pointer-events-auto mt-1.5 w-full py-1 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] md:text-[10px] font-bold cursor-pointer transition-colors"
               >
-                ⛽ تعبئة وقود طارئة
+                ⛽ تعبئة طارئة
               </button>
             )}
           </div>
@@ -580,14 +580,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2.5 py-1.5 rounded-lg text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="flex md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
             aria-label="فتح القائمة والأدوات"
             aria-expanded={mobileMenuOpen}
           >
             <MoreHorizontal className="w-3.5 h-3.5 text-sky-300" />
             <span>القائمة</span>
             {dailyClaimable && (
-              <span className="w-2 h-2 rounded-full bg-amber-400" />
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             )}
           </button>
 
@@ -776,22 +776,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
 
         <div
-          className="flex hud-surface rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 text-[10px] md:text-xs font-semibold text-slate-100 items-center gap-1.5 md:gap-2 max-w-[56vw] md:max-w-none"
+          className="flex hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1 text-[9px] md:text-[11px] font-semibold text-slate-100 items-center gap-1 md:gap-1.5 max-w-[52vw] md:max-w-none"
           dir="rtl"
         >
           <span className="truncate">🇪🇬 {hud.districtName}</span>
-          <span className="inline-flex items-center gap-1 text-[10px] md:text-[11px] text-amber-300 font-telemetry shrink-0" dir="ltr">
-            <Clock className="w-2.5 h-2.5 md:w-3 md:h-3 text-sky-300" />
+          <span className="inline-flex items-center gap-0.5 text-[9px] md:text-[10px] text-amber-300 font-telemetry shrink-0" dir="ltr">
+            <Clock className="w-2.5 h-2.5 text-sky-300" />
             {hud.dayClockLabel}
           </span>
           {hud.weatherLabelAr && (
-            <span className="hidden md:inline text-[11px] text-sky-200">· {hud.weatherLabelAr}</span>
+            <span className="hidden md:inline text-[10px] text-sky-200">· {hud.weatherLabelAr}</span>
           )}
           {hud.helicopterActive && (
-            <span className="text-[9px] md:text-[10px] font-extrabold text-rose-300 shrink-0">· هليكوبتر!</span>
+            <span className="text-[8px] md:text-[10px] font-extrabold text-rose-300 shrink-0">· هليكوبتر!</span>
           )}
           {hud.bestRaceTime !== null && (
-            <span className="hidden md:inline text-[11px] text-[#ffd24a] font-telemetry">
+            <span className="hidden md:inline text-[10px] text-[#ffd24a] font-telemetry">
               · أفضل رقم: {hud.bestRaceTime.toFixed(1)}ث
             </span>
           )}
@@ -799,14 +799,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
         {(hud.radioStation ?? 0) > 0 && !layoutEditMode && (
           <div
-            className={`flex pointer-events-auto hud-surface rounded-lg md:rounded-xl px-2.5 py-1 text-[10px] md:text-[11px] font-extrabold items-center gap-2 max-w-[66vw] md:max-w-xs border ${
+            className={`flex pointer-events-auto hud-surface rounded-lg px-2 py-0.5 text-[9px] md:text-[10px] font-extrabold items-center gap-1.5 max-w-[56vw] md:max-w-xs border ${
               hud.radioStation === 4
                 ? 'border-amber-400/65 text-amber-200'
                 : 'border-fuchsia-400/45 text-fuchsia-100'
             }`}
             dir="rtl"
           >
-            <Music className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+            <Music className="w-3 h-3 shrink-0 text-amber-300" />
             <button
               type="button"
               onClick={onCycleRadio}
@@ -814,16 +814,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               title="تبديل المحطة"
             >
               {hud.radioStation === 4
-                ? '🔥 حمو المرشدي — الشباب نبارة (يشعرون بحرارة)'
+                ? '🔥 حمو المرشدي — الشباب نبارة'
                 : hud.radioStation === 1
-                  ? '🎵 راديو شرقي · إيقاع حجاز'
+                  ? 'راديو شرقي'
                   : hud.radioStation === 2
-                    ? '🏜️ راديو الصحراء'
-                    : '⚡ راديو الليل سينث'}
+                    ? 'راديو الصحراء'
+                    : 'راديو الليل'}
             </button>
             {onCustomRadioFile && (
               <label
-                className="shrink-0 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[9px] text-sky-200 cursor-pointer"
+                className="shrink-0 px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[8px] text-sky-200 cursor-pointer"
                 title="تشغيل ملف MP3 من جهازك"
               >
                 MP3
@@ -842,13 +842,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         )}
 
         <div
-          className="flex hud-minimap-btn pointer-events-none group relative rounded-full overflow-hidden border-[3px] border-white/90 shadow-[0_5px_22px_rgba(0,0,0,.7),0_0_0_2px_rgba(56,189,248,.55)] bg-[#0c1b29] cursor-pointer transition-colors"
+          className="flex hud-minimap-btn pointer-events-none group relative rounded-full overflow-hidden border-2 md:border-[3px] border-white/85 shadow-[0_4px_16px_rgba(0,0,0,.65),0_0_0_1.5px_rgba(56,189,248,.5)] bg-[#0c1b29]"
         >
           <canvas
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[68px] h-[68px] sm:w-[104px] sm:h-[104px] md:w-[144px] md:h-[144px] block"
+            className="w-[62px] h-[62px] sm:w-[92px] sm:h-[92px] md:w-[132px] md:h-[132px] block"
           />
         </div>
       </div>
@@ -858,39 +858,39 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Active Governorate Mission Tracker Bar */}
       {hud.activeMission && !layoutEditMode && (
         <div
-          className="pointer-events-auto absolute top-12 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border border-amber-400/60 px-4 py-2.5 flex items-center gap-3 shadow-2xl max-w-[92vw]"
+          className="pointer-events-auto absolute top-11 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-amber-400/55 px-2.5 py-1.5 flex items-center gap-2 shadow-xl max-w-[88vw]"
           dir="rtl"
         >
           <div
-            className="w-10 h-10 rounded-full border border-amber-300/60 bg-amber-500/20 flex items-center justify-center shrink-0"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-amber-300/60 bg-amber-500/20 flex items-center justify-center shrink-0"
             title="اتجاه الهدف"
           >
             <Navigation2
-              className="w-5 h-5 text-amber-300 transition-transform duration-100"
+              className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 transition-transform duration-100"
               style={{ transform: `rotate(${missionArrowDeg}deg)` }}
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300 truncate">
-              <Target className="w-3.5 h-3.5 shrink-0" />
+            <div className="flex items-center gap-1 text-[10px] sm:text-xs font-extrabold text-amber-300 truncate">
+              <Target className="w-3 h-3 shrink-0" />
               <span className="truncate">{hud.activeMission.titleAr}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-200 mt-0.5">
-              <span>{hud.activeMission.targetLabelAr}</span>
+            <div className="flex flex-wrap items-center gap-x-2 text-[9px] sm:text-[10px] text-slate-200 mt-0.5">
+              <span className="truncate max-w-[90px] sm:max-w-none">{hud.activeMission.targetLabelAr}</span>
               <span className="text-sky-300 font-telemetry font-bold">
                 {formatDistance(hud.activeMission.distanceM)}
               </span>
               <span className="text-slate-300 font-telemetry">
-                نقطة {Math.min(hud.activeMission.checkpointTotal, hud.activeMission.checkpointIndex + 1)}/
+                {Math.min(hud.activeMission.checkpointTotal, hud.activeMission.checkpointIndex + 1)}/
                 {hud.activeMission.checkpointTotal}
               </span>
-              <span className="text-emerald-300 font-telemetry font-bold">
+              <span className="hidden sm:inline text-emerald-300 font-telemetry font-bold">
                 {formatEgp(hud.activeMission.rewardEgp)}
               </span>
             </div>
           </div>
           <div
-            className={`font-telemetry text-lg font-black px-2.5 py-1 rounded-xl border shrink-0 ${
+            className={`font-telemetry text-xs sm:text-sm font-black px-2 py-0.5 rounded-lg border shrink-0 ${
               hud.activeMission.timeLeftSec < 15
                 ? 'border-rose-400 bg-rose-500/25 text-rose-300'
                 : 'border-white/15 bg-black/40 text-white'
@@ -902,11 +902,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <button
             type="button"
             onClick={onCancelMission}
-            className="w-7 h-7 rounded-lg bg-white/10 hover:bg-rose-500/40 text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+            className="w-6 h-6 rounded-md bg-white/10 hover:bg-rose-500/40 text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
             title="إلغاء المهمة"
             aria-label="إلغاء المهمة"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3 h-3" />
           </button>
         </div>
       )}
@@ -914,24 +914,24 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Active Race Direction Beacon Arrow */}
       {showRaceArrow && !layoutEditMode && (
         <div
-          className={`absolute top-12 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border px-4 py-2 flex items-center gap-2.5 shadow-xl ${
-            activeRoomPotEgp > 0 ? 'border-amber-400/75' : 'border-sky-400/60'
+          className={`absolute top-11 left-1/2 -translate-x-1/2 hud-surface rounded-xl border px-2.5 py-1 flex items-center gap-1.5 shadow-lg max-w-[82vw] ${
+            activeRoomPotEgp > 0 ? 'border-amber-400/70' : 'border-sky-400/55'
           }`}
           dir="rtl"
         >
           <Navigation2
-            className={`w-5 h-5 transition-transform duration-100 ${
+            className={`w-4 h-4 shrink-0 transition-transform duration-100 ${
               activeRoomPotEgp > 0 ? 'text-amber-300' : 'text-sky-300'
             }`}
             style={{ transform: `rotate(${arrowDeg}deg)` }}
           />
-          <div className="text-xs font-bold text-white flex items-center gap-2">
-            <span>{hud.activeTrackNameAr || 'نقطة التفتيش القادمة'}</span>
-            <span className="text-sky-300 font-telemetry">
+          <div className="text-[10px] sm:text-xs font-bold text-white flex items-center gap-1.5 min-w-0">
+            <span className="truncate">{hud.activeTrackNameAr || 'نقطة التفتيش'}</span>
+            <span className="text-sky-300 font-telemetry shrink-0">
               {formatDistance(hud.raceTargetDistM)}
             </span>
             {activeRoomPotEgp > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-amber-300 font-telemetry text-[11px]">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-telemetry text-[9px] sm:text-[10px] shrink-0">
                 🏆 {formatEgp(activeRoomPotEgp)}
               </span>
             )}
@@ -942,19 +942,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Police Pursuit & Speed Radar Alert */}
       {hud.wantedLevel > 0 && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-4 py-2 rounded-xl border border-red-400/75 bg-[#08152ae8] shadow-xl ${
-            hud.activeMission || showRaceArrow ? 'top-28' : 'top-14'
+          className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-400/70 bg-[#08152ae8] shadow-lg ${
+            hud.activeMission || showRaceArrow ? 'top-22' : 'top-11'
           }`}
           dir="rtl"
         >
-          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-500" />
-          <span className="inline-block w-2.5 h-2.5 rounded-sm bg-sky-500" />
-          <div className="text-xs font-extrabold text-white whitespace-nowrap">
-            مطاردة الشرطة · مستوى {hud.wantedLevel}
-            {hud.pursuitCount > 0 ? ` (${hud.pursuitCount} دوريات)` : ''}
+          <span className="inline-block w-2 h-2 rounded-sm bg-red-500" />
+          <span className="inline-block w-2 h-2 rounded-sm bg-sky-500" />
+          <div className="text-[10px] sm:text-xs font-extrabold text-white whitespace-nowrap">
+            مطاردة · {hud.wantedLevel}
+            {hud.pursuitCount > 0 ? ` (${hud.pursuitCount})` : ''}
           </div>
           {hud.radarSpeedKmh > 0 && (
-            <span className="font-telemetry text-[11px] font-bold text-amber-300" dir="ltr">
+            <span className="font-telemetry text-[9px] sm:text-[10px] font-bold text-amber-300" dir="ltr">
               {hud.radarSpeedKmh} KM/H
             </span>
           )}
@@ -963,19 +963,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Center Toast & Countdown */}
       {hud.toastText && (
-        <div className="absolute top-32 left-1/2 -translate-x-1/2 hud-surface-subtle px-4 py-1.5 rounded-xl text-sm font-bold text-white whitespace-nowrap">
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 hud-surface-subtle px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold text-white whitespace-nowrap max-w-[90vw] truncate">
           {hud.toastText}
         </div>
       )}
 
       {hud.countdownText && (
-        <div className="absolute top-[33%] left-0 right-0 flex flex-col items-center gap-2 pointer-events-none">
-          <div className="font-telemetry text-7xl sm:text-9xl font-black text-[#ffd24a] drop-shadow-[0_6px_26px_rgba(255,115,0,0.9)]">
+        <div className="absolute top-[30%] left-0 right-0 flex flex-col items-center gap-1.5 pointer-events-none">
+          <div className="font-telemetry text-6xl sm:text-8xl font-black text-[#ffd24a] drop-shadow-[0_6px_22px_rgba(255,115,0,0.9)]">
             {hud.countdownText}
           </div>
           {hud.raceStatus === 'cd' && (
-            <div className="px-4 py-1 rounded-xl bg-black/75 border border-amber-400/60 text-xs sm:text-sm font-black text-amber-200">
-              🔥 استعد للانطلاق في الشوارع المفتوحة!
+            <div className="px-3 py-0.5 rounded-lg bg-black/75 border border-amber-400/55 text-[10px] sm:text-xs font-black text-amber-200">
+              استعد للانطلاق!
             </div>
           )}
         </div>
@@ -983,23 +983,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Rival Challenge Popup */}
       {!busy && challenger && !raceResult && !missionResult && (
-        <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 px-4 py-3 rounded-xl border border-[#ffd24a] bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
-          <div className="text-sm font-bold mb-2">🏁 {challenger} بيتحداك في سباق!</div>
-          <div className="flex gap-2 justify-center">
+        <div className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 px-3 py-2 rounded-xl border border-[#ffd24a]/80 bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
+          <div className="text-[11px] sm:text-xs font-bold mb-1.5">🏁 {challenger} يتحدّاك في سباق!</div>
+          <div className="flex gap-1.5 justify-center">
             <button
               type="button"
               onClick={() => {
                 setChallenger(null);
                 onStartRace();
               }}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-bold cursor-pointer"
+              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-bold cursor-pointer"
             >
-              قبول التحدي
+              قبول
             </button>
             <button
               type="button"
               onClick={() => setChallenger(null)}
-              className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-bold cursor-pointer"
+              className="px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-bold cursor-pointer"
             >
               رفض
             </button>
@@ -1014,16 +1014,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Race Result Reward Banner */}
       {raceResult && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" dir="rtl">
-          <div className="hud-surface w-full max-w-md rounded-2xl border border-amber-400/60 p-5 space-y-4 shadow-2xl">
-            <div className="text-center space-y-1">
-              <Trophy className="w-10 h-10 text-[#ffd24a] mx-auto" />
-              <div className="text-xl font-black text-white">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3" dir="rtl">
+          <div className="hud-surface w-full max-w-xs sm:max-w-sm rounded-2xl border border-amber-400/55 p-3.5 sm:p-4 space-y-3 shadow-2xl">
+            <div className="text-center space-y-0.5">
+              <Trophy className="w-8 h-8 text-[#ffd24a] mx-auto" />
+              <div className="text-base sm:text-lg font-black text-white">
                 {raceResult.position === 1
                   ? 'المركز الأول — بطل السباق!'
                   : `أنهيت السباق في المركز ${raceResult.position}`}
               </div>
-              <div className="text-xs text-slate-300">
+              <div className="text-[11px] text-slate-300">
                 {raceResult.trackNameAr} · الزمن{' '}
                 <span className="font-telemetry text-sky-300 font-bold">
                   {raceResult.timeSec.toFixed(1)}ث
@@ -1031,7 +1031,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-black/35 p-3.5 space-y-1.5 text-xs">
+            <div className="rounded-xl border border-white/10 bg-black/35 p-2.5 sm:p-3 space-y-1 text-[11px]">
               <div className="flex justify-between text-slate-300">
                 <span>جائزة المركز</span>
                 <span className="font-telemetry font-bold text-white">
@@ -1048,27 +1048,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               )}
               {raceResult.recordBonus > 0 && (
                 <div className="flex justify-between text-slate-300">
-                  <span>بونص رقم قياسي جديد</span>
+                  <span>بونص رقم قياسي</span>
                   <span className="font-telemetry font-bold text-sky-300">
                     +{formatEgp(raceResult.recordBonus)}
                   </span>
                 </div>
               )}
-              <div className="pt-2 border-t border-white/10 flex justify-between text-sm font-black">
-                <span className="text-emerald-300">الإجمالي المضاف لرصيدك</span>
+              <div className="pt-1.5 border-t border-white/10 flex justify-between text-xs font-black">
+                <span className="text-emerald-300">الإجمالي المضاف</span>
                 <span className="font-telemetry text-emerald-300">
                   +{formatEgp(raceResult.totalEgp)}
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={onReplayRace}
-                className="py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+                className="py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
               >
-                إعادة السباق
+                إعادة
               </button>
               <button
                 type="button"
@@ -1076,14 +1076,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   onDismissRaceResult();
                   onOpenRaces('races');
                 }}
-                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#08121f] text-xs font-bold cursor-pointer"
+                className="py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#08121f] text-[11px] font-bold cursor-pointer"
               >
                 سباق آخر
               </button>
               <button
                 type="button"
                 onClick={onDismissRaceResult}
-                className="py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                className="py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
               >
                 متابعة
               </button>
@@ -1094,54 +1094,54 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Mission Result Banner */}
       {missionResult && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3" dir="rtl">
           <div
-            className={`hud-surface w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
-              missionResult.success ? 'border-emerald-400/60' : 'border-rose-400/60'
+            className={`hud-surface w-full max-w-xs sm:max-w-sm rounded-2xl border p-3.5 sm:p-4 space-y-3 shadow-2xl ${
+              missionResult.success ? 'border-emerald-400/55' : 'border-rose-400/55'
             }`}
           >
-            <div className="text-center space-y-1">
+            <div className="text-center space-y-0.5">
               <Target
-                className={`w-10 h-10 mx-auto ${
+                className={`w-8 h-8 mx-auto ${
                   missionResult.success ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               />
-              <div className="text-xl font-black text-white">
+              <div className="text-base sm:text-lg font-black text-white">
                 {missionResult.success ? 'نجحت المهمة!' : 'انتهى الوقت!'}
               </div>
-              <div className="text-xs text-slate-300">{missionResult.titleAr}</div>
+              <div className="text-[11px] text-slate-300">{missionResult.titleAr}</div>
             </div>
 
             {missionResult.success ? (
-              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3.5 text-center space-y-1">
-                <div className="text-xs text-emerald-200">
-                  المكافأة المضافة لرصيدك (المتبقي {missionResult.timeLeftSec.toFixed(1)}ث)
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-2.5 text-center space-y-0.5">
+                <div className="text-[10px] text-emerald-200">
+                  المكافأة (المتبقي {missionResult.timeLeftSec.toFixed(1)}ث)
                 </div>
-                <div className="font-telemetry text-2xl font-black text-emerald-300">
+                <div className="font-telemetry text-xl font-black text-emerald-300">
                   +{formatEgp(missionResult.rewardEgp)}
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-center text-xs text-rose-200">
+              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-2.5 text-center text-[11px] text-rose-200">
                 حاول مرة أخرى بسرعة أعلى للوصول قبل انتهاء الوقت.
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   onDismissMissionResult();
                   onOpenRaces('missions');
                 }}
-                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#08121f] text-xs font-bold cursor-pointer"
+                className="py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#08121f] text-[11px] font-bold cursor-pointer"
               >
                 قائمة المهمات
               </button>
               <button
                 type="button"
                 onClick={onDismissMissionResult}
-                className="py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                className="py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
               >
                 متابعة
               </button>
@@ -1207,7 +1207,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-24 h-24 sm:w-28 sm:h-28 md:w-36 md:h-36 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
+              className="w-20 h-20 sm:w-24 sm:h-24 md:w-32 md:h-32 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
                 <circle cx="50" cy="50" r="44" fill="#0a283a55" />
@@ -1223,25 +1223,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="game-btn game-btn--steer w-15 h-15 sm:w-18 sm:h-18 md:w-24 md:h-24"
+                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-22 md:h-22"
                 aria-label="يسار"
               >
-                <ChevronLeft className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
+                <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7 md:w-10 md:h-10" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="game-btn game-btn--steer w-15 h-15 sm:w-18 sm:h-18 md:w-24 md:h-24"
+                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-22 md:h-22"
                 aria-label="يمين"
               >
-                <ChevronRight className="w-7 h-7 md:w-11 md:h-11" strokeWidth={3} />
+                <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7 md:w-10 md:h-10" strokeWidth={3} />
               </button>
             </div>
           )}
         </div>
 
         {/* Right Controls: Actions + Pedals independently draggable */}
-        <div className="hud-right-controls flex flex-col items-end gap-1 md:gap-2">
+        <div className="hud-right-controls flex flex-col items-end gap-1.5 md:gap-2">
           {/* Actions Group (Cruise / Nitro / Drift) */}
           <div
             {...bindLayoutDrag('actions')}
@@ -1267,7 +1267,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 if (!layoutEditMode) onToggleCruise();
               }}
               disabled={hud.raceStatus === 'cd'}
-              className={`h-9 sm:h-12 md:h-16 px-2 sm:px-3 md:px-3.5 rounded-full border font-bold text-[9px] sm:text-[10px] md:text-[11px] flex items-center gap-1 md:gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`h-8 sm:h-10 md:h-14 px-2 sm:px-2.5 md:px-3.5 rounded-full border font-bold text-[9px] sm:text-[10px] md:text-[11px] flex items-center gap-1 md:gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
                 hud.cruiseActive
                   ? 'border-cyan-300 bg-[#0c4a6eee] text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
                   : 'border-[#9deaff66] bg-[#09283a75] hover:bg-[#0e3b55cc] text-white'
@@ -1280,17 +1280,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="game-btn game-btn--nitro w-13 h-13 sm:w-16 sm:h-16 md:w-20 md:h-20 text-[8px] sm:text-[9px] md:text-[11px]"
+              className="game-btn game-btn--nitro w-10 h-10 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[7px] sm:text-[8px] md:text-[10px]"
             >
-              <Zap className="w-4 h-4 md:w-6 md:h-6" fill="currentColor" />
+              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" fill="currentColor" />
               <span>NITRO</span>
             </button>
             <button
               type="button"
               {...bindBtn('hb')}
-              className="game-btn game-btn--drift w-13 h-13 sm:w-16 sm:h-16 md:w-20 md:h-20 text-[8px] sm:text-[9px] md:text-[11px]"
+              className="game-btn game-btn--drift w-10 h-10 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[7px] sm:text-[8px] md:text-[10px]"
             >
-              <Wind className="w-4 h-4 md:w-6 md:h-6" />
+              <Wind className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" />
               <span>DRIFT</span>
             </button>
           </div>
@@ -1317,17 +1317,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="game-btn game-btn--brake w-14 h-18 sm:w-18 sm:h-22 md:w-22 md:h-30"
+              className="game-btn game-btn--brake w-12 h-16 sm:w-16 sm:h-20 md:w-20 md:h-28"
             >
-              <Octagon className="w-5 h-5 md:w-7 md:h-7" strokeWidth={2.5} />
+              <Octagon className="w-5 h-5 md:w-6 md:h-6" strokeWidth={2.5} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">فرامل</span>
             </button>
             <button
               type="button"
               {...bindBtn('gas')}
-              className="game-btn game-btn--gas w-16 h-22 sm:w-20 sm:h-28 md:w-25 md:h-36"
+              className="game-btn game-btn--gas w-14 h-20 sm:w-18 sm:h-26 md:w-23 md:h-34"
             >
-              <ChevronsUp className="w-7 h-7 md:w-10 md:h-10" strokeWidth={3} />
+              <ChevronsUp className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
               <span className="text-[9px] sm:text-[10px] md:text-[11px]">بنزين</span>
             </button>
           </div>
@@ -1368,7 +1368,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             photoDragRef.current = null;
           }}
         >
-          <div className="pointer-events-auto absolute bottom-5 left-1/2 -translate-x-1/2 hud-surface rounded-2xl border border-sky-400/50 px-3 py-2.5 flex flex-wrap items-center justify-center gap-2 shadow-2xl max-w-[95vw]" dir="rtl">
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-sky-400/45 px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5 shadow-2xl max-w-[94vw]" dir="rtl">
             {(
               [
                 { id: 'none', label: 'طبيعي' },

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CARS_CATALOG } from './carsCatalog';
+import { CAR_SCALE } from './carBuilder';
 import { loadGlbModel } from './carModel';
 
 interface TrafficWheel {
@@ -236,7 +237,7 @@ export class AmbientTrafficSystem {
         box.getSize(size);
         box.getCenter(center);
         const length = Math.max(size.x, size.z);
-        const scale = 4.45 / Math.max(0.1, length);
+        const scale = (4.45 * CAR_SCALE) / Math.max(0.1, length);
         metrics = {
           scale,
           ox: -center.x * scale,

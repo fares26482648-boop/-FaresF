@@ -332,20 +332,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#040a12e8] p-3 sm:p-5"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#040a12e8] p-2 sm:p-4"
       dir="rtl"
     >
-      <div className="w-full max-w-4xl max-h-[92vh] rounded-3xl border border-sky-400/35 bg-[#071320] flex flex-col overflow-hidden shadow-2xl">
+      <div className="w-full max-w-2xl max-h-[88dvh] rounded-2xl border border-sky-400/35 bg-[#071320] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <header className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#050d17]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Database className="w-5 h-5 text-[#38bdf8] shrink-0" />
+        <header className="px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-[#050d17]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Database className="w-4 h-4 text-[#38bdf8] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-black text-white truncate">
+              <h2 className="text-sm sm:text-base font-black text-white truncate">
                 قاعدة بيانات اللعبة واللاعبين
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                جميع بيانات اللاعبين والأموال والسيارات والمهام متزامنة مباشرة مع Firebase
+              <p className="hidden sm:block text-[10px] text-slate-400 truncate">
+                جميع البيانات متزامنة مباشرة مع Firebase
               </p>
             </div>
           </div>
@@ -419,27 +419,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         ) : (
           <div className="flex-1 min-h-0 flex flex-col">
             {/* Summary Strip, Game Config Sync & Search */}
-            <div className="p-4 border-b border-white/10 space-y-3 shrink-0">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
-                  <div className="text-[11px] text-slate-400">إجمالي اللاعبين</div>
-                  <div className="text-lg font-black text-white font-telemetry">{stats.total}</div>
+            <div className="p-2.5 sm:p-3 border-b border-white/10 space-y-2 shrink-0">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
+                <div className="rounded-lg bg-white/5 border border-white/10 p-2">
+                  <div className="text-[10px] text-slate-400">إجمالي اللاعبين</div>
+                  <div className="text-base font-black text-white font-telemetry">{stats.total}</div>
                 </div>
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 p-2.5">
-                  <div className="text-[11px] text-emerald-300">حسابات نشطة / محظورة</div>
-                  <div className="text-lg font-black text-emerald-200 font-telemetry">
+                <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/25 p-2">
+                  <div className="text-[10px] text-emerald-300">نشطة / محظورة</div>
+                  <div className="text-base font-black text-emerald-200 font-telemetry">
                     {stats.active} / <span className="text-rose-300">{stats.banned}</span>
                   </div>
                 </div>
-                <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 p-2.5">
-                  <div className="text-[11px] text-amber-300">إجمالي الأموال باللعبة</div>
-                  <div className="text-sm sm:text-base font-black text-amber-200 font-telemetry truncate">
+                <div className="rounded-lg bg-amber-500/10 border border-amber-400/25 p-2">
+                  <div className="text-[10px] text-amber-300">إجمالي الأموال</div>
+                  <div className="text-xs sm:text-sm font-black text-amber-200 font-telemetry truncate">
                     {formatEgp(stats.totalMoney)}
                   </div>
                 </div>
-                <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 p-2.5">
-                  <div className="text-[11px] text-sky-300">إجمالي السباقات المكتملة</div>
-                  <div className="text-lg font-black text-sky-200 font-telemetry">{stats.totalRaces}</div>
+                <div className="rounded-lg bg-sky-500/10 border border-sky-400/25 p-2">
+                  <div className="text-[10px] text-sky-300">السباقات المكتملة</div>
+                  <div className="text-base font-black text-sky-200 font-telemetry">{stats.totalRaces}</div>
                 </div>
               </div>
 

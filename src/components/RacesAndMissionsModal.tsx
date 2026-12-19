@@ -53,39 +53,39 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
       aria-modal="true"
       aria-label="السباقات والمهمات"
     >
-      <div className="hud-surface w-full max-w-4xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="hud-surface w-full max-w-2xl rounded-xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[86dvh]">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
-          <div className="flex items-center gap-2.5">
-            <Trophy className="w-5 h-5 text-[#ffd24a]" />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3 border-b border-white/10">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#ffd24a]" />
             <div>
-              <h2 className="text-lg font-bold text-white">السباقات والمهمات</h2>
-              <p className="text-[11px] text-slate-300">
-                اختر الحلبة ومستوى المنافسة لربح المكافآت
+              <h2 className="text-sm sm:text-base font-bold text-white">السباقات والمهمات</h2>
+              <p className="hidden sm:block text-[10px] text-slate-300">
+                اختر الحلبة ومستوى المنافسة
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-xl border border-white/15 bg-white/[0.04] p-0.5 text-xs font-bold">
+          <div className="flex items-center gap-1.5">
+            <div className="flex rounded-lg border border-white/15 bg-white/[0.04] p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setTab('races')}
-                className={`px-3.5 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md cursor-pointer flex items-center gap-1 ${
                   tab === 'races' ? 'bg-[#0ea5e9] text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Flag className="w-3.5 h-3.5" />
+                <Flag className="w-3 h-3" />
                 <span>السباقات ({RACE_TRACKS.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('missions')}
-                className={`px-3.5 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md cursor-pointer flex items-center gap-1 ${
                   tab === 'missions' ? 'bg-amber-500 text-[#08121f]' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Target className="w-3.5 h-3.5" />
+                <Target className="w-3 h-3" />
                 <span>المهمات ({GOVERNORATE_MISSIONS.length})</span>
               </button>
             </div>
@@ -94,7 +94,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={loadingTrackId !== null}
-              className="w-9 h-9 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 disabled:opacity-50 cursor-pointer"
+              className="w-8 h-8 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 disabled:opacity-50 cursor-pointer"
               aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
@@ -103,7 +103,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-3 sm:p-4 overflow-y-auto space-y-3">
           {tab === 'races' ? (
             <>
               {raceError && (
@@ -112,11 +112,11 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                 </p>
               )}
               {/* Difficulty Selector */}
-              <div className="p-3.5 rounded-xl border border-white/10 bg-white/[0.03]">
-                <div className="text-xs font-bold text-slate-200 mb-2">
-                  مستوى ذكاء المنافسين ومضاعف الجائزة
+              <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.03]">
+                <div className="text-[11px] font-bold text-slate-200 mb-1.5">
+                  مستوى المنافسين ومضاعف الجائزة
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   {(['easy', 'medium', 'hard'] as RaceDifficulty[]).map((d) => {
                     const cfg = DIFFICULTY_CONFIGS[d];
                     const active = difficulty === d;
@@ -125,7 +125,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                         key={d}
                         type="button"
                         onClick={() => onDifficultyChange(d)}
-                        className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                        className={`p-1.5 sm:p-2 rounded-lg border text-center transition-all cursor-pointer ${
                           active
                             ? d === 'hard'
                               ? 'bg-rose-950/70 border-rose-400 text-white'
@@ -135,8 +135,8 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                             : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                         }`}
                       >
-                        <div className="text-sm font-black">{cfg.labelAr}</div>
-                        <div className="text-[10px] opacity-85 mt-0.5">{cfg.descAr}</div>
+                        <div className="text-xs font-black">{cfg.labelAr}</div>
+                        <div className="text-[9px] opacity-85 mt-0.5 truncate">{cfg.descAr}</div>
                       </button>
                     );
                   })}
@@ -144,29 +144,29 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
               </div>
 
               {/* Tracks Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {RACE_TRACKS.map((track) => {
                   const firstPrize = Math.round(track.basePrizeEgp * diffCfg.rewardMult);
                   return (
                     <div
                       key={track.id}
-                      className="p-4 rounded-xl border border-white/12 bg-white/[0.04] hover:border-sky-400/50 transition-colors flex flex-col justify-between gap-3"
+                      className="p-3 rounded-xl border border-white/12 bg-white/[0.04] hover:border-sky-400/50 transition-colors flex flex-col justify-between gap-2"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
                           <span className="text-sky-300 flex items-center gap-1">
                             <MapPin className="w-3 h-3" /> {track.regionAr}
                           </span>
                           <span className="text-slate-400 font-telemetry">{track.distanceLabelAr}</span>
                         </div>
-                        <h3 className="text-base font-bold text-white mt-1">{track.nameAr}</h3>
-                        <p className="text-xs text-slate-300 mt-1">{track.descAr}</p>
+                        <h3 className="text-sm font-bold text-white mt-0.5">{track.nameAr}</h3>
+                        <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{track.descAr}</p>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
                         <div>
-                          <div className="text-[10px] text-slate-400">جائزة المركز الأول</div>
-                          <div className="font-telemetry text-sm font-bold text-emerald-300" dir="ltr">
+                          <div className="text-[9px] text-slate-400">جائزة الأول</div>
+                          <div className="font-telemetry text-xs font-bold text-emerald-300" dir="ltr">
                             {formatEgp(firstPrize)}
                           </div>
                         </div>
@@ -183,10 +183,10 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                               .finally(() => setLoadingTrackId(null));
                           }}
                           disabled={loadingTrackId !== null}
-                          className="px-4 py-2 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          className="px-3 py-1.5 rounded-lg bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                         >
-                          <Flag className="w-3.5 h-3.5" />
-                          <span>{loadingTrackId === track.id ? 'جاري التحميل...' : 'ابدأ السباق'}</span>
+                          <Flag className="w-3 h-3" />
+                          <span>{loadingTrackId === track.id ? 'تحميل...' : 'ابدأ'}</span>
                         </button>
                       </div>
                     </div>

@@ -2276,25 +2276,25 @@ export default function App() {
       {/* Mandatory Clean Player Entry Gate (New Registration or Cloud Account Restore) */}
       {authReady && !hasAccount && !engineError && (
         <div
-          className={`fixed inset-0 z-[52] grid place-items-center p-4 sm:p-6 ${
+          className={`fixed inset-0 z-[52] grid place-items-center p-3 sm:p-5 ${
             ready ? 'bg-[#060e189e]' : 'bg-[#07111d] bg-cover bg-center'
           }`}
           style={ready ? undefined : { backgroundImage: arenaBackdrop }}
           dir="rtl"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#071422f5] p-6 sm:p-7 shadow-2xl text-center space-y-5">
-            <div className="space-y-1.5">
+          <div className="w-full max-w-[310px] sm:max-w-xs rounded-2xl border border-white/15 bg-[#071422f2] backdrop-blur-md p-4 sm:p-5 shadow-2xl text-center space-y-3.5">
+            <div className="space-y-1">
               <div
-                className="text-3xl sm:text-4xl font-black tracking-tight text-[#42d9ff]"
+                className="text-2xl sm:text-3xl font-black tracking-tight text-[#42d9ff]"
                 dir="ltr"
               >
                 FARES RACING
               </div>
-              <h2 className="text-lg font-extrabold text-white">
+              <h2 className="text-sm sm:text-base font-extrabold text-white">
                 تسجيل الدخول
               </h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                سجّل باسمك لحفظ أموالك وسياراتك وتقدمك في قاعدة البيانات، أو استرجع حسابك السابق بكود الـ ID.
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                سجّل باسمك لحفظ رصيدك وسياراتك، أو استرجع حسابك بكود الـ ID.
               </p>
             </div>
 
@@ -2359,12 +2359,12 @@ export default function App() {
                   value={racerInput}
                   onChange={(e) => setRacerInput(e.target.value)}
                   placeholder="اكتب اسمك في اللعبة..."
-                  className="w-full rounded-xl border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
+                  className="w-full rounded-xl border border-white/15 bg-white/8 px-3 py-2.5 text-xs sm:text-sm font-bold text-white placeholder:text-slate-400 focus:border-[#38bdf8] focus:outline-none text-center"
                 />
                 <button
                   type="submit"
                   disabled={!racerInput.trim()}
-                  className="w-full py-3.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg transition cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#38bdf8] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
                 >
                   تسجيل ودخول اللعبة
                 </button>
@@ -2545,34 +2545,34 @@ export default function App() {
       {/* Real-time Incoming Online Race Challenge Banner */}
       {playerId && !accountBanned && incomingInvites.length > 0 && !activeRoomCode && !mpRaceActive && (
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,390px)] rounded-2xl border border-amber-400/70 bg-[#071422f5] p-3.5 shadow-2xl space-y-2.5"
+          className="fixed top-12 left-1/2 -translate-x-1/2 z-50 w-[min(90vw,320px)] rounded-xl border border-amber-400/65 bg-[#071422f2] backdrop-blur-md p-2.5 shadow-2xl space-y-2"
           dir="rtl"
         >
-          <div className="text-xs font-extrabold text-amber-300">
-            تحدي سباق جديد من {incomingInvites[0].fromName}
+          <div className="text-[11px] font-extrabold text-amber-300 truncate">
+            تحدي جديد من {incomingInvites[0].fromName}
           </div>
-          <div className="text-xs text-slate-200 flex items-center justify-between gap-2">
+          <div className="text-[11px] text-slate-200 flex items-center justify-between gap-2">
             <span className="truncate">{incomingInvites[0].trackNameAr}</span>
             <span className="font-telemetry text-emerald-300 font-bold whitespace-nowrap">
               {incomingInvites[0].betEgp > 0
                 ? `${Math.round(incomingInvites[0].betEgp).toLocaleString('en-US')} ${
-                    incomingInvites[0].currencyType === 'egp' ? 'جنيه مصري' : 'عملات'
+                    incomingInvites[0].currencyType === 'egp' ? 'ج.م' : 'عملات'
                   }`
                 : 'مجاني'}
             </span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => void handleAcceptInvite(incomingInvites[0])}
-              className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+              className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] cursor-pointer"
             >
-              قبول التحدي
+              قبول
             </button>
             <button
               type="button"
               onClick={() => void dismissRaceInvite(incomingInvites[0].id)}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-xs cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-bold text-[11px] cursor-pointer"
             >
               تجاهل
             </button>
@@ -2582,18 +2582,18 @@ export default function App() {
 
       {/* Quick Return to Waiting Room Lobby button while driving */}
       {ready && hasAccount && !accountBanned && screen === 'playing' && !garageOpen && !settingsOpen && !photoMode && (
-        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-2" dir="rtl">
+        <div className="fixed top-1.5 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-1.5" dir="rtl">
           <button
             type="button"
             onClick={handleReturnToLobby}
-            className="hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-100 px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer"
+            className="hud-surface hover:bg-[#0e354f] border border-sky-400/35 text-sky-100 px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer"
           >
             ساحة الانتظار
           </button>
           {mpRaceActive && activeRoom && (
-            <div className="hud-surface px-3 py-1 rounded-lg text-[11px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
-              الجائزة: {Math.round(activeRoom.potEgp).toLocaleString('en-US')}{' '}
-              {activeRoom.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'}
+            <div className="hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
+              {Math.round(activeRoom.potEgp).toLocaleString('en-US')}{' '}
+              {activeRoom.currencyType === 'egp' ? 'ج.م' : 'عملات'}
             </div>
           )}
         </div>
@@ -2601,25 +2601,25 @@ export default function App() {
 
       {/* Online Multiplayer Betting Race Result Modal */}
       {mpResult && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e6] p-4" dir="rtl">
-          <div className="hud-surface max-w-sm w-full rounded-2xl p-6 text-center space-y-4 border border-amber-400/50">
-            <h2 className="text-2xl font-black text-white">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[#060e18e6] p-3" dir="rtl">
+          <div className="hud-surface max-w-xs w-full rounded-2xl p-4 text-center space-y-3 border border-amber-400/50">
+            <h2 className="text-lg font-black text-white">
               {mpResult.won ? '🏆 مبروك الفوز بالرهان!' : 'انتهى السباق الجماعي'}
             </h2>
-            <p className="text-sm text-slate-200">{mpResult.trackNameAr}</p>
-            <div className="py-3 px-4 rounded-xl bg-white/5 border border-white/10 space-y-1">
-              <div className="text-xs text-slate-300">الفائز بالمركز الأول</div>
-              <div className="text-lg font-extrabold text-amber-300">{mpResult.winnerName}</div>
-              <div className="text-sm font-black text-emerald-300 font-telemetry pt-1">
+            <p className="text-xs text-slate-200">{mpResult.trackNameAr}</p>
+            <div className="py-2.5 px-3 rounded-xl bg-white/5 border border-white/10 space-y-1">
+              <div className="text-[10px] text-slate-300">الفائز بالمركز الأول</div>
+              <div className="text-base font-extrabold text-amber-300">{mpResult.winnerName}</div>
+              <div className="text-xs font-black text-emerald-300 font-telemetry pt-0.5">
                 {mpResult.won
                   ? `+${Math.round(mpResult.potEgp).toLocaleString('en-US')} ${mpResult.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'} أضيفت لرصيدك`
-                  : `قيمة الجائزة: ${Math.round(mpResult.potEgp).toLocaleString('en-US')} ${mpResult.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'}`}
+                  : `الجائزة: ${Math.round(mpResult.potEgp).toLocaleString('en-US')} ${mpResult.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'}`}
               </div>
             </div>
             <button
               type="button"
               onClick={handleReturnToLobby}
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer"
             >
               العودة لساحة الانتظار
             </button>

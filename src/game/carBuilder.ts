@@ -24,7 +24,7 @@ import {
 } from './textures';
 import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES } from './types';
 
-export const CAR_SCALE = 1.0;
+export const CAR_SCALE = 1.24;
 export const LONG_STRETCH = 1.0;
 
 export interface WheelAssembly {
@@ -356,6 +356,7 @@ export function buildDetailedCar(
   const wheelR = spec.wheelRadius;
 
   const root = new THREE.Group();
+  root.scale.setScalar(CAR_SCALE);
   const bodyTiltGroup = new THREE.Group();
   root.add(bodyTiltGroup);
 

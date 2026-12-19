@@ -287,50 +287,47 @@ export const GarageModal: React.FC<GarageModalProps> = ({
       ) : (
       <div
         data-showroom-panel
-        className="hud-surface w-full md:w-[38vw] md:min-w-[340px] md:max-w-[520px] rounded-2xl overflow-hidden flex flex-col max-h-[52vh] md:max-h-[94vh] border border-sky-400/25 shadow-2xl"
+        className="hud-surface w-full md:w-[36vw] md:min-w-[320px] md:max-w-[440px] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[48vh] md:max-h-[92vh] border border-sky-400/25 shadow-2xl"
       >
         {/* Header with EGP Wallet */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-[#38bdf8]" />
-              <span>متجر ومعرض السيارات والتعديلات</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 border-b border-white/10 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5 truncate">
+              <ShoppingBag className="w-4 h-4 text-[#38bdf8] shrink-0" />
+              <span>المتجر والتعديلات</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              اربح رصيدًا من السباقات والمهمات وافتح السيارات والتعديلات
+            <p className="hidden sm:block text-[10px] text-slate-400">
+              افتح السيارات والتعديلات برصيدك
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="px-4 py-2 rounded-xl border border-emerald-400/40 bg-emerald-950/60 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-emerald-400" />
-              <div className="leading-tight">
-                <div className="text-[10px] text-emerald-300/80">رصيدك الحالي</div>
-                <div className="font-telemetry text-sm sm:text-base font-bold text-emerald-300" dir="ltr">
-                  {formatEgp(moneyEgp)}
-                </div>
+          <div className="flex items-center gap-1.5">
+            <div className="px-2 py-1 rounded-lg border border-emerald-400/35 bg-emerald-950/60 flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="font-telemetry text-[11px] font-bold text-emerald-300" dir="ltr">
+                {formatEgp(moneyEgp)}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setFullView(true)}
-              className="h-10 px-3 rounded-xl border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/35 text-xs font-bold text-white cursor-pointer"
+              className="h-7 px-2 rounded-lg border border-sky-400/35 bg-sky-500/20 hover:bg-sky-500/35 text-[10px] font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              كبّر العربية
+              معاينة
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
               aria-label="إغلاق"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {shopMsg && (
-          <div className="px-5 py-2 bg-[#0e324a] border-b border-sky-400/30 text-xs font-bold text-sky-100 text-center">
+          <div className="px-3 py-1.5 bg-[#0e324a] border-b border-sky-400/30 text-[11px] font-bold text-sky-100 text-center">
             {shopMsg}
           </div>
         )}
@@ -338,7 +335,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
         {/* Content Split */}
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
           {/* Store Filter Bar */}
-          <div className="shrink-0 px-3 pt-3 pb-1 flex items-center gap-1.5 border-b border-white/10">
+          <div className="shrink-0 px-2.5 py-1.5 flex items-center gap-1 border-b border-white/10">
             {[
               { id: 'all' as const, label: `الكل (${CARS_CATALOG.length})` },
               {
@@ -351,7 +348,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setStoreFilter(item.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   storeFilter === item.id
                     ? 'bg-[#0ea5e9] text-white'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -363,7 +360,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car List */}
-          <div className="shrink-0 border-b border-white/10 p-3 space-y-2 overflow-y-auto max-h-[30vh]">
+          <div className="shrink-0 border-b border-white/10 p-2 grid grid-cols-2 gap-1.5 overflow-y-auto max-h-[24vh]">
             {sortedCatalog.map((car) => {
               const isSelected = car.id === previewId;
               const isCurrent = car.id === selectedCarId;
@@ -374,44 +371,37 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   key={car.id}
                   type="button"
                   onClick={() => handleChooseCar(car)}
-                  className={`w-full text-right p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                  className={`w-full text-right p-2 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                     isSelected
                       ? carOwned
-                        ? 'bg-[#0e324a] border-[#38bdf8] shadow-md'
-                        : 'bg-[#2a220c] border-[#ffd24a] shadow-md'
+                        ? 'bg-[#0e324a] border-[#38bdf8]'
+                        : 'bg-[#2a220c] border-[#ffd24a]'
                       : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.07]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      {!carOwned && <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                    <div className="flex items-center gap-1.5">
+                      {!carOwned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                       <span
-                        className="w-3 h-3 rounded-full shrink-0 border border-white/30"
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
                         style={{ backgroundColor: car.defaultColor }}
                       />
-                      <span className="font-bold text-sm text-white truncate">
-                        {car.brand} {car.model}
+                      <span className="font-bold text-[11px] text-white truncate">
+                        {car.arLabel}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                      <span>{car.arLabel}</span>
-                      <span>·</span>
-                      <span className="font-telemetry text-[#38bdf8]">{car.horsepower} HP</span>
-                      {car.isBedouin4x4 && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-                          4×4 بدوية
-                        </span>
-                      )}
+                    <div className="text-[9px] text-slate-400 mt-0.5 font-telemetry truncate">
+                      {car.horsepower} HP
                     </div>
                   </div>
-                  <div className="shrink-0 text-left">
+                  <div className="shrink-0 text-right">
                     {isCurrent ? (
-                      <span className="text-[11px] font-bold text-emerald-400">مختارة</span>
+                      <span className="text-[9px] font-bold text-emerald-400">مختارة ✓</span>
                     ) : carOwned ? (
-                      <span className="text-[11px] font-bold text-sky-300">مملوكة</span>
+                      <span className="text-[9px] font-bold text-sky-300">مملوكة</span>
                     ) : (
                       <div
-                        className={`font-telemetry text-[11px] font-bold ${
+                        className={`font-telemetry text-[9px] font-bold ${
                           moneyEgp >= price ? 'text-[#ffd24a]' : 'text-rose-300'
                         }`}
                         dir="ltr"
@@ -426,31 +416,31 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car Specs, Purchase & Upgrades */}
-          <div className="shrink-0 p-4 flex flex-col gap-5">
+          <div className="shrink-0 p-3 flex flex-col gap-3">
             <div>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="text-xs text-[#38bdf8] font-semibold flex items-center gap-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[#38bdf8] font-semibold flex items-center gap-1.5 flex-wrap">
                     <span>
                       {activeSpec.brand} · {activeSpec.year} · {activeSpec.category}
                     </span>
                     {!isOwned && (
-                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
-                        <Lock className="w-3 h-3" /> مقفولة
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[9px] font-bold inline-flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5" /> مقفولة
                       </span>
                     )}
                   </div>
-                  <h3 className="text-2xl font-black text-white mt-1">{activeSpec.arLabel}</h3>
-                  <p className="text-sm text-slate-300 mt-1">{activeSpec.engineLabel}</p>
+                  <h3 className="text-base sm:text-lg font-black text-white mt-0.5 truncate">{activeSpec.arLabel}</h3>
+                  <p className="text-[11px] text-slate-300 truncate">{activeSpec.engineLabel}</p>
                 </div>
-                <div className="text-left font-telemetry">
-                  <div className="text-2xl font-bold text-[#ffd24a]">
+                <div className="text-left font-telemetry shrink-0">
+                  <div className="text-lg font-bold text-[#ffd24a] leading-tight">
                     {tunedSpec.horsepower}
                     {hpBonus > 0 && (
-                      <span className="text-xs text-emerald-400 mr-1.5">+{hpBonus}</span>
+                      <span className="text-[10px] text-emerald-400 mr-1">+{hpBonus}</span>
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-400">حصان</div>
+                  <div className="text-[9px] text-slate-400">حصان</div>
                 </div>
               </div>
 
@@ -888,40 +878,40 @@ export const GarageModal: React.FC<GarageModalProps> = ({
             </div>
 
             {/* Footer Action: BUY or DRIVE */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
-              <div className="text-xs text-slate-400">
-                الوزن: <span className="font-telemetry text-slate-200">{tunedSpec.massKg} KG</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+              <div className="text-[10px] text-slate-400">
+                <span className="font-telemetry text-slate-200">{tunedSpec.massKg} KG</span>
                 {' · '}
-                الخط الأحمر: <span className="font-telemetry text-slate-200">{tunedSpec.redlineRpm} RPM</span>
+                <span className="font-telemetry text-slate-200">{tunedSpec.redlineRpm} RPM</span>
               </div>
 
               {isOwned ? (
                 <button
                   type="button"
                   onClick={handleDrive}
-                  className="px-6 py-3 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-xs flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Check className="w-4 h-4" />
-                  قيادة هذه السيارة الآن
+                  <Check className="w-3.5 h-3.5" />
+                  قيادة السيارة
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handlePurchaseCar}
-                  className={`px-6 py-3 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
                     canAffordCar
                       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                       : 'bg-white/10 text-rose-300 border border-rose-400/30 hover:bg-white/15'
                   }`}
                 >
                   {canAffordCar ? (
-                    <ShoppingBag className="w-4 h-4" />
+                    <ShoppingBag className="w-3.5 h-3.5" />
                   ) : (
-                    <Lock className="w-4 h-4" />
+                    <Lock className="w-3.5 h-3.5" />
                   )}
                   <span>
                     {canAffordCar
-                      ? `شراء الآن بـ ${formatEgp(carPrice)}`
+                      ? `شراء بـ ${formatEgp(carPrice)}`
                       : `ينقصك ${formatEgp(carPrice - moneyEgp)}`}
                   </span>
                 </button>
