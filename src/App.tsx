@@ -2474,6 +2474,7 @@ export default function App() {
       <HudOverlay
         hud={hud}
         moneyEgp={moneyEgp}
+        egyptianPoundBalance={egyptianPoundBalance}
         carLabel={`${activeCar.brand} ${activeCar.model}`}
         steeringUi={settings.steeringUi}
         controlSettings={controlSettings}
