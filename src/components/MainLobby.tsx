@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CARS_CATALOG } from '../game/carsCatalog';
 import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
+import type { BetCurrency } from '../game/multiplayer';
 import {
   normalizeRoomCode,
   type OnlinePresenceDoc,
@@ -63,14 +64,14 @@ interface MainLobbyProps {
   onRefreshPresence: () => void;
   invitedUids: string[];
   onInvitePlayer: (player: OnlinePresenceDoc) => void;
-  onChallengePlayer: (player: OnlinePresenceDoc, trackId: string, betEgp: number) => void;
+  onChallengePlayer: (player: OnlinePresenceDoc, trackId: string, betEgp: number, currencyType: BetCurrency) => void;
 
   openRooms: RaceRoomDoc[];
   activeRoom: RaceRoomDoc | null;
   roomPlayers: RoomPlayerDoc[];
   roomBusy: boolean;
   roomError: string;
-  onCreateRoom: (trackId: string, betEgp: number, maxPlayers: number) => void;
+  onCreateRoom: (trackId: string, betEgp: number, maxPlayers: number, currencyType: BetCurrency) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onToggleReady: () => void;
@@ -78,6 +79,7 @@ interface MainLobbyProps {
 }
 
 const BET_PRESETS = [0, 10_000, 25_000, 50_000, 100_000, 250_000];
+const formatWager = (amount: number, currency: BetCurrency = 'coins') => `${Math.round(amount).toLocaleString('en-US')} ${currency === 'egp' ? 'جنيه مصري' : 'عملات'}`;
 
 export const MainLobby: React.FC<MainLobbyProps> = ({
   open,
@@ -124,6 +126,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
 }) => {
   const [selectedTrackId, setSelectedTrackId] = useState(RACE_TRACKS[0].id);
   const [betAmount, setBetAmount] = useState(25_000);
+  const [selectedBetCurrency, setSelectedBetCurrency] = useState<BetCurrency>('coins');
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
@@ -688,12 +691,12 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         <span className="text-white font-extrabold">{activeRoom.trackNameAr}</span>
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-300 font-black font-telemetry">
                           <Trophy className="w-3.5 h-3.5" />
-                          <span>الجائزة: {formatEgp(activeRoom.potEgp)}</span>
+                          <span>الجائزة: {formatWager(activeRoom.potEgp, activeRoom.currencyType || 'coins')}</span>
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between text-[11px] text-slate-300 font-telemetry">
-                        <span>رهان الدخول: {formatEgp(activeRoom.betEgp)}</span>
+                        <span>رهان الدخول: {formatWager(activeRoom.betEgp, activeRoom.currencyType || 'coins')}</span>
                         <span>المتسابقون: {roomPlayers.length} / {activeRoom.maxPlayers}</span>
                       </div>
 
@@ -943,10 +946,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                 ) : (
                                   <button
                                     type="button"
-                                    disabled={!canChallenge}
-                                    onClick={() => onChallengePlayer(op, selectedTrackId, betAmount)}
+                                    disabled={!canChallenge || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
+                                    onClick={() => onChallengePlayer(op, selectedTrackId, betAmount, selectedBetCurrency)}
                                     className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                                      canChallenge
+                                      canChallenge && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
                                         ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                                         : 'bg-white/10 text-slate-400 cursor-not-allowed'
                                     }`}
@@ -983,7 +986,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                   {rm.hostName} · {rm.trackNameAr}
                                 </div>
                                 <div className="text-[11px] text-slate-300 font-telemetry mt-0.5">
-                                  رهان: {formatEgp(rm.betEgp)} · {rm.playerCount}/{rm.maxPlayers} لاعبين
+                                  رهان: {formatWager(rm.betEgp, rm.currencyType || 'coins')} · {rm.playerCount}/{rm.maxPlayers} لاعبين
                                 </div>
                               </div>
                               <button
@@ -1032,8 +1035,20 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </div>
 
                       <div className="space-y-1.5">
+                        <label className="text-xs text-slate-300 font-semibold">العملة التي سيتم الرهان بها</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" onClick={() => setSelectedBetCurrency('coins')} className={`rounded-xl border py-2.5 text-xs font-extrabold cursor-pointer ${selectedBetCurrency === 'coins' ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                            العملات · رصيدك {moneyEgp.toLocaleString('en-US')}
+                          </button>
+                          <button type="button" onClick={() => setSelectedBetCurrency('egp')} className={`rounded-xl border py-2.5 text-xs font-extrabold cursor-pointer ${selectedBetCurrency === 'egp' ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                            الجنيه المصري · رصيدك {egyptianPoundBalance.toLocaleString('en-US')}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
                         <label className="text-xs text-slate-300 font-semibold">
-                          قيمة الرهان لكل لاعب (الفائز يأخذ الكل)
+                          قيمة الرهان لكل لاعب (الفائز يأخذ الكل) — {selectedBetCurrency === 'egp' ? 'جنيه مصري' : 'عملات'}
                         </label>
                         <div className="grid grid-cols-3 gap-1.5">
                           {BET_PRESETS.map((amt) => (
@@ -1075,19 +1090,19 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
 
                       <button
                         type="button"
-                        disabled={roomBusy || moneyEgp < betAmount}
-                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers)}
+                        disabled={roomBusy || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
+                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency)}
                         className={`w-full py-3 rounded-xl font-black text-sm ${
-                          moneyEgp >= betAmount
+                          (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                             : 'bg-white/10 text-slate-400 cursor-not-allowed'
                         }`}
                       >
                         {roomBusy
                           ? 'جاري الإنشاء...'
-                          : moneyEgp < betAmount
-                            ? 'رصيدك غير كافٍ لهذا الرهان'
-                            : `إنشاء غرفة · جائزة متوقعة ${formatEgp(betAmount * maxPlayers)}`}
+                          : (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount
+                            ? 'رصيدك غير كافٍ لهذه العملة'
+                            : `إنشاء غرفة · الجائزة المتوقعة ${formatWager(betAmount * maxPlayers, selectedBetCurrency)}`}
                       </button>
                     </div>
 
