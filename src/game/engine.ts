@@ -2363,6 +2363,13 @@ export class FaresRacingEngine {
         existing.targetY = pose.y;
         existing.targetZ = pose.z;
         existing.targetHeading = pose.heading;
+        // Keep remote cars attached to the active render scene even if another
+        // lifecycle operation detached their group while the room stayed active.
+        if (existing.car.group.parent !== this.scene) {
+          this.scene.add(existing.car.group);
+        }
+        existing.car.group.traverse((object) => object.layers.set(1));
+        existing.label.layers.set(1);
         existing.car.group.visible = true;
         continue;
       }
