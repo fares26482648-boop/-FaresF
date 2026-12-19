@@ -153,6 +153,7 @@ function persistLocalMoneyNow(money: number): void {
 
 interface SavedPrefs {
   moneyEgp: number;
+  egyptianPoundBalance: number;
   ownedCarIds: string[];
   ownedUpgradesByCar: Record<string, CarOwnedUpgrades>;
   equippedUpgradesByCar: Record<string, CarUpgrades>;
@@ -267,6 +268,7 @@ function loadPrefs(): SavedPrefs {
           typeof parsed.moneyEgp === 'number' && Number.isFinite(parsed.moneyEgp)
             ? Math.max(0, Math.round(parsed.moneyEgp))
             : INITIAL_MONEY_EGP,
+        egyptianPoundBalance: typeof parsed.egyptianPoundBalance === 'number' && Number.isFinite(parsed.egyptianPoundBalance) ? Math.max(0, Math.round(parsed.egyptianPoundBalance)) : 0,
         ownedCarIds: ownedList,
         ownedUpgradesByCar:
           parsed.ownedUpgradesByCar && typeof parsed.ownedUpgradesByCar === 'object'
@@ -312,6 +314,7 @@ function loadPrefs(): SavedPrefs {
       const legacy = JSON.parse(legacyRaw);
       return {
         moneyEgp: INITIAL_MONEY_EGP,
+        egyptianPoundBalance: 0,
         ownedCarIds: ALL_AVAILABLE_CAR_IDS,
         ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
         equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
@@ -331,6 +334,7 @@ function loadPrefs(): SavedPrefs {
 
   return {
     moneyEgp: INITIAL_MONEY_EGP,
+    egyptianPoundBalance: 0,
     ownedCarIds: ALL_AVAILABLE_CAR_IDS,
     ownedUpgradesByCar: { [STARTER_CAR_ID]: defaultOwned },
     equippedUpgradesByCar: { [STARTER_CAR_ID]: { ...DEFAULT_CAR_UPGRADES } },
@@ -401,6 +405,7 @@ export default function App() {
   };
 
   const [moneyEgp, setMoneyEgp] = useState<number>(initialPrefs.current.moneyEgp);
+  const [egyptianPoundBalance, setEgyptianPoundBalance] = useState<number>(initialPrefs.current.egyptianPoundBalance);
   const [ownedCarIds, setOwnedCarIds] = useState<string[]>(initialPrefs.current.ownedCarIds);
   const [ownedUpgradesByCar, setOwnedUpgradesByCar] = useState<Record<string, CarOwnedUpgrades>>(
     initialPrefs.current.ownedUpgradesByCar
@@ -627,6 +632,7 @@ export default function App() {
     try {
       const payload: SavedPrefs = {
         moneyEgp,
+        egyptianPoundBalance,
         ownedCarIds,
         ownedUpgradesByCar,
         equippedUpgradesByCar,
@@ -654,6 +660,7 @@ export default function App() {
     }
   }, [
     moneyEgp,
+    egyptianPoundBalance,
     ownedCarIds,
     ownedUpgradesByCar,
     equippedUpgradesByCar,
@@ -2322,6 +2329,13 @@ export default function App() {
         tab={lobbyTab}
         onTabChange={setLobbyTab}
         moneyEgp={moneyEgp}
+        egyptianPoundBalance={egyptianPoundBalance}
+        onBuyEgyptianPoundPack={(amountEgp, coinCost) => {
+          if (!Number.isFinite(amountEgp) || !Number.isFinite(coinCost) || amountEgp <= 0 || coinCost <= 0 || moneyEgp < coinCost) return false;
+          setMoneyEgp((prev) => Math.max(0, prev - Math.round(coinCost)));
+          setEgyptianPoundBalance((prev) => prev + Math.round(amountEgp));
+          return true;
+        }}
         ownedCarIds={ownedCarIds}
         selectedCarId={selectedCarId}
         selectedColor={selectedColor}
