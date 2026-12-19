@@ -406,22 +406,33 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const fraction = buildingBytesLoaded.reduce((sum, value) => sum + value, 0) / buildingByteTotal;
     onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل المباني ثلاثية الأبعاد... ${Math.round(Math.min(1, fraction) * 100)}%`);
   };
-  const loadedBuildings = await Promise.all(buildingFiles.map((file, index) =>
-    buildingLoader.loadAsync(new URL(file, assetBase).href, (event) => {
-      if (event.total > 0) {
-        buildingBytesLoaded[index] = buildingByteWeights[index] * Math.min(1, event.loaded / event.total);
-        reportBuildingDownload();
-      }
-    }).then((gltf) => {
+  // Load roadside assets independently. A single missing/slow/corrupt GLB must
+  // never reject the entire world build and leave the game stuck on its loader.
+  const buildingResults = await Promise.all(buildingFiles.map(async (file, index) => {
+    try {
+      const gltf = await buildingLoader.loadAsync(new URL(file, assetBase).href, (event) => {
+        if (event.total > 0) {
+          buildingBytesLoaded[index] = buildingByteWeights[index] * Math.min(1, event.loaded / event.total);
+          reportBuildingDownload();
+        }
+      });
       buildingBytesLoaded[index] = buildingByteWeights[index];
       reportBuildingDownload();
-      return gltf;
-    })
-  ));
+      return { file, gltf };
+    } catch (error) {
+      console.warn('Roadside building asset skipped:', file, error);
+      buildingBytesLoaded[index] = buildingByteWeights[index];
+      reportBuildingDownload();
+      return null;
+    }
+  }));
+  const loadedBuildings = buildingResults.filter(
+    (result): result is { file: string; gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF } => result !== null
+  );
 
-  onProgress?.(46, 'اكتمل تحميل ملفات المباني، جاري تحسين المجسمات...');
+  onProgress?.(46, 'اكتمل تحميل ملفات المباني المتاحة، جاري تحسين المجسمات...');
   for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
-    const gltf = loadedBuildings[modelIndex];
+    const { file, gltf } = loadedBuildings[modelIndex];
     const sourceRoot = gltf.scene;
     sourceRoot.updateMatrixWorld(true);
     const materialGeometryMap = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
@@ -518,7 +529,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const templateIndex = (buildingIndex + Math.floor(buildingRandom() * buildingFiles.length)) % buildingTemplates.length;
       const template = buildingTemplates[templateIndex];
       const copy = template.clone(true);
-      copy.name = 'RoadsideBuilding_' + buildingFiles[templateIndex];
+      copy.name = 'RoadsideBuilding_' + loadedBuildings[templateIndex % loadedBuildings.length].file;
       const scaleX = 1.35 + buildingRandom() * 0.55;
       const scaleY = 1.45 + buildingRandom() * 0.75;
       const scaleZ = 1.30 + buildingRandom() * 0.60;
