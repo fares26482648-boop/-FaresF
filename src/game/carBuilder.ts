@@ -24,7 +24,7 @@ import {
 } from './textures';
 import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES } from './types';
 
-export const CAR_SCALE = 1.30;
+export const CAR_SCALE = 1.38;
 export const LONG_STRETCH = 1.0;
 
 export interface WheelAssembly {
