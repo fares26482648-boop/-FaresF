@@ -1356,6 +1356,7 @@ export default function App() {
     racerName,
     accountBanned,
     moneyEgp,
+    egyptianPoundBalance,
     selectedCarId,
     selectedColor,
     selectedRim,
