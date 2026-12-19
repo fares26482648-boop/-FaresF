@@ -105,96 +105,12 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
         {/* Body */}
         <div className="p-3 sm:p-4 overflow-y-auto space-y-3">
           {tab === 'races' ? (
-            <>
-              {raceError && (
-                <p role="alert" className="rounded-xl border border-rose-400/40 bg-rose-950/40 p-3 text-sm text-rose-200">
-                  تعذّر بدء السباق: {raceError}
-                </p>
-              )}
-              {/* Difficulty Selector */}
-              <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.03]">
-                <div className="text-[11px] font-bold text-slate-200 mb-1.5">
-                  مستوى المنافسين ومضاعف الجائزة
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['easy', 'medium', 'hard'] as RaceDifficulty[]).map((d) => {
-                    const cfg = DIFFICULTY_CONFIGS[d];
-                    const active = difficulty === d;
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => onDifficultyChange(d)}
-                        className={`p-1.5 sm:p-2 rounded-lg border text-center transition-all cursor-pointer ${
-                          active
-                            ? d === 'hard'
-                              ? 'bg-rose-950/70 border-rose-400 text-white'
-                              : d === 'medium'
-                                ? 'bg-amber-950/70 border-amber-400 text-white'
-                                : 'bg-emerald-950/70 border-emerald-400 text-white'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        <div className="text-xs font-black">{cfg.labelAr}</div>
-                        <div className="text-[9px] opacity-85 mt-0.5 truncate">{cfg.descAr}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Tracks Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {RACE_TRACKS.map((track) => {
-                  const firstPrize = Math.round(track.basePrizeEgp * diffCfg.rewardMult);
-                  return (
-                    <div
-                      key={track.id}
-                      className="p-3 rounded-xl border border-white/12 bg-white/[0.04] hover:border-sky-400/50 transition-colors flex flex-col justify-between gap-2"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                          <span className="text-sky-300 flex items-center gap-1">
-                            <MapPin className="w-3 h-3" /> {track.regionAr}
-                          </span>
-                          <span className="text-slate-400 font-telemetry">{track.distanceLabelAr}</span>
-                        </div>
-                        <h3 className="text-sm font-bold text-white mt-0.5">{track.nameAr}</h3>
-                        <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{track.descAr}</p>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-                        <div>
-                          <div className="text-[9px] text-slate-400">جائزة الأول</div>
-                          <div className="font-telemetry text-xs font-bold text-emerald-300" dir="ltr">
-                            {formatEgp(firstPrize)}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLoadingTrackId(track.id);
-                            setRaceError('');
-                            void onStartRace(track.id, difficulty)
-                              .then(onClose)
-                              .catch((error: unknown) => {
-                                setRaceError(error instanceof Error ? error.message : String(error));
-                              })
-                              .finally(() => setLoadingTrackId(null));
-                          }}
-                          disabled={loadingTrackId !== null}
-                          className="px-3 py-1.5 rounded-lg bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                        >
-                          <Flag className="w-3 h-3" />
-                          <span>{loadingTrackId === track.id ? 'تحميل...' : 'ابدأ'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : GOVERNORATE_MISSIONS.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
+              <Flag className="w-8 h-8 text-sky-400/70 mx-auto" />
+              <div className="text-sm font-bold text-white">تمت إزالة جميع السباقات ضد البوتات</div>
+              <p className="text-xs text-slate-400">سباقات البوتات لم تعد متاحة. يمكنك الاستمرار في اللعب الحر أو سباقات الأونلاين مع لاعبين حقيقيين.</p>
+            </div>
+           : GOVERNORATE_MISSIONS.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
               <Target className="w-8 h-8 text-amber-400/70 mx-auto" />
               <div className="text-sm font-bold text-white">لا توجد مهمات حالياً</div>
