@@ -378,3 +378,54 @@ button.hud-surface:active {
     font-size: 9px !important;
   }
 }
+
+
+/* Phone driving HUD: remove tiny auxiliary tiles and keep the main controls tidy. */
+@media (max-width: 767px) {
+  .hud-right-controls {
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    gap: 5px !important;
+  }
+
+  /* Tiny Nitro/Drift tiles clutter the phone view; retain core steering and pedals. */
+  .hud-right-controls .game-btn--nitro,
+  .hud-right-controls .game-btn--drift {
+    display: none !important;
+  }
+
+  .game-btn--steer {
+    width: 54px !important;
+    height: 54px !important;
+  }
+  .game-btn--steer svg {
+    width: 27px !important;
+    height: 27px !important;
+  }
+
+  .game-btn--brake {
+    width: 52px !important;
+    height: 70px !important;
+    border-radius: 12px !important;
+  }
+  .game-btn--gas {
+    width: 62px !important;
+    height: 86px !important;
+    border-radius: 14px !important;
+  }
+  .game-btn--brake svg,
+  .game-btn--gas svg {
+    width: 21px !important;
+    height: 21px !important;
+  }
+  .game-btn--brake span,
+  .game-btn--gas span {
+    font-size: 9px !important;
+  }
+
+  .hud-bottom-controls {
+    left: max(8px, env(safe-area-inset-left)) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+}
