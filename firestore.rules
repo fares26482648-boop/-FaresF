@@ -208,7 +208,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'playerId', 'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason',
-          'adminMoneySeq' 'selectedCarId', 'selectedColor', 'selectedRim',
+          'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
           'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
           'equippedUpgrades', 'ownedUpgrades',
           'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
