@@ -135,7 +135,7 @@ service cloud.firestore {
     function isValidRaceRoom(data, roomId) {
       return data.keys().hasAll([
           'code', 'hostUid', 'hostName', 'trackId', 'trackNameAr',
-          'betEgp', 'potEgp', 'currencyType', 'maxPlayers', 'playerCount', 'status',
+          'betEgp', 'potEgp', 'maxPlayers', 'playerCount', 'status',
           'startAtMs', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -198,7 +198,7 @@ service cloud.firestore {
 
     function isValidPlayerAccount(data, playerId) {
       return data.keys().hasAll([
-          'playerId', 'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason'
+          'playerId', 'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason',
           'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
           'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
           'equippedUpgrades', 'ownedUpgrades',
@@ -207,8 +207,8 @@ service cloud.firestore {
           'lastSeenMs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'playerId', 'displayName', 'moneyEgp', 'banned', 'banReason',
-          'adminMoneySeq', 'selectedCarId', 'selectedColor', 'selectedRim',
+          'playerId', 'displayName', 'moneyEgp', 'egyptianPoundBalance', 'banned', 'banReason',
+          'adminMoneySeq' 'selectedCarId', 'selectedColor', 'selectedRim',
           'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
           'equippedUpgrades', 'ownedUpgrades',
           'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
@@ -474,7 +474,7 @@ service cloud.firestore {
             && incoming().banReason == existing().banReason
             && incoming().adminMoneySeq == existing().adminMoneySeq
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'moneyEgp', 'egyptianPoundBalance', 'selectedCarId', 'selectedColor', 'selectedRim'
+              'displayName', 'moneyEgp', 'egyptianPoundBalance', 'selectedCarId', 'selectedColor', 'selectedRim',
               'ownedCarIds', 'ownedCarCount', 'completedMissionIds',
               'equippedUpgrades', 'ownedUpgrades',
               'xp', 'driftBest', 'radarBestKmh', 'bestRaceTime',
