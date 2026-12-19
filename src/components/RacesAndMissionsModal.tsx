@@ -61,7 +61,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white">السباقات والمهمات</h2>
               <p className="hidden sm:block text-[10px] text-slate-300">
-                اختر الحلبة ومستوى المنافسة
+                المهمات والقيادة الحرة وسباقات الأونلاين
               </p>
             </div>
           </div>
@@ -76,7 +76,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
                 }`}
               >
                 <Flag className="w-3 h-3" />
-                <span>السباقات ({RACE_TRACKS.length})</span>
+                <span>سباقات البوتات (0)</span>
               </button>
               <button
                 type="button"
@@ -108,7 +108,7 @@ export const RacesAndMissionsModal: React.FC<RacesAndMissionsModalProps> = ({
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
               <Flag className="w-8 h-8 text-sky-400/70 mx-auto" />
               <div className="text-sm font-bold text-white">تمت إزالة جميع السباقات ضد البوتات</div>
-              <p className="text-xs text-slate-400">سباقات البوتات لم تعد متاحة. يمكنك الاستمرار في اللعب الحر أو سباقات الأونلاين مع لاعبين حقيقيين.</p>
+              <p className="text-xs text-slate-400">تم تعطيل سباقات البوتات نهائيًا. المتاح هو اللعب الحر، المهمات، وسباقات الأونلاين مع لاعبين حقيقيين.</p>
             </div>
           ) : GOVERNORATE_MISSIONS.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center space-y-2">
