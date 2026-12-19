@@ -925,6 +925,7 @@ export default function App() {
                 skipNextDebouncedSyncMoneyRef.current = outcome.newMoneyEgp;
                 moneyRef.current = outcome.newMoneyEgp;
                 setMoneyEgp(outcome.newMoneyEgp);
+                if (outcome.newEgyptianPoundBalance !== null) setEgyptianPoundBalance(outcome.newEgyptianPoundBalance);
               }
               if (outcome.won) {
                 setMpWins((prev) => prev + 1);
@@ -1848,7 +1849,7 @@ export default function App() {
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     try {
       await ensureSyncedPlayerAccount();
-      const { room, newMoneyEgp } = await createBettingRoom({
+      const { room, newMoneyEgp, newEgyptianPoundBalance } = await createBettingRoom({
         uid: playerId,
         playerName: racerName,
         trackId: track.id,
@@ -1863,8 +1864,7 @@ export default function App() {
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
-          if (newEgyptianPoundBalance !== null) setEgyptianPoundBalance(newEgyptianPoundBalance);
-      setEgyptianPoundBalance(room.currencyType === 'egp' ? Math.max(0, egyptianPoundBalance - betEgp) : egyptianPoundBalance);
+      setEgyptianPoundBalance(newEgyptianPoundBalance);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
@@ -1903,7 +1903,7 @@ export default function App() {
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
-      setEgyptianPoundBalance(room.currencyType === 'egp' ? Math.max(0, egyptianPoundBalance - betEgp) : egyptianPoundBalance);
+      setEgyptianPoundBalance(newEgyptianPoundBalance);
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([target.uid]);
@@ -2020,6 +2020,7 @@ export default function App() {
         roomCode: activeRoom.code,
         trackNameAr: activeRoom.trackNameAr,
         betEgp: activeRoom.betEgp,
+        currencyType: activeRoom.currencyType || 'coins',
       });
     } catch {
       setInvitedUids((prev) => prev.filter((id) => id !== target.uid));
