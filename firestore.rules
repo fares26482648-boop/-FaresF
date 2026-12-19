@@ -452,6 +452,7 @@ service cloud.firestore {
             && incoming().banReason == ''
             && incoming().adminMoneySeq == 0
             && incoming().moneyEgp <= 150000
+            && incoming().egyptianPoundBalance == 0
           )
         )
         && incoming().createdAt == request.time
