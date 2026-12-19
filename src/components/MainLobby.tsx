@@ -158,8 +158,20 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const myPlayerDoc = playerId
     ? roomPlayers.find((p) => p.uid === playerId) || null
     : null;
-  const isHost = Boolean(playerId && activeRoom && activeRoom.hostUid === playerId);
-  const canHostStart = Boolean(isHost && activeRoom && roomPlayers.length >= 2);
+  const effectiveHostUid = activeRoom
+    ? roomPlayers.some((p) => p.uid === activeRoom.hostUid)
+      ? activeRoom.hostUid
+      : roomPlayers[0]?.uid || activeRoom.hostUid
+    : '';
+  const isHost = Boolean(playerId && activeRoom && effectiveHostUid === playerId);
+  const isWaitingRoom = !activeRoom || activeRoom.status === 'waiting';
+  const canHostStart = Boolean(
+    isHost &&
+      activeRoom &&
+      activeRoom.status === 'waiting' &&
+      roomPlayers.length >= 2 &&
+      (activeRoom.playerCount ?? 0) >= 2
+  );
 
   if (!open) return null;
 
@@ -708,7 +720,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                               />
                               <div className="min-w-0">
                                 <div className="text-sm font-bold text-white truncate">
-                                  {p.name} {p.uid === activeRoom.hostUid ? '· المضيف' : ''}
+                                  {p.name} {p.uid === effectiveHostUid ? '· المضيف' : ''}
                                 </div>
                                 <div className="text-[11px] text-slate-300 truncate">
                                   {car?.arLabel || p.carId}
@@ -819,18 +831,26 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         >
                           <Trophy className="w-4 h-4" />
                           <span>
-                            {roomPlayers.length < 2
-                              ? 'بانتظار دخول لاعب واحد على الأقل...'
-                              : 'ابدأ السباق الآن'}
+                            {activeRoom.status === 'countdown'
+                              ? 'جاري بدء السباق...'
+                              : activeRoom.status === 'racing'
+                                ? 'السباق جارٍ الآن'
+                                : roomPlayers.length < 2
+                                  ? 'بانتظار دخول لاعب واحد على الأقل...'
+                                  : 'ابدأ السباق الآن'}
                           </span>
                         </button>
                       )}
 
                       <button
                         type="button"
-                        disabled={roomBusy}
+                        disabled={roomBusy || !isWaitingRoom}
                         onClick={onLeaveRoom}
-                        className="w-full py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold text-xs cursor-pointer"
+                        className={`w-full py-2.5 rounded-xl border text-xs font-bold ${
+                          roomBusy || !isWaitingRoom
+                            ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                            : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/40 text-rose-200 cursor-pointer'
+                        }`}
                       >
                         مغادرة الغرفة واسترداد الرهان
                       </button>

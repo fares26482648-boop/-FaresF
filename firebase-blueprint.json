@@ -210,6 +210,10 @@
         "betEgp": {
           "type": "number"
         },
+        "currencyType": {
+          "type": "string",
+          "enum": ["coins", "egp"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -222,6 +226,7 @@
         "roomCode",
         "trackNameAr",
         "betEgp",
+        "currencyType",
         "createdAt"
       ]
     },
@@ -237,6 +242,7 @@
         "trackNameAr": { "type": "string", "minLength": 1, "maxLength": 96 },
         "betEgp": { "type": "number" },
         "potEgp": { "type": "number" },
+        "currencyType": { "type": "string", "enum": ["coins", "egp"] },
         "maxPlayers": { "type": "number" },
         "playerCount": { "type": "number" },
         "status": { "type": "string", "enum": ["waiting", "countdown", "racing", "finished"] },
@@ -303,7 +309,11 @@
         },
         "moneyEgp": {
           "type": "number",
-          "description": "Player wallet balance in EGP."
+          "description": "Player wallet balance in coins."
+        },
+        "egyptianPoundBalance": {
+          "type": "number",
+          "description": "Player virtual Egyptian pound balance."
         },
         "banned": {
           "type": "boolean",

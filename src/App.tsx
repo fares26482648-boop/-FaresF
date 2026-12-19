@@ -74,6 +74,7 @@ import {
   ensurePlayerAccountRegistered,
   fetchPlayerAccountById,
   generatePlayerId,
+  isLegacyAccountSchemaActive,
   isValidPlayerIdFormat,
   normalizePlayerIdInput,
   subscribeMyPlayerAccount,
@@ -551,6 +552,8 @@ export default function App() {
   } | null>(null);
   const mpStartedCodeRef = useRef<string | null>(null);
   const mpFinishedCodeRef = useRef<string | null>(null);
+  const mySlotIndexRef = useRef<number | null>(null);
+  const mpCountdownTimerRef = useRef<number | null>(null);
   const moneyRef = useRef(moneyEgp);
   moneyRef.current = moneyEgp;
 
@@ -843,18 +846,48 @@ export default function App() {
   // Subscribe to active room & its players
   useEffect(() => {
     if (!playerId || !activeRoomCode) return;
-    const unsubRoom = subscribeRoom(activeRoomCode, (room) => {
-      if (!room) {
-        setActiveRoom(null);
-        setActiveRoomCode(null);
-        setMpRaceActive(false);
-        return;
+    const unsubRoom = subscribeRoom(
+      activeRoomCode,
+      (room) => {
+        if (!room) {
+          if (mpCountdownTimerRef.current !== null) {
+            window.clearTimeout(mpCountdownTimerRef.current);
+            mpCountdownTimerRef.current = null;
+          }
+          mpStartedCodeRef.current = null;
+          mpFinishedCodeRef.current = null;
+          mySlotIndexRef.current = null;
+          setActiveRoom(null);
+          setActiveRoomCode(null);
+          setRoomPlayers([]);
+          setMpRaceActive(false);
+          engineRef.current?.stopMultiplayerRace();
+          return;
+        }
+        setActiveRoom(room);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err || '');
+        if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
+          setRoomError('صلاحيات قاعدة البيانات تمنع قراءة بيانات الغرفة حالياً.');
+        } else {
+          setRoomError('انقطع الاتصال ببيانات الغرفة مؤقتاً — جاري إعادة المحاولة...');
+        }
       }
-      setActiveRoom(room);
-    });
-    const unsubPlayers = subscribeRoomPlayers(activeRoomCode, (players) => {
-      setRoomPlayers(players);
-    });
+    );
+    const unsubPlayers = subscribeRoomPlayers(
+      activeRoomCode,
+      (players) => {
+        setRoomPlayers(players);
+        const me = players.find((p) => p.uid === playerId);
+        if (me && Number.isFinite(me.slotIndex)) {
+          mySlotIndexRef.current = me.slotIndex;
+        }
+      },
+      () => {
+        setRoomError('تعذر تحديث قائمة لاعبي الغرفة حالياً.');
+      }
+    );
     return () => {
       unsubRoom();
       unsubPlayers();
@@ -892,7 +925,7 @@ export default function App() {
       mpStartedCodeRef.current = activeRoom.code;
       mpFinishedCodeRef.current = null;
       const myDoc = roomPlayers.find((p) => p.uid === playerId);
-      const slotIndex = myDoc?.slotIndex ?? 0;
+      const slotIndex = myDoc?.slotIndex ?? mySlotIndexRef.current ?? 0;
 
       // Ensure player uses their real owned car (never a lobby preview)
       const ownedUpgrades = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
@@ -972,10 +1005,17 @@ export default function App() {
               }));
             multiplayerEngine.setMultiplayerOpponents(initialRemotePoses);
             setMpRaceActive(true);
-            if (activeRoom.hostUid === playerId && activeRoom.status === 'countdown') {
-              window.setTimeout(() => {
+            if (activeRoom.status === 'countdown') {
+              if (mpCountdownTimerRef.current !== null) {
+                window.clearTimeout(mpCountdownTimerRef.current);
+              }
+              const remainingMs = activeRoom.startAtMs > 0 ? Math.max(400, activeRoom.startAtMs - Date.now()) : 3800;
+              // Allow non-host players a small grace delay to act as failover if the host disconnects
+              const delayMs = activeRoom.hostUid === playerId ? remainingMs : remainingMs + 1200;
+              mpCountdownTimerRef.current = window.setTimeout(() => {
+                mpCountdownTimerRef.current = null;
                 void markRoomRacing(code);
-              }, 3800);
+              }, delayMs);
             }
           })
           .catch((error: unknown) => {
@@ -1179,7 +1219,9 @@ export default function App() {
           // ignore
         }
       }
-      setEgyptianPoundBalance(Math.max(0, Math.round(initialDoc.egyptianPoundBalance ?? 0)));
+      if (!isLegacyAccountSchemaActive()) {
+        setEgyptianPoundBalance(Math.max(0, Math.round(initialDoc.egyptianPoundBalance ?? 0)));
+      }
       if (skipNextAutoHydrateRef.current) {
         skipNextAutoHydrateRef.current = false;
         recordCloudMoney(playerId, initialDoc.moneyEgp);
@@ -1198,7 +1240,7 @@ export default function App() {
         if (
           initialDoc.moneyEgp !== moneyRef.current ||
           initialDoc.ownedCarIds.length !== ownedCarIds.length ||
-          initialDoc.egyptianPoundBalance !== egyptianPoundBalance ||
+          (!isLegacyAccountSchemaActive() && initialDoc.egyptianPoundBalance !== egyptianPoundBalance) ||
           initialDoc.xp !== xp ||
           initialDoc.racesCompleted !== racesCompleted
         ) {
@@ -1293,7 +1335,9 @@ export default function App() {
       }
       setAccountBanned(false);
       setAccountBanReason('');
-      setEgyptianPoundBalance(Math.max(0, Math.round(liveDoc.egyptianPoundBalance ?? 0)));
+      if (!isLegacyAccountSchemaActive()) {
+        setEgyptianPoundBalance(Math.max(0, Math.round(liveDoc.egyptianPoundBalance ?? 0)));
+      }
 
       if (liveDoc.moneyEgp === inFlightSyncMoneyRef.current) {
         inFlightSyncMoneyRef.current = null;
@@ -1822,6 +1866,7 @@ export default function App() {
         recordCloudMoney(playerId, reg.moneyEgp);
         if (
           reg.moneyEgp !== moneyRef.current ||
+          (!isLegacyAccountSchemaActive() && reg.egyptianPoundBalance !== egyptianPoundBalance) ||
           reg.selectedCarId !== selectedCarId ||
           reg.ownedCarIds.length !== ownedCarIds.length
         ) {
@@ -1842,11 +1887,14 @@ export default function App() {
 
   const formatRoomActionError = (err: unknown, fallback: string): string => {
     const msg = err instanceof Error ? err.message : String(err || '');
+    if (msg === 'INVALID_PLAYER_ID') return 'كود اللاعب غير صالح — أعد تحميل الصفحة ثم حاول مجدداً.';
+    if (msg === 'INVALID_CODE') return 'كود الغرفة يجب أن يتكون من 6 أحرف أو أرقام.';
     if (msg === 'ACCOUNT_BANNED') return 'هذا الحساب محظور ولا يمكنه إجراء هذا الطلب.';
     if (msg === 'INSUFFICIENT_FUNDS') return 'رصيدك لا يكفي لقيمة هذا الرهان.';
     if (msg === 'ROOM_NOT_FOUND') return 'الكود غير صحيح أو الغرفة أُغلقت.';
     if (msg === 'ROOM_FULL') return 'الغرفة ممتلئة حالياً.';
     if (msg === 'ROOM_STARTED') return 'السباق بدأ بالفعل داخل هذه الغرفة.';
+    if (msg === 'ROOM_NOT_ENOUGH_PLAYERS') return 'يلزم وجود لاعبين على الأقل لبدء السباق.';
     if (msg === 'WALLET_MISSING') return 'تعذر العثور على محفظة اللاعب في قاعدة البيانات.';
     if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
       let where = '';
@@ -1901,7 +1949,9 @@ export default function App() {
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
+      mySlotIndexRef.current = 0;
       mpStartedCodeRef.current = null;
+      mpFinishedCodeRef.current = null;
     } catch (err) {
       setRoomError(formatRoomActionError(err, 'تعذر إنشاء الغرفة، حاول مجدداً.'));
     } finally {
@@ -1940,7 +1990,9 @@ export default function App() {
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([target.uid]);
+      mySlotIndexRef.current = 0;
       mpStartedCodeRef.current = null;
+      mpFinishedCodeRef.current = null;
       await sendRaceInvite({
         fromUid: playerId,
         fromName: racerName,
@@ -1963,7 +2015,7 @@ export default function App() {
     setRoomError('');
     try {
       await ensureSyncedPlayerAccount();
-      const { room, newMoneyEgp, newEgyptianPoundBalance } = await joinBettingRoom({
+      const { room, slotIndex, newMoneyEgp, newEgyptianPoundBalance } = await joinBettingRoom({
         code,
         uid: playerId,
         playerName: racerName,
@@ -1978,7 +2030,9 @@ export default function App() {
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
+      mySlotIndexRef.current = slotIndex;
       mpStartedCodeRef.current = null;
+      mpFinishedCodeRef.current = null;
     } catch (err) {
       setRoomError(formatRoomActionError(err, 'تعذر الانضمام للغرفة.'));
     } finally {
@@ -1990,21 +2044,46 @@ export default function App() {
     if (!playerId || !activeRoomCode) return;
     setRoomBusy(true);
     setRoomError('');
+    if (mpCountdownTimerRef.current !== null) {
+      window.clearTimeout(mpCountdownTimerRef.current);
+      mpCountdownTimerRef.current = null;
+    }
     try {
-      const { newMoneyEgp, newEgyptianPoundBalance } = await leaveBettingRoom(activeRoomCode, playerId);
-      if (newMoneyEgp > 0 || moneyEgp === 0) {
+      const { newMoneyEgp, newEgyptianPoundBalance, updatedAccount } = await leaveBettingRoom(
+        activeRoomCode,
+        playerId
+      );
+      if (updatedAccount) {
         recordCloudMoney(playerId, newMoneyEgp);
         skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
         moneyRef.current = newMoneyEgp;
         setMoneyEgp(newMoneyEgp);
         setEgyptianPoundBalance(newEgyptianPoundBalance);
       }
+      engineRef.current?.stopMultiplayerRace();
+      setMpRaceActive(false);
+      mpStartedCodeRef.current = null;
+      mpFinishedCodeRef.current = null;
+      mySlotIndexRef.current = null;
       setActiveRoomCode(null);
       setActiveRoom(null);
       setRoomPlayers([]);
       setInvitedUids([]);
-    } catch {
-      setRoomError('تعذر مغادرة الغرفة حالياً.');
+    } catch (err) {
+      setRoomError(formatRoomActionError(err, 'تعذر مغادرة الغرفة حالياً.'));
+      // If the room itself is already gone or closed, release the local room UI cleanly
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.includes('ROOM_NOT_FOUND') || msg.includes('not-found')) {
+        engineRef.current?.stopMultiplayerRace();
+        setMpRaceActive(false);
+        mpStartedCodeRef.current = null;
+        mpFinishedCodeRef.current = null;
+        mySlotIndexRef.current = null;
+        setActiveRoomCode(null);
+        setActiveRoom(null);
+        setRoomPlayers([]);
+        setInvitedUids([]);
+      }
     } finally {
       setRoomBusy(false);
     }
@@ -2015,6 +2094,7 @@ export default function App() {
     const cur = roomPlayers.find((p) => p.uid === playerId);
     if (!cur) return;
     setRoomBusy(true);
+    setRoomError('');
     try {
       await updateRoomPlayerPreRace(activeRoomCode, playerId, {
         ready: !cur.ready,
@@ -2022,8 +2102,8 @@ export default function App() {
         colorHex: selectedColor,
         name: racerName.trim() || 'متسابق',
       });
-    } catch {
-      setRoomError('تعذر تحديث حالة الجاهزية.');
+    } catch (err) {
+      setRoomError(formatRoomActionError(err, 'تعذر تحديث حالة الجاهزية.'));
     } finally {
       setRoomBusy(false);
     }
@@ -2035,8 +2115,8 @@ export default function App() {
     setRoomError('');
     try {
       await startRoomCountdown(activeRoomCode);
-    } catch {
-      setRoomError('تعذر بدء السباق — تأكد من وجود لاعبين على الأقل.');
+    } catch (err) {
+      setRoomError(formatRoomActionError(err, 'تعذر بدء السباق — تأكد من وجود لاعبين على الأقل.'));
     } finally {
       setRoomBusy(false);
     }
@@ -2450,7 +2530,11 @@ export default function App() {
           <div className="text-xs text-slate-200 flex items-center justify-between gap-2">
             <span className="truncate">{incomingInvites[0].trackNameAr}</span>
             <span className="font-telemetry text-emerald-300 font-bold whitespace-nowrap">
-              {incomingInvites[0].betEgp > 0 ? formatEgp(incomingInvites[0].betEgp) : 'مجاني'}
+              {incomingInvites[0].betEgp > 0
+                ? `${Math.round(incomingInvites[0].betEgp).toLocaleString('en-US')} ${
+                    incomingInvites[0].currencyType === 'egp' ? 'جنيه مصري' : 'عملات'
+                  }`
+                : 'مجاني'}
             </span>
           </div>
           <div className="flex gap-2">
@@ -2484,7 +2568,8 @@ export default function App() {
           </button>
           {mpRaceActive && activeRoom && (
             <div className="hud-surface px-3 py-1 rounded-lg text-[11px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
-              الجائزة: {formatEgp(activeRoom.potEgp)}
+              الجائزة: {Math.round(activeRoom.potEgp).toLocaleString('en-US')}{' '}
+              {activeRoom.currencyType === 'egp' ? 'جنيه مصري' : 'عملات'}
             </div>
           )}
         </div>

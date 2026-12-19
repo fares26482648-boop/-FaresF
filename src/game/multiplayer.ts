@@ -11,6 +11,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -188,6 +189,25 @@ function makeRoomCode(): string {
 
 export function normalizeRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+function isValidPlayerIdStr(uid: string): boolean {
+  return /^FR-[A-Z0-9]{6,10}$/.test(uid);
+}
+
+let useLegacyRoomSchema = false;
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err) return false;
+  const code =
+    typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('PERMISSION_DENIED')
+  );
 }
 
 export function formatGoogleAuthErrorAr(err: unknown): {
@@ -511,17 +531,34 @@ export async function sendRaceInvite(opts: {
   if (code.length !== 6 || opts.fromUid === opts.toUid) return;
   const inviteId = `${opts.toUid}_${code}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   const path = `invites/${inviteId}`;
+  const baseInvitePayload = {
+    fromUid: opts.fromUid,
+    fromName: clampName(opts.fromName),
+    toUid: opts.toUid,
+    roomCode: code,
+    trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'تحدي أونلاين',
+    betEgp: Math.round(clampNumber(opts.betEgp, 0, 5_000_000)),
+    createdAt: serverTimestamp(),
+  };
+  const fullInvitePayload = {
+    ...baseInvitePayload,
+    currencyType: opts.currencyType === 'egp' ? 'egp' : 'coins',
+  };
   try {
-    await setDoc(doc(db, 'invites', inviteId), {
-      fromUid: opts.fromUid,
-      fromName: clampName(opts.fromName),
-      toUid: opts.toUid,
-      roomCode: code,
-      trackNameAr: opts.trackNameAr.trim().slice(0, 96) || 'تحدي أونلاين',
-      betEgp: Math.round(clampNumber(opts.betEgp, 0, 5_000_000)),
-      currencyType: opts.currencyType === 'egp' ? 'egp' : 'coins',
-      createdAt: serverTimestamp(),
-    });
+    if (useLegacyRoomSchema) {
+      await setDoc(doc(db, 'invites', inviteId), baseInvitePayload);
+    } else {
+      try {
+        await setDoc(doc(db, 'invites', inviteId), fullInvitePayload);
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          useLegacyRoomSchema = true;
+          await setDoc(doc(db, 'invites', inviteId), baseInvitePayload);
+        } else {
+          throw err;
+        }
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -580,6 +617,9 @@ export async function createBettingRoom(opts: {
   carId: string;
   colorHex: string;
 }): Promise<{ room: RaceRoomDoc; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
+  if (!isValidPlayerIdStr(opts.uid)) {
+    throw new Error('INVALID_PLAYER_ID');
+  }
   const betEgp = Math.round(clampNumber(opts.betEgp, 0, 5_000_000));
   const currencyType: BetCurrency = opts.currencyType === 'egp' ? 'egp' : 'coins';
   const maxPlayers = Math.round(clampNumber(opts.maxPlayers, 2, 4));
@@ -589,7 +629,8 @@ export async function createBettingRoom(opts: {
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let forceLegacyThisCall = useLegacyRoomSchema && currencyType === 'coins';
+  for (let attempt = 0; attempt < 4; attempt++) {
     const code = makeRoomCode();
     const roomRef = doc(db, 'rooms', code);
     const playerRef = doc(db, 'rooms', code, 'players', opts.uid);
@@ -619,14 +660,18 @@ export async function createBettingRoom(opts: {
         newMoneyEgp = currencyType === 'coins' ? curMoney - betEgp : curMoney;
         newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance - betEgp : curEgyptianPoundBalance;
 
-        tx.update(accountRef, {
+        const accountPatch: Record<string, unknown> = {
           moneyEgp: newMoneyEgp,
-          egyptianPoundBalance: newEgyptianPoundBalance,
           selectedCarId: carId,
           lastSeenMs: Date.now(),
           updatedAt: serverTimestamp(),
-        });
-        tx.set(roomRef, {
+        };
+        if (!forceLegacyThisCall) {
+          accountPatch.egyptianPoundBalance = newEgyptianPoundBalance;
+        }
+        tx.update(accountRef, accountPatch);
+
+        const roomPayload: Record<string, unknown> = {
           code,
           hostUid: opts.uid,
           hostName,
@@ -634,7 +679,6 @@ export async function createBettingRoom(opts: {
           trackNameAr,
           betEgp,
           potEgp: betEgp,
-          currencyType,
           maxPlayers,
           playerCount: 1,
           status: 'waiting',
@@ -643,7 +687,11 @@ export async function createBettingRoom(opts: {
           winnerName: '',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (!forceLegacyThisCall) {
+          roomPayload.currencyType = currencyType;
+        }
+        tx.set(roomRef, roomPayload);
         tx.set(playerRef, {
           uid: opts.uid,
           name: hostName,
@@ -687,7 +735,12 @@ export async function createBettingRoom(opts: {
         newEgyptianPoundBalance,
       };
     } catch (error) {
-      if (error instanceof Error && error.message === 'ROOM_COLLISION' && attempt < 2) {
+      if (isPermissionDeniedError(error) && !forceLegacyThisCall && currencyType === 'coins') {
+        useLegacyRoomSchema = true;
+        forceLegacyThisCall = true;
+        continue;
+      }
+      if (error instanceof Error && error.message === 'ROOM_COLLISION' && attempt < 3) {
         continue;
       }
       if (error instanceof Error && ['WALLET_MISSING', 'ACCOUNT_BANNED', 'ROOM_COLLISION', 'INSUFFICIENT_FUNDS'].includes(error.message)) {
@@ -706,6 +759,9 @@ export async function joinBettingRoom(opts: {
   carId: string;
   colorHex: string;
 }): Promise<{ room: RaceRoomDoc; slotIndex: number; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
+  if (!isValidPlayerIdStr(opts.uid)) {
+    throw new Error('INVALID_PLAYER_ID');
+  }
   const code = normalizeRoomCode(opts.code);
   if (code.length !== 6) {
     throw new Error('INVALID_CODE');
@@ -717,8 +773,32 @@ export async function joinBettingRoom(opts: {
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
 
+  // Pick the lowest unoccupied starting-grid slot (0..3) before the transaction
+  // so a previous player leaving never causes two racers to share the same slot.
+  const usedSlots = new Set<number>();
   try {
-    let slotIndex = 0;
+    const existingPlayersSnap = await getDocs(
+      query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8))
+    );
+    for (const d of existingPlayersSnap.docs) {
+      const pd = d.data() as Partial<RoomPlayerDoc>;
+      if (d.id !== opts.uid && typeof pd.slotIndex === 'number' && Number.isFinite(pd.slotIndex)) {
+        usedSlots.add(Math.max(0, Math.min(3, Math.round(pd.slotIndex))));
+      }
+    }
+  } catch {
+    // Non-fatal; fallback calculation below still guards slot bounds
+  }
+  let preferredSlot = 0;
+  for (let s = 0; s <= 3; s++) {
+    if (!usedSlots.has(s)) {
+      preferredSlot = s;
+      break;
+    }
+  }
+
+  const executeJoin = async (legacyMode: boolean) => {
+    let slotIndex = preferredSlot;
     let newMoneyEgp = 0;
     let newEgyptianPoundBalance = 0;
     let outRoom!: RaceRoomDoc;
@@ -754,26 +834,33 @@ export async function joinBettingRoom(opts: {
         outRoom = r;
         return;
       }
-      if (r.playerCount >= r.maxPlayers) {
+      const curCount = Math.max(0, Math.round(Number(r.playerCount || 0)));
+      if (curCount >= r.maxPlayers) {
         throw new Error('ROOM_FULL');
       }
       const bet = Math.max(0, Math.round(Number(r.betEgp || 0)));
       if (currentSelectedBalance < bet) {
         throw new Error('INSUFFICIENT_FUNDS');
       }
-      const nextCount = r.playerCount + 1;
+      if (legacyMode && currencyType === 'egp') {
+        throw new Error('LEGACY_EGP_UNSUPPORTED');
+      }
+      const nextCount = curCount + 1;
       const nextPot = bet * nextCount;
-      slotIndex = Math.min(3, r.playerCount);
+      slotIndex = usedSlots.has(preferredSlot) ? Math.min(3, curCount) : preferredSlot;
       newMoneyEgp = currencyType === 'coins' ? curMoney - bet : curMoney;
       newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance - bet : curEgyptianPoundBalance;
 
-      tx.update(accountRef, {
+      const accountPatch: Record<string, unknown> = {
         moneyEgp: newMoneyEgp,
-        egyptianPoundBalance: newEgyptianPoundBalance,
         selectedCarId: carId,
         lastSeenMs: Date.now(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!legacyMode) {
+        accountPatch.egyptianPoundBalance = newEgyptianPoundBalance;
+      }
+      tx.update(accountRef, accountPatch);
       tx.update(roomRef, {
         playerCount: nextCount,
         potEgp: nextPot,
@@ -804,10 +891,32 @@ export async function joinBettingRoom(opts: {
     });
 
     return { room: outRoom, slotIndex, newMoneyEgp, newEgyptianPoundBalance };
+  };
+
+  try {
+    if (useLegacyRoomSchema) {
+      try {
+        return await executeJoin(true);
+      } catch (legacyErr) {
+        if (legacyErr instanceof Error && legacyErr.message === 'LEGACY_EGP_UNSUPPORTED') {
+          return await executeJoin(false);
+        }
+        throw legacyErr;
+      }
+    }
+    try {
+      return await executeJoin(false);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        useLegacyRoomSchema = true;
+        return await executeJoin(true);
+      }
+      throw err;
+    }
   } catch (error) {
     if (
       error instanceof Error &&
-      ['INVALID_CODE', 'ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_FULL', 'INSUFFICIENT_FUNDS', 'WALLET_MISSING', 'ACCOUNT_BANNED'].includes(error.message)
+      ['INVALID_PLAYER_ID', 'INVALID_CODE', 'ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_FULL', 'INSUFFICIENT_FUNDS', 'WALLET_MISSING', 'ACCOUNT_BANNED'].includes(error.message)
     ) {
       throw error;
     }
@@ -818,16 +927,22 @@ export async function joinBettingRoom(opts: {
 export async function leaveBettingRoom(
   code: string,
   uid: string
-): Promise<{ refundedEgp: number; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
+): Promise<{
+  refundedEgp: number;
+  newMoneyEgp: number;
+  newEgyptianPoundBalance: number;
+  updatedAccount: boolean;
+}> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
   const accountRef = doc(db, 'playerAccounts', uid);
 
-  try {
+  const executeLeave = async (legacyMode: boolean) => {
     let refundedEgp = 0;
     let newMoneyEgp = 0;
     let newEgyptianPoundBalance = 0;
-    let deleteEmptyHostRoom = false;
+    let updatedAccount = false;
+    let deleteEmptyRoom = false;
 
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
@@ -840,41 +955,65 @@ export async function leaveBettingRoom(
       const curEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
       newMoneyEgp = curMoney;
       newEgyptianPoundBalance = curEgyptianPoundBalance;
+      updatedAccount = true;
 
       if (!roomSnap.exists() || !playerSnap.exists()) return;
       const r = roomSnap.data() as RaceRoomDoc;
       if (r.status !== 'waiting') return;
 
+      const pd = playerSnap.data() as Partial<RoomPlayerDoc>;
       const bet = Math.max(0, Math.round(Number(r.betEgp || 0)));
+      const refundAmount = pd.betPaid === true ? bet : 0;
       const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
-      const nextCount = Math.max(0, r.playerCount - 1);
+      const nextCount = Math.max(0, Math.round(Number(r.playerCount || 0)) - 1);
       const nextPot = bet * nextCount;
-      refundedEgp = bet;
-      newMoneyEgp = currencyType === 'coins' ? curMoney + bet : curMoney;
-      newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance + bet : curEgyptianPoundBalance;
+      refundedEgp = refundAmount;
+      newMoneyEgp = currencyType === 'coins' ? curMoney + refundAmount : curMoney;
+      newEgyptianPoundBalance =
+        currencyType === 'egp' ? curEgyptianPoundBalance + refundAmount : curEgyptianPoundBalance;
 
-      tx.update(accountRef, {
-        moneyEgp: newMoneyEgp,
-        egyptianPoundBalance: newEgyptianPoundBalance,
-        lastSeenMs: Date.now(),
-        updatedAt: serverTimestamp(),
-      });
+      if (refundAmount > 0) {
+        const accountPatch: Record<string, unknown> = {
+          moneyEgp: newMoneyEgp,
+          lastSeenMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        };
+        if (!legacyMode || currencyType === 'egp') {
+          accountPatch.egyptianPoundBalance = newEgyptianPoundBalance;
+        }
+        tx.update(accountRef, accountPatch);
+      }
       tx.delete(playerRef);
       tx.update(roomRef, {
         playerCount: nextCount,
         potEgp: nextPot,
         updatedAt: serverTimestamp(),
       });
-      if (nextCount === 0 && r.hostUid === uid) {
-        deleteEmptyHostRoom = true;
+      if (nextCount === 0) {
+        deleteEmptyRoom = true;
       }
     });
 
-    if (deleteEmptyHostRoom) {
+    if (deleteEmptyRoom) {
       await deleteDoc(roomRef).catch(() => {});
     }
 
-    return { refundedEgp, newMoneyEgp, newEgyptianPoundBalance };
+    return { refundedEgp, newMoneyEgp, newEgyptianPoundBalance, updatedAccount };
+  };
+
+  try {
+    if (useLegacyRoomSchema) {
+      return await executeLeave(true);
+    }
+    try {
+      return await executeLeave(false);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        useLegacyRoomSchema = true;
+        return await executeLeave(true);
+      }
+      throw err;
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `rooms/${code}/players/${uid}`);
   }
@@ -901,24 +1040,51 @@ export async function updateRoomPlayerPreRace(
 
 export async function startRoomCountdown(code: string): Promise<number> {
   const startAtMs = Date.now() + 4200;
+  const roomRef = doc(db, 'rooms', code);
   const path = `rooms/${code}`;
   try {
-    await updateDoc(doc(db, 'rooms', code), {
-      status: 'countdown',
-      startAtMs,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) {
+        throw new Error('ROOM_NOT_FOUND');
+      }
+      const r = snap.data() as RaceRoomDoc;
+      if (r.status !== 'waiting') {
+        throw new Error('ROOM_STARTED');
+      }
+      if (Math.round(Number(r.playerCount || 0)) < 2) {
+        throw new Error('ROOM_NOT_ENOUGH_PLAYERS');
+      }
+      tx.update(roomRef, {
+        status: 'countdown',
+        startAtMs,
+        updatedAt: serverTimestamp(),
+      });
     });
     return startAtMs;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      ['ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_NOT_ENOUGH_PLAYERS'].includes(error.message)
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 export async function markRoomRacing(code: string): Promise<void> {
+  const roomRef = doc(db, 'rooms', code);
   try {
-    await updateDoc(doc(db, 'rooms', code), {
-      status: 'racing',
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const r = snap.data() as RaceRoomDoc;
+      if (r.status !== 'countdown') return;
+      tx.update(roomRef, {
+        status: 'racing',
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch {
     // Another participant may have already transitioned countdown -> racing
@@ -952,7 +1118,13 @@ export async function finishMultiplayerRaceAndClaim(
   uid: string,
   playerName: string,
   finishTimeMs: number
-): Promise<{ won: boolean; potEgp: number; winnerName: string; newMoneyEgp: number | null; newEgyptianPoundBalance: number | null }> {
+): Promise<{
+  won: boolean;
+  potEgp: number;
+  winnerName: string;
+  newMoneyEgp: number | null;
+  newEgyptianPoundBalance: number | null;
+}> {
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
   const accountRef = doc(db, 'playerAccounts', uid);
@@ -961,24 +1133,25 @@ export async function finishMultiplayerRaceAndClaim(
     let won = false;
     let potEgp = 0;
     let winnerName = '';
+    let currencyType: BetCurrency = 'coins';
+    let alreadyClaimed = false;
     let newMoneyEgp: number | null = null;
     let newEgyptianPoundBalance: number | null = null;
 
+    // Transaction 1: Atomically lock terminal race winner (if first across the line)
+    // and mark local player finished using only Action B telemetry fields.
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
       const playerSnap = await tx.get(playerRef);
-      const accountSnap = await tx.get(accountRef);
-      if (!roomSnap.exists() || !playerSnap.exists() || !accountSnap.exists()) return;
+      if (!roomSnap.exists() || !playerSnap.exists()) return;
 
       const r = roomSnap.data() as RaceRoomDoc;
       const p = playerSnap.data() as RoomPlayerDoc;
-      const acc = accountSnap.data();
 
       potEgp = Math.max(0, Math.round(Number(r.potEgp || 0)));
+      currencyType = r.currencyType === 'egp' ? 'egp' : 'coins';
+      alreadyClaimed = Boolean(p.payoutClaimed);
       const clampedTime = Math.round(clampNumber(finishTimeMs, 1000, 3_600_000));
-      const curMoney = Math.max(0, Math.round(Number(acc.moneyEgp ?? 0)));
-      const curEgyptianPoundBalance = Math.max(0, Math.round(Number(acc.egyptianPoundBalance ?? 0)));
-      const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
 
       if (r.status === 'racing' && !r.winnerUid) {
         won = true;
@@ -989,57 +1162,85 @@ export async function finishMultiplayerRaceAndClaim(
           winnerName,
           updatedAt: serverTimestamp(),
         });
-        tx.update(playerRef, {
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          heading: p.heading,
-          speedKmh: p.speedKmh,
-          wpIndex: p.wpIndex,
-          finished: true,
-          finishTimeMs: clampedTime,
-          updatedAt: serverTimestamp(),
-        });
       } else {
         winnerName = r.winnerName || 'الفائز';
         won = r.winnerUid === uid;
-        tx.update(playerRef, {
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          heading: p.heading,
-          speedKmh: p.speedKmh,
-          wpIndex: p.wpIndex,
-          finished: true,
-          finishTimeMs: clampedTime,
-          updatedAt: serverTimestamp(),
-        });
       }
 
-      if (won && !p.payoutClaimed) {
-        newMoneyEgp = currencyType === 'coins' ? curMoney + potEgp : curMoney;
-        newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance + potEgp : curEgyptianPoundBalance;
-        tx.update(accountRef, {
-          moneyEgp: newMoneyEgp,
-          egyptianPoundBalance: newEgyptianPoundBalance,
-          lastSeenMs: Date.now(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        newMoneyEgp = curMoney;
-        newEgyptianPoundBalance = curEgyptianPoundBalance;
-        tx.update(accountRef, {
-          lastSeenMs: Date.now(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      tx.update(playerRef, {
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        heading: p.heading,
+        speedKmh: p.speedKmh,
+        wpIndex: p.wpIndex,
+        finished: true,
+        finishTimeMs: clampedTime,
+        updatedAt: serverTimestamp(),
+      });
     });
 
-    if (won) {
-      await updateDoc(playerRef, {
-        payoutClaimed: true,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+    // Transaction 2: Atomically claim payout ONCE by updating ONLY payoutClaimed
+    // (matches Firestore Action C rule) together with the winner's account balance.
+    if (won && !alreadyClaimed && potEgp >= 0) {
+      const executeClaim = async (legacyMode: boolean) => {
+        await runTransaction(db, async (tx) => {
+          const roomSnap = await tx.get(roomRef);
+          const playerSnap = await tx.get(playerRef);
+          const accountSnap = await tx.get(accountRef);
+          if (!roomSnap.exists() || !playerSnap.exists() || !accountSnap.exists()) return;
+
+          const r = roomSnap.data() as RaceRoomDoc;
+          const p = playerSnap.data() as RoomPlayerDoc;
+          const acc = accountSnap.data();
+
+          if (r.winnerUid !== uid || p.payoutClaimed) {
+            newMoneyEgp = Math.max(0, Math.round(Number(acc.moneyEgp ?? 0)));
+            newEgyptianPoundBalance = Math.max(0, Math.round(Number(acc.egyptianPoundBalance ?? 0)));
+            return;
+          }
+
+          const curMoney = Math.max(0, Math.round(Number(acc.moneyEgp ?? 0)));
+          const curEgyptianPoundBalance = Math.max(0, Math.round(Number(acc.egyptianPoundBalance ?? 0)));
+          const claimCurrency: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
+          const claimPot = Math.max(0, Math.round(Number(r.potEgp || 0)));
+
+          newMoneyEgp = claimCurrency === 'coins' ? curMoney + claimPot : curMoney;
+          newEgyptianPoundBalance =
+            claimCurrency === 'egp' ? curEgyptianPoundBalance + claimPot : curEgyptianPoundBalance;
+          potEgp = claimPot;
+          currencyType = claimCurrency;
+
+          tx.update(playerRef, {
+            payoutClaimed: true,
+            updatedAt: serverTimestamp(),
+          });
+          const accountPatch: Record<string, unknown> = {
+            moneyEgp: newMoneyEgp,
+            lastSeenMs: Date.now(),
+            updatedAt: serverTimestamp(),
+          };
+          if (!legacyMode || claimCurrency === 'egp') {
+            accountPatch.egyptianPoundBalance = newEgyptianPoundBalance;
+          }
+          tx.update(accountRef, accountPatch);
+        });
+      };
+
+      if (useLegacyRoomSchema) {
+        await executeClaim(true);
+      } else {
+        try {
+          await executeClaim(false);
+        } catch (err) {
+          if (isPermissionDeniedError(err)) {
+            useLegacyRoomSchema = true;
+            await executeClaim(true);
+          } else {
+            throw err;
+          }
+        }
+      }
     }
 
     return { won, potEgp, winnerName, newMoneyEgp, newEgyptianPoundBalance };
@@ -1059,7 +1260,13 @@ export function subscribeOpenRooms(
     (snap) => {
       const rooms: RaceRoomDoc[] = snap.docs
         .map((d) => d.data() as RaceRoomDoc)
-        .filter((r) => r.playerCount < r.maxPlayers);
+        .filter(
+          (r) =>
+            Number.isFinite(r.playerCount) &&
+            Number.isFinite(r.maxPlayers) &&
+            r.playerCount > 0 &&
+            r.playerCount < r.maxPlayers
+        );
       onUpdate(rooms);
     },
     (error) => {

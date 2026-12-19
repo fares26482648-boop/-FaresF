@@ -153,6 +153,31 @@ export function isAdminUser(user: User | null): boolean {
   return ADMIN_EMAILS.has(user.email.toLowerCase());
 }
 
+let useLegacyAccountSchema = false;
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err) return false;
+  const code =
+    typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('PERMISSION_DENIED')
+  );
+}
+
+function withoutEgyptianPoundBalance<T extends Record<string, unknown>>(obj: T): Omit<T, 'egyptianPoundBalance'> {
+  const copy = { ...obj };
+  delete copy.egyptianPoundBalance;
+  return copy;
+}
+
+export function isLegacyAccountSchemaActive(): boolean {
+  return useLegacyAccountSchema;
+}
+
 export function isValidPlayerIdFormat(raw: string): boolean {
   return /^FR-[A-Z0-9]{6,10}$/.test(raw);
 }
@@ -396,33 +421,67 @@ export async function ensurePlayerAccountRegistered(
       const parsed = parseAccountDoc(opts.playerId, existingData);
       // Upgrade older sparse records silently if new cloud fields are missing
       if (!parsed.banned && (!Array.isArray(existingData.ownedCarIds) || !existingData.equippedUpgrades)) {
-        const upgradePayload = {
+        const rawUpgradePayload = {
           ...buildMutableProgressPayload({
             ...opts,
             moneyEgp: typeof existingData.moneyEgp === 'number' ? parsed.moneyEgp : opts.moneyEgp,
           }),
           updatedAt: serverTimestamp(),
         };
-        await updateDoc(ref, upgradePayload);
+        if (useLegacyAccountSchema) {
+          await updateDoc(ref, withoutEgyptianPoundBalance(rawUpgradePayload));
+        } else {
+          try {
+            await updateDoc(ref, rawUpgradePayload);
+          } catch (upgradeErr) {
+            if (isPermissionDeniedError(upgradeErr)) {
+              useLegacyAccountSchema = true;
+              await updateDoc(ref, withoutEgyptianPoundBalance(rawUpgradePayload));
+            } else {
+              throw upgradeErr;
+            }
+          }
+        }
       }
       return parsed;
     }
 
     const mutable = buildMutableProgressPayload(opts);
     const starterMoney = Math.round(clampNumber(mutable.moneyEgp, 0, 150_000));
+    const initialEgpBalance = mutable.egyptianPoundBalance;
     const docData = {
       playerId: opts.playerId,
       ...mutable,
       moneyEgp: starterMoney,
+      egyptianPoundBalance: 0,
       banned: false,
       banReason: '',
       adminMoneySeq: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    await setDoc(ref, docData);
+    if (useLegacyAccountSchema) {
+      await setDoc(ref, withoutEgyptianPoundBalance(docData));
+    } else {
+      try {
+        await setDoc(ref, docData);
+        if (initialEgpBalance > 0) {
+          await updateDoc(ref, {
+            egyptianPoundBalance: initialEgpBalance,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      } catch (createErr) {
+        if (isPermissionDeniedError(createErr)) {
+          useLegacyAccountSchema = true;
+          await setDoc(ref, withoutEgyptianPoundBalance(docData));
+        } else {
+          throw createErr;
+        }
+      }
+    }
     return {
-      ...parseAccountDoc(opts.playerId, docData),
+      ...parseAccountDoc(opts.playerId, { ...docData, egyptianPoundBalance: initialEgpBalance }),
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
       isNewAccount: true,
@@ -469,12 +528,26 @@ export async function syncMyPlayerProgress(
   if (!isValidPlayerIdFormat(opts.playerId)) return false;
   const path = `playerAccounts/${opts.playerId}`;
   const ref = doc(db, 'playerAccounts', opts.playerId);
+  const payload = {
+    ...buildMutableProgressPayload(opts),
+    updatedAt: serverTimestamp(),
+  };
   try {
-    await updateDoc(ref, {
-      ...buildMutableProgressPayload(opts),
-      updatedAt: serverTimestamp(),
-    });
-    return true;
+    if (useLegacyAccountSchema) {
+      await updateDoc(ref, withoutEgyptianPoundBalance(payload));
+      return true;
+    }
+    try {
+      await updateDoc(ref, payload);
+      return true;
+    } catch (updateErr) {
+      if (isPermissionDeniedError(updateErr)) {
+        useLegacyAccountSchema = true;
+        await updateDoc(ref, withoutEgyptianPoundBalance(payload));
+        return true;
+      }
+      throw updateErr;
+    }
   } catch (err) {
     if (opts.throwOnError) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -565,7 +638,20 @@ export async function adminCreatePlayerAccount(opts: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    await setDoc(ref, docData);
+    if (useLegacyAccountSchema) {
+      await setDoc(ref, withoutEgyptianPoundBalance(docData));
+    } else {
+      try {
+        await setDoc(ref, docData);
+      } catch (createErr) {
+        if (isPermissionDeniedError(createErr)) {
+          useLegacyAccountSchema = true;
+          await setDoc(ref, withoutEgyptianPoundBalance(docData));
+        } else {
+          throw createErr;
+        }
+      }
+    }
     return {
       ...parseAccountDoc(assignedId, docData),
       createdAtMs: Date.now(),
