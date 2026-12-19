@@ -1849,7 +1849,14 @@ export default function App() {
     if (msg === 'ROOM_STARTED') return 'السباق بدأ بالفعل داخل هذه الغرفة.';
     if (msg === 'WALLET_MISSING') return 'تعذر العثور على محفظة اللاعب في قاعدة البيانات.';
     if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
-      return 'صلاحيات قاعدة البيانات رفضت العملية — تأكد من نشر قواعد Firestore المحدّثة.';
+      let where = '';
+      try {
+        const info = JSON.parse(msg) as { operationType?: string; path?: string | null };
+        if (info.path) where = ` [${info.operationType ?? ''} ${info.path}]`;
+      } catch {
+        // message was not a structured Firestore error
+      }
+      return `صلاحيات قاعدة البيانات رفضت العملية${where} — انشر ملف firestore.rules الأحدث من المستودع في Firebase.`;
     }
     if (msg.includes('unavailable') || msg.includes('offline')) {
       return 'تعذر الوصول لخادم قاعدة البيانات. تحقق من الإنترنت وحاول مجدداً.';
