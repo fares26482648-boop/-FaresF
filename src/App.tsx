@@ -1486,6 +1486,16 @@ export default function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!activeEngine) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       activeEngine.initAudio();
       const k = e.key.toLowerCase();
       if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();

@@ -134,6 +134,9 @@ function cacheCarDimensions(car: BuiltCar) {
     if (Number.isFinite(size.z) && size.z > 1.8 && size.z < 24.0) {
       car.group.userData._camBodyLen = size.z;
     }
+    if (Number.isFinite(size.x) && size.x > 1.0 && size.x < 6.0) {
+      car.group.userData._camBodyW = size.x;
+    }
   }
   car.group.rotation.y = savedRotY;
   car.group.updateMatrixWorld(true);
@@ -330,13 +333,18 @@ export class FaresRacingEngine {
   private showroomMode = false;
   private showroomYaw = 0.72;
   private showroomPitch = 0.24;
-  private showroomDist = 6.2;
+  private showroomDist = 4.9;
   private showroomViewCache = {
     viewW: 0,
     viewH: 0,
     coverW: -1,
     coverH: -1,
-    fitDist: 5.5,
+    specId: '',
+    targetLen: 0,
+    targetW: 0,
+    roofH: 0,
+    groupCount: -1,
+    fitDist: 8.5,
     lastDomCheckFrame: -999,
   };
 
@@ -2029,10 +2037,11 @@ export class FaresRacingEngine {
   public setShowroomMode(active: boolean) {
     this.showroomMode = active;
     this.showroomViewCache.lastDomCheckFrame = -999;
+    this.showroomViewCache.viewW = -1;
     if (active) {
       this.showroomYaw = this.heading + 0.65;
       this.showroomPitch = 0.16;
-      this.showroomDist = 5.1;
+      this.showroomDist = 4.9;
     } else {
       this.cam.fov = 62;
       this.cam.clearViewOffset();
@@ -2044,7 +2053,7 @@ export class FaresRacingEngine {
   public orbitShowroom(dyaw: number, dpitch: number, ddist = 0) {
     this.showroomYaw += dyaw;
     this.showroomPitch = THREE.MathUtils.clamp(this.showroomPitch + dpitch, 0.08, 0.9);
-    this.showroomDist = THREE.MathUtils.clamp(this.showroomDist + ddist, 4.2, 14.5);
+    this.showroomDist = THREE.MathUtils.clamp(this.showroomDist + ddist, 3.6, 14.5);
   }
 
   public setGhostReplays(replays: Record<string, GhostSample[]>, onSave?: (trackId: string, samples: GhostSample[]) => void) {
@@ -2052,13 +2061,39 @@ export class FaresRacingEngine {
     this.onSaveGhost = onSave;
   }
 
+  private getActiveCarBounds() {
+    const spec = this.showroomMode && this.showroomPreviewSpec ? this.showroomPreviewSpec : this.playerSpec;
+    const catalogRoofH = Math.max(...spec.cabinProfile.map((p) => p[1])) * CAR_SCALE;
+    const measuredRoofH = (this.playerCar.group.userData._camRoofH as number | undefined) ?? 0;
+    const roofH = Math.max(catalogRoofH, measuredRoofH);
+    const catalogLen = getCarTargetLength(spec) * CAR_SCALE;
+    const measuredLen = (this.playerCar.group.userData._camBodyLen as number | undefined) ?? 0;
+    const len = Math.max(catalogLen, measuredLen);
+    const catalogW = (spec.width || 1.9) * CAR_SCALE;
+    const measuredW = (this.playerCar.group.userData._camBodyW as number | undefined) ?? 0;
+    const width = Math.max(catalogW, measuredW);
+    return { spec, len, width, roofH };
+  }
+
+  private getPhotoFitDist() {
+    const { len, width, roofH } = this.getActiveCarBounds();
+    const diag = Math.hypot(len, width);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(Math.max(20, this.cam.fov) * 0.5));
+    const tanH = tanV * Math.max(0.4, this.cam.aspect);
+    return Math.max(
+      7.2,
+      (diag * 0.62) / tanH + len * 0.35,
+      (roofH * 1.15) / tanV + len * 0.25
+    );
+  }
+
   public setPhotoMode(active: boolean, filter?: PhotoFilterId) {
     this.photoMode = active;
     if (filter) this.photoFilter = filter;
     if (active) {
       this.photoYaw = this.heading + 0.65;
-      this.photoPitch = 0.24;
-      this.photoDist = 9.6;
+      this.photoPitch = 0.2;
+      this.photoDist = this.getPhotoFitDist();
       this.say('📸 وضع التصوير — اسحب للتدوير', 1800);
     } else {
       this.snapCam = true;
@@ -2072,17 +2107,20 @@ export class FaresRacingEngine {
   public orbitPhotoCam(dyaw: number, dpitch: number, ddist = 0) {
     this.photoYaw += dyaw;
     this.photoPitch = THREE.MathUtils.clamp(this.photoPitch + dpitch, 0.06, 1.15);
-    this.photoDist = THREE.MathUtils.clamp(this.photoDist + ddist, 3.8, 16.5);
+    const fit = this.getPhotoFitDist();
+    this.photoDist = THREE.MathUtils.clamp(this.photoDist + ddist, Math.max(4.5, fit * 0.55), Math.max(24, fit * 2.4));
   }
 
   public capturePhotoDataUrl(): string | null {
     try {
       const target = this.playerCar.group.position;
+      const { roofH } = this.getActiveCarBounds();
+      const focusY = Math.max(0.78 * CAR_SCALE, roofH * 0.44);
       const cx = target.x + Math.sin(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
-      const cy = target.y + 0.9 + Math.sin(this.photoPitch) * this.photoDist;
+      const cy = target.y + focusY + Math.sin(this.photoPitch) * this.photoDist;
       const cz = target.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
       this.cam.position.set(cx, cy, cz);
-      this.cam.lookAt(target.x, target.y + 0.78, target.z);
+      this.cam.lookAt(target.x, target.y + focusY, target.z);
       this.renderSceneFrame();
       return this.renderer.domElement.toDataURL('image/png');
     } catch {
@@ -3221,16 +3259,17 @@ export class FaresRacingEngine {
       const viewW = Math.max(1, this.container.clientWidth || window.innerWidth);
       const viewH = Math.max(1, this.container.clientHeight || window.innerHeight);
       const cache = this.showroomViewCache;
-      const activeShowroomSpec = this.showroomPreviewSpec || this.playerSpec;
+      const { spec: activeShowroomSpec, len: targetLen, width: targetW, roofH: showroomRoofH } = this.getActiveCarBounds();
       const isBusShowroom = activeShowroomSpec.id === 'brisbane_metro_bus_25';
-      const catalogRoofH = Math.max(...activeShowroomSpec.cabinProfile.map((p) => p[1])) * CAR_SCALE;
-      const measuredRoofH = (this.playerCar.group.userData._camRoofH as number | undefined) ?? 0;
-      const showroomRoofH = Math.max(catalogRoofH, measuredRoofH);
-      const targetLen = Math.max(
-        getCarTargetLength(activeShowroomSpec) * CAR_SCALE,
-        (this.playerCar.group.userData._camBodyLen as number | undefined) ?? 0
-      );
+      const groupCount = this.roomShowcaseActive ? this.remoteRacers.size : 0;
+      const specChanged =
+        cache.specId !== activeShowroomSpec.id ||
+        Math.abs(cache.targetLen - targetLen) > 0.05 ||
+        Math.abs(cache.targetW - targetW) > 0.05 ||
+        Math.abs(cache.roofH - showroomRoofH) > 0.05 ||
+        cache.groupCount !== groupCount;
       if (
+        specChanged ||
         this.frameCounter - cache.lastDomCheckFrame >= 15 ||
         cache.viewW !== viewW ||
         cache.viewH !== viewH
@@ -3241,6 +3280,7 @@ export class FaresRacingEngine {
         const coverW = Math.max(0, panel && !sheet ? Math.min(viewW - 200, panel.right) : 0);
         const coverH = Math.max(0, panel && sheet ? Math.min(viewH - 160, viewH - panel.top) : 0);
         if (
+          specChanged ||
           cache.viewW !== viewW ||
           cache.viewH !== viewH ||
           Math.abs(cache.coverW - coverW) > 1 ||
@@ -3250,27 +3290,50 @@ export class FaresRacingEngine {
           cache.viewH = viewH;
           cache.coverW = coverW;
           cache.coverH = coverH;
+          cache.specId = activeShowroomSpec.id;
+          cache.targetLen = targetLen;
+          cache.targetW = targetW;
+          cache.roofH = showroomRoofH;
+          cache.groupCount = groupCount;
           const fitW = Math.max(120, viewW - coverW);
           const fitH = Math.max(120, viewH - coverH);
           this.cam.fov = 34;
           this.cam.setViewOffset(viewW, viewH, -coverW / 2, coverH / 2, viewW, viewH);
           this.cam.updateProjectionMatrix();
-          const fitLen = Math.max(3.9, targetLen * 1.02);
-          const fitHVal = Math.max((isBusShowroom ? 3.8 : 2.4) * CAR_SCALE, showroomRoofH * 1.38);
-          const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(20)));
-          const minSafeDist = Math.max(4.4, targetLen * 0.78, showroomRoofH * 2.1);
+          // Use the exact camera FOV and full rotated diagonal so bumpers, mirrors, wheels, and roof never clip at any 360° angle.
+          const diagSpan = Math.hypot(targetLen, targetW);
+          const fitSpan = Math.max(4.4, diagSpan * 1.08);
+          const pitchProjExtra =
+            diagSpan * Math.abs(Math.sin(Math.min(0.45, Math.max(0.16, this.showroomPitch)))) * 0.32;
+          const fitHVal = Math.max(
+            (isBusShowroom ? 3.8 : 2.6) * CAR_SCALE,
+            showroomRoofH * 1.5 + pitchProjExtra
+          );
+          const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * 0.5)));
+          const frontCornerOffset = diagSpan * 0.28;
+          const minSafeDist = Math.max(5.8, diagSpan * 0.92 + showroomRoofH * 0.45);
           cache.fitDist = THREE.MathUtils.clamp(
-            Math.max(minSafeDist, focal * Math.max(fitLen / fitW, fitHVal / fitH)),
-            4.4,
-            34
+            Math.max(
+              minSafeDist,
+              focal * Math.max(fitSpan / fitW, fitHVal / fitH) + frontCornerOffset
+            ),
+            5.8,
+            78
           );
         }
       }
-      const groupScale = this.roomShowcaseActive && this.remoteRacers.size > 0
-        ? Math.min(2.35, 1.45 + this.remoteRacers.size * 0.22)
-        : 1.0;
-      const dist = cache.fitDist * (this.showroomDist / 4.6) * groupScale;
-      const focusY = Math.max((isBusShowroom ? 1.25 : 0.62) * CAR_SCALE, showroomRoofH * 0.44);
+      const groupScale =
+        groupCount <= 0
+          ? 1.0
+          : groupCount === 1
+            ? 1.65
+            : groupCount === 2
+              ? 2.0
+              : groupCount <= 4
+                ? 2.38
+                : 2.68;
+      const dist = cache.fitDist * (this.showroomDist / 4.9) * groupScale;
+      const focusY = Math.max((isBusShowroom ? 1.25 : 0.62) * CAR_SCALE, showroomRoofH * 0.46);
       const cx = target.x + Math.sin(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
       const cy = target.y + focusY + Math.sin(this.showroomPitch) * dist;
       const cz = target.z + Math.cos(this.showroomYaw) * Math.cos(this.showroomPitch) * dist;
@@ -3296,11 +3359,13 @@ export class FaresRacingEngine {
     // Interactive Photo Mode: freeze simulation and smoothly orbit around the car
     if (this.photoMode) {
       const target = this.playerCar.group.position;
+      const { roofH } = this.getActiveCarBounds();
+      const focusY = Math.max(0.78 * CAR_SCALE, roofH * 0.44);
       const cx = target.x + Math.sin(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
-      const cy = target.y + 0.9 * CAR_SCALE + Math.sin(this.photoPitch) * this.photoDist;
+      const cy = target.y + focusY + Math.sin(this.photoPitch) * this.photoDist;
       const cz = target.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDist;
       this.cam.position.set(cx, cy, cz);
-      this.cam.lookAt(target.x, target.y + 0.78 * CAR_SCALE, target.z);
+      this.cam.lookAt(target.x, target.y + focusY, target.z);
       this.skySystem.update(now, this.cam.position);
       this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
       this.renderSceneFrame();
@@ -5380,45 +5445,62 @@ export class FaresRacingEngine {
     let lookY = 1.2;
     let lookZ = pz;
 
-    const catalogRoofH = Math.max(...this.playerSpec.cabinProfile.map((p) => p[1])) * CAR_SCALE;
-    const measuredRoofH = (this.playerCar.group.userData._camRoofH as number | undefined) ?? 0;
-    const realRoofH = Math.max(catalogRoofH, measuredRoofH);
-    const catalogLen = getCarTargetLength(this.playerSpec) * CAR_SCALE;
-    const measuredLen = (this.playerCar.group.userData._camBodyLen as number | undefined) ?? 0;
-    const realLen = Math.max(catalogLen, measuredLen);
-
+    const { len: realLen, width: realW, roofH: realRoofH } = this.getActiveCarBounds();
     const lenExtra = Math.max(0, realLen - 4.8 * CAR_SCALE);
     // Raise camera cleanly above tall roofs (Jeep Gladiator, Tuk-Tuk, HiAce, Ambulance, Metro Bus)
     // so tall vehicles never block the player's forward sightline over the road.
     const tallExtra = Math.max(0, realRoofH - 1.75);
     const isPortrait = this.cam.aspect < 0.8;
+    const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
+    const tallFovBoost = this.camMode === 0 ? Math.min(6, tallExtra * 3.5) : 0;
+    const baseFov =
+      (this.camMode === 0
+        ? isMpCountdown
+          ? isPortrait
+            ? 66
+            : 54
+          : this.multiplayerActive
+            ? isPortrait
+              ? 62
+              : 50
+            : isPortrait
+              ? 58
+              : 46
+        : this.camMode === 2
+          ? 76
+          : isPortrait
+            ? 54
+            : 46) + tallFovBoost;
+
     if (this.camMode === 0) {
-      const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
-      const portraitExtra = isPortrait ? 1.95 : 0;
-      const d =
-        (isMpCountdown ? 12.6 : this.multiplayerActive ? 6.5 : 4.95) +
-        portraitExtra +
-        lenExtra * 0.62 +
-        tallExtra * 1.18;
+      // Exact rear-bumper frustum fit so tires, mirrors, rear/front bumpers, and roof show completely.
+      const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
+      const tanH = tanV * Math.max(0.35, this.cam.aspect);
+      const distFromRearH = (realW * 0.72) / tanH;
+      const distFromRearV = (realRoofH * 1.18 + Math.max(0, tallExtra * 0.35)) / tanV;
+      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV);
+      const dBase =
+        (isMpCountdown ? 13.6 : this.multiplayerActive ? 8.6 : 7.4) +
+        (isPortrait ? 0.65 : 0) +
+        lenExtra * 0.48 +
+        tallExtra * 0.9;
+      const d = Math.max(dBase, dMin);
       // Guarantee camera sits comfortably ABOVE the real roofline for clear forward vision
-      const minClearLift = realRoofH + 0.55 + Math.min(0.65, tallExtra * 0.45);
+      const minClearLift = realRoofH + 0.95 + Math.min(0.85, tallExtra * 0.5);
       const baseLift =
-        (isMpCountdown ? 3.8 : this.multiplayerActive ? 2.32 : 1.96) +
-        (isPortrait ? 0.5 : 0) +
-        tallExtra * 1.38;
+        (isMpCountdown ? 4.1 : this.multiplayerActive ? 2.85 : 2.55) +
+        (isPortrait ? 0.55 : 0) +
+        tallExtra * 1.15;
       const camLift = Math.max(baseLift, minClearLift);
-      // Aim slightly further ahead and higher for tall vehicles so the road ahead is framed above the roof
-      const lookAhead = (isMpCountdown ? 2.6 : 1.85) + tallExtra * 2.1 + lenExtra * 0.14;
+      // Aim slightly further ahead for tall vehicles so the road ahead is framed cleanly above the roof
+      const lookAhead = (isMpCountdown ? 2.4 : 1.75) + tallExtra * 1.8 + lenExtra * 0.12;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * lookAhead;
-      lookY =
-        this.visualRideY +
-        smoothAirY +
-        Math.max(isMpCountdown ? 1.05 : 0.84, realRoofH * 0.68);
+      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.34 : 0.46);
       lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
@@ -5440,12 +5522,20 @@ export class FaresRacingEngine {
       lookY = targetCamY - 0.32;
       lookZ = targetCamZ - ch * 14 + rzh * 0.2;
     } else {
-      targetCamX = px + 10.8 + lenExtra * 0.65;
-      targetCamY = this.visualRideY + 5.2 + lenExtra * 0.25;
-      targetCamZ = pz + 12.6 + lenExtra * 0.75;
+      const orbitTanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
+      const orbitTanH = orbitTanV * Math.max(0.35, this.cam.aspect);
+      const orbitDiag = Math.hypot(realLen, realW);
+      const orbitDist = Math.max(
+        13.5,
+        (orbitDiag * 0.65) / orbitTanH + realLen * 0.3,
+        (realRoofH * 1.2) / orbitTanV + realLen * 0.22
+      );
+      targetCamX = px + orbitDist * 0.66;
+      targetCamY = this.visualRideY + Math.max(4.6, realRoofH + 2.8 + tallExtra * 0.6);
+      targetCamZ = pz + orbitDist * 0.78;
       lookX = px;
-      lookY = this.visualRideY + 0.86 * CAR_SCALE + lenExtra * 0.06;
-      lookZ = pz - 4;
+      lookY = this.visualRideY + Math.max(0.86 * CAR_SCALE, realRoofH * 0.45);
+      lookZ = pz - realLen * 0.12;
     }
 
     if (this.snapCam) {
@@ -5494,26 +5584,6 @@ export class FaresRacingEngine {
       this.cam.rotateZ(this.camLean);
     }
 
-    // Telephoto hero chase FOV solo; slightly wider during multiplayer so friends beside you stay in frame
-    const tallFovBoost = this.camMode === 0 ? Math.min(8, tallExtra * 5.2) : 0;
-    const baseFov =
-      (this.camMode === 0
-        ? this.multiplayerActive && this.raceStatus === 'cd'
-          ? isPortrait
-            ? 56
-            : 48
-          : this.multiplayerActive
-            ? isPortrait
-              ? 52
-              : 37
-            : isPortrait
-              ? 48
-              : 28
-        : this.camMode === 2
-          ? 76
-          : isPortrait
-            ? 50
-            : 42) + tallFovBoost;
     // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.
     const targetFov =
       this.camMode === 0

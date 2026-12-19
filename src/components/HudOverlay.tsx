@@ -7,29 +7,27 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUp,
-  Octagon,
-  Wind,
-  Zap,
-  Clock,
-  Compass,
   Gauge,
   Gift,
   Image as ImageIcon,
+  LayoutGrid,
   Lightbulb,
   LightbulbOff,
+  MapPin,
   Megaphone,
-  MoreHorizontal,
   Move,
   Music,
   Navigation2,
+  Octagon,
   RotateCcw,
   Settings,
   Target,
   Trophy,
   Volume2,
   VolumeX,
-  Wallet,
+  Wind,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -102,11 +100,24 @@ function formatTimerSec(sec: number): string {
   return `${mins}:${rem.toFixed(1).padStart(4, '0')}`;
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function radioStationLabel(station?: number): string {
+  if (station === 1) return 'شرقي';
+  if (station === 2) return 'صحراوي';
+  if (station === 3) return 'ليلي';
+  if (station === 4) return 'نبارة';
+  return 'راديو';
+}
+
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
   moneyEgp,
   egyptianPoundBalance,
-  carLabel,
   steeringUi,
   controlSettings,
   layoutEditMode,
@@ -143,9 +154,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   minimapRef,
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const [wheelRot, setWheelRot] = useState(0);
   const [wheelDragging, setWheelDragging] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const draggingRef = useRef(false);
   const photoDragRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -171,6 +183,67 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       window.clearInterval(repeat);
     };
   }, [busy]);
+
+  // Close shortcuts drawer when clicking outside
+  useEffect(() => {
+    if (!shortcutsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [shortcutsOpen]);
+
+  // Keyboard shortcuts for every collapsed panel/action during gameplay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          e.preventDefault();
+        }
+        return;
+      }
+      if (k === 'tab') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (k === 'g') {
+        setShortcutsOpen(false);
+        onOpenGarage();
+        return;
+      }
+      if (k === 'r') {
+        setShortcutsOpen(false);
+        onOpenRaces('races');
+        return;
+      }
+      if (k === 'n') {
+        setShortcutsOpen(false);
+        onOpenMaps();
+        return;
+      }
+      if (k === 'o') {
+        setShortcutsOpen(false);
+        onOpenSettings();
+        return;
+      }
+      if (k === 'm') {
+        onToggleMute();
+        return;
+      }
+      if (k === 'u' && onCycleRadio) {
+        onCycleRadio();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutsOpen, onOpenGarage, onOpenRaces, onOpenMaps, onOpenSettings, onToggleMute, onCycleRadio]);
 
   const updateWheelPointer = (clientX: number, clientY: number) => {
     const el = wheelRef.current;
@@ -262,14 +335,28 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     ? ((hud.activeMission.bearingRelRad * 180) / Math.PI) * -1
     : 0;
 
+  const lowFuel = hud.fuel <= 25;
+  const lowHealth = (hud.carHealth ?? 100) < 45;
+
+  const shortcutBtnCls = (active = false, tone: 'default' | 'amber' | 'sky' | 'cyan' = 'default') =>
+    `relative flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+      active
+        ? tone === 'amber'
+          ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+          : tone === 'cyan'
+            ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+            : 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+        : 'border-white/10 bg-white/[0.06] hover:bg-white/[0.13] text-slate-100'
+    }`;
+
   return (
     <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden" dir="rtl">
       {/* Layout Edit Mode Banner */}
       {layoutEditMode && (
-        <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-3 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-3 max-w-[95vw]">
+        <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-2.5 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-2.5 max-w-[95vw]">
           <div className="flex items-center gap-2 text-xs font-bold text-white">
             <Move className="w-4 h-4 text-sky-300" />
-            <span>اسحب مجموعات الأزرار لأي مكان مريح على الشاشة</span>
+            <span>اسحب الأزرار للمكان المريح</span>
           </div>
           <label className="flex items-center gap-2 text-[11px] font-bold text-slate-200">
             <span>الحجم</span>
@@ -306,7 +393,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>إعادة ضبط</span>
+            <span>إعادة</span>
           </button>
           <button
             type="button"
@@ -314,206 +401,48 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>حفظ المكان</span>
+            <span>حفظ</span>
           </button>
         </div>
       )}
 
-      {/* Top Right: Brand, EGP Balance & Telemetry */}
-      <div className="hud-top-right absolute top-2 right-2 md:top-3.5 md:right-3.5 flex flex-col items-end gap-1 md:gap-2">
-        <div className="hidden md:flex items-center gap-2 text-base font-black tracking-wide text-[#48dcff] drop-shadow-[0_2px_10px_rgba(0,175,255,0.45)]">
-          <span>FARES RACING</span>
-          <span className="text-white/80 font-bold text-xs">/ CITY LIFE</span>
-        </div>
-
-        {/* EGP Wallet & Driver Level Badge */}
-        <div className="hidden items-center gap-1 md:gap-1.5">
-          {typeof hud.driverLevel === 'number' && (
-            <div className="hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1.5 border border-amber-400/35 text-[9px] md:text-[10px] font-bold text-amber-200 flex items-center gap-1 md:gap-1.5 whitespace-nowrap">
-              <span className="font-telemetry text-amber-300">LV.{hud.driverLevel}</span>
-              <span className="hidden md:inline text-slate-300">{hud.driverTitleAr}</span>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={onOpenGarage}
-            className="pointer-events-auto hud-surface hover:bg-[#0e354f] rounded-lg md:rounded-xl px-2 py-0.5 md:px-3 md:py-1.5 border border-emerald-400/40 flex items-center gap-1 md:gap-2 cursor-pointer transition-colors"
-            title="رصيدك الحالي — اضغط لفتح متجر السيارات"
-          >
-            <Wallet className="w-3 h-3 md:w-4 md:h-4 text-emerald-400" />
-            <span className="font-telemetry text-[11px] md:text-sm font-extrabold text-emerald-300">
-              {formatEgp(moneyEgp)}
-            </span>
-          </button>
-          <div className="hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1.5 border border-emerald-400/35 text-[9px] md:text-[10px] font-bold text-emerald-200 whitespace-nowrap">
-            جنيه مصري: {Math.round(egyptianPoundBalance).toLocaleString('en-US')}
-          </div>
-        </div>
-
-        {/* Live Drift Combo Score Popup */}
-        {typeof hud.driftScore === 'number' && hud.driftScore > 25 && (
-          <div className="hud-surface rounded-xl px-2.5 py-1 md:px-3 md:py-1.5 border border-orange-400/60 flex items-center gap-1.5 md:gap-2 shadow-lg">
-            <span className="text-[9px] md:text-[10px] font-bold text-orange-300">دريفت</span>
-            <span className="font-telemetry text-sm md:text-base font-black text-white">{hud.driftScore}</span>
-            {(hud.driftMultiplier ?? 1) > 1 && (
-              <span className="font-telemetry text-[10px] md:text-xs font-black text-amber-300">×{hud.driftMultiplier}</span>
-            )}
-          </div>
-        )}
-
-        <div className="hud-surface rounded-xl md:rounded-2xl px-2 py-1.5 sm:px-2.5 sm:py-2 md:px-3.5 md:py-2.5 min-w-[104px] sm:min-w-[132px] md:min-w-[186px]">
-          <div className="flex items-baseline justify-between gap-1.5 md:gap-3">
-            <span className="hidden md:inline text-[11px] font-semibold text-slate-200 truncate max-w-[108px]">{carLabel}</span>
-            <div className="font-telemetry text-lg sm:text-xl md:text-[30px] font-bold text-white leading-none" dir="ltr">
+      {/* Top Right: Single Ultra-Clean Speedometer Chip */}
+      <div className="hud-top-right absolute top-2 right-2 md:top-3.5 md:right-3.5 flex flex-col items-end gap-1.5">
+        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-3.5 md:py-2 min-w-[104px] sm:min-w-[122px] md:min-w-[146px]">
+          <div className="flex items-baseline justify-end gap-1" dir="ltr">
+            <span className="font-telemetry text-xl sm:text-2xl md:text-[32px] font-black text-white leading-none tracking-tight">
               {String(hud.speedKmh).padStart(3, '0')}
-              <span className="text-[8px] sm:text-[9px] md:text-[10px] text-sky-300/90 mr-0.5 font-normal">KM/H</span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-[9px] sm:text-[10px] md:text-xs mt-1 md:mt-1.5 text-slate-200 gap-1.5">
-            <span>
-              غ: <b className="font-telemetry text-white">{hud.gear}</b>
             </span>
-            <span>
-              <b className="text-[#ffd24a]">{hud.placeText}</b>
-            </span>
+            <span className="text-[8px] md:text-[10px] font-semibold text-sky-300/90">KM/H</span>
           </div>
 
-          {/* RPM Bar */}
-          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 md:mt-1.5 overflow-hidden" dir="ltr">
-            <div
-              className="h-full rounded-full transition-[width] duration-75"
-              style={{
-                width: `${rpmPct}%`,
-                background: 'linear-gradient(90deg, #38bdf8, #facc15, #ef4444)',
-              }}
-            />
+          <div className="flex items-center justify-between gap-2 text-[9px] md:text-[11px] mt-1 text-slate-200 whitespace-nowrap">
+            <span className="font-telemetry font-bold text-white">{hud.gear}</span>
+            <span aria-hidden="true" className="text-white/30">·</span>
+            <span className="font-bold text-amber-300 truncate">{hud.placeText}</span>
           </div>
 
-          {/* Nitro Bar */}
-          <div className="h-1 md:h-1.5 bg-white/15 rounded-full mt-1 overflow-hidden" dir="ltr">
-            <div
-              className="h-full rounded-full transition-[width] duration-75"
-              style={{
-                width: `${hud.nitro}%`,
-                background: 'linear-gradient(90deg, #2563eb, #38bdf8)',
-              }}
-            />
-          </div>
-
-          {/* Car Health & Dust Mini Status (hidden on small screens unless critical damage) */}
-          <div className={`${(hud.carHealth ?? 100) < 45 ? 'flex' : 'hidden md:flex'} items-center justify-between text-[8px] md:text-[9px] font-semibold mt-1 gap-2`}>
-            <div className="flex items-center gap-1 flex-1">
-              <span className={(hud.carHealth ?? 100) < 45 ? 'text-rose-400' : 'text-emerald-300'}>
-                الهيكل {hud.carHealth ?? 100}%
-              </span>
+          {/* Minimal 3-bar gauge stack: RPM / Nitro / Fuel */}
+          <div className="space-y-1 mt-1.5" dir="ltr">
+            <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="RPM">
+              <div
+                className="h-full rounded-full transition-[width] duration-75"
+                style={{
+                  width: `${rpmPct}%`,
+                  background: 'linear-gradient(90deg, #38bdf8, #facc15, #ef4444)',
+                }}
+              />
             </div>
-            {(hud.carDust ?? 0) > 12 && (
-              <span className="hidden md:inline text-amber-300">غبار {hud.carDust}%</span>
-            )}
-          </div>
-
-          {/* Speed & Warning Indicator Lights Strip (desktop & wide tablets only) */}
-          <div className="hud-telemetry-extra hidden md:block mt-2 rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
-            <div className="flex items-center justify-between text-[9px] font-bold mb-1">
-              <span className="text-sky-300/90">لمبات السرعة والتنبيهات</span>
-              <span
-                className={`font-telemetry ${hud.overspeedAlert ? 'text-rose-400' : 'text-slate-300'}`}
-                dir="ltr"
-              >
-                {hud.overspeedAlert ? 'MAX!' : `${hud.speedLimitKmh} KM/H`}
-              </span>
+            <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="Nitro">
+              <div
+                className="h-full rounded-full transition-[width] duration-75"
+                style={{
+                  width: `${Math.max(0, Math.min(100, hud.nitro))}%`,
+                  background: 'linear-gradient(90deg, #2563eb, #38bdf8)',
+                }}
+              />
             </div>
-
-            <div className="grid grid-cols-8 gap-1 mb-1.5" dir="ltr">
-              {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => {
-                const threshold = (idx + 1) * 12;
-                const lit = rpmPct >= threshold || hud.speedKmh >= (idx + 1) * 32;
-                const colorClass =
-                  idx < 3
-                    ? lit
-                      ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
-                      : 'bg-white/10'
-                    : idx < 6
-                    ? lit
-                      ? 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
-                      : 'bg-white/10'
-                    : lit
-                    ? 'bg-rose-500 shadow-[0_0_7px_#f43f5e]'
-                    : 'bg-white/10';
-                return <div key={idx} className={`h-1.5 rounded-sm transition-colors duration-75 ${colorClass}`} />;
-              })}
-            </div>
-
-            <div className="grid grid-cols-6 gap-1 text-[8px] font-bold font-telemetry text-center" dir="ltr">
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  rpmPct >= 86
-                    ? 'border-rose-400 bg-rose-500/25 text-rose-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                SHIFT
-              </div>
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  hud.absActive || hud.isDrifting
-                    ? 'border-amber-400 bg-amber-500/25 text-amber-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                ABS
-              </div>
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  hud.isNitroActive
-                    ? 'border-sky-400 bg-sky-500/25 text-sky-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                NOS
-              </div>
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  hud.cruiseActive
-                    ? 'border-cyan-400 bg-cyan-500/25 text-cyan-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                CRS
-              </div>
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  hud.overspeedAlert || hud.wantedLevel > 0
-                    ? 'border-red-400 bg-red-500/25 text-red-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                RDR
-              </div>
-              <div
-                className={`rounded px-0.5 py-0.5 border transition-colors ${
-                  hud.lightsOn
-                    ? 'border-emerald-400 bg-emerald-500/25 text-emerald-300'
-                    : 'border-white/5 bg-white/[0.03] text-slate-500'
-                }`}
-              >
-                LAMP
-              </div>
-            </div>
-          </div>
-
-          {/* Fuel Gauge Bar */}
-          <div className="mt-1 md:mt-1.5">
-            <div className="flex items-center justify-between text-[8px] sm:text-[9px] md:text-[10px] font-bold mb-0.5">
-              <span className={hud.fuel <= 18 ? 'text-rose-400' : 'text-emerald-300'}>
-                ⛽ البنزين
-              </span>
-              <span className="font-telemetry text-slate-200" dir="ltr">
-                {Math.round(hud.fuel)}%
-              </span>
-            </div>
-            <div className="h-1 md:h-1.5 bg-white/15 rounded-full overflow-hidden" dir="ltr">
+            <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="Fuel">
               <div
                 className="h-full rounded-full transition-[width] duration-150"
                 style={{
@@ -522,351 +451,389 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     hud.fuel <= 18
                       ? 'linear-gradient(90deg, #dc2626, #f97316)'
                       : hud.fuel <= 35
-                      ? 'linear-gradient(90deg, #f59e0b, #eab308)'
-                      : 'linear-gradient(90deg, #059669, #34d399)',
+                        ? 'linear-gradient(90deg, #f59e0b, #eab308)'
+                        : 'linear-gradient(90deg, #059669, #34d399)',
                 }}
               />
             </div>
-            {hud.fuel <= 0.5 && onEmergencyRefuel && (
-              <button
-                type="button"
-                onClick={onEmergencyRefuel}
-                className="pointer-events-auto mt-1.5 w-full py-1 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] md:text-[10px] font-bold cursor-pointer transition-colors"
-              >
-                ⛽ تعبئة طارئة
-              </button>
-            )}
           </div>
 
-          {hud.timerText && (
-            <div className="font-telemetry text-[11px] md:text-xs text-[#ffd24a] font-bold mt-1 md:mt-1.5 text-left" dir="ltr">
-              {hud.timerText}
+          {(lowFuel || lowHealth || hud.timerText) && (
+            <div className="flex items-center justify-between gap-2 mt-1 text-[9px] font-bold whitespace-nowrap">
+              {lowFuel && (
+                <span className="text-rose-400 font-telemetry">⛽ {Math.round(hud.fuel)}%</span>
+              )}
+              {lowHealth && (
+                <span className="text-rose-300 font-telemetry">هيكل {hud.carHealth ?? 100}%</span>
+              )}
+              {hud.timerText && (
+                <span className="font-telemetry text-amber-300 mr-auto" dir="ltr">
+                  {hud.timerText}
+                </span>
+              )}
             </div>
           )}
+
+          {hud.fuel <= 0.5 && onEmergencyRefuel && (
+            <button
+              type="button"
+              onClick={onEmergencyRefuel}
+              className="pointer-events-auto mt-1.5 w-full py-1 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer transition-colors"
+            >
+              تعبئة طارئة
+            </button>
+          )}
         </div>
-      </div>      {/* Top Left: Utility Buttons + District + Minimap */}
+
+        {/* Live Drift Combo (only visible while actively drifting) */}
+        {typeof hud.driftScore === 'number' && hud.driftScore > 25 && (
+          <div className="hud-surface rounded-lg px-2.5 py-1 border border-orange-400/60 flex items-center gap-1.5 shadow-lg">
+            <span className="text-[9px] font-bold text-orange-300">دريفت</span>
+            <span className="font-telemetry text-sm font-black text-white">{hud.driftScore}</span>
+            {(hud.driftMultiplier ?? 1) > 1 && (
+              <span className="font-telemetry text-[10px] font-black text-amber-300">
+                ×{hud.driftMultiplier}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Top Left: Compact 4-Icon Shortcut Dock + Minimap */}
       <div
-        className="hud-top-left absolute top-2 left-2 md:top-3.5 md:left-3.5 flex flex-col items-start gap-1 md:gap-2 max-w-[calc(100vw-138px)] md:max-w-none"
+        ref={menuWrapRef}
+        className="hud-top-left absolute top-2 left-2 md:top-3.5 md:left-3.5 flex flex-col items-start gap-1.5"
         dir="ltr"
       >
-        <div className="pointer-events-auto relative flex flex-nowrap md:flex-wrap items-center gap-1 md:gap-1.5" dir="rtl">
+        <div className="pointer-events-auto relative flex items-center gap-1 md:gap-1.5">
           <button
             type="button"
-            onClick={onOpenGarage}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            onClick={() => setShortcutsOpen((v) => !v)}
+            className={`relative w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer transition-colors hud-surface ${
+              shortcutsOpen ? 'border-sky-400/80 text-sky-200' : 'text-white hover:bg-[#0e354f]'
+            }`}
+            aria-label="الاختصارات والقائمة"
+            aria-expanded={shortcutsOpen}
+            title="الاختصارات والقائمة (Tab)"
           >
-            <Car className="w-3 h-3 md:w-4 md:h-4 text-[#38bdf8]" />
-            <span>المتجر</span>
+            {shortcutsOpen ? <X className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4 text-sky-300" />}
+            {dailyClaimable && !shortcutsOpen && (
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#07111e]" />
+            )}
           </button>
+
           <button
             type="button"
-            onClick={() => onOpenRaces('races')}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-amber-400/50 text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
+            onClick={() => {
+              setShortcutsOpen(false);
+              onOpenGarage();
+            }}
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-sky-300"
+            aria-label="المتجر والجراج"
+            title="المتجر والجراج (G)"
           >
-            <Trophy className="w-3 h-3 md:w-4 md:h-4 text-[#ffd24a]" />
-            <span>سباقات ومهمات</span>
+            <Car className="w-4 h-4" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShortcutsOpen(false);
+              onOpenRaces('races');
+            }}
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-amber-300"
+            aria-label="السباقات والمهمات"
+            title="السباقات والمهمات (R)"
+          >
+            <Trophy className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onCycleCamera}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-2 md:px-3 py-1 md:py-2 rounded-lg md:rounded-xl text-[10px] md:text-xs font-bold items-center gap-1 md:gap-1.5 cursor-pointer whitespace-nowrap"
-            title={hud.cameraLabel}
+            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-emerald-300"
+            aria-label="تغيير الكاميرا"
+            title={`${hud.cameraLabel} (C)`}
           >
-            <Camera className="w-3 h-3 md:w-4 md:h-4 text-emerald-400" />
-            <span>{hud.cameraLabel}</span>
+            <Camera className="w-4 h-4" />
           </button>
 
-          {/* Compact Phone Overflow Toggle (keeps top bar to 1 slim row on phones) */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex md:hidden relative hud-surface hover:bg-[#0e354f] text-white px-2 py-1 rounded-lg text-[10px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
-            aria-label="فتح القائمة والأدوات"
-            aria-expanded={mobileMenuOpen}
-          >
-            <MoreHorizontal className="w-3.5 h-3.5 text-sky-300" />
-            <span>القائمة</span>
-            {dailyClaimable && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-            )}
-          </button>
+          {/* Unified Organized Shortcuts Drawer */}
+          {shortcutsOpen && (
+            <div
+              className="absolute top-full left-0 mt-2 z-50 hud-surface rounded-2xl p-2.5 w-[min(290px,calc(100vw-20px))] max-h-[72dvh] overflow-y-auto shadow-2xl border border-sky-400/35 space-y-2.5"
+              dir="rtl"
+            >
+              {/* Compact Unboxed Status Summary */}
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 text-[11px]">
+                <div className="flex items-center gap-1.5 font-telemetry font-bold text-emerald-300 min-w-0 truncate">
+                  <span>{formatEgp(moneyEgp)}</span>
+                  {typeof hud.driverLevel === 'number' && (
+                    <>
+                      <span aria-hidden="true" className="text-white/25">·</span>
+                      <span className="text-amber-300">LV.{hud.driverLevel}</span>
+                    </>
+                  )}
+                </div>
+                <span className="text-[10px] text-slate-300 font-telemetry shrink-0" dir="ltr">
+                  {hud.dayClockLabel}
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Settings className="w-4 h-4 text-[#ffd24a]" />
-            <span>الإعدادات</span>
-          </button>
-          <button
-            type="button"
-            onClick={onToggleHeadlights}
-            className={`hidden md:flex hud-surface hover:bg-[#0e354f] border px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-              hud.lightsOn
-                ? 'border-amber-300/75 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
-                : 'border-white/15 text-slate-400'
-            }`}
-            aria-label={hud.lightsOn ? 'إطفاء كشافات السيارة' : 'تشغيل كشافات السيارة'}
-            title={hud.lightsOn ? 'إطفاء الكشافات (مفتاح L)' : 'تشغيل الكشافات (مفتاح L)'}
-          >
-            {hud.lightsOn ? (
-              <Lightbulb className="w-4 h-4 text-amber-300" />
-            ) : (
-              <LightbulbOff className="w-4 h-4 text-slate-400" />
-            )}
-            <span>{hud.lightsOn ? 'الكشافات' : 'الكشافات (مطفية)'}</span>
-          </button>
-          {onCycleRadio && (
-            <button
-              type="button"
-              onClick={onCycleRadio}
-              className={`hidden md:flex hud-surface hover:bg-[#0e354f] border px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${
-                hud.radioStation === 4
-                  ? 'border-amber-400/80 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
-                  : (hud.radioStation ?? 0) > 0
-                    ? 'border-fuchsia-400/70 text-fuchsia-200'
-                    : 'border-white/15 text-slate-300'
-              }`}
-              title="تشغيل/تبديل راديو السيارة (حمو المرشدي - الشباب نبارة)"
-            >
-              <Music className="w-3.5 h-3.5" />
-              <span>
-                {hud.radioStation === 1
-                  ? 'شرقي'
-                  : hud.radioStation === 2
-                    ? 'صحراوي'
-                    : hud.radioStation === 3
-                      ? 'ليلي'
-                      : hud.radioStation === 4
-                        ? 'الشباب نبارة 🔥'
-                        : 'راديو'}
-              </span>
-            </button>
-          )}
-          {onHorn && (
-            <button
-              type="button"
-              onClick={onHorn}
-              className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-amber-400/40 text-amber-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
-              title="بوري السيارة (مفتاح H)"
-            >
-              <Megaphone className="w-3.5 h-3.5" />
-              <span>بوري</span>
-            </button>
-          )}
-          {dailyClaimable && onClaimDailyReward && (
-            <button
-              type="button"
-              onClick={onClaimDailyReward}
-              className="hidden md:flex bg-amber-500/90 hover:bg-amber-400 border border-amber-200 text-slate-950 px-2.5 py-2 rounded-xl text-[11px] font-extrabold items-center gap-1 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(251,191,36,0.45)]"
-              title={`مكافأة الدخول اليومي — سلسلة ${dailyStreak ?? 0}`}
-            >
-              <Gift className="w-3.5 h-3.5" />
-              <span>مكافأة اليوم</span>
-            </button>
-          )}
-          {onTogglePhotoMode && (
-            <button
-              type="button"
-              onClick={onTogglePhotoMode}
-              className="hidden md:flex hud-surface hover:bg-[#0e354f] border border-sky-400/40 text-sky-200 px-2.5 py-2 rounded-xl text-[11px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap"
-              title="وضع التصوير السينمائي (مفتاح P)"
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>تصوير</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="hidden md:flex hud-surface hover:bg-[#0e354f] text-white w-9 h-9 rounded-xl items-center justify-center cursor-pointer"
-            aria-label={hud.muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-          >
-            {hud.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
-          </button>
-
-          {/* Compact Mobile Popover Drawer */}
-          {mobileMenuOpen && (
-            <div className="absolute top-full left-0 mt-1.5 z-40 hud-surface rounded-xl p-2 grid grid-cols-2 gap-1.5 w-[min(290px,calc(100vw-20px))] max-h-[70vh] overflow-y-auto shadow-2xl border border-sky-400/45">
-              <button type="button" onClick={() => { setMobileMenuOpen(false); onOpenGarage(); }} className="col-span-2 px-2.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center gap-2 cursor-pointer">
-                <Car className="w-4 h-4" /><span>متجر السيارات والرصيد: {formatEgp(moneyEgp)}</span>
-              </button>
-              <button type="button" onClick={() => { setMobileMenuOpen(false); onOpenRaces('races'); }} className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
-                <Trophy className="w-3.5 h-3.5 text-amber-300" /><span>السباقات</span>
-              </button>
-              <button type="button" onClick={() => { setMobileMenuOpen(false); onCycleCamera(); }} className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
-                <Camera className="w-3.5 h-3.5 text-emerald-300" /><span>الكاميرا</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenSettings();
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5 text-[#ffd24a]" />
-                <span>الإعدادات</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleHeadlights}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                {hud.lightsOn ? <Lightbulb className="w-3.5 h-3.5 text-amber-300" /> : <LightbulbOff className="w-3.5 h-3.5 text-slate-400" />}
-                <span>الكشافات</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                {hud.muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-sky-300" />}
-                <span>{hud.muted ? 'تشغيل الصوت' : 'كتم الصوت'}</span>
-              </button>
-              {onCycleRadio && (
-                <button
-                  type="button"
-                  onClick={onCycleRadio}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Music className="w-3.5 h-3.5 text-fuchsia-300" />
-                  <span>{hud.radioStation === 4 ? 'الشباب نبارة 🔥' : 'الراديو'}</span>
-                </button>
-              )}
-              {onHorn && (
-                <button
-                  type="button"
-                  onClick={onHorn}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-amber-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Megaphone className="w-3.5 h-3.5" />
-                  <span>بوري</span>
-                </button>
-              )}
-              {onTogglePhotoMode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onTogglePhotoMode();
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-sky-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>تصوير</span>
-                </button>
-              )}
               {dailyClaimable && onClaimDailyReward && (
                 <button
                   type="button"
                   onClick={() => {
-                    setMobileMenuOpen(false);
+                    setShortcutsOpen(false);
                     onClaimDailyReward();
                   }}
-                  className="col-span-2 px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Gift className="w-3.5 h-3.5" />
-                  <span>استلم مكافأة اليوم</span>
+                  <Gift className="w-4 h-4" />
+                  <span>مكافأة اليوم (سلسلة {dailyStreak ?? 0})</span>
                 </button>
               )}
+
+              {/* Organized 3-Column Shortcut Grid */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutsOpen(false);
+                    onOpenGarage();
+                  }}
+                  className={shortcutBtnCls()}
+                >
+                  <Car className="w-4 h-4 text-sky-300" />
+                  <span>المتجر</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    G
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutsOpen(false);
+                    onOpenRaces('races');
+                  }}
+                  className={shortcutBtnCls()}
+                >
+                  <Trophy className="w-4 h-4 text-amber-300" />
+                  <span>السباقات</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    R
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutsOpen(false);
+                    onOpenMaps();
+                  }}
+                  className={shortcutBtnCls()}
+                >
+                  <MapPin className="w-4 h-4 text-emerald-300" />
+                  <span>الخريطة</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    N
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onCycleCamera}
+                  className={shortcutBtnCls()}
+                >
+                  <Camera className="w-4 h-4 text-emerald-300" />
+                  <span>الكاميرا</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    C
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleHeadlights}
+                  className={shortcutBtnCls(hud.lightsOn, 'amber')}
+                >
+                  {hud.lightsOn ? (
+                    <Lightbulb className="w-4 h-4 text-amber-300" />
+                  ) : (
+                    <LightbulbOff className="w-4 h-4 text-slate-400" />
+                  )}
+                  <span>الكشافات</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    L
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleCruise}
+                  disabled={hud.raceStatus === 'cd'}
+                  className={shortcutBtnCls(hud.cruiseActive, 'cyan')}
+                >
+                  <Gauge className={`w-4 h-4 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
+                  <span>{hud.cruiseActive ? `${hud.cruiseTargetKmh}` : 'مثبت'}</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    K
+                  </kbd>
+                </button>
+
+                {onCycleRadio && (
+                  <button
+                    type="button"
+                    onClick={onCycleRadio}
+                    className={shortcutBtnCls((hud.radioStation ?? 0) > 0, 'amber')}
+                  >
+                    <Music className="w-4 h-4 text-fuchsia-300" />
+                    <span>{radioStationLabel(hud.radioStation)}</span>
+                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                      U
+                    </kbd>
+                  </button>
+                )}
+
+                {onHorn && (
+                  <button type="button" onClick={onHorn} className={shortcutBtnCls()}>
+                    <Megaphone className="w-4 h-4 text-amber-200" />
+                    <span>بوري</span>
+                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                      H
+                    </kbd>
+                  </button>
+                )}
+
+                {onTogglePhotoMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShortcutsOpen(false);
+                      onTogglePhotoMode();
+                    }}
+                    className={shortcutBtnCls()}
+                  >
+                    <ImageIcon className="w-4 h-4 text-sky-200" />
+                    <span>تصوير</span>
+                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                      P
+                    </kbd>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  className={shortcutBtnCls(hud.muted)}
+                >
+                  {hud.muted ? (
+                    <VolumeX className="w-4 h-4 text-rose-400" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-sky-300" />
+                  )}
+                  <span>{hud.muted ? 'مكتوم' : 'الصوت'}</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    M
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutsOpen(false);
+                    onOpenSettings();
+                  }}
+                  className={shortcutBtnCls()}
+                >
+                  <Settings className="w-4 h-4 text-amber-300" />
+                  <span>الإعدادات</span>
+                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
+                    O
+                  </kbd>
+                </button>
+              </div>
+
+              {/* Optional Local MP3 + Quiet Info Footer inside Drawer */}
+              <div className="pt-2 border-t border-white/10 space-y-1.5 text-[10px] text-slate-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {hud.districtName}
+                    {hud.weatherLabelAr ? ` · ${hud.weatherLabelAr}` : ''}
+                  </span>
+                  {hud.bestRaceTime !== null && (
+                    <span className="font-telemetry text-amber-300 shrink-0">
+                      {hud.bestRaceTime.toFixed(1)}ث
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-telemetry text-emerald-300/90 truncate">
+                    {Math.round(egyptianPoundBalance).toLocaleString('en-US')} ج.م
+                  </span>
+                  {onCustomRadioFile && (
+                    <label className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-sky-200 cursor-pointer whitespace-nowrap">
+                      تشغيل MP3
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          if (file) onCustomRadioFile(file);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                <div className="hidden md:block text-[9px] text-slate-400 text-center pt-1">
+                  WASD قيادة · Shift نيترو · Space دريفت · Tab الاختصارات
+                </div>
+              </div>
             </div>
           )}
         </div>
 
-        <div
-          className="flex hud-surface rounded-lg md:rounded-xl px-1.5 py-0.5 md:px-2.5 md:py-1 text-[9px] md:text-[11px] font-semibold text-slate-100 items-center gap-1 md:gap-1.5 max-w-[52vw] md:max-w-none"
-          dir="rtl"
-        >
-          <span className="truncate">🇪🇬 {hud.districtName}</span>
-          <span className="inline-flex items-center gap-0.5 text-[9px] md:text-[10px] text-amber-300 font-telemetry shrink-0" dir="ltr">
-            <Clock className="w-2.5 h-2.5 text-sky-300" />
-            {hud.dayClockLabel}
-          </span>
-          {hud.weatherLabelAr && (
-            <span className="hidden md:inline text-[10px] text-sky-200">· {hud.weatherLabelAr}</span>
-          )}
-          {hud.helicopterActive && (
-            <span className="text-[8px] md:text-[10px] font-extrabold text-rose-300 shrink-0">· هليكوبتر!</span>
-          )}
-          {hud.bestRaceTime !== null && (
-            <span className="hidden md:inline text-[10px] text-[#ffd24a] font-telemetry">
-              · أفضل رقم: {hud.bestRaceTime.toFixed(1)}ث
-            </span>
-          )}
-        </div>
-
-        {(hud.radioStation ?? 0) > 0 && !layoutEditMode && (
-          <div
-            className={`flex pointer-events-auto hud-surface rounded-lg px-2 py-0.5 text-[9px] md:text-[10px] font-extrabold items-center gap-1.5 max-w-[56vw] md:max-w-xs border ${
-              hud.radioStation === 4
-                ? 'border-amber-400/65 text-amber-200'
-                : 'border-fuchsia-400/45 text-fuchsia-100'
-            }`}
-            dir="rtl"
-          >
-            <Music className="w-3 h-3 shrink-0 text-amber-300" />
-            <button
-              type="button"
-              onClick={onCycleRadio}
-              className="truncate text-right cursor-pointer hover:text-white"
-              title="تبديل المحطة"
-            >
-              {hud.radioStation === 4
-                ? '🔥 حمو المرشدي — الشباب نبارة'
-                : hud.radioStation === 1
-                  ? 'راديو شرقي'
-                  : hud.radioStation === 2
-                    ? 'راديو الصحراء'
-                    : 'راديو الليل'}
-            </button>
-            {onCustomRadioFile && (
-              <label
-                className="shrink-0 px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[8px] text-sky-200 cursor-pointer"
-                title="تشغيل ملف MP3 من جهازك"
-              >
-                MP3
-                <input
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null;
-                    if (file) onCustomRadioFile(file);
-                  }}
-                />
-              </label>
-            )}
-          </div>
-        )}
-
-        <div
-          className="flex hud-minimap-btn pointer-events-none group relative rounded-full overflow-hidden border-2 md:border-[3px] border-white/85 shadow-[0_4px_16px_rgba(0,0,0,.65),0_0_0_1.5px_rgba(56,189,248,.5)] bg-[#0c1b29]"
-        >
+        {/* Clean Circular Minimap + Quiet Unboxed Location/Clock Caption */}
+        <div className="flex hud-minimap-btn pointer-events-none rounded-full overflow-hidden border-2 border-white/80 shadow-[0_4px_16px_rgba(0,0,0,.6)] bg-[#0c1b29]">
           <canvas
             ref={minimapRef}
             width={240}
             height={240}
-            className="w-[62px] h-[62px] sm:w-[92px] sm:h-[92px] md:w-[132px] md:h-[132px] block"
+            className="w-[62px] h-[62px] sm:w-[82px] sm:h-[82px] md:w-[116px] md:h-[116px] block"
           />
         </div>
+        <div
+          className="text-[9px] md:text-[10px] font-bold text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] flex items-center gap-1 whitespace-nowrap max-w-[44vw] truncate"
+          dir="rtl"
+        >
+          <span className="truncate">{hud.districtName}</span>
+          <span aria-hidden="true" className="text-white/40">·</span>
+          <span className="font-telemetry text-amber-300 shrink-0" dir="ltr">
+            {hud.dayClockLabel}
+          </span>
+          {hud.helicopterActive && (
+            <>
+              <span aria-hidden="true" className="text-white/40">·</span>
+              <span className="text-rose-300 shrink-0">هليكوبتر!</span>
+            </>
+          )}
+        </div>
       </div>
-
-
 
       {/* Active Governorate Mission Tracker Bar */}
       {hud.activeMission && !layoutEditMode && (
         <div
-          className="pointer-events-auto absolute top-11 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-amber-400/55 px-2.5 py-1.5 flex items-center gap-2 shadow-xl max-w-[88vw]"
+          className="pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-amber-400/55 px-2.5 py-1.5 flex items-center gap-2 shadow-xl max-w-[60vw] sm:max-w-[72vw]"
           dir="rtl"
         >
           <div
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-amber-300/60 bg-amber-500/20 flex items-center justify-center shrink-0"
+            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border border-amber-300/60 bg-amber-500/20 flex items-center justify-center shrink-0"
             title="اتجاه الهدف"
           >
             <Navigation2
-              className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 transition-transform duration-100"
+              className="w-3.5 h-3.5 text-amber-300 transition-transform duration-100"
               style={{ transform: `rotate(${missionArrowDeg}deg)` }}
             />
           </div>
@@ -875,25 +842,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <Target className="w-3 h-3 shrink-0" />
               <span className="truncate">{hud.activeMission.titleAr}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 text-[9px] sm:text-[10px] text-slate-200 mt-0.5">
-              <span className="truncate max-w-[90px] sm:max-w-none">{hud.activeMission.targetLabelAr}</span>
+            <div className="flex items-center gap-1.5 text-[9px] sm:text-[10px] text-slate-200 whitespace-nowrap">
               <span className="text-sky-300 font-telemetry font-bold">
                 {formatDistance(hud.activeMission.distanceM)}
               </span>
+              <span aria-hidden="true" className="text-white/30">·</span>
               <span className="text-slate-300 font-telemetry">
                 {Math.min(hud.activeMission.checkpointTotal, hud.activeMission.checkpointIndex + 1)}/
                 {hud.activeMission.checkpointTotal}
               </span>
-              <span className="hidden sm:inline text-emerald-300 font-telemetry font-bold">
-                {formatEgp(hud.activeMission.rewardEgp)}
-              </span>
             </div>
           </div>
           <div
-            className={`font-telemetry text-xs sm:text-sm font-black px-2 py-0.5 rounded-lg border shrink-0 ${
-              hud.activeMission.timeLeftSec < 15
-                ? 'border-rose-400 bg-rose-500/25 text-rose-300'
-                : 'border-white/15 bg-black/40 text-white'
+            className={`font-telemetry text-[11px] sm:text-xs font-black px-1.5 py-0.5 rounded-lg shrink-0 ${
+              hud.activeMission.timeLeftSec < 15 ? 'text-rose-300' : 'text-white'
             }`}
             dir="ltr"
           >
@@ -914,7 +876,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
       {/* Active Race Direction Beacon Arrow */}
       {showRaceArrow && !layoutEditMode && (
         <div
-          className={`absolute top-11 left-1/2 -translate-x-1/2 hud-surface rounded-xl border px-2.5 py-1 flex items-center gap-1.5 shadow-lg max-w-[82vw] ${
+          className={`absolute top-2.5 left-1/2 -translate-x-1/2 hud-surface rounded-xl border px-2.5 py-1 flex items-center gap-1.5 shadow-lg max-w-[60vw] sm:max-w-[70vw] ${
             activeRoomPotEgp > 0 ? 'border-amber-400/70' : 'border-sky-400/55'
           }`}
           dir="rtl"
@@ -925,25 +887,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             }`}
             style={{ transform: `rotate(${arrowDeg}deg)` }}
           />
-          <div className="text-[10px] sm:text-xs font-bold text-white flex items-center gap-1.5 min-w-0">
+          <div className="text-[10px] sm:text-xs font-bold text-white flex items-center gap-1.5 min-w-0 whitespace-nowrap">
             <span className="truncate">{hud.activeTrackNameAr || 'نقطة التفتيش'}</span>
             <span className="text-sky-300 font-telemetry shrink-0">
               {formatDistance(hud.raceTargetDistM)}
             </span>
             {activeRoomPotEgp > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-telemetry text-[9px] sm:text-[10px] shrink-0">
-                🏆 {formatEgp(activeRoomPotEgp)}
+              <span className="text-amber-300 font-telemetry text-[10px] shrink-0">
+                · {formatEgp(activeRoomPotEgp)}
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* Police Pursuit & Speed Radar Alert */}
+      {/* Police Pursuit Alert (only when wanted) */}
       {hud.wantedLevel > 0 && (
         <div
           className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-400/70 bg-[#08152ae8] shadow-lg ${
-            hud.activeMission || showRaceArrow ? 'top-22' : 'top-11'
+            hud.activeMission || showRaceArrow ? 'top-14' : 'top-2.5'
           }`}
           dir="rtl"
         >
@@ -963,7 +925,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Center Toast & Countdown */}
       {hud.toastText && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 hud-surface-subtle px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold text-white whitespace-nowrap max-w-[90vw] truncate">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 hud-surface-subtle px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold text-white whitespace-nowrap max-w-[90vw] truncate">
           {hud.toastText}
         </div>
       )}
@@ -983,8 +945,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Rival Challenge Popup */}
       {!busy && challenger && !raceResult && !missionResult && (
-        <div className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 px-3 py-2 rounded-xl border border-[#ffd24a]/80 bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
-          <div className="text-[11px] sm:text-xs font-bold mb-1.5">🏁 {challenger} يتحدّاك في سباق!</div>
+        <div className="pointer-events-auto absolute top-16 left-1/2 -translate-x-1/2 px-3 py-2 rounded-xl border border-[#ffd24a]/80 bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
+          <div className="text-[11px] sm:text-xs font-bold mb-1.5">{challenger} يتحدّاك في سباق!</div>
           <div className="flex gap-1.5 justify-center">
             <button
               type="button"
@@ -1006,11 +968,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         </div>
       )}
-
-      {/* FPS Badge (sourced directly from engine, zero extra rAF loop) */}
-      <div className="hidden sm:block absolute top-1 left-1/2 -translate-x-1/2 px-2 rounded bg-black/50 text-[11px] font-bold text-emerald-300 font-telemetry">
-        FPS {hud.fps}
-      </div>
 
       {/* Race Result Reward Banner */}
       {raceResult && (
@@ -1150,12 +1107,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       )}
 
-      {/* Desktop Keyboard Hint */}
-      <div className="hidden md:block absolute bottom-52 right-4 text-[11px] text-slate-200/80 drop-shadow">
-        WASD / الأسهم قيادة · Shift نيترو · Space دريفت · L الكشافات · K مثبت السرعة · C كاميرا
-      </div>
-
-      {/* Bottom Driving Controls (LTR physical layout: steering left, pedals/actions right, translucent & corner-tucked so road and car stay clear) */}
+      {/* Bottom Driving Controls (steering left, compact actions + pedals right) */}
       <div className="hud-bottom-controls absolute bottom-2 left-2 right-2 md:bottom-3.5 md:left-3.5 md:right-3.5 flex items-end justify-between" dir="ltr">
         {/* Steering Group */}
         <div
@@ -1207,7 +1159,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-20 h-20 sm:w-24 sm:h-24 md:w-32 md:h-32 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
+              className="w-20 h-20 sm:w-24 sm:h-24 md:w-30 md:h-30 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
                 <circle cx="50" cy="50" r="44" fill="#0a283a55" />
@@ -1223,26 +1175,25 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-22 md:h-22"
+                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-20 md:h-20"
                 aria-label="يسار"
               >
-                <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7 md:w-10 md:h-10" strokeWidth={3} />
+                <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-22 md:h-22"
+                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-20 md:h-20"
                 aria-label="يمين"
               >
-                <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7 md:w-10 md:h-10" strokeWidth={3} />
+                <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
               </button>
             </div>
           )}
         </div>
 
-        {/* Right Controls: Actions + Pedals independently draggable */}
+        {/* Right Controls: Compact Icon Actions + Pedals */}
         <div className="hud-right-controls flex flex-col items-end gap-1.5 md:gap-2">
-          {/* Actions Group (Cruise / Nitro / Drift) */}
           <div
             {...bindLayoutDrag('actions')}
             style={{
@@ -1250,7 +1201,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               transformOrigin: 'bottom right',
               touchAction: layoutEditMode ? 'none' : undefined,
             }}
-            className={`pointer-events-auto relative flex items-center gap-1 sm:gap-1.5 md:gap-2 ${
+            className={`pointer-events-auto relative flex items-center gap-1.5 md:gap-2 ${
               layoutEditMode
                 ? 'ring-2 ring-dashed ring-amber-400 bg-amber-500/15 rounded-3xl p-2 cursor-move'
                 : ''
@@ -1267,20 +1218,21 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 if (!layoutEditMode) onToggleCruise();
               }}
               disabled={hud.raceStatus === 'cd'}
-              className={`h-8 sm:h-10 md:h-14 px-2 sm:px-2.5 md:px-3.5 rounded-full border font-bold text-[9px] sm:text-[10px] md:text-[11px] flex items-center gap-1 md:gap-1.5 shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 rounded-full border flex items-center justify-center shadow-lg transition-colors cursor-pointer ${
                 hud.cruiseActive
                   ? 'border-cyan-300 bg-[#0c4a6eee] text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
-                  : 'border-[#9deaff66] bg-[#09283a75] hover:bg-[#0e3b55cc] text-white'
+                  : 'border-[#9deaff66] bg-[#09283a88] hover:bg-[#0e3b55cc] text-sky-200'
               }`}
-              title="تثبيت سرعة السيارة (مفتاح K)"
+              aria-label="مثبت السرعة"
+              title={hud.cruiseActive ? `مثبت: ${hud.cruiseTargetKmh} KM/H (K)` : 'مثبت السرعة (K)'}
             >
-              <Gauge className={`w-3.5 h-3.5 md:w-4 md:h-4 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
-              <span className="hidden md:inline">{hud.cruiseActive ? `${hud.cruiseTargetKmh} KM/H` : 'مثبت السرعة'}</span>
+              <Gauge className="w-4 h-4 md:w-5 md:h-5" />
             </button>
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="game-btn game-btn--nitro w-10 h-10 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[7px] sm:text-[8px] md:text-[10px]"
+              className="game-btn game-btn--nitro w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 text-[7px] sm:text-[8px] md:text-[9px]"
+              title="نيترو (Shift)"
             >
               <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" fill="currentColor" />
               <span>NITRO</span>
@@ -1288,14 +1240,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('hb')}
-              className="game-btn game-btn--drift w-10 h-10 sm:w-14 sm:h-14 md:w-18 md:h-18 text-[7px] sm:text-[8px] md:text-[10px]"
+              className="game-btn game-btn--drift w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 text-[7px] sm:text-[8px] md:text-[9px]"
+              title="دريفت (Space)"
             >
               <Wind className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" />
               <span>DRIFT</span>
             </button>
           </div>
 
-          {/* Pedals Group (Brake / Gas) */}
           <div
             {...bindLayoutDrag('pedals')}
             style={{
@@ -1317,18 +1269,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="game-btn game-btn--brake w-12 h-16 sm:w-16 sm:h-20 md:w-20 md:h-28"
+              className="game-btn game-btn--brake w-12 h-16 sm:w-15 sm:h-20 md:w-18 md:h-24"
             >
               <Octagon className="w-5 h-5 md:w-6 md:h-6" strokeWidth={2.5} />
-              <span className="text-[9px] sm:text-[10px] md:text-[11px]">فرامل</span>
+              <span className="text-[9px] sm:text-[10px]">فرامل</span>
             </button>
             <button
               type="button"
               {...bindBtn('gas')}
-              className="game-btn game-btn--gas w-14 h-20 sm:w-18 sm:h-26 md:w-23 md:h-34"
+              className="game-btn game-btn--gas w-14 h-20 sm:w-17 sm:h-24 md:w-20 md:h-30"
             >
-              <ChevronsUp className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
-              <span className="text-[9px] sm:text-[10px] md:text-[11px]">بنزين</span>
+              <ChevronsUp className="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8" strokeWidth={3} />
+              <span className="text-[9px] sm:text-[10px]">بنزين</span>
             </button>
           </div>
         </div>
@@ -1368,7 +1320,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             photoDragRef.current = null;
           }}
         >
-          <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-sky-400/45 px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5 shadow-2xl max-w-[94vw]" dir="rtl">
+          <div
+            className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 hud-surface rounded-xl border border-sky-400/45 px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5 shadow-2xl max-w-[94vw]"
+            dir="rtl"
+          >
             {(
               [
                 { id: 'none', label: 'طبيعي' },
