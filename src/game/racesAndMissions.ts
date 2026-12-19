@@ -5,7 +5,7 @@ export const STARTER_CAR_ID = 'chevrolet_camaro_1le';
 export const INITIAL_MONEY_EGP = 150_000;
 
 export function formatEgp(amount: number): string {
-  return `${Math.round(amount).toLocaleString('en-US')} رصيد`;
+  return `${Math.round(amount).toLocaleString('en-US')} عملات`;
 }
 
 export const CAR_PRICES_EGP: Record<string, number> = {
