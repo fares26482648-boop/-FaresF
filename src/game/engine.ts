@@ -3071,10 +3071,7 @@ export class FaresRacingEngine {
     this.frameCounter++;
     const now = this.elapsedSec;
 
-    const rivalBuildLimit = isMob ? 1 : 4;
-    if (this.pendingRivalIdx < rivalBuildLimit) {
-      this.processBackgroundBuildQueue(rawDt);
-    }
+    // Bot-race rivals are fully disabled; do not spawn or build AI opponent cars.
 
     // Dynamic Resolution + Adaptive Graphics Monitor (prevents stuttering & thermal throttling)
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
