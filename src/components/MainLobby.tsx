@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Car,
   Check,
   Compass,
@@ -18,6 +19,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import { CARS_CATALOG } from '../game/carsCatalog';
+import {
+  FullScreenShell,
+  OVERLAY_CARD,
+  artBackground,
+  artByIndex,
+  type ArtKey,
+} from './FullScreenShell';
 import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
 import type { BetCurrency } from '../game/multiplayer';
 import {
@@ -80,6 +88,43 @@ interface MainLobbyProps {
 
 const BET_PRESETS = [0, 10_000, 25_000, 50_000, 100_000, 250_000];
 const formatWager = (amount: number, currency: BetCurrency = 'coins') => `${Math.round(amount).toLocaleString('en-US')} ${currency === 'egp' ? 'جنيه مصري' : 'عملات'}`;
+
+const TILE_ACCENTS = {
+  emerald: 'border-emerald-400/80 shadow-emerald-500/30',
+  amber: 'border-amber-400/80 shadow-amber-500/30',
+  sky: 'border-sky-400/80 shadow-sky-500/30',
+  yellow: 'border-yellow-300/80 shadow-yellow-400/30',
+} as const;
+
+interface LobbyTileProps {
+  art: ArtKey;
+  label: string;
+  sub?: string;
+  icon: React.ReactNode;
+  accent: keyof typeof TILE_ACCENTS;
+  big?: boolean;
+  onClick: () => void;
+}
+
+/** خانة بصورة خلفية في ساحة الانتظار (ابدأ القيادة / تحدي / تعديل / إعدادات). */
+const LobbyTile: React.FC<LobbyTileProps> = ({ art, label, sub, icon, accent, big, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`relative overflow-hidden rounded-2xl border-2 shadow-lg text-right cursor-pointer transition-transform hover:scale-[1.03] active:scale-95 ${TILE_ACCENTS[accent]} ${
+      big ? 'w-36 sm:w-52 h-20 sm:h-28' : 'w-28 sm:w-40 h-20 sm:h-28'
+    }`}
+    style={artBackground(art, OVERLAY_CARD)}
+  >
+    <span className="absolute top-2 right-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-black/40 border border-white/25 flex items-center justify-center text-white">
+      {icon}
+    </span>
+    <span className="absolute bottom-1.5 sm:bottom-2 right-2.5 left-2.5 block">
+      <span className="block text-[11px] sm:text-sm font-black text-white leading-tight drop-shadow">{label}</span>
+      {sub && <span className="hidden sm:block text-[10px] text-slate-200/90">{sub}</span>}
+    </span>
+  </button>
+);
 
 export const MainLobby: React.FC<MainLobbyProps> = ({
   open,
@@ -431,171 +476,179 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
 
               <div
                 data-lobby-interactive
-                className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+                className="flex flex-wrap items-stretch gap-2 sm:gap-3"
               >
-                <button
-                  type="button"
+                <LobbyTile
+                  art="pyramids"
+                  label="ابدأ القيادة"
+                  sub="العالم المفتوح"
+                  accent="emerald"
+                  big
+                  icon={<Play className="w-5 h-5 fill-white" />}
                   onClick={onEnterGame}
-                  className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] sm:text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-md"
-                >
-                  <Play className="w-3.5 h-3.5 fill-slate-950" />
-                  <span>ابدأ القيادة</span>
-                </button>
-                <button
-                  type="button"
+                />
+                <LobbyTile
+                  art="nile"
+                  label={`تحدي أونلاين${otherOnlinePlayers.length > 0 ? ` (${otherOnlinePlayers.length})` : ''}`}
+                  sub="سباق ورهان"
+                  accent="amber"
+                  icon={<Swords className="w-5 h-5" />}
                   onClick={() => onTabChange('friends')}
-                  className="px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] sm:text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-md"
-                >
-                  <Swords className="w-3.5 h-3.5" />
-                  <span>
-                    تحدي أونلاين
-                    {otherOnlinePlayers.length > 0 ? ` (${otherOnlinePlayers.length})` : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
+                />
+                <LobbyTile
+                  art="dunes"
+                  label="التعديل"
+                  sub="الجراج والمتجر"
+                  accent="sky"
+                  icon={<Wrench className="w-5 h-5" />}
                   onClick={onOpenGarage}
-                  className="px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl bg-[#07121f]/88 backdrop-blur-md hover:bg-[#0f243d] border border-white/18 text-white font-bold text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                >
-                  <Wrench className="w-3.5 h-3.5 text-sky-300" />
-                  <span>التعديل</span>
-                </button>
-                <button
-                  type="button"
+                />
+                <LobbyTile
+                  art="sky"
+                  label="الإعدادات"
+                  sub="الجودة والصوت"
+                  accent="yellow"
+                  icon={<Settings className="w-5 h-5" />}
                   onClick={onOpenSettings}
-                  className="px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl bg-[#07121f]/88 backdrop-blur-md hover:bg-[#0f243d] border border-white/18 text-white font-bold text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  aria-label="الإعدادات"
-                >
-                  <Settings className="w-3.5 h-3.5 text-[#ffd24a]" />
-                  <span>الإعدادات</span>
-                </button>
+                />
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 2: All Cars Showcase */}
+        {/* TAB 2: All Cars Showcase — بتتفتح على الشاشة كاملة */}
         {tab === 'cars' && (
-          <div className="w-full h-full flex items-end md:items-stretch justify-start">
-            <aside
-              data-lobby-interactive
-              data-showroom-panel
-              className="w-full md:w-[390px] lg:w-[430px] max-h-[42vh] md:max-h-full bg-[#07121f]/92 backdrop-blur-md border border-white/14 rounded-xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
-            >
-              <div className="px-3 py-2 sm:px-3.5 sm:py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-                <div className="min-w-0">
-                  <h2 className="text-xs sm:text-sm font-black text-white truncate">
-                    معرض السيارات
-                  </h2>
-                  <p className="text-[10px] text-slate-400 truncate">
-                    اختر سيارة للمعاينة ثلاثية الأبعاد
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setCarFilter('all')}
-                    className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer whitespace-nowrap ${
-                      carFilter === 'all' ? 'bg-[#0ea5e9] text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    الكل ({CARS_CATALOG.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCarFilter('owned')}
-                    className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer whitespace-nowrap ${
-                      carFilter === 'owned' ? 'bg-[#0ea5e9] text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    مملوكة ({ownedCarIds.length})
-                  </button>
-                </div>
+          <FullScreenShell
+            title="معرض السيارات"
+            subtitle="اختر سيارة واتفرج عليها ثلاثية الأبعاد"
+            icon={<Car className="w-5 h-5 text-sky-300" />}
+            art="pyramids"
+            zIndex={40}
+            closeLabel="رجوع للساحة"
+            onClose={() => onTabChange('home')}
+            headerExtra={
+              <div className="flex items-center gap-1 bg-black/35 border border-white/15 p-0.5 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setCarFilter('all')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                    carFilter === 'all' ? 'bg-[#0ea5e9] text-white' : 'text-slate-200'
+                  }`}
+                >
+                  الكل ({CARS_CATALOG.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCarFilter('owned')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                    carFilter === 'owned' ? 'bg-[#0ea5e9] text-white' : 'text-slate-200'
+                  }`}
+                >
+                  مملوكة ({ownedCarIds.length})
+                </button>
               </div>
+            }
+          >
+            {buyFeedback && (
+              <div className="max-w-7xl mx-auto mb-3 px-3 py-2 rounded-xl bg-[#0ea5e9]/25 border border-[#38bdf8]/40 text-xs font-bold text-sky-100">
+                {buyFeedback}
+              </div>
+            )}
 
-              {buyFeedback && (
-                <div className="px-3 py-1.5 bg-[#0ea5e9]/20 border-b border-[#38bdf8]/30 text-[11px] font-bold text-sky-200">
-                  {buyFeedback}
-                </div>
-              )}
+            <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-4 content-start">
+              {filteredCars.map((car, index) => {
+                const owned = ownedCarIds.includes(car.id);
+                const isActiveSelected = selectedCarId === car.id;
+                const isPreviewed = previewCarId === car.id;
+                const price = getCarPriceEgp(car.id);
+                const canAfford = moneyEgp >= price;
+                const cardColor = isPreviewed
+                  ? previewColor
+                  : car.id === selectedCarId
+                    ? selectedColor
+                    : car.defaultColor;
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-2 grid grid-cols-2 sm:grid-cols-2 gap-1.5 sm:gap-2 content-start">
-                {filteredCars.map((car) => {
-                  const owned = ownedCarIds.includes(car.id);
-                  const isActiveSelected = selectedCarId === car.id;
-                  const isPreviewed = previewCarId === car.id;
-                  const price = getCarPriceEgp(car.id);
-                  const canAfford = moneyEgp >= price;
+                return (
+                  <div
+                    key={car.id}
+                    className={`relative overflow-hidden rounded-2xl border-2 cursor-pointer min-h-[170px] sm:min-h-[210px] p-2.5 sm:p-3 flex flex-col justify-between gap-2 shadow-xl transition-transform hover:scale-[1.02] ${
+                      isPreviewed ? 'border-[#38bdf8]' : 'border-white/20'
+                    }`}
+                    style={artBackground(artByIndex(index), OVERLAY_CARD)}
+                    onClick={() => onPreviewCar(car.id, cardColor)}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                          owned
+                            ? isActiveSelected
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                            : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                        }`}
+                      >
+                        {owned ? (isActiveSelected ? 'الحالية ✓' : 'مملوكة') : 'للبيع'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-black/45 text-[10px] font-bold text-slate-100 font-telemetry truncate max-w-[55%]">
+                        {car.category}
+                      </span>
+                    </div>
 
-                  return (
-                    <div
-                      key={car.id}
-                      className={`p-2 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between gap-1.5 ${
-                        isPreviewed
-                          ? 'bg-[#0d2842] border-[#38bdf8]'
-                          : 'bg-white/5 border-white/10 hover:bg-white/10'
-                      }`}
-                      onClick={() =>
-                        onPreviewCar(
-                          car.id,
-                          isPreviewed
-                            ? previewColor
-                            : car.id === selectedCarId
-                              ? selectedColor
-                              : car.defaultColor
-                        )
-                      }
-                    >
+                    <div className="space-y-1.5">
                       <div className="min-w-0">
-                        <div className="text-[11px] font-extrabold text-white truncate">
+                        <div className="text-xs sm:text-sm font-black text-white truncate drop-shadow">
                           {car.arLabel}
                         </div>
-                        <div className="text-[9px] text-slate-300 font-telemetry mt-0.5 truncate">
+                        <div className="text-[10px] text-slate-200 font-telemetry truncate">
                           {car.horsepower} HP · {car.maxSpeedKmh} km/h
                         </div>
-                        <div className="mt-1 text-[10px] font-bold font-telemetry">
-                          {owned ? (
-                            <span className="text-emerald-300">
-                              {isActiveSelected ? 'الحالية ✓' : 'مملوكة'}
-                            </span>
-                          ) : (
-                            <span className="text-[#ffd24a]">{formatEgp(price)}</span>
-                          )}
-                        </div>
+                        {!owned && (
+                          <div className="text-[11px] font-black text-[#ffd24a] font-telemetry">
+                            {formatEgp(price)}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-1">
-                          {car.palette.slice(0, 4).map((sw) => (
-                            <button
-                              key={sw.hex}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onPreviewCar(car.id, sw.hex);
-                              }}
-                              className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${
-                                isPreviewed && previewColor.toLowerCase() === sw.hex.toLowerCase()
-                                  ? 'border-white scale-110'
-                                  : 'border-white/30'
-                              }`}
-                              style={{ backgroundColor: sw.hex }}
-                              aria-label={sw.name}
-                            />
-                          ))}
-                        </div>
+                      <div className="flex items-center gap-1">
+                        {car.palette.slice(0, 4).map((sw) => (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPreviewCar(car.id, sw.hex);
+                            }}
+                            className={`w-4 h-4 rounded-full border-2 cursor-pointer ${
+                              isPreviewed && previewColor.toLowerCase() === sw.hex.toLowerCase()
+                                ? 'border-white scale-110'
+                                : 'border-white/40'
+                            }`}
+                            style={{ backgroundColor: sw.hex }}
+                            aria-label={sw.name}
+                          />
+                        ))}
+                      </div>
 
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPreviewCar(car.id, cardColor);
+                            onTabChange('home');
+                          }}
+                          className="flex-1 px-2 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-[10px] font-bold text-white cursor-pointer whitespace-nowrap"
+                        >
+                          معاينة 3D
+                        </button>
                         {owned ? (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onSelectOwnedCar(
-                                car.id,
-                                isPreviewed ? previewColor : car.defaultColor
-                              );
+                              onSelectOwnedCar(car.id, cardColor);
                             }}
-                            className={`px-2 py-1 rounded-md text-[9px] font-bold cursor-pointer whitespace-nowrap ${
+                            className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap ${
                               isActiveSelected
                                 ? 'bg-emerald-500 text-slate-950'
                                 : 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white'
@@ -611,7 +664,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                               e.stopPropagation();
                               handleBuyPreview(car.id);
                             }}
-                            className={`px-2 py-1 rounded-md text-[9px] font-bold whitespace-nowrap ${
+                            className={`flex-1 px-2 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap ${
                               canAfford
                                 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                                 : 'bg-white/10 text-slate-400 cursor-not-allowed'
@@ -622,11 +675,11 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </aside>
-          </div>
+                  </div>
+                );
+              })}
+            </div>
+          </FullScreenShell>
         )}
 
         {/* TAB 3: Open Online Players Challenge Arena (No Google Sign-In) */}
@@ -634,11 +687,21 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
           <div className="w-full h-full flex items-end md:items-stretch justify-start">
             <aside
               data-lobby-interactive
-              data-showroom-panel
-              className="w-full md:w-[400px] lg:w-[440px] max-h-[48vh] md:max-h-full bg-[#07121f]/93 backdrop-blur-md border border-white/14 rounded-xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+              dir="rtl"
+              className="fixed inset-0 z-40 flex flex-col overflow-hidden"
+              style={artBackground('nile')}
             >
-              <div className="px-3 py-2 sm:px-3.5 sm:py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-                <div className="min-w-0">
+              <div className="px-3 py-2.5 sm:px-6 sm:py-4 bg-black/35 backdrop-blur-md border-b border-white/15 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onTabChange('home')}
+                  className="h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 flex items-center gap-1.5 text-white text-xs font-bold cursor-pointer shrink-0"
+                  aria-label="رجوع للساحة"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                  <span className="hidden sm:inline">رجوع للساحة</span>
+                </button>
+                <div className="min-w-0 flex-1">
                   <h2 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5 truncate">
                     <Users className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>تحدي المتصلين والسباق</span>
@@ -674,10 +737,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-3 space-y-2.5">
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6" style={{ touchAction: 'pan-y' }}>
                 {activeRoom ? (
                   /* ACTIVE WAITING ROOM */
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/80 backdrop-blur-md border border-white/12 p-3 sm:p-5 shadow-2xl">
                     <div className="p-2.5 sm:p-3 rounded-xl bg-gradient-to-br from-[#0e2944] via-[#0b2036] to-[#1a162d] border border-amber-400/45 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-[10px] font-black text-amber-200">
@@ -890,7 +953,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                   </div>
                 ) : (
                   /* OPEN ARENA: ONLINE PLAYERS + OPEN ROOMS + CREATE / JOIN */
-                  <div className="space-y-3">
+                  <div className="space-y-3 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/80 backdrop-blur-md border border-white/12 p-3 sm:p-5 shadow-2xl">
                     <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-white/10 gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-white font-bold truncate">{racerName}</span>
@@ -1178,7 +1241,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                   </div>
                 )}
               </div>
-              <p dir="ltr" className="px-2 py-1 text-center text-[8px] leading-snug text-slate-400/75 border-t border-white/5 shrink-0">
+              <p dir="ltr" className="px-2 py-1 text-center text-[8px] leading-snug text-slate-300/80 bg-black/40 border-t border-white/10 shrink-0">
                 3D models (CC BY 4.0): ilhanseyfeddin · Wagner · almehmadi_sa · navago · Abdelrahman Elbaqsawi ·
                 Andrea Marziano —{' '}
                 <a
@@ -1194,16 +1257,16 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
           </div>
         )}
       {currencyShopOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3" dir="rtl" onClick={() => setCurrencyShopOpen(false)}>
-          <section className="w-full max-w-sm sm:max-w-md rounded-2xl border border-emerald-400/40 bg-[#071827] p-3.5 sm:p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-emerald-300">متجر شحن الأموال</h2>
-                <p className="text-[11px] text-slate-300">رصيدك داخل اللعبة: {Math.round(egyptianPoundBalance).toLocaleString('en-US')} جنيه</p>
-              </div>
-              <button type="button" onClick={() => setCurrencyShopOpen(false)} className="w-8 h-8 rounded-lg bg-white/10 text-white text-xs cursor-pointer">✕</button>
-            </div>
-            <p className="text-[10px] text-slate-300 mb-3">اكتب كمية الأموال التي تريد شحنها، ثم اضغط متابعة لفتح واتساب والتواصل بشأن الدفع والشحن. لا يتم خصم العملات داخل اللعبة.</p>
+        <FullScreenShell
+          title="متجر شحن الأموال"
+          subtitle={`رصيدك داخل اللعبة: ${Math.round(egyptianPoundBalance).toLocaleString('en-US')} جنيه`}
+          icon={<Wallet className="w-5 h-5 text-emerald-300" />}
+          art="nile"
+          zIndex={60}
+          onClose={() => setCurrencyShopOpen(false)}
+        >
+          <section className="w-full max-w-md mx-auto rounded-2xl border border-emerald-400/40 bg-[#071827]/85 backdrop-blur-md p-4 sm:p-6 shadow-2xl">
+            <p className="text-[11px] sm:text-xs text-slate-200 mb-4">اكتب كمية الأموال التي تريد شحنها، ثم اضغط متابعة لفتح واتساب والتواصل بشأن الدفع والشحن. لا يتم خصم العملات داخل اللعبة.</p>
             <div className="space-y-2">
               <label htmlFor="custom-recharge-amount" className="block text-xs font-bold text-slate-200">عدد الأموال المطلوب شحنها (جنيه مصري)</label>
               <input
@@ -1226,9 +1289,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                 متابعة عبر واتساب
               </button>
             </div>
-            <div className="mt-3 rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-emerald-200">الدفع يتم بالتواصل مع مسؤول الشحن عبر واتساب، ولا يوجد دفع تلقائي داخل اللعبة.</div>
+            <div className="mt-4 rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-emerald-200">الدفع يتم بالتواصل مع مسؤول الشحن عبر واتساب، ولا يوجد دفع تلقائي داخل اللعبة.</div>
           </section>
-        </div>
+        </FullScreenShell>
       )}
       </div>
     </div>

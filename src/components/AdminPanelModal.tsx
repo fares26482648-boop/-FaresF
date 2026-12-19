@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { artBackground } from './FullScreenShell';
 import type { User } from 'firebase/auth';
 import {
   Ban,
@@ -332,10 +333,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#040a12e8] p-2 sm:p-4"
+      className="fixed inset-0 z-[60] flex justify-center"
+      style={artBackground('nile')}
       dir="rtl"
     >
-      <div className="w-full max-w-2xl max-h-[88dvh] rounded-2xl border border-sky-400/35 bg-[#071320] flex flex-col overflow-hidden shadow-2xl">
+      <div className="w-full h-full max-w-5xl mx-auto flex flex-col overflow-hidden bg-[#071320]/85 backdrop-blur-md sm:border-x border-sky-400/35 shadow-2xl">
         {/* Header */}
         <header className="px-3.5 py-2.5 sm:px-4 sm:py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-[#050d17]">
           <div className="flex items-center gap-2 min-w-0">

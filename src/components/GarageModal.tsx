@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { OVERLAY_CARD, artBackground, artByIndex } from './FullScreenShell';
 import { X, Check, Gauge, Zap, Disc, Wrench, Sparkles, Lock, ShoppingBag, Wallet } from 'lucide-react';
 import { applyCarUpgrades, CARS_CATALOG } from '../game/carsCatalog';
 import {
@@ -265,7 +266,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:justify-end p-2 sm:p-3"
+      className={`fixed inset-0 z-50 flex justify-center ${fullView ? 'items-end p-3' : 'items-stretch'}`}
+      style={fullView ? undefined : artBackground('pyramids')}
       dir="rtl"
       role="dialog"
       aria-modal="true"
@@ -286,8 +288,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
         </button>
       ) : (
       <div
-        data-showroom-panel
-        className="hud-surface w-full md:w-[36vw] md:min-w-[320px] md:max-w-[440px] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[48vh] md:max-h-[92vh] border border-sky-400/25 shadow-2xl"
+        className="w-full h-full max-w-5xl mx-auto overflow-hidden flex flex-col bg-[#050d17]/70 backdrop-blur-md sm:border-x border-white/15 shadow-2xl"
       >
         {/* Header with EGP Wallet */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 border-b border-white/10 shrink-0">
@@ -360,8 +361,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car List */}
-          <div className="shrink-0 border-b border-white/10 p-2 grid grid-cols-2 gap-1.5 overflow-y-auto max-h-[24vh]">
-            {sortedCatalog.map((car) => {
+          <div className="shrink-0 border-b border-white/10 p-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 overflow-y-auto max-h-[34vh]" style={{ touchAction: 'pan-y' }}>
+            {sortedCatalog.map((car, carIdx) => {
               const isSelected = car.id === previewId;
               const isCurrent = car.id === selectedCarId;
               const carOwned = ownedCarIds.includes(car.id);
@@ -371,6 +372,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   key={car.id}
                   type="button"
                   onClick={() => handleChooseCar(car)}
+                  style={artBackground(artByIndex(carIdx), OVERLAY_CARD)}
                   className={`w-full text-right p-2 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                     isSelected
                       ? carOwned
