@@ -259,7 +259,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     onInput({ wheelAngle: clamped });
   };
 
-  const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro') => ({
+  const bindBtn = (key: 'gas' | 'brake' | 'left' | 'right' | 'hb' | 'nitro' | 'speedBoost') => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (layoutEditMode) return;
       e.preventDefault();
@@ -1211,6 +1211,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             >
               <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" fill="currentColor" />
               <span>NITRO</span>
+            </button>
+            <button
+              type="button"
+              {...bindBtn('speedBoost')}
+              className="game-btn game-btn--nitro w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 text-[7px] sm:text-[8px] md:text-[9px]"
+              title="زيادة السرعة (B) — في القيادة الفردية فقط"
+            >
+              <ChevronsUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" strokeWidth={3} />
+              <span>BOOST</span>
             </button>
             <button
               type="button"
