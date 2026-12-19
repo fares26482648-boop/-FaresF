@@ -349,6 +349,7 @@ export interface ControlInputs {
   right: boolean;
   hb: boolean;
   nitro: boolean;
+  speedBoost: boolean;
   wheelAngle: number; // -110 to 110
   wheelDragging: boolean;
 }
