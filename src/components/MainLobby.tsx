@@ -911,7 +911,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                     ? 'يقود في الساحة'
                                     : 'في اللوبي';
                             const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
-                            const canChallenge = !roomBusy && moneyEgp >= betAmount;
+                            const canChallenge = !roomBusy && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount;
                             return (
                               <div
                                 key={op.uid}
