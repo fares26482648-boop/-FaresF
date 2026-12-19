@@ -943,32 +943,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         </div>
       )}
 
-      {/* Rival Challenge Popup */}
-      {!busy && challenger && !raceResult && !missionResult && (
-        <div className="pointer-events-auto absolute top-16 left-1/2 -translate-x-1/2 px-3 py-2 rounded-xl border border-[#ffd24a]/80 bg-[#08152af2] text-white text-center shadow-xl whitespace-nowrap">
-          <div className="text-[11px] sm:text-xs font-bold mb-1.5">{challenger} يتحدّاك في سباق!</div>
-          <div className="flex gap-1.5 justify-center">
-            <button
-              type="button"
-              onClick={() => {
-                setChallenger(null);
-                onStartRace();
-              }}
-              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-bold cursor-pointer"
-            >
-              قبول
-            </button>
-            <button
-              type="button"
-              onClick={() => setChallenger(null)}
-              className="px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-bold cursor-pointer"
-            >
-              رفض
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Race Result Reward Banner */}
       {raceResult && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3" dir="rtl">
