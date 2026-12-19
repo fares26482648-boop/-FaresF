@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
  * صور الخلفيات المتاحة (كلها موجودة أصلاً داخل public/).
  * لو عايز تضيف صورة جديدة: حطها في public/art/ وأضفها هنا.
  */
-export type ArtKey = 'pyramids' | 'nile' | 'dunes' | 'sky' | 'palm';
+export type ArtKey = 'pyramids' | 'nile' | 'dunes' | 'sky' | 'palm' | 'withdraw';
 
 const ART_FILES: Record<ArtKey, string> = {
   pyramids: 'art/pyramids.jpg',
@@ -13,6 +13,7 @@ const ART_FILES: Record<ArtKey, string> = {
   dunes: 'art/bb-dunes.jpg',
   sky: 'sky/day.jpg',
   palm: 'art/date-palm.webp',
+  withdraw: 'art/withdraw-bg.svg',
 };
 
 export const ART_KEYS: ArtKey[] = ['pyramids', 'nile', 'dunes', 'sky', 'palm'];

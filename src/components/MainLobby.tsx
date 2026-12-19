@@ -87,6 +87,15 @@ interface MainLobbyProps {
   onHostStartRoom: () => void;
 }
 
+type WithdrawMethodId = 'vodafone' | 'orange' | 'etisalat';
+const WITHDRAW_MIN_EGP = 100;
+const WITHDRAW_WHATSAPP = '201286117083';
+// Brand names are shown as text only; official logos are not bundled here.
+const WITHDRAW_METHODS: { id: WithdrawMethodId; nameAr: string; productAr: string; chip: string; ring: string }[] = [
+  { id: 'vodafone', nameAr: 'فودافون', productAr: 'فودافون كاش', chip: 'bg-red-600 text-white', ring: 'border-red-400 ring-red-400/50' },
+  { id: 'orange', nameAr: 'أورنج', productAr: 'أورنج كاش', chip: 'bg-orange-500 text-white', ring: 'border-orange-300 ring-orange-300/50' },
+  { id: 'etisalat', nameAr: 'اتصالات', productAr: 'اتصالات كاش', chip: 'bg-lime-600 text-white', ring: 'border-lime-300 ring-lime-300/50' },
+];
 const BET_PRESETS = [0, 10_000, 25_000, 50_000, 100_000, 250_000];
 // Egyptian-pound balances are much smaller than coin balances, so they get small stakes.
 const EGP_BET_PRESETS = [0, 100, 250, 500, 1_000, 2_000];
@@ -182,6 +191,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [buyFeedback, setBuyFeedback] = useState('');
   const [idCopied, setIdCopied] = useState(false);
   const [currencyShopOpen, setCurrencyShopOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawMethod, setWithdrawMethod] = useState<WithdrawMethodId>('vodafone');
+  const [withdrawWallet, setWithdrawWallet] = useState('');
+  const [withdrawAmount, setWithdrawAmount] = useState('');
   const [currencyShopMessage, setCurrencyShopMessage] = useState('');
   const [customRechargeAmount, setCustomRechargeAmount] = useState('1000');
 
@@ -386,6 +399,14 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
               <span className="hidden lg:inline">متجر الجنيه المصري</span>
               <span className="lg:hidden">متجر ج.م</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setWithdrawOpen(true)}
+              className="flex px-2 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Wallet className="w-3 h-3" />
+              <span>سحب المال</span>
+            </button>
           </div>
           <button
             type="button"
@@ -505,6 +526,14 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                   accent="sky"
                   icon={<Wrench className="w-5 h-5" />}
                   onClick={onOpenGarage}
+                />
+                <LobbyTile
+                  art="withdraw"
+                  label="سحب المال"
+                  sub="فودافون · أورنج · اتصالات"
+                  accent="amber"
+                  icon={<Wallet className="w-5 h-5" />}
+                  onClick={() => setWithdrawOpen(true)}
                 />
                 <LobbyTile
                   art="sky"
@@ -1276,6 +1305,121 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
             </aside>
           </div>
         )}
+      {withdrawOpen && (() => {
+        const method = WITHDRAW_METHODS.find((m) => m.id === withdrawMethod) || WITHDRAW_METHODS[0];
+        const wallet = withdrawWallet.replace(/\D/g, '');
+        const amount = Number(withdrawAmount);
+        const balance = Math.max(0, Math.floor(egyptianPoundBalance));
+        const walletOk = /^01[0125][0-9]{8}$/.test(wallet);
+        const amountOk = Number.isSafeInteger(amount) && amount >= WITHDRAW_MIN_EGP && amount <= balance;
+        const problem = !amountOk
+          ? (balance < WITHDRAW_MIN_EGP
+              ? `الحد الأدنى للسحب ${WITHDRAW_MIN_EGP} جنيه ورصيدك الحالي ${balance.toLocaleString('en-US')} جنيه`
+              : `اكتب مبلغ بين ${WITHDRAW_MIN_EGP} و ${balance.toLocaleString('en-US')} جنيه`)
+          : !walletOk
+            ? 'اكتب رقم المحفظة (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015)'
+            : '';
+        return (
+          <FullScreenShell
+            title="سحب المال"
+            subtitle={`رصيدك القابل للسحب: ${balance.toLocaleString('en-US')} جنيه مصري`}
+            icon={<Wallet className="w-5 h-5 text-amber-300" />}
+            art="withdraw"
+            zIndex={60}
+            onClose={() => setWithdrawOpen(false)}
+          >
+            <section className="w-full max-w-md mx-auto rounded-2xl border border-amber-300/40 bg-[#05231c]/85 backdrop-blur-md p-4 sm:p-6 shadow-2xl space-y-4">
+              <div>
+                <div className="text-xs font-black text-amber-200 mb-2">اختار طريقة السحب</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {WITHDRAW_METHODS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setWithdrawMethod(m.id)}
+                      className={`rounded-xl border-2 p-2.5 flex flex-col items-center gap-1.5 cursor-pointer bg-white/5 ${
+                        withdrawMethod === m.id ? `${m.ring} ring-2 border-transparent bg-white/15` : 'border-white/15'
+                      }`}
+                    >
+                      <span className={`w-10 h-10 rounded-full grid place-items-center text-lg font-black ${m.chip}`}>
+                        {m.nameAr.charAt(0)}
+                      </span>
+                      <span className="text-[11px] font-black text-white">{m.nameAr}</span>
+                      <span className="text-[9px] text-slate-300">كاش</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="withdraw-wallet" className="block text-xs font-bold text-slate-200">رقم محفظة {method.productAr}</label>
+                <input
+                  id="withdraw-wallet"
+                  type="tel"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={11}
+                  value={withdrawWallet}
+                  onChange={(e) => setWithdrawWallet(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                  placeholder="01XXXXXXXXX"
+                  className="w-full rounded-xl border border-amber-300/40 bg-[#0c1d30] px-3 py-3 text-center text-lg font-black text-white placeholder:text-slate-500 outline-none focus:border-amber-200"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="withdraw-amount" className="block text-xs font-bold text-slate-200">المبلغ المطلوب سحبه (جنيه مصري)</label>
+                <input
+                  id="withdraw-amount"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                  placeholder={`من ${WITHDRAW_MIN_EGP} جنيه`}
+                  className="w-full rounded-xl border border-amber-300/40 bg-[#0c1d30] px-3 py-3 text-center text-lg font-black text-white placeholder:text-slate-500 outline-none focus:border-amber-200"
+                />
+                <div className="flex gap-1.5">
+                  {[0.25, 0.5, 1].map((fraction) => (
+                    <button
+                      key={fraction}
+                      type="button"
+                      onClick={() => setWithdrawAmount(String(Math.floor(balance * fraction)))}
+                      className="flex-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-amber-200 py-1.5 cursor-pointer"
+                    >
+                      {fraction === 1 ? 'كل الرصيد' : `${fraction * 100}%`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {problem && <div className="rounded-lg bg-amber-500/15 border border-amber-300/30 px-3 py-2 text-[11px] font-bold text-amber-100">{problem}</div>}
+
+              <button
+                type="button"
+                disabled={!!problem}
+                onClick={() => {
+                  const message = [
+                    'السلام عليكم، أريد سحب أموال من لعبة فارس ريسنج',
+                    `الاسم: ${racerName || 'متسابق'}`,
+                    `كود اللاعب: ${playerId || 'غير متاح'}`,
+                    `طريقة السحب: ${method.productAr}`,
+                    `رقم المحفظة: ${wallet}`,
+                    `المبلغ المطلوب: ${amount.toLocaleString('en-US')} جنيه مصري`,
+                    `رصيدي الحالي: ${balance.toLocaleString('en-US')} جنيه مصري`,
+                  ].join('\n');
+                  window.open(`https://wa.me/${WITHDRAW_WHATSAPP}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+                }}
+                className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 text-white p-3 text-sm font-black cursor-pointer"
+              >
+                إرسال طلب السحب عبر واتساب
+              </button>
+              <div className="rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-amber-100 leading-relaxed">
+                الطلب بيفتح واتساب برسالة جاهزة، اضغط إرسال بنفسك. التحويل بيتم يدويًا بعد مراجعة المسؤول، ولا يتم خصم الرصيد تلقائيًا.
+              </div>
+            </section>
+          </FullScreenShell>
+        );
+      })()}
       {currencyShopOpen && (
         <FullScreenShell
           title="متجر شحن الأموال"
