@@ -1482,6 +1482,7 @@ export default function App() {
         right: Boolean(keys['d'] || keys['arrowright']),
         hb: Boolean(keys[' ']),
         nitro: Boolean(keys['shift']),
+        speedBoost: Boolean(keys['b']),
       });
     };
 
