@@ -46,6 +46,7 @@ export interface PlayerAccountDoc {
   playerId: string;
   displayName: string;
   moneyEgp: number;
+  egyptianPoundBalance: number;
   banned: boolean;
   banReason: string;
   adminMoneySeq: number;
@@ -119,6 +120,7 @@ export interface PlayerProgressInput {
   playerId: string;
   displayName: string;
   moneyEgp: number;
+  egyptianPoundBalance: number;
   selectedCarId: string;
   selectedColor: string;
   selectedRim: 'silver' | 'black' | 'gold';
@@ -306,6 +308,7 @@ function parseAccountDoc(playerId: string, d: Record<string, unknown>): PlayerAc
     playerId: String(d.playerId || playerId),
     displayName: String(d.displayName || 'متسابق').slice(0, 32),
     moneyEgp: Math.max(0, Math.round(Number(d.moneyEgp ?? 0))),
+    egyptianPoundBalance: Math.max(0, Math.round(Number(d.egyptianPoundBalance ?? 0))),
     banned: Boolean(d.banned),
     banReason: String(d.banReason || '').slice(0, 120),
     adminMoneySeq: Math.max(0, Math.round(Number(d.adminMoneySeq ?? 0))),
@@ -341,6 +344,7 @@ function buildMutableProgressPayload(opts: PlayerProgressInput) {
   return {
     displayName: clampName(opts.displayName),
     moneyEgp: Math.round(clampNumber(opts.moneyEgp, 0, 1_000_000_000_000)),
+    egyptianPoundBalance: Math.round(clampNumber(opts.egyptianPoundBalance, 0, 1_000_000_000_000)),
     selectedCarId,
     selectedColor: clampColor(opts.selectedColor, spec.defaultColor),
     selectedRim: clampRim(opts.selectedRim),
