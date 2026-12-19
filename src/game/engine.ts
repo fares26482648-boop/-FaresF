@@ -5146,15 +5146,15 @@ export class FaresRacingEngine {
     if (this.camMode === 0) {
       // Hero close chase framing locked relative to the car so it stays BIG at EVERY speed (0 -> 350+ km/h)
       // Slightly lower and farther chase view so the full rear of every car stays visible.
-      const d = 3.65 + lenExtra * 0.30;
+      const d = 3.42; // Fixed chase distance: car framing never changes with speed or length heuristics.
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
-      targetCamY = this.visualRideY + smoothAirY + 1.52 + carHExtra + lenExtra * 0.035;
+      targetCamY = this.visualRideY + smoothAirY + 1.46 + carHExtra;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * 1.65;
-      lookY = this.visualRideY + smoothAirY + 0.68 + carHExtra * 0.55;
-      lookZ = pz - ch * 1.65;
+      lookX = px - sh * 1.52;
+      lookY = this.visualRideY + smoothAirY + 0.66 + carHExtra * 0.55;
+      lookZ = pz - ch * 1.52;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5233,8 +5233,8 @@ export class FaresRacingEngine {
     const baseFov =
       this.camMode === 0
         ? this.cam.aspect < 0.8
-          ? 30
-          : 24
+          ? 29
+          : 23
         : this.camMode === 2
           ? 76
           : this.cam.aspect < 0.8
