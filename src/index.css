@@ -429,3 +429,19 @@ button.hud-surface:active {
     bottom: max(8px, env(safe-area-inset-bottom)) !important;
   }
 }
+
+/* Mobile polish: compact HUD, and open selected menu as a complete screen. */
+@media (max-width: 767px) {
+  .hud-top-left, .hud-top-right { gap: 4px !important; }
+  .hud-bottom-controls { gap: 6px !important; }
+  .hud-bottom-controls .hud-right-controls { gap: 4px !important; }
+  .fixed.inset-0[class*="z-"] > .hud-surface {
+    width: 100% !important; max-width: none !important; height: 100% !important;
+    max-height: 100% !important; border-radius: 0 !important; margin: 0 !important;
+  }
+  [data-showroom-panel] {
+    width: 100% !important; max-width: none !important; height: 100% !important;
+    max-height: 100% !important; border-radius: 0 !important;
+  }
+  .fixed.inset-0[class*="z-"] { padding: 0 !important; }
+}
