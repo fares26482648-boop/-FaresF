@@ -1864,6 +1864,27 @@ export class FaresRacingEngine {
     );
   }
 
+  /** Restore the player's selected owned vehicle after leaving a showroom preview. */
+  public restoreOwnedPlayerCar(
+    carId: string,
+    colorHex?: string,
+    rimFinish: 'silver' | 'black' | 'gold' = 'silver',
+    upgrades: CarUpgrades = DEFAULT_CAR_UPGRADES
+  ) {
+    this.selectCar(carId, colorHex, rimFinish, upgrades);
+    this.showroomPreviewSpec = null;
+  }
+
+  /** Display a catalog vehicle in the lobby/garage showroom preview. */
+  public previewLobbyCar(
+    carId: string,
+    colorHex?: string,
+    rimFinish: 'silver' | 'black' | 'gold' = 'silver'
+  ) {
+    this.selectCar(carId, colorHex, rimFinish, this.playerUpgrades);
+    this.showroomPreviewSpec = CARS_CATALOG.find((car) => car.id === carId) || CARS_CATALOG[0];
+  }
+
   public getMapPois(): {
     fuelStations: { x: number; z: number }[];
     checkpoints: { x: number; z: number; speedLimit: number }[];
