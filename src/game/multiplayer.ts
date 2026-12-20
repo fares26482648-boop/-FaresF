@@ -1304,15 +1304,83 @@ export async function finishMultiplayerRaceAndClaim(
   }
 }
 
+/** A waiting room nobody touched for this long is considered abandoned and hidden from the lobby list. */
+export const STALE_WAITING_ROOM_MS = 30 * 60 * 1000;
+/** A finished room older than this is swept even if some players never pressed "return to lobby". */
+const STALE_FINISHED_ROOM_MS = 10 * 60 * 1000;
+
+function roomTouchedMs(r: unknown): number {
+  const raw = r as { updatedAt?: unknown; createdAt?: unknown } | null;
+  for (const v of [raw?.updatedAt, raw?.createdAt]) {
+    const t = v as { toMillis?: () => number } | null | undefined;
+    if (t && typeof t.toMillis === 'function') {
+      const ms = t.toMillis();
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    }
+  }
+  return 0;
+}
+
+/** True when a waiting room has had no activity for STALE_WAITING_ROOM_MS (pending server timestamps count as fresh). */
+export function isStaleRoom(r: unknown): boolean {
+  const ms = roomTouchedMs(r);
+  if (ms <= 0) return false;
+  return Date.now() - ms > STALE_WAITING_ROOM_MS;
+}
+
+/**
+ * Best-effort cleanup once a race is over. Each racer removes only their own player doc
+ * (the winner only after the payout was claimed); the last one out deletes the room.
+ * Rooms finished more than 10 minutes ago are swept completely. Never throws: if the
+ * Firestore rules have not been republished the deletes are simply refused and ignored.
+ */
+export async function cleanupFinishedRoom(code: string, uid: string): Promise<void> {
+  try {
+    const roomRef = doc(db, 'rooms', code);
+    const roomSnap = await getDoc(roomRef);
+    if (!roomSnap.exists()) return;
+    const room = roomSnap.data() as RaceRoomDoc;
+    if (room.status !== 'finished') return;
+
+    const playersCol = collection(db, 'rooms', code, 'players');
+    const stale = roomTouchedMs(room) > 0 && Date.now() - roomTouchedMs(room) > STALE_FINISHED_ROOM_MS;
+
+    const mine = doc(db, 'rooms', code, 'players', uid);
+    const mineSnap = await getDoc(mine);
+    if (mineSnap.exists()) {
+      const p = mineSnap.data() as Partial<RoomPlayerDoc>;
+      const waitingForPayout = room.winnerUid === uid && p.payoutClaimed !== true;
+      if (!waitingForPayout) await deleteDoc(mine).catch(() => {});
+    }
+
+    const rest = await getDocs(query(playersCol, where('betPaid', '==', true), limit(12)));
+    if (stale) {
+      await Promise.all(rest.docs.filter((d) => d.id !== uid).map((d) => deleteDoc(d.ref).catch(() => {})));
+    } else if (rest.docs.some((d) => d.id !== uid)) {
+      return;
+    }
+    await deleteDoc(roomRef).catch(() => {});
+  } catch {
+    // best effort only
+  }
+}
+
 export function subscribeOpenRooms(
   onUpdate: (rooms: RaceRoomDoc[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  opts?: { uid?: string; onStaleOwnRoom?: (code: string) => void }
 ): Unsubscribe {
   const path = 'rooms';
   const q = query(collection(db, path), where('status', '==', 'waiting'), limit(16));
   return onSnapshot(
     q,
     (snap) => {
+      if (opts?.uid && opts.onStaleOwnRoom) {
+        for (const d of snap.docs) {
+          const r = d.data() as RaceRoomDoc;
+          if (r.hostUid === opts.uid && isStaleRoom(r)) opts.onStaleOwnRoom(String(r.code || d.id));
+        }
+      }
       const rooms: RaceRoomDoc[] = snap.docs
         .map((d) => d.data() as RaceRoomDoc)
         .filter(
@@ -1320,7 +1388,8 @@ export function subscribeOpenRooms(
             Number.isFinite(r.playerCount) &&
             Number.isFinite(r.maxPlayers) &&
             r.playerCount > 0 &&
-            r.playerCount < r.maxPlayers
+            r.playerCount < r.maxPlayers &&
+            !isStaleRoom(r)
         );
       onUpdate(rooms);
     },

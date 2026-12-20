@@ -393,8 +393,11 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() || (
         isValidRoomCode(roomId)
-        && existing().status == 'waiting'
-        && existing().playerCount <= 1
+        && (
+          (existing().status == 'waiting' && existing().playerCount <= 1)
+          // Finished races are cleaned up automatically by the clients
+          || existing().status == 'finished'
+        )
       );
 
       // 5. Room Players Subcollection (Persistent car & full 80 km telemetry)
@@ -440,7 +443,10 @@ service cloud.firestore {
         allow delete: if isAdmin() || (
           isValidRoomCode(roomId)
           && exists(/databases/$(database)/documents/rooms/$(roomId))
-          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting'
+          && (
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting'
+            || get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'finished'
+          )
         );
       }
     }

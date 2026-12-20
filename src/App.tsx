@@ -42,6 +42,7 @@ import {
   decodeRoomPlayerPose,
   dismissRaceInvite,
   finishMultiplayerRaceAndClaim,
+  cleanupFinishedRoom,
   formatGoogleAuthErrorAr,
   joinBettingRoom,
   leaveBettingRoom,
@@ -546,6 +547,7 @@ export default function App() {
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomError, setRoomError] = useState('');
   const [mpRaceActive, setMpRaceActive] = useState(false);
+  const staleRoomLeavingRef = useRef<Set<string>>(new Set());
   const [mpResult, setMpResult] = useState<{
     won: boolean;
     winnerName: string;
@@ -853,6 +855,24 @@ export default function App() {
         } else {
           setRoomError('تعذر تحديث قائمة الغرف حالياً');
         }
+      },
+      {
+        uid: playerId,
+        // The player's own abandoned waiting room: refund the bet and delete it.
+        onStaleOwnRoom: (code) => {
+          if (staleRoomLeavingRef.current.has(code)) return;
+          staleRoomLeavingRef.current.add(code);
+          void leaveBettingRoom(code, playerId)
+            .then(({ newMoneyEgp, newEgyptianPoundBalance, updatedAccount }) => {
+              if (!updatedAccount) return;
+              recordCloudMoney(playerId, newMoneyEgp);
+              skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
+              moneyRef.current = newMoneyEgp;
+              setMoneyEgp(newMoneyEgp);
+              setEgyptianPoundBalance(newEgyptianPoundBalance);
+            })
+            .catch(() => {});
+        },
       }
     );
     return unsub;
@@ -1828,6 +1848,10 @@ export default function App() {
     if (mpRaceActive) {
       engineRef.current?.stopMultiplayerRace();
       setMpRaceActive(false);
+    }
+    if (playerId && activeRoomCode) {
+      // Old finished rooms disappear automatically once everyone is out.
+      void cleanupFinishedRoom(activeRoomCode, playerId);
     }
     setMpResult(null);
     setActiveRoomCode(null);
