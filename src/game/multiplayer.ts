@@ -662,7 +662,7 @@ export async function createBettingRoom(opts: {
   }
   const betEgp = Math.round(clampNumber(opts.betEgp, 0, 5_000_000));
   const currencyType: BetCurrency = opts.currencyType === 'egp' ? 'egp' : 'coins';
-  const maxPlayers = Math.round(clampNumber(opts.maxPlayers, 2, 4));
+  const maxPlayers = Math.round(clampNumber(opts.maxPlayers, 2, 8));
   const hostName = clampName(opts.playerName);
   const trackId = clampCarId(opts.trackId);
   const trackNameAr = opts.trackNameAr.trim().slice(0, 96) || 'سباق أونلاين';
@@ -823,7 +823,7 @@ export async function joinBettingRoom(opts: {
     for (const d of existingPlayersSnap.docs) {
       const pd = d.data() as Partial<RoomPlayerDoc>;
       if (d.id !== opts.uid && typeof pd.slotIndex === 'number' && Number.isFinite(pd.slotIndex)) {
-        usedSlots.add(Math.max(0, Math.min(3, Math.round(pd.slotIndex))));
+        usedSlots.add(Math.max(0, Math.min(7, Math.round(pd.slotIndex))));
       }
     }
   } catch {
@@ -887,7 +887,7 @@ export async function joinBettingRoom(opts: {
       }
       const nextCount = curCount + 1;
       const nextPot = bet * nextCount;
-      slotIndex = usedSlots.has(preferredSlot) ? Math.min(3, curCount) : preferredSlot;
+      slotIndex = usedSlots.has(preferredSlot) ? Math.min(7, curCount) : preferredSlot;
       newMoneyEgp = currencyType === 'coins' ? curMoney - bet : curMoney;
       newEgyptianPoundBalance = currencyType === 'egp' ? curEgyptianPoundBalance - bet : curEgyptianPoundBalance;
 

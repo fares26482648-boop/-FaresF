@@ -2246,11 +2246,20 @@ export class FaresRacingEngine {
     let roomWaypoints = this.city.waypoints;
     let roomDistanceLabel = this.city.distanceLabelAr;
     if (distanceKm && distanceKm > 0 && roomWaypoints.length > 2) {
-      const first = roomWaypoints[0];
-      const last = roomWaypoints[roomWaypoints.length - 1];
-      const totalM = Math.hypot(last.x - first.x, last.z - first.z) || 1;
-      const ratio = Math.min(1, (distanceKm * 1000) / totalM);
-      const count = Math.max(3, Math.min(roomWaypoints.length, Math.round((roomWaypoints.length - 1) * ratio) + 1));
+      // Cut the route by real path length (not straight-line), so every racer gets exactly the same distance.
+      const targetM = Math.min(distanceKm, 80) * 1000;
+      let run = 0;
+      let count = roomWaypoints.length;
+      for (let i = 1; i < roomWaypoints.length; i++) {
+        const a = roomWaypoints[i - 1];
+        const b = roomWaypoints[i];
+        run += Math.hypot(b.x - a.x, b.z - a.z);
+        if (run >= targetM) {
+          count = i + 1;
+          break;
+        }
+      }
+      count = Math.max(3, Math.min(roomWaypoints.length, count));
       roomWaypoints = roomWaypoints.slice(0, count);
       roomDistanceLabel = `${distanceKm} كم`;
     }
@@ -3335,8 +3344,11 @@ export class FaresRacingEngine {
 
     // Dynamic Weather: Clear / Dawn Mist / Rain / Desert Sandstorm
     const weatherCycle = (now + 35) % 240;
+    // Online rooms: no local-only weather (it differs per device and costs frames), same clear sky for all.
     const targetRain =
-      this.settings.weatherMode === 'rain'
+      this.multiplayerActive
+        ? 0.0
+        : this.settings.weatherMode === 'rain'
         ? 1.0
         : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'sandstorm'
           ? 0.0
@@ -3344,7 +3356,9 @@ export class FaresRacingEngine {
             ? 0.92
             : 0.0;
     const targetSand =
-      this.settings.weatherMode === 'sandstorm'
+      this.multiplayerActive
+        ? 0.0
+        : this.settings.weatherMode === 'sandstorm'
         ? 1.0
         : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'rain'
           ? 0.0
@@ -3378,7 +3392,9 @@ export class FaresRacingEngine {
     this.playerCar?.setRainWetness(this.roadWetness);
     this.playerCar?.setDust(this.carDust / 100);
 
-    this.dayPhase = (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
+    // Online rooms share ONE wall-clock day cycle so every racer sees the same time of day.
+    const dayClockSec = this.multiplayerActive ? Date.now() / 1000 : this.elapsedSec;
+    this.dayPhase = (DAY_CYCLE_START_PHASE + dayClockSec / DAY_CYCLE_SECONDS) % 1;
     this.updateDayNightCycle(this.dayPhase);
     const locked = this.raceStatus === 'cd';
 

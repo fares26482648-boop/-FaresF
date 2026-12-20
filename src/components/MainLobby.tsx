@@ -1232,10 +1232,10 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         />
                       </div>
 
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] text-slate-300 font-semibold">عدد اللاعبين</span>
-                        <div className="flex items-center gap-1">
-                          {[2, 3, 4].map((cnt) => (
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] text-slate-300 font-semibold">عدد اللاعبين (من 2 إلى 8)</span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[2, 3, 4, 6, 8].map((cnt) => (
                             <button
                               key={cnt}
                               type="button"
@@ -1249,6 +1249,18 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                               {cnt}
                             </button>
                           ))}
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={maxPlayers}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 1);
+                              setMaxPlayers(Math.max(2, Math.min(8, Number(digits || '2'))));
+                            }}
+                            aria-label="اكتب عدد اللاعبين"
+                            placeholder="اكتب"
+                            className="w-14 rounded-lg bg-[#0c1d30] border border-white/15 px-2 py-1 text-[11px] text-white font-bold font-telemetry text-center"
+                          />
                         </div>
                       </div>
 
