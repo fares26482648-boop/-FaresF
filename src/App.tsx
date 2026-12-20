@@ -1771,13 +1771,19 @@ export default function App() {
 
   const handleBuyUpgrade = (
     carId: string,
-    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'aero' | 'light',
+    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'turbo' | 'aero' | 'light',
     value: number | AeroKit | HeadlightTint,
     priceEgp: number
   ): boolean => {
     if (!ownedCarIds.includes(carId)) return false;
-    if (moneyEgp < priceEgp) return false;
-    setMoneyEgp((prev) => prev - priceEgp);
+    if (kind === 'turbo') {
+      // Speed classes are paid in Egyptian pounds, not coins.
+      if (egyptianPoundBalance < priceEgp) return false;
+      setEgyptianPoundBalance((prev) => Math.max(0, prev - priceEgp));
+    } else {
+      if (moneyEgp < priceEgp) return false;
+      setMoneyEgp((prev) => prev - priceEgp);
+    }
     setOwnedUpgradesByCar((prev) => {
       const current: CarOwnedUpgrades = prev[carId]
         ? {
@@ -1802,6 +1808,9 @@ export default function App() {
       } else if (kind === 'speed') {
         const s = Math.max(0, Math.min(5, Math.round(Number(value)))) as 0 | 1 | 2 | 3 | 4 | 5;
         if (s > (current.maxSpeedStage ?? 0)) current.maxSpeedStage = s;
+      } else if (kind === 'turbo') {
+        const t = Math.max(0, Math.min(3, Math.round(Number(value)))) as 0 | 1 | 2 | 3;
+        if (t > (current.maxTurboTier ?? 0)) current.maxTurboTier = t;
       } else if (kind === 'aero') {
         const kit = value as AeroKit;
         if (!current.aeroKits.includes(kit)) current.aeroKits.push(kit);
@@ -2801,6 +2810,7 @@ export default function App() {
       <GarageModal
         open={garageOpen}
         moneyEgp={moneyEgp}
+        egyptianPoundBalance={egyptianPoundBalance}
         ownedCarIds={ownedCarIds}
         ownedUpgradesByCar={ownedUpgradesByCar}
         equippedUpgradesByCar={equippedUpgradesByCar}

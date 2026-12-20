@@ -22,6 +22,7 @@ import {
   HeadlightTint,
   UnderglowColor,
   WindowTint,
+  TURBO_TIERS,
 } from '../game/types';
 
 export interface CarOwnedUpgrades {
@@ -29,6 +30,7 @@ export interface CarOwnedUpgrades {
   maxHandlingStage: 0 | 1 | 2 | 3;
   maxNitroStage: 0 | 1 | 2 | 3;
   maxSpeedStage?: 0 | 1 | 2 | 3 | 4 | 5;
+  maxTurboTier?: 0 | 1 | 2 | 3;
   aeroKits: AeroKit[];
   headlightTints: HeadlightTint[];
 }
@@ -38,6 +40,7 @@ export const DEFAULT_OWNED_UPGRADES: CarOwnedUpgrades = {
   maxHandlingStage: 0,
   maxNitroStage: 0,
   maxSpeedStage: 0,
+  maxTurboTier: 0,
   aeroKits: ['stock'],
   headlightTints: ['xenon'],
 };
@@ -45,6 +48,7 @@ export const DEFAULT_OWNED_UPGRADES: CarOwnedUpgrades = {
 interface GarageModalProps {
   open: boolean;
   moneyEgp: number;
+  egyptianPoundBalance: number;
   ownedCarIds: string[];
   ownedUpgradesByCar: Record<string, CarOwnedUpgrades>;
   equippedUpgradesByCar: Record<string, CarUpgrades>;
@@ -54,7 +58,7 @@ interface GarageModalProps {
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onBuyUpgrade: (
     carId: string,
-    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'aero' | 'light',
+    kind: 'engine' | 'handling' | 'nitro' | 'speed' | 'turbo' | 'aero' | 'light',
     value: number | AeroKit | HeadlightTint,
     priceEgp: number
   ) => boolean;
@@ -76,6 +80,7 @@ interface GarageModalProps {
 export const GarageModal: React.FC<GarageModalProps> = ({
   open,
   moneyEgp,
+  egyptianPoundBalance,
   ownedCarIds,
   ownedUpgradesByCar,
   equippedUpgradesByCar,
@@ -190,6 +195,27 @@ export const GarageModal: React.FC<GarageModalProps> = ({
     if (onBuyUpgrade(activeSpec.id, 'speed', lvl, price)) {
       setUpgrades((u) => ({ ...u, speedStage: lvl }));
       showNotice(`✅ تم شراء حزمة السرعة ${lvl} (${formatEgp(price)})`);
+    }
+  };
+
+  const handleTurboClick = (lvl: 0 | 1 | 2 | 3) => {
+    if (!isOwned) {
+      showNotice('اشترِ السيارة أولاً لتطويرها');
+      return;
+    }
+    const ownedMax = ownedUpgrades.maxTurboTier ?? 0;
+    if (lvl <= ownedMax) {
+      setUpgrades((u) => ({ ...u, turboTier: lvl }));
+      return;
+    }
+    const price = TURBO_TIERS[lvl as 1 | 2 | 3].pounds;
+    if (egyptianPoundBalance < price) {
+      showNotice(`رصيد الجنيه المصري غير كافٍ — تحتاج ${price - egyptianPoundBalance} جنيه إضافية`);
+      return;
+    }
+    if (onBuyUpgrade(activeSpec.id, 'turbo', lvl, price)) {
+      setUpgrades((u) => ({ ...u, turboTier: lvl }));
+      showNotice(`✅ تم شراء فئة ${TURBO_TIERS[lvl as 1 | 2 | 3].kmh} كم/س (${price} جنيه)`);
     }
   };
 
@@ -678,6 +704,37 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             <span className="text-[8px] opacity-85">
                               🔒 {Math.round(SPEED_STAGE_PRICES[lvl] / 1000)}K
                             </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-slate-300 mb-1.5">
+                    فئات السرعة القصوى <span className="text-slate-400">(تُشترى بالجنيه المصري ومتاحة لكل اللاعبين)</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {([0, 1, 2, 3] as const).map((lvl) => {
+                      const owned = lvl <= (ownedUpgrades.maxTurboTier ?? 0);
+                      const active = (upgrades.turboTier ?? 0) === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => handleTurboClick(lvl)}
+                          className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                            active
+                              ? 'border-emerald-400 bg-emerald-950/60 text-white'
+                              : owned
+                                ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+                          }`}
+                        >
+                          <span>{lvl === 0 ? 'STD' : TURBO_TIERS[lvl].kmh}</span>
+                          {!owned && lvl > 0 && (
+                            <span className="text-[8px] opacity-85">🔒 {TURBO_TIERS[lvl].pounds} جنيه</span>
                           )}
                         </button>
                       );

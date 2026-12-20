@@ -1,4 +1,4 @@
-import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES } from './types';
+import { CarSpec, CarUpgrades, DEFAULT_CAR_UPGRADES, TURBO_TIERS } from './types';
 
 export const CARS_CATALOG: CarSpec[] = [
   {
@@ -598,11 +598,14 @@ export function applyCarUpgrades(spec: CarSpec, upgrades: CarUpgrades = DEFAULT_
   const aeroSpeed = upgrades.aeroKit === 'wide_gt' ? 8 : upgrades.aeroKit === 'carbon_track' ? 4 : 0;
   const aeroGrip = upgrades.aeroKit === 'wide_gt' ? 0.1 : upgrades.aeroKit === 'carbon_track' ? 0.05 : 0;
 
+  const turbo = upgrades.turboTier && upgrades.turboTier > 0 ? TURBO_TIERS[upgrades.turboTier] : null;
+  const tunedMax = Math.round(spec.maxSpeedKmh + eng * 18 + aeroSpeed + spd * 14);
+
   return {
     ...spec,
     horsepower: Math.round(spec.horsepower * (1 + eng * 0.14)),
-    maxSpeedKmh: Math.round(spec.maxSpeedKmh + eng * 18 + aeroSpeed + spd * 14),
-    accelRate: Number((spec.accelRate * 1.08 * (1 + eng * 0.13) * (1 + spd * 0.06)).toFixed(2)),
+    maxSpeedKmh: turbo ? Math.max(tunedMax, turbo.kmh) : tunedMax,
+    accelRate: Number((spec.accelRate * 1.08 * (1 + eng * 0.13) * (1 + spd * 0.06) * (turbo ? turbo.accel : 1)).toFixed(2)),
     handling: Number((spec.handling * (1 + hnd * 0.08 + aeroGrip)).toFixed(2)),
     braking: Number((spec.braking * 1.1 * (1 + hnd * 0.1)).toFixed(1)),
     redlineRpm: spec.redlineRpm + eng * 250,

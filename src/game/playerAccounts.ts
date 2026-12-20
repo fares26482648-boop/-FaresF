@@ -26,6 +26,7 @@ import {
   CarUpgrades,
   DEFAULT_CAR_UPGRADES,
   SpeedStage,
+  TurboTier,
   HeadlightTint,
   UnderglowColor,
   WindowTint,
@@ -40,6 +41,7 @@ export interface CloudCarOwnedUpgrades {
   maxHandlingStage: 0 | 1 | 2 | 3;
   maxNitroStage: 0 | 1 | 2 | 3;
   maxSpeedStage?: SpeedStage;
+  maxTurboTier?: TurboTier;
   aeroKits: AeroKit[];
   headlightTints: HeadlightTint[];
 }
@@ -147,6 +149,7 @@ const DEFAULT_CLOUD_OWNED: CloudCarOwnedUpgrades = {
   maxHandlingStage: 0,
   maxNitroStage: 0,
   maxSpeedStage: 0,
+  maxTurboTier: 0,
   aeroKits: ['stock'],
   headlightTints: ['xenon'],
 };
@@ -236,6 +239,11 @@ function clampStage(val: unknown): 0 | 1 | 2 | 3 {
   return 0;
 }
 
+function clampTurboTier(val: unknown): TurboTier {
+  const n = Math.round(Number(val));
+  return n >= 1 && n <= 3 ? (n as TurboTier) : 0;
+}
+
 function clampSpeedStage(val: unknown): SpeedStage {
   const n = Math.round(Number(val));
   return n >= 1 && n <= 5 ? (n as SpeedStage) : 0;
@@ -290,6 +298,7 @@ function sanitizeEquippedMap(
       handlingStage: clampStage(entry.handlingStage),
       nitroStage: clampStage(entry.nitroStage),
       speedStage: clampSpeedStage(entry.speedStage),
+      turboTier: clampTurboTier(entry.turboTier),
       aeroKit: clampAero(entry.aeroKit),
       headlightTint: clampHeadlight(entry.headlightTint),
       underglowColor: clampUnderglow(entry.underglowColor),
@@ -324,6 +333,7 @@ function sanitizeOwnedUpgradesMap(
       maxHandlingStage: clampStage(entry.maxHandlingStage),
       maxNitroStage: clampStage(entry.maxNitroStage),
       maxSpeedStage: clampSpeedStage(entry.maxSpeedStage),
+      maxTurboTier: clampTurboTier(entry.maxTurboTier),
       aeroKits,
       headlightTints,
     };

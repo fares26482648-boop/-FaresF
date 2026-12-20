@@ -111,6 +111,14 @@ export type WindowTint = 'clear' | 'smoke' | 'limo';
 export type PhotoFilterId = 'none' | 'cinema' | 'golden' | 'neon' | 'bw';
 
 export type SpeedStage = 0 | 1 | 2 | 3 | 4 | 5;
+/** Paid top-speed classes: 1 = 400, 2 = 500, 3 = 700 km/h. */
+export type TurboTier = 0 | 1 | 2 | 3;
+/** Paid top-speed classes, bought with Egyptian pounds and open to every player. */
+export const TURBO_TIERS: Record<1 | 2 | 3, { kmh: number; pounds: number; accel: number }> = {
+  1: { kmh: 400, pounds: 10, accel: 1.15 },
+  2: { kmh: 500, pounds: 20, accel: 1.3 },
+  3: { kmh: 700, pounds: 40, accel: 1.5 },
+};
 
 export interface CarUpgrades {
   engineStage: 0 | 1 | 2 | 3;
@@ -118,6 +126,8 @@ export interface CarUpgrades {
   nitroStage: 0 | 1 | 2 | 3;
   /** Extra top-speed packs, each one must be bought with coins before it can be equipped. */
   speedStage?: SpeedStage;
+  /** Top-speed class bought with Egyptian pounds (400 / 500 / 700 km/h). */
+  turboTier?: TurboTier;
   aeroKit: AeroKit;
   headlightTint: HeadlightTint;
   underglowColor?: UnderglowColor;
@@ -131,6 +141,7 @@ export const DEFAULT_CAR_UPGRADES: CarUpgrades = {
   handlingStage: 0,
   nitroStage: 0,
   speedStage: 0,
+  turboTier: 0,
   aeroKit: 'stock',
   headlightTint: 'xenon',
   underglowColor: 'none',
