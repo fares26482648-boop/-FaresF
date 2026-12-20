@@ -1173,17 +1173,23 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
 
                       <div className="space-y-1">
                         <label className="text-[10px] text-slate-300 font-semibold">مسار السباق للروم</label>
-                        <select
-                          value={selectedTrackId}
-                          onChange={(e) => setSelectedTrackId(e.target.value)}
-                          className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-2 text-[11px] text-white font-bold"
-                        >
+                        {/* Buttons instead of a native <select>: the native list renders blank/transparent on some phones. */}
+                        <div className="grid grid-cols-1 gap-1.5">
                           {RACE_TRACKS.map((t) => (
-                            <option key={t.id} value={t.id}>
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setSelectedTrackId(t.id)}
+                              className={`w-full rounded-lg border px-2.5 py-2 text-[11px] font-bold text-right cursor-pointer ${
+                                selectedTrackId === t.id
+                                  ? 'bg-sky-500/25 border-sky-300 text-white'
+                                  : 'bg-white/5 border-white/10 text-slate-200'
+                              }`}
+                            >
                               🏁 {t.nameAr} ({t.distanceLabelAr})
-                            </option>
+                            </button>
                           ))}
-                        </select>
+                        </div>
                       </div>
 
                       <div className="space-y-1">

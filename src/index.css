@@ -573,3 +573,17 @@ button.bg-sky-500:disabled, button.bg-sky-600:disabled {
 @media (prefers-reduced-motion: reduce) {
   .tile-3d, .tile-3d:hover, .tile-3d:active { transition: none; transform: none; }
 }
+
+/* Phones / touch screens: no backdrop blur. It is expensive on mobile GPUs and some phones draw the
+   blurred panel as an empty transparent box. Panels already have their own translucent dark fill. */
+@media (hover: none) and (pointer: coarse) {
+  [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  [class*="bg-[#07121f]/80"] {
+    background-color: rgba(7, 18, 31, 0.94) !important;
+  }
+  .tile-3d::before { display: none; }
+  * { -webkit-tap-highlight-color: transparent; }
+}
