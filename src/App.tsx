@@ -1544,7 +1544,7 @@ export default function App() {
         }
         if (ok) recordCloudMoney(playerId, targetMoney);
       });
-    }, 600);
+    }, 2500);
     return () => window.clearTimeout(t);
   }, [
     playerId,
