@@ -173,9 +173,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.78 },
-    uContrast: { value: 1.04 },
-    uSaturation: { value: 1.08 },
+    uSharpness: { value: 0.88 },
+    uContrast: { value: 1.10 },
+    uSaturation: { value: 1.34 },
   },
   vertexShader: `
     varying vec2 vUv;
