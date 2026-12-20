@@ -2,6 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
+import { vpnDaysLeft } from './game/vpnAccess';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CARS_CATALOG } from './game/carsCatalog';
 import { FaresRacingEngine } from './game/engine';
@@ -722,6 +723,15 @@ export default function App() {
 
   // VPN speed mode is reserved for signed-in game admins (checked again inside the engine).
   const adminVpnAllowed = isAdminUser(authUser);
+  const [vpnPaid, setVpnPaid] = useState(false);
+  useEffect(() => {
+    const active = !!playerId && vpnDaysLeft(playerId) > 0;
+    setVpnPaid(active);
+    engineRef.current?.setVpnPaid(active);
+  }, [playerId, ready, settingsOpen]);
+  useEffect(() => {
+    engineRef.current?.setVpnPaid(vpnPaid);
+  }, [vpnPaid]);
   const [adminVpnEnabled, setAdminVpnEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem('fr_admin_vpn') !== '0';
@@ -2848,6 +2858,9 @@ export default function App() {
         }}
         onControlSettingsChange={setControlSettings}
         onEnterLayoutEdit={() => setLayoutEditMode(true)}
+        playerId={playerId || undefined}
+        playerName={racerName}
+        onVpnPaidChange={setVpnPaid}
         adminVpn={adminVpnAllowed ? { enabled: adminVpnEnabled, onChange: setAdminVpnEnabled } : undefined}
         onClose={() => setSettingsOpen(false)}
       />

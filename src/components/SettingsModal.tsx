@@ -5,6 +5,13 @@ import {
   GraphicsSettings,
 } from '../game/types';
 import { FullScreenShell } from './FullScreenShell';
+import {
+  VPN_PRICE_EGP_PER_DAY,
+  makeVpnCode,
+  redeemVpnCode,
+  vpnDaysLeft,
+  vpnWhatsappUrl,
+} from '../game/vpnAccess';
 
 interface SettingsModalProps {
   open: boolean;
@@ -15,10 +22,23 @@ interface SettingsModalProps {
   onEnterLayoutEdit: () => void;
   /** Admin-only VPN speed switch; omitted for normal players. */
   adminVpn?: { enabled: boolean; onChange: (next: boolean) => void };
+  /** Current player, needed for the paid speed-boost row. */
+  playerId?: string;
+  playerName?: string;
+  onVpnPaidChange?: (active: boolean) => void;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adminVpn }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adminVpn, playerId, playerName, onVpnPaidChange }) => {
+  const [codeInput, setCodeInput] = React.useState('');
+  const [daysLeft, setDaysLeft] = React.useState(0);
+  const [msg, setMsg] = React.useState('');
+  const [genId, setGenId] = React.useState('');
+  const [genDays, setGenDays] = React.useState('1');
+  const [genOut, setGenOut] = React.useState('');
+  React.useEffect(() => {
+    if (open && playerId) setDaysLeft(vpnDaysLeft(playerId));
+  }, [open, playerId]);
   if (!open) return null;
 
   return (
@@ -46,6 +66,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
               className="w-5 h-5 accent-sky-500"
             />
           </label>
+        )}
+        {playerId && !adminVpn && (
+          <div className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold">
+                تعزيز السرعة · {VPN_PRICE_EGP_PER_DAY} ج/يوم
+                {daysLeft > 0 ? ` · متبقي ${daysLeft} يوم` : ''}
+              </span>
+              <a
+                href={vpnWhatsappUrl(playerId, playerName || '')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+              >
+                اشترك
+              </a>
+            </div>
+            <div className="flex items-center gap-1.5" dir="ltr">
+              <input
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value)}
+                placeholder="CODE"
+                className="flex-1 min-w-0 rounded bg-black/40 border border-white/15 px-2 py-0.5 text-white text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = redeemVpnCode(playerId, codeInput);
+                  setMsg(ok ? 'تم التفعيل ✓' : 'كود غير صحيح أو منتهي');
+                  if (ok) {
+                    setDaysLeft(vpnDaysLeft(playerId));
+                    onVpnPaidChange?.(true);
+                    setCodeInput('');
+                  }
+                }}
+                className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold"
+              >
+                تفعيل
+              </button>
+            </div>
+            {msg && <div className="text-[10px] text-amber-200">{msg}</div>}
+          </div>
+        )}
+        {adminVpn && (
+          <div className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-200 space-y-1.5" dir="ltr">
+            <div className="flex items-center gap-1.5">
+              <input value={genId} onChange={(e) => setGenId(e.target.value.trim())} placeholder="FR-XXXXXX" className="flex-1 min-w-0 rounded bg-black/40 border border-white/15 px-2 py-0.5 text-white" />
+              <input value={genDays} onChange={(e) => setGenDays(e.target.value)} className="w-10 rounded bg-black/40 border border-white/15 px-1 py-0.5 text-white text-center" />
+              <button
+                type="button"
+                onClick={() => setGenOut(genId ? makeVpnCode(genId, Number(genDays) || 1) : '')}
+                className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold"
+              >
+                كود
+              </button>
+            </div>
+            {genOut && <div className="font-mono text-emerald-300 select-all">{genOut}</div>}
+          </div>
         )}
         <button
           type="button"

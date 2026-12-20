@@ -356,6 +356,7 @@ export class FaresRacingEngine {
   private multiplayerActive = false;
   private adminVpnAllowed = false;
   private adminVpnEnabled = true;
+  private vpnPaid = false;
   private roomShowcaseActive = false;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
@@ -1907,6 +1908,11 @@ export class FaresRacingEngine {
   /** Enables the admin-only VPN speed mode (never available in online rooms). */
   public setAdminVpnAllowed(allowed: boolean) {
     this.adminVpnAllowed = allowed;
+  }
+
+  /** Paid speed boost for normal players (free roam only, never in online rooms). */
+  public setVpnPaid(active: boolean) {
+    this.vpnPaid = active;
   }
 
   /** Admin's own on/off switch for VPN speed. */
@@ -3485,7 +3491,8 @@ export class FaresRacingEngine {
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
     const maxMs = effSpec.maxSpeedKmh / 3.6;
     const speedBoost = this.adminVpnAllowed && this.adminVpnEnabled && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
-    const vm = speedBoost ? maxMs * 3 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
+    const paidBoost = this.vpnPaid && !this.adminVpnAllowed && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
+    const vm = speedBoost ? maxMs * 3 : paidBoost ? maxMs * 2 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
     const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
