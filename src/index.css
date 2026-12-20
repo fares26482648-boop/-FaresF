@@ -609,3 +609,12 @@ button.bg-sky-500:disabled, button.bg-sky-600:disabled {
 @media (prefers-reduced-motion: reduce) {
   .hud-speed-streaks { animation: none; }
 }
+
+/* Phones: shrink every panel so more fits on screen without scrolling.
+   `zoom` lays the content out on a larger virtual canvas (wider rows, smaller boxes). */
+@media (max-width: 950px) and (pointer: coarse) {
+  .ui-compact { zoom: 0.82; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .ui-compact { zoom: 0.72; }
+}

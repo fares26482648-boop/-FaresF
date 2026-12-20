@@ -81,7 +81,7 @@ export const FullScreenShell: React.FC<FullScreenShellProps> = ({
     aria-modal="true"
     aria-label={ariaLabel || title}
   >
-    <header className="shrink-0 flex items-center justify-between gap-3 px-3 py-2.5 sm:px-6 sm:py-4 bg-black/35 backdrop-blur-md border-b border-white/15">
+    <header className="ui-compact shrink-0 flex items-center justify-between gap-3 px-3 py-2.5 sm:px-6 sm:py-4 bg-black/35 backdrop-blur-md border-b border-white/15">
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         {icon && (
           <span className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 shadow-lg">
@@ -110,7 +110,7 @@ export const FullScreenShell: React.FC<FullScreenShellProps> = ({
     </header>
 
     <div className="flex-1 min-h-0 overflow-y-auto fs-scroll p-3 sm:p-6" style={{ touchAction: 'pan-y' }}>
-      {children}
+      <div className="ui-compact">{children}</div>
     </div>
   </div>
 );

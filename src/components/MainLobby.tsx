@@ -306,7 +306,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
       {/* Top 3-zone navigation bar */}
       <header
         data-lobby-interactive
-        className="w-full px-2.5 sm:px-5 py-1.5 sm:py-2.5 bg-[#060e18]/90 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0"
+        className="ui-compact w-full px-2.5 sm:px-5 py-1.5 sm:py-2.5 bg-[#060e18]/90 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0"
       >
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-sm sm:text-lg font-black tracking-tight text-[#38bdf8] whitespace-nowrap" dir="ltr">
@@ -435,7 +435,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
       </header>
 
       {/* Main Content Area per Tab */}
-      <div className="flex-1 min-h-0 flex items-end md:items-stretch justify-between p-2 sm:p-4 overflow-hidden">
+      <div className="ui-compact flex-1 min-h-0 flex items-end md:items-stretch justify-between p-2 sm:p-4 overflow-hidden">
         {/* TAB 1: Main Waiting Room (3D Car takes center stage) */}
         {tab === 'home' && (
           <div className="w-full self-end flex flex-col gap-2">
