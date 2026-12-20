@@ -353,6 +353,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
   return (
     <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden" dir="rtl">
+      {/* Speed streaks + nitro glow: pure CSS, no per-frame JS cost */}
+      {hud.speedKmh > 140 && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 hud-speed-streaks"
+          style={{
+            opacity: Math.min(0.55, (hud.speedKmh - 140) / 420) + (hud.isNitroActive ? 0.2 : 0),
+          }}
+        />
+      )}
+      {hud.isNitroActive && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{ background: 'radial-gradient(ellipse at 50% 60%, transparent 55%, rgba(56,189,248,0.32) 100%)' }}
+        />
+      )}
       {/* Layout Edit Mode Banner */}
       {layoutEditMode && (
         <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-40 hud-surface rounded-2xl px-4 py-2.5 border border-sky-400 shadow-2xl flex flex-wrap items-center justify-center gap-2.5 max-w-[95vw]">

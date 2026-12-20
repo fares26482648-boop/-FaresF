@@ -5467,7 +5467,8 @@ export class FaresRacingEngine {
         (isPortrait ? 0.65 : 0) +
         lenExtra * 0.48 +
         tallExtra * 0.9;
-      const d = Math.max(dBase, dMin);
+      // Slightly tighter framing so the car fills more of the screen.
+      const d = Math.max(dBase, dMin) * (isMpCountdown ? 1 : 0.9);
       // Guarantee camera sits comfortably ABOVE the real roofline for clear forward vision
       const minClearLift = realRoofH + 0.95 + Math.min(0.85, tallExtra * 0.5);
       const baseLift =
@@ -5479,12 +5480,17 @@ export class FaresRacingEngine {
       const lookAhead = (isMpCountdown ? 2.4 : 1.75) + tallExtra * 1.8 + lenExtra * 0.12;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
-      targetCamX = px + csh * d + cch * latOffset;
+      // Velocity feed-forward: an exponentially smoothed camera trails a moving target by
+      // speed / rate metres, which made the car shrink at high speed. Lead the target by the
+      // same amount so the framing distance stays constant at any speed.
+      const camLead = THREE.MathUtils.clamp(this.vf, -30, 260) / 12.5;
+      const lookLead = THREE.MathUtils.clamp(this.vf, -30, 260) / 15;
+      targetCamX = px - sh * camLead + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
-      targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * lookAhead;
+      targetCamZ = pz - ch * camLead + cch * d - csh * latOffset;
+      lookX = px - sh * (lookAhead + lookLead);
       lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.34 : 0.46);
-      lookZ = pz - ch * lookAhead;
+      lookZ = pz - ch * (lookAhead + lookLead);
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;

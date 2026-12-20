@@ -304,6 +304,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const CONTEST_PRIZE_POUNDS = 500;
+  const contestTop = [...players]
+    .filter((p) => !p.banned)
+    .sort((a, b) => b.moneyEgp - a.moneyEgp)
+    .slice(0, 3);
+
+  const handleAwardContest = async (winner: PlayerAccountDoc) => {
+    setBusyId(winner.playerId);
+    setError('');
+    try {
+      const updated = await adminUpdatePlayerBalances(winner, {
+        egyptianPoundBalance: (winner.egyptianPoundBalance ?? 0) + CONTEST_PRIZE_POUNDS,
+      });
+      if (winner.playerId === currentPlayerId) {
+        onActivePlayerMoneyUpdated(updated.moneyEgp, updated.adminMoneySeq);
+      }
+      flashNotice(`🏆 فاز ${winner.displayName} بمسابقة الأغنى: +${CONTEST_PRIZE_POUNDS} جنيه مصري`);
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر منح جائزة المسابقة.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSaveMoney = async (player: PlayerAccountDoc, overrideVal?: number) => {
     let raw: number | null;
     if (overrideVal !== undefined) {
@@ -463,6 +487,28 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           <div className="flex-1 min-h-0 flex flex-col">
             {/* Summary Strip, Game Config Sync & Search */}
             <div className="p-2.5 sm:p-3 border-b border-white/10 space-y-2 shrink-0">
+              {contestTop.length > 0 && (
+                <div className="rounded-lg border border-amber-400/40 bg-amber-950/25 p-2 text-[11px] text-amber-100 space-y-1">
+                  <div className="font-black">🏆 مسابقة الأغنى — الجائزة {CONTEST_PRIZE_POUNDS} جنيه مصري</div>
+                  {contestTop.map((p, i) => (
+                    <div key={p.playerId} className="flex items-center justify-between gap-2">
+                      <span>
+                        {i + 1}. {p.displayName} <span className="text-slate-300 font-telemetry">({formatEgp(p.moneyEgp)})</span>
+                      </span>
+                      {i === 0 && (
+                        <button
+                          type="button"
+                          disabled={busyId === p.playerId}
+                          onClick={() => void handleAwardContest(p)}
+                          className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          منح الجائزة
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                 <div className="rounded-lg bg-white/5 border border-white/10 p-2">
                   <div className="text-[10px] text-slate-400">إجمالي اللاعبين</div>
