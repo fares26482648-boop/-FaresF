@@ -136,12 +136,12 @@ const LobbyTile: React.FC<LobbyTileProps> = ({ art, label, sub, icon, accent, bi
   <button
     type="button"
     onClick={onClick}
-    className={`relative overflow-hidden rounded-2xl border-2 shadow-lg text-right cursor-pointer transition-transform hover:scale-[1.03] active:scale-95 ${TILE_ACCENTS[accent]} ${
+    className={`tile-3d relative overflow-hidden rounded-2xl border-2 text-right cursor-pointer ${TILE_ACCENTS[accent]} ${
       big ? 'w-36 sm:w-52 h-20 sm:h-28' : 'w-28 sm:w-40 h-20 sm:h-28'
     }`}
     style={artBackground(art, OVERLAY_CARD)}
   >
-    <span className="absolute top-2 right-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-black/40 border border-white/25 flex items-center justify-center text-white">
+    <span className="tile-3d__icon absolute top-2 right-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-black/40 border border-white/25 flex items-center justify-center text-white">
       {icon}
     </span>
     <span className="absolute bottom-1.5 sm:bottom-2 right-2.5 left-2.5 block">
