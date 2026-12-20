@@ -360,6 +360,33 @@ function loadPrefs(): SavedPrefs {
 const arenaBackdrop =
   'radial-gradient(circle at 50% 25%, rgba(14,165,233,0.22), rgba(7,17,29,0.96) 72%), linear-gradient(180deg, #07111d 0%, #050b14 100%)';
 
+
+function VideoTile({ stream, label, mirrored }: { stream: MediaStream; label: string; mirrored: boolean }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    void el.play().catch(() => undefined);
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+  return (
+    <div className="relative w-[84px] h-[63px] sm:w-[120px] sm:h-[90px] rounded-lg overflow-hidden border border-white/30 bg-black/70">
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted
+        className="w-full h-full object-cover"
+        style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
+      />
+      <span className="absolute bottom-0 inset-x-0 bg-black/55 text-[8px] font-bold text-white text-center truncate px-1">{label}</span>
+    </div>
+  );
+}
+
 export default function App() {
   const initialPrefs = useRef<SavedPrefs>(loadPrefs());
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -726,15 +753,17 @@ export default function App() {
   const adminVpnAllowed = isAdminUser(authUser);
   // Room voice chat (WebRTC). One instance per active room.
   const voiceRef = useRef<VoiceChat | null>(null);
-  const [voiceState, setVoiceState] = useState<VoiceState>({ micOn: false, muted: false, error: '', connected: 0 });
+  const [voiceState, setVoiceState] = useState<VoiceState>({ camOn: false, micOn: false, muted: false, error: '', connected: 0 });
+  const [voiceVideos, setVoiceVideos] = useState<Record<string, MediaStream>>({});
   useEffect(() => {
     if (!activeRoomCode || !playerId) return;
-    const voice = new VoiceChat(activeRoomCode, playerId, setVoiceState);
+    const voice = new VoiceChat(activeRoomCode, playerId, setVoiceState, setVoiceVideos);
     voiceRef.current = voice;
     return () => {
       voice.dispose();
       voiceRef.current = null;
-      setVoiceState({ micOn: false, muted: false, error: '', connected: 0 });
+      setVoiceState({ camOn: false, micOn: false, muted: false, error: '', connected: 0 });
+      setVoiceVideos({});
     };
   }, [activeRoomCode, playerId]);
   useEffect(() => {
@@ -2708,6 +2737,30 @@ export default function App() {
               {voiceState.micOn ? (voiceState.muted ? '🔇 مكتوم' : '🎙️ يتحدث') : '🎙️ ميكروفون'}
               {voiceState.connected > 0 ? ` · ${voiceState.connected}` : ''}
             </button>
+          )}
+          {activeRoomCode && (
+            <button
+              type="button"
+              onClick={() => void voiceRef.current?.toggleCam()}
+              title={voiceState.camOn ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
+              className={`hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold whitespace-nowrap cursor-pointer border ${
+                voiceState.camOn ? 'border-emerald-400/70 text-emerald-300' : 'border-white/20 text-slate-200'
+              }`}
+            >
+              {voiceState.camOn ? '📷 الكاميرا تعمل' : '📷 كاميرا'}
+            </button>
+          )}
+          {activeRoomCode && Object.keys(voiceVideos).length > 0 && (
+            <div className="fixed bottom-24 left-2 z-[24] flex flex-col gap-1.5 pointer-events-none">
+              {Object.entries(voiceVideos).map(([id, stream]) => (
+                <VideoTile
+                  key={id}
+                  stream={stream}
+                  mirrored={id === 'self'}
+                  label={id === 'self' ? 'أنت' : roomPlayers.find((p) => p.uid === id)?.name || 'لاعب'}
+                />
+              ))}
+            </div>
           )}
           {activeRoomCode && voiceState.error && (
             <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[26] max-w-[88vw] rounded-lg bg-rose-950/95 border border-rose-400/60 px-3 py-1.5 text-[10px] font-bold text-rose-100 text-center" dir="rtl">

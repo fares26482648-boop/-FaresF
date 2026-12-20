@@ -28,7 +28,10 @@ interface SignalDoc {
   payload: string;
 }
 
+type Channel = 'a' | 'v';
+
 export interface VoiceState {
+  camOn: boolean;
   micOn: boolean;
   muted: boolean;
   error: string;
@@ -39,6 +42,9 @@ export class VoiceChat {
   private readonly roomCode: string;
   private readonly selfId: string;
   private readonly onState: (s: VoiceState) => void;
+  private readonly onVideos: (v: Record<string, MediaStream>) => void;
+  private camStream: MediaStream | null = null;
+  private remoteVideos: Record<string, MediaStream> = {};
   private unsub: Unsubscribe | null = null;
   private stream: MediaStream | null = null;
   private peers: string[] = [];
@@ -48,13 +54,19 @@ export class VoiceChat {
   private incoming = new Map<string, RTCPeerConnection>();
   private audioEls = new Map<string, HTMLAudioElement>();
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
-  private state: VoiceState = { micOn: false, muted: false, error: '', connected: 0 };
+  private state: VoiceState = { camOn: false, micOn: false, muted: false, error: '', connected: 0 };
   private disposed = false;
 
-  constructor(roomCode: string, selfId: string, onState: (s: VoiceState) => void) {
+  constructor(
+    roomCode: string,
+    selfId: string,
+    onState: (s: VoiceState) => void,
+    onVideos: (v: Record<string, MediaStream>) => void = () => undefined
+  ) {
     this.roomCode = roomCode;
     this.selfId = selfId;
     this.onState = onState;
+    this.onVideos = onVideos;
     this.listen();
   }
 
@@ -129,86 +141,136 @@ export class VoiceChat {
     for (const c of list) await pc.addIceCandidate(c).catch(() => undefined);
   }
 
+  private publishVideos() {
+    const out = { ...this.remoteVideos };
+    if (this.camStream) out.self = this.camStream;
+    this.onVideos(out);
+  }
+
+  private dropRemoteVideo(peerId: string) {
+    if (this.remoteVideos[peerId]) {
+      delete this.remoteVideos[peerId];
+      this.publishVideos();
+    }
+  }
+
   private async handleSignal(sig: SignalDoc) {
     if (this.disposed) return;
-    let body: { owner?: string; sdp?: RTCSessionDescriptionInit; cand?: RTCIceCandidateInit };
+    let body: {
+      owner?: string;
+      ch?: Channel;
+      off?: boolean;
+      sdp?: RTCSessionDescriptionInit;
+      cand?: RTCIceCandidateInit;
+    };
     try {
       body = JSON.parse(sig.payload);
     } catch {
       return;
     }
     const peerId = sig.from;
+    const ch: Channel = body.ch === 'v' ? 'v' : 'a';
+    const key = (dir: 'in' | 'out') => `${dir}:${ch}:${peerId}`;
 
-    if (sig.kind === 'offer' && body.sdp) {
-      // Someone's mic -> me: listen-only connection.
-      this.incoming.get(peerId)?.close();
-      const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: peerId, cand }));
-      this.incoming.set(peerId, pc);
-      pc.ontrack = (e) => {
-        let el = this.audioEls.get(peerId);
-        if (!el) {
-          el = document.createElement('audio');
-          el.autoplay = true;
-          el.setAttribute('playsinline', 'true');
-          el.style.display = 'none';
-          document.body.appendChild(el);
-          this.audioEls.set(peerId, el);
-        }
-        el.srcObject = e.streams[0] || new MediaStream([e.track]);
-        void el.play().catch(() => undefined);
-      };
-      await pc.setRemoteDescription(body.sdp);
-      await this.flushIce(`in:${peerId}`, pc);
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await this.send(peerId, 'answer', { owner: peerId, sdp: pc.localDescription });
-      this.emit();
-      return;
-    }
-
-    if (sig.kind === 'answer' && body.sdp) {
-      const pc = this.outgoing.get(peerId);
-      if (!pc) return;
-      await pc.setRemoteDescription(body.sdp).catch(() => undefined);
-      await this.flushIce(`out:${peerId}`, pc);
-      return;
-    }
-
-    if (sig.kind === 'ice' && body.cand) {
-      // owner === me -> candidate for my outgoing connection to the sender; else incoming.
-      const isOutgoing = body.owner === this.selfId;
-      const pc = isOutgoing ? this.outgoing.get(peerId) : this.incoming.get(peerId);
-      const key = `${isOutgoing ? 'out' : 'in'}:${peerId}`;
-      if (pc && pc.remoteDescription) {
-        await pc.addIceCandidate(body.cand).catch(() => undefined);
-      } else {
-        const list = this.pendingIce.get(key) || [];
-        list.push(body.cand);
-        this.pendingIce.set(key, list);
+    try {
+      if (body.off && ch === 'v') {
+        this.incoming.get(`v:${peerId}`)?.close();
+        this.incoming.delete(`v:${peerId}`);
+        this.dropRemoteVideo(peerId);
+        return;
       }
+
+      if (sig.kind === 'offer' && body.sdp) {
+        // Someone's mic / camera -> me: receive-only connection.
+        const mapKey = `${ch}:${peerId}`;
+        this.incoming.get(mapKey)?.close();
+        const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: peerId, ch, cand }));
+        this.incoming.set(mapKey, pc);
+        pc.ontrack = (e) => {
+          const stream = e.streams[0] || new MediaStream([e.track]);
+          if (ch === 'v') {
+            this.remoteVideos[peerId] = stream;
+            this.publishVideos();
+            return;
+          }
+          let el = this.audioEls.get(peerId);
+          if (!el) {
+            el = document.createElement('audio');
+            el.autoplay = true;
+            el.setAttribute('playsinline', 'true');
+            el.style.display = 'none';
+            document.body.appendChild(el);
+            this.audioEls.set(peerId, el);
+          }
+          el.srcObject = stream;
+          void el.play().catch(() => undefined);
+        };
+        await pc.setRemoteDescription(body.sdp);
+        await this.flushIce(key('in'), pc);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await this.send(peerId, 'answer', { owner: peerId, ch, sdp: pc.localDescription });
+        this.emit();
+        return;
+      }
+
+      if (sig.kind === 'answer' && body.sdp) {
+        const pc = this.outgoing.get(`${ch}:${peerId}`);
+        if (!pc) return;
+        await pc.setRemoteDescription(body.sdp).catch(() => undefined);
+        await this.flushIce(key('out'), pc);
+        return;
+      }
+
+      if (sig.kind === 'ice' && body.cand) {
+        // owner === me -> candidate for my outgoing connection to the sender; else incoming.
+        const isOutgoing = body.owner === this.selfId;
+        const pc = (isOutgoing ? this.outgoing : this.incoming).get(`${ch}:${peerId}`);
+        const k = key(isOutgoing ? 'out' : 'in');
+        if (pc && pc.remoteDescription) {
+          await pc.addIceCandidate(body.cand).catch(() => undefined);
+        } else {
+          const list = this.pendingIce.get(k) || [];
+          list.push(body.cand);
+          this.pendingIce.set(k, list);
+        }
+      }
+    } catch (err) {
+      console.warn('Voice signal failed', err);
     }
   }
 
-  private async offerTo(peerId: string) {
-    if (!this.stream || this.outgoing.has(peerId) || peerId === this.selfId) return;
-    const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: this.selfId, cand }));
-    this.outgoing.set(peerId, pc);
-    this.stream.getTracks().forEach((t) => pc.addTrack(t, this.stream as MediaStream));
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await this.send(peerId, 'offer', { owner: this.selfId, sdp: pc.localDescription });
+  private async offerTo(peerId: string, ch: Channel) {
+    const stream = ch === 'a' ? this.stream : this.camStream;
+    const mapKey = `${ch}:${peerId}`;
+    if (!stream || this.outgoing.has(mapKey) || peerId === this.selfId) return;
+    try {
+      const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: this.selfId, ch, cand }));
+      this.outgoing.set(mapKey, pc);
+      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.send(peerId, 'offer', { owner: this.selfId, ch, sdp: pc.localDescription });
+    } catch (err) {
+      this.outgoing.delete(mapKey);
+      console.warn('Voice offer failed', err);
+    }
   }
 
   /** Keep outgoing connections in sync with the current room roster. */
   public setPeers(ids: string[]) {
     this.peers = ids.filter((id) => id !== this.selfId);
-    for (const [id, pc] of this.outgoing) {
-      if (!this.peers.includes(id)) {
+    for (const [mapKey, pc] of this.outgoing) {
+      if (!this.peers.includes(mapKey.slice(2))) {
         pc.close();
-        this.outgoing.delete(id);
+        this.outgoing.delete(mapKey);
       }
     }
-    if (this.state.micOn) this.peers.forEach((id) => void this.offerTo(id));
+    for (const id of Object.keys(this.remoteVideos)) {
+      if (!this.peers.includes(id)) this.dropRemoteVideo(id);
+    }
+    if (this.state.micOn) this.peers.forEach((id) => void this.offerTo(id, 'a'));
+    if (this.state.camOn) this.peers.forEach((id) => void this.offerTo(id, 'v'));
   }
 
   /** First press: ask for the mic and start talking. Later presses: mute / unmute. */
@@ -233,7 +295,7 @@ export class VoiceChat {
         return;
       }
       this.emit({ micOn: true, muted: false, error: '' });
-      this.peers.forEach((id) => void this.offerTo(id));
+      this.peers.forEach((id) => void this.offerTo(id, 'a'));
       return;
     }
     const muted = !this.state.muted;
@@ -241,10 +303,53 @@ export class VoiceChat {
     this.emit({ muted });
   }
 
+  /** Press once to start the camera (small 240p video), press again to stop it. */
+  public async toggleCam() {
+    if (this.state.camOn) {
+      this.camStream?.getTracks().forEach((t) => t.stop());
+      this.camStream = null;
+      for (const [mapKey, pc] of this.outgoing) {
+        if (mapKey.startsWith('v:')) {
+          pc.close();
+          this.outgoing.delete(mapKey);
+          void this.send(mapKey.slice(2), 'ice', { owner: this.selfId, ch: 'v', off: true });
+        }
+      }
+      this.emit({ camOn: false });
+      this.publishVideos();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.emit({ error: 'المتصفح لا يدعم الكاميرا (يلزم اتصال آمن https).' });
+      return;
+    }
+    try {
+      this.camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 20 } },
+        audio: false,
+      });
+    } catch (err) {
+      const name = (err as { name?: string })?.name || 'Error';
+      this.emit({
+        error:
+          name === 'NotFoundError'
+            ? 'لا توجد كاميرا في الجهاز.'
+            : `تم رفض إذن الكاميرا (${name}). فعّله من إعدادات الموقع في المتصفح ثم أعد المحاولة.`,
+      });
+      return;
+    }
+    this.emit({ camOn: true, error: '' });
+    this.publishVideos();
+    this.peers.forEach((id) => void this.offerTo(id, 'v'));
+  }
+
   public dispose() {
     this.disposed = true;
     this.unsub?.();
     this.stream?.getTracks().forEach((t) => t.stop());
+    this.camStream?.getTracks().forEach((t) => t.stop());
+    this.camStream = null;
+    this.remoteVideos = {};
     [...this.outgoing.values(), ...this.incoming.values()].forEach((pc) => pc.close());
     this.audioEls.forEach((el) => {
       el.srcObject = null;
@@ -253,5 +358,6 @@ export class VoiceChat {
     this.outgoing.clear();
     this.incoming.clear();
     this.audioEls.clear();
+    this.onVideos({});
   }
 }
