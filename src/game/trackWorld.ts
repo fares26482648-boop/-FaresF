@@ -293,10 +293,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const baseGeometry = new THREE.CylinderGeometry(0.34, 0.39, 0.48, 20, 2);
   const collarGeometry = new THREE.CylinderGeometry(0.13, 0.13, 0.12, 20, 1);
   const boltGeometry = new THREE.CylinderGeometry(0.045, 0.045, 0.065, 6, 1);
-  const armGeometry = new THREE.CylinderGeometry(0.045, 0.07, 2.35, 12, 3);
-  // Slightly tapered, low-profile LED streetlight body and a separate luminous diffuser.
-  const lampGeometry = new THREE.BoxGeometry(0.88, 0.19, 0.42);
-  const lampLensGeometry = new THREE.BoxGeometry(0.68, 0.025, 0.29);
+  // Real outreach arm: rises from the pole top, bends over the carriageway and dips slightly (local +z = towards the road).
+  const armCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 8.85, 0),
+    new THREE.Vector3(0, 9.85, 0.45),
+    new THREE.Vector3(0, 9.38, 1.95)
+  );
+  const armGeometry = new THREE.TubeGeometry(armCurve, 14, 0.058, 10, false);
+  // Cobra-head LED luminaire: smooth ellipsoid housing + flat luminous diffuser underneath.
+  const lampGeometry = new THREE.SphereGeometry(1, 20, 10);
+  lampGeometry.scale(0.56, 0.12, 0.25);
+  const lampLensGeometry = new THREE.BoxGeometry(0.72, 0.02, 0.3);
+  const doorGeometry = new THREE.BoxGeometry(0.17, 0.55, 0.035);
   const lampLensMaterial = new THREE.MeshStandardMaterial({
     color: 0xfff1d0, emissive: 0xffd98a, emissiveIntensity: 0.85,
     metalness: 0.05, roughness: 0.28,
@@ -315,7 +323,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const capacity = poleCount * 2;
     const poleInstances = new THREE.InstancedMesh(poleGeometry, poleMaterial, capacity);
     const baseInstances = new THREE.InstancedMesh(baseGeometry, baseMaterial, capacity);
-    const collarInstances = new THREE.InstancedMesh(collarGeometry, collarMaterial, capacity * 2);
+    const collarInstances = new THREE.InstancedMesh(collarGeometry, collarMaterial, capacity * 3);
+    const doorInstances = new THREE.InstancedMesh(doorGeometry, armMaterial, capacity);
     const boltInstances = new THREE.InstancedMesh(boltGeometry, boltMaterial, capacity * 4);
     const armInstances = new THREE.InstancedMesh(armGeometry, armMaterial, capacity);
     const lampInstances = new THREE.InstancedMesh(lampGeometry, lampMaterial, capacity);
@@ -339,7 +348,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         baseInstances.setMatrixAt(instance, dummy.matrix);
 
         // Raised metal collars and four real-looking flange anchor bolts per base.
-        for (const collarY of [0.57, 8.42]) {
+        for (const collarY of [0.57, 4.6, 8.42]) {
           dummy.position.set(localX, collarY, z);
           dummy.updateMatrix();
           collarInstances.setMatrixAt(collarIndex++, dummy.matrix);
@@ -352,21 +361,27 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           boltInstances.setMatrixAt(boltIndex++, dummy.matrix);
         }
 
-        // Curved-looking outreach arm oriented toward the carriageway.
-        const armDirection = new THREE.Vector3(0, 0.12, -side);
-        dummy.position.set(localX, 8.92, z - side * 0.82);
-        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
+        // Maintenance hatch on the pole, facing away from traffic.
+        dummy.position.set(localX, 1.25, z + side * 0.17);
+        dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        doorInstances.setMatrixAt(instance, dummy.matrix);
+
+        // Curved outreach arm bending over the carriageway.
+        dummy.position.set(localX, 0, z);
+        dummy.rotation.set(0, side > 0 ? Math.PI : 0, 0);
         dummy.updateMatrix();
         armInstances.setMatrixAt(instance, dummy.matrix);
 
-        dummy.position.set(localX, 9.02, z - side * 1.72);
-        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDirection.clone().normalize());
-        dummy.scale.set(1, 1, 1);
+        // Luminaire hangs at the end of the arm, tilted slightly toward the lane.
+        dummy.position.set(localX, 9.3, z - side * 1.95);
+        dummy.rotation.set(0.05 * side, 0, 0);
         dummy.updateMatrix();
         lampInstances.setMatrixAt(instance, dummy.matrix);
 
-        dummy.position.set(localX, 8.915, z - side * 1.72);
+        dummy.position.set(localX, 9.19, z - side * 1.95);
+        dummy.rotation.set(0.05 * side, 0, 0);
         dummy.updateMatrix();
         lensInstances.setMatrixAt(instance, dummy.matrix);
         instance++;
@@ -377,9 +392,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     collarInstances.count = collarIndex;
     boltInstances.count = boltIndex;
     armInstances.count = instance;
+    doorInstances.count = instance;
     lampInstances.count = instance;
     lensInstances.count = instance;
-    for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, lampInstances, lensInstances]) {
+    for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, doorInstances, lampInstances, lensInstances]) {
       instanced.computeBoundingSphere();
       instanced.castShadow = true;
       instanced.receiveShadow = true;
@@ -399,7 +415,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const barrierPostMaterial = new THREE.MeshStandardMaterial({
     color: 0x6b7379, metalness: 0.82, roughness: 0.4, envMapIntensity: 1.05,
   });
-  const barrierRailGeometry = new THREE.BoxGeometry(4.08, 0.28, 0.075);
+  // W-beam corrugated profile (u = depth towards the road, v = height), extruded along the road.
+  const beamFront: Array<[number, number]> = [[0, 0], [0.045, 0.08], [0, 0.16], [0.045, 0.24], [0, 0.32]];
+  const beamShape = new THREE.Shape();
+  beamShape.moveTo(beamFront[0][0], beamFront[0][1]);
+  for (let i = 1; i < beamFront.length; i++) beamShape.lineTo(beamFront[i][0], beamFront[i][1]);
+  for (let i = beamFront.length - 1; i >= 0; i--) beamShape.lineTo(beamFront[i][0] + 0.012, beamFront[i][1]);
+  beamShape.closePath();
+  const barrierRailGeometry = new THREE.ExtrudeGeometry(beamShape, { depth: 4.08, bevelEnabled: false, steps: 1 });
+  // Centre it: extrusion runs along +z, rotate so it runs along x, centred on the panel; y centred on the beam.
+  barrierRailGeometry.translate(-0.03, -0.16, -2.04);
+  barrierRailGeometry.rotateY(Math.PI / 2);
   const barrierPostGeometry = new THREE.BoxGeometry(0.12, 0.92, 0.12);
   const barrierReflectorGeometry = new THREE.BoxGeometry(0.055, 0.18, 0.018);
   const barrierReflectorMaterial = new THREE.MeshStandardMaterial({
@@ -431,12 +457,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         dummy.updateMatrix();
         postInstances.setMatrixAt(postIndex++, dummy.matrix);
 
-        dummy.position.set(localX, 0.79, z);
+        // W-beam sits on the road side of the post, corrugations facing the lane.
+        dummy.position.set(localX, 0.79, z - side * 0.075);
+        dummy.rotation.set(0, side > 0 ? 0 : Math.PI, 0);
         dummy.updateMatrix();
         railInstances.setMatrixAt(railIndex++, dummy.matrix);
+        dummy.rotation.set(0, 0, 0);
 
         // Small pale retro-reflective markers on the road-facing side of each post.
-        dummy.position.set(localX, 0.79, z - side * 0.066);
+        dummy.position.set(localX, 0.79, z - side * 0.125);
         dummy.updateMatrix();
         reflectorInstances.setMatrixAt(reflectorIndex++, dummy.matrix);
       }
@@ -650,6 +679,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let activeBuildingDrawRadius = 8200;
   scene.add(root);
 
+  // Solid guardrails: one thin 80 m collision slab per spatial cell on both sides (the engine's 80 m solid grid),
+  // so cars slide along / bounce off the rail instead of driving through it.
+  const guardrailSolids: Record<string, SolidBox[]> = {};
+  for (let cx = Math.floor(roadStart / 80); cx <= Math.floor(roadEnd / 80); cx++) {
+    const x0 = Math.max(roadStart, cx * 80);
+    const x1 = Math.min(roadEnd, cx * 80 + 80);
+    if (x1 <= x0) continue;
+    for (const side of [-1, 1]) {
+      const z = side * barrierOffsetZ;
+      const key = `${cx},${Math.floor(z / 80)}`;
+      if (!guardrailSolids[key]) guardrailSolids[key] = [];
+      guardrailSolids[key].push({ x: (x0 + x1) / 2, z, hw: (x1 - x0) / 2 + 0.1, hd: 0.25, h: 0.96 });
+    }
+  }
+
   const roadSurfaceAt = (x: number, z: number, maxDistance: number) => {
     const longitudinalDistance = Math.max(roadStart - x, 0, x - roadEnd);
     const lateralDistance = Math.max(Math.abs(z) - roadHalfWidth, 0);
@@ -675,7 +719,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     },
     fuelStations: [],
     checkpoints: [],
-    solids: {},
+    solids: guardrailSolids,
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),
@@ -745,6 +789,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       collarGeometry.dispose();
       boltGeometry.dispose();
       armGeometry.dispose();
+      doorGeometry.dispose();
       lampGeometry.dispose();
       lampLensGeometry.dispose();
       poleMaterial.dispose();
