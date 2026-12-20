@@ -5467,13 +5467,13 @@ export class FaresRacingEngine {
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
       const distFromRearH = (realW * 0.5) / tanH;
       const distFromRearV = (realRoofH * 0.72 + Math.max(0, tallExtra * 0.18)) / tanV;
-      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.82;
+      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.72;
       const dBase =
-        (isMpCountdown ? 10.4 : this.multiplayerActive ? 5.8 : 4.65) +
-        (isPortrait ? 0.45 : 0) +
-        lenExtra * 0.36 +
-        tallExtra * 0.72;
-      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.88, dMin);
+        (isMpCountdown ? 9.8 : this.multiplayerActive ? 5.0 : 4.0) +
+        (isPortrait ? 0.30 : 0) +
+        lenExtra * 0.28 +
+        tallExtra * 0.62;
+      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.84, dMin);
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
