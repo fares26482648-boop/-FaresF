@@ -345,7 +345,8 @@ export function buildMicrobus(assets: SharedCarAssets, idx: number): BuiltCar {
       model.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        const srcMat = mesh.material as THREE.MeshStandardMaterial;
+        const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
+        if (!srcMat) return;
         const matKey = `${srcMat.uuid}_${tintHex}`;
         let sharedMat = microbusMatCache.get(matKey);
         if (!sharedMat) {

@@ -636,12 +636,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const buildingSpacingMin = 1000;
   const buildingSpacingMax = 1450;
   let buildingIndex = 0;
-  for (const side of [-1, 1]) {
+  for (const side of buildingTemplates.length ? [-1, 1] : []) {
     let buildingX = roadStart + 280 + (side === 1 ? 190 : 0);
     // Populate the first 16 km around the start; distant scenery won't block boot.
     while (buildingX < roadStart + 16000) {
       const templateIndex = (buildingIndex + Math.floor(buildingRandom() * buildingFiles.length)) % buildingTemplates.length;
       const template = buildingTemplates[templateIndex];
+      if (!template) break;
       const copy = template.clone(true);
       copy.name = 'RoadsideBuilding_' + loadedBuildings[templateIndex % loadedBuildings.length].file;
       const scaleX = 1.35 + buildingRandom() * 0.55;
