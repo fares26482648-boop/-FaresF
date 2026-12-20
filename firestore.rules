@@ -400,6 +400,22 @@ service cloud.firestore {
         )
       );
 
+      // 4b. Voice chat signalling (WebRTC offers/answers/ICE between room members)
+      match /voice/{signalId} {
+        allow get, list: if isValidRoomCode(roomId);
+        allow create: if isValidRoomCode(roomId)
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && isValidPlayerId(incoming().from)
+          && isValidPlayerId(incoming().to)
+          && incoming().kind in ['offer', 'answer', 'ice']
+          && incoming().payload is string
+          && incoming().payload.size() <= 12000
+          && incoming().keys().hasOnly(['from', 'to', 'kind', 'payload', 'createdAt'])
+          && incoming().createdAt == request.time;
+        allow delete: if isValidRoomCode(roomId);
+        allow update: if false;
+      }
+
       // 5. Room Players Subcollection (Persistent car & full 80 km telemetry)
       match /players/{playerId} {
         allow get: if isValidRoomCode(roomId) && isValidPlayerId(playerId);

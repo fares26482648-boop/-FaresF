@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { vpnDaysLeft } from './game/vpnAccess';
+import { VoiceChat, type VoiceState } from './game/voiceChat';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CARS_CATALOG } from './game/carsCatalog';
 import { FaresRacingEngine } from './game/engine';
@@ -723,6 +724,22 @@ export default function App() {
 
   // VPN speed mode is reserved for signed-in game admins (checked again inside the engine).
   const adminVpnAllowed = isAdminUser(authUser);
+  // Room voice chat (WebRTC). One instance per active room.
+  const voiceRef = useRef<VoiceChat | null>(null);
+  const [voiceState, setVoiceState] = useState<VoiceState>({ micOn: false, muted: false, error: '', connected: 0 });
+  useEffect(() => {
+    if (!activeRoomCode || !playerId) return;
+    const voice = new VoiceChat(activeRoomCode, playerId, setVoiceState);
+    voiceRef.current = voice;
+    return () => {
+      voice.dispose();
+      voiceRef.current = null;
+      setVoiceState({ micOn: false, muted: false, error: '', connected: 0 });
+    };
+  }, [activeRoomCode, playerId]);
+  useEffect(() => {
+    voiceRef.current?.setPeers(roomPlayers.map((p) => p.uid));
+  }, [roomPlayers, activeRoomCode]);
   const [vpnPaid, setVpnPaid] = useState(false);
   useEffect(() => {
     const active = !!playerId && vpnDaysLeft(playerId) > 0;
@@ -2675,6 +2692,23 @@ export default function App() {
           >
             ساحة الانتظار
           </button>
+          {activeRoomCode && (
+            <button
+              type="button"
+              onClick={() => void voiceRef.current?.toggleMic()}
+              title={voiceState.error || (voiceState.micOn ? (voiceState.muted ? 'الميكروفون مكتوم' : 'الميكروفون يعمل') : 'تشغيل الميكروفون')}
+              className={`hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold whitespace-nowrap cursor-pointer border ${
+                voiceState.error
+                  ? 'border-rose-400/60 text-rose-300'
+                  : voiceState.micOn && !voiceState.muted
+                    ? 'border-emerald-400/70 text-emerald-300'
+                    : 'border-white/20 text-slate-200'
+              }`}
+            >
+              {voiceState.micOn ? (voiceState.muted ? '🔇 مكتوم' : '🎙️ يتحدث') : '🎙️ ميكروفون'}
+              {voiceState.connected > 0 ? ` · ${voiceState.connected}` : ''}
+            </button>
+          )}
           {mpRaceActive && activeRoom && (
             <div className="hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
               {Math.round(activeRoom.potEgp).toLocaleString('en-US')}{' '}
