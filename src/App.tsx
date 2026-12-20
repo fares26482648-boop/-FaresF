@@ -929,7 +929,9 @@ export default function App() {
         if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
           setRoomError('صلاحيات قاعدة البيانات تمنع عرض الغرف المفتوحة حالياً.');
         } else {
-          setRoomError('تعذر تحديث قائمة الغرف حالياً');
+          const code = (err as { code?: string })?.code || '';
+          const detail = msg.replace(/\s+/g, ' ').slice(0, 140);
+          setRoomError(`تعذر تحديث قائمة الغرف حالياً${code ? ` (${code})` : ''}${detail ? ` — ${detail}` : ''}`);
         }
       },
       {
