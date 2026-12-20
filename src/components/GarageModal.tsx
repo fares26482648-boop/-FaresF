@@ -480,7 +480,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car Specs, Purchase & Upgrades */}
-          <div className="shrink-0 p-1.5 sm:p-3 flex flex-col gap-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-1.5 sm:p-3 flex flex-col gap-1.5" style={{ WebkitOverflowScrolling: "touch" }}>
             <div>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
