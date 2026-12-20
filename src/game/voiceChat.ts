@@ -38,6 +38,30 @@ export interface VoiceState {
   connected: number;
 }
 
+
+/** Turn a getUserMedia failure into a precise Arabic instruction. */
+async function explainMediaError(err: unknown, kind: 'mic' | 'cam'): Promise<string> {
+  const name = (err as { name?: string })?.name || 'Error';
+  const label = kind === 'mic' ? 'الميكروفون' : 'الكاميرا';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return `لا يوجد ${kind === 'mic' ? 'ميكروفون' : 'كاميرا'} في الجهاز.`;
+  if (name === 'NotReadableError' || name === 'AbortError')
+    return `${label} مستخدمة في تطبيق آخر. أغلق التطبيقات الأخرى (مكالمة، كاميرا) ثم أعد المحاولة.`;
+  if (name === 'SecurityError' || !window.isSecureContext)
+    return `${label} تحتاج اتصالاً آمناً (https). افتح اللعبة من الرابط الأصلي.`;
+  let state = '';
+  try {
+    const res = await navigator.permissions?.query({ name: (kind === 'mic' ? 'microphone' : 'camera') as PermissionName });
+    state = res?.state || '';
+  } catch {
+    /* Permissions API not available */
+  }
+  if (window.top !== window.self)
+    return `${label} ممنوعة لأن اللعبة مفتوحة داخل إطار. افتح رابط اللعبة مباشرة في متصفح Chrome.`;
+  if (state === 'denied')
+    return `${label} محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← ${label} ← سماح، ثم حدّث الصفحة. وتأكد أيضاً من إعدادات الهاتف ← التطبيقات ← المتصفح ← الأذونات.`;
+  return `لم يظهر طلب الإذن لـ${label}. افتح اللعبة في متصفح Chrome نفسه (وليس داخل تطبيق مثل واتساب أو فيسبوك)، وفعّل إذن ${label} للمتصفح من إعدادات الهاتف ← التطبيقات ← Chrome ← الأذونات، ثم حدّث الصفحة.`;
+}
+
 export class VoiceChat {
   private readonly roomCode: string;
   private readonly selfId: string;
@@ -285,13 +309,7 @@ export class VoiceChat {
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
       } catch (err) {
-        const name = (err as { name?: string })?.name || 'Error';
-        this.emit({
-          error:
-            name === 'NotFoundError'
-              ? 'لا يوجد ميكروفون في الجهاز.'
-              : `تم رفض إذن الميكروفون (${name}). فعّله من إعدادات الموقع في المتصفح ثم أعد المحاولة.`,
-        });
+        this.emit({ error: await explainMediaError(err, 'mic') });
         return;
       }
       this.emit({ micOn: true, muted: false, error: '' });
@@ -329,13 +347,7 @@ export class VoiceChat {
         audio: false,
       });
     } catch (err) {
-      const name = (err as { name?: string })?.name || 'Error';
-      this.emit({
-        error:
-          name === 'NotFoundError'
-            ? 'لا توجد كاميرا في الجهاز.'
-            : `تم رفض إذن الكاميرا (${name}). فعّله من إعدادات الموقع في المتصفح ثم أعد المحاولة.`,
-      });
+      this.emit({ error: await explainMediaError(err, 'cam') });
       return;
     }
     this.emit({ camOn: true, error: '' });

@@ -769,6 +769,11 @@ export default function App() {
   useEffect(() => {
     voiceRef.current?.setPeers(roomPlayers.map((p) => p.uid));
   }, [roomPlayers, activeRoomCode]);
+  useEffect(() => {
+    if (!voiceState.error) return;
+    const t = window.setTimeout(() => setVoiceState((v) => ({ ...v, error: '' })), 14000);
+    return () => window.clearTimeout(t);
+  }, [voiceState.error]);
   const [vpnPaid, setVpnPaid] = useState(false);
   useEffect(() => {
     const active = !!playerId && vpnDaysLeft(playerId) > 0;
