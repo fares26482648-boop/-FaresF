@@ -74,6 +74,10 @@ interface RemoteRacerEntry {
   targetY: number;
   targetZ: number;
   targetHeading: number;
+  /** Estimated velocity (m/s) used to dead-reckon between 5 Hz network packets. */
+  velX: number;
+  velZ: number;
+  recvAtMs: number;
   hasSyncedTelemetry: boolean;
   carId: string;
   colorHex: string;
@@ -2487,6 +2491,29 @@ export class FaresRacingEngine {
           pose.x - existing.car.group.position.x,
           pose.z - existing.car.group.position.z
         );
+        const recvNow = performance.now();
+        const moved = Math.hypot(pose.x - existing.targetX, pose.z - existing.targetZ);
+        if (opts?.forceSnap || !pose._synced) {
+          existing.velX = 0;
+          existing.velZ = 0;
+          existing.recvAtMs = recvNow;
+        } else if (moved > 1e-3) {
+          // New telemetry packet: estimate velocity from the packet delta and the reported speed/heading.
+          const dtSec = (recvNow - existing.recvAtMs) / 1000;
+          const spd = Math.max(0, Number(pose.speedKmh) || 0) / 3.6;
+          const hdgV = { x: -Math.sin(pose.heading) * spd, z: -Math.cos(pose.heading) * spd };
+          let nvx = hdgV.x;
+          let nvz = hdgV.z;
+          if (dtSec > 0.05 && dtSec < 1.0 && existing.hasSyncedTelemetry) {
+            const dvx = (pose.x - existing.targetX) / dtSec;
+            const dvz = (pose.z - existing.targetZ) / dtSec;
+            nvx = nvx * 0.5 + dvx * 0.5;
+            nvz = nvz * 0.5 + dvz * 0.5;
+          }
+          existing.velX = existing.velX * 0.35 + nvx * 0.65;
+          existing.velZ = existing.velZ * 0.35 + nvz * 0.65;
+          existing.recvAtMs = recvNow;
+        }
         existing.targetX = pose.x;
         existing.targetY = pose.y;
         existing.targetZ = pose.z;
@@ -2542,6 +2569,9 @@ export class FaresRacingEngine {
         targetY: pose.y,
         targetZ: pose.z,
         targetHeading: wrapAngle(pose.heading),
+        velX: 0,
+        velZ: 0,
+        recvAtMs: performance.now(),
         hasSyncedTelemetry: pose._synced,
         carId: pose.carId,
         colorHex: pose.colorHex,
@@ -5269,7 +5299,8 @@ export class FaresRacingEngine {
 
     // Smoothly interpolate live multiplayer friend cars on the track & spin/steer their wheels
     if (this.remoteRacers.size > 0) {
-      const k = 1 - Math.exp(-dt * 11);
+      const k = 1 - Math.exp(-dt * 14);
+      const remoteNow = performance.now();
       this.remoteRacers.forEach((entry) => {
         if (entry.car.group.parent !== this.scene) {
           this.scene.add(entry.car.group);
@@ -5282,9 +5313,14 @@ export class FaresRacingEngine {
         const gp = entry.car.group.position;
         const prevX = gp.x;
         const prevZ = gp.z;
-        gp.x += (entry.targetX - gp.x) * k;
+        // Dead-reckon from the last packet (up to 0.45 s) so the car keeps gliding between 5 Hz updates
+        // instead of lurching forward on every packet.
+        const age = Math.min(0.45, Math.max(0, (remoteNow - entry.recvAtMs) / 1000));
+        const aimX = entry.targetX + entry.velX * age;
+        const aimZ = entry.targetZ + entry.velZ * age;
+        gp.x += (aimX - gp.x) * k;
         gp.y += (entry.targetY - gp.y) * k;
-        gp.z += (entry.targetZ - gp.z) * k;
+        gp.z += (aimZ - gp.z) * k;
         const dh = wrapAngle(entry.targetHeading - entry.car.group.rotation.y);
         entry.car.group.rotation.y += dh * k;
 
