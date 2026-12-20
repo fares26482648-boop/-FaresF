@@ -391,9 +391,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
         )}
 
         {/* Content Split */}
-        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           {/* Store Filter Bar */}
-          <div className="shrink-0 px-2.5 py-1.5 flex items-center gap-1 border-b border-white/10">
+          <div className="shrink-0 px-1.5 py-1 flex items-center gap-1 border-b border-white/10">
             {[
               { id: 'all' as const, label: `الكل (${CARS_CATALOG.length})` },
               {
@@ -418,7 +418,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car List */}
-          <div className="shrink-0 border-b border-white/10 p-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 overflow-y-auto max-h-[34vh]" style={{ touchAction: 'pan-y' }}>
+          <div className="shrink-0 border-b border-white/10 p-1 grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-4 gap-1 overflow-y-auto max-h-[20vh] sm:max-h-[26vh]" style={{ touchAction: 'pan-y' }}>
             {sortedCatalog.map((car, carIdx) => {
               const isSelected = car.id === previewId;
               const isCurrent = car.id === selectedCarId;
@@ -430,7 +430,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   type="button"
                   onClick={() => handleChooseCar(car)}
                   style={{ backgroundImage: SHOWROOM_BG }}
-                  className={`relative isolate overflow-hidden min-h-[92px] w-full text-right p-2 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                  className={`relative isolate overflow-hidden min-h-[58px] w-full text-right p-1 rounded-md border transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                     isSelected
                       ? carOwned
                         ? 'bg-[#0e324a] border-[#38bdf8]'
@@ -447,14 +447,14 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       {!carOwned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                       <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
+                        className="w-2 h-2 rounded-full shrink-0 border border-white/30"
                         style={{ backgroundColor: car.defaultColor }}
                       />
-                      <span className="font-bold text-[11px] text-white truncate">
+                      <span className="font-bold text-[9px] sm:text-[11px] text-white truncate">
                         {car.arLabel}
                       </span>
                     </div>
-                    <div className="text-[9px] text-slate-400 mt-0.5 font-telemetry truncate">
+                    <div className="text-[8px] text-slate-400 mt-0 font-telemetry truncate">
                       {car.horsepower} HP
                     </div>
                   </div>
@@ -480,7 +480,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
           </div>
 
           {/* Car Specs, Purchase & Upgrades */}
-          <div className="shrink-0 p-3 flex flex-col gap-3">
+          <div className="shrink-0 p-1.5 sm:p-3 flex flex-col gap-1.5">
             <div>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -494,11 +494,11 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base sm:text-lg font-black text-white mt-0.5 truncate">{activeSpec.arLabel}</h3>
-                  <p className="text-[11px] text-slate-300 truncate">{activeSpec.engineLabel}</p>
+                  <h3 className="text-sm sm:text-lg font-black text-white mt-0 truncate">{activeSpec.arLabel}</h3>
+                  <p className="text-[9px] sm:text-[11px] text-slate-300 truncate">{activeSpec.engineLabel}</p>
                 </div>
                 <div className="text-left font-telemetry shrink-0">
-                  <div className="text-lg font-bold text-[#ffd24a] leading-tight">
+                  <div className="text-sm sm:text-lg font-bold text-[#ffd24a] leading-tight">
                     {tunedSpec.horsepower}
                     {hpBonus > 0 && (
                       <span className="text-[10px] text-emerald-400 mr-1">+{hpBonus}</span>
@@ -509,9 +509,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
               </div>
 
               {/* Performance Metrics */}
-              <div className="mt-4 space-y-2.5">
+              <div className="mt-1.5 sm:mt-4 space-y-1 sm:space-y-2.5">
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
+                  <div className="flex justify-between text-[10px] sm:text-xs mb-0.5">
                     <span className="text-slate-300 flex items-center gap-1.5">
                       <Gauge className="w-3.5 h-3.5 text-[#38bdf8]" /> السرعة القصوى
                     </span>
@@ -522,7 +522,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       )}
                     </span>
                   </div>
-                  <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-1 sm:h-2 bg-white/10 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-l from-[#38bdf8] to-[#0284c7] rounded-full transition-all duration-300"
                       style={{ width: `${speedPct}%` }}
@@ -531,13 +531,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
+                  <div className="flex justify-between text-[10px] sm:text-xs mb-0.5">
                     <span className="text-slate-300 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-[#ffd24a]" /> التسارع
                     </span>
                     <span className="font-telemetry text-white">{accelPct}%</span>
                   </div>
-                  <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-1 sm:h-2 bg-white/10 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-l from-[#ffd24a] to-[#f97316] rounded-full transition-all duration-300"
                       style={{ width: `${accelPct}%` }}
@@ -546,13 +546,13 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
+                  <div className="flex justify-between text-[10px] sm:text-xs mb-0.5">
                     <span className="text-slate-300 flex items-center gap-1.5">
                       <Disc className="w-3.5 h-3.5 text-emerald-400" /> الثبات والفرامل
                     </span>
                     <span className="font-telemetry text-white">{handlingPct}%</span>
                   </div>
-                  <div className="h-2 bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-1 sm:h-2 bg-white/10 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-l from-emerald-400 to-teal-500 rounded-full transition-all duration-300"
                       style={{ width: `${handlingPct}%` }}
@@ -563,7 +563,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
 
               {/* Performance & 3D Aero Upgrade Workshop (priced in EGP) */}
               <div
-                className={`mt-5 p-4 rounded-xl border border-white/10 bg-white/[0.03] space-y-4 ${
+                className={`mt-2 sm:mt-5 p-2 sm:p-4 rounded-lg border border-white/10 bg-white/[0.03] space-y-2 sm:space-y-4 ${
                   !isOwned ? 'opacity-65' : ''
                 }`}
               >
@@ -579,10 +579,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5">المحرك والتوربو</div>
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">المحرك والتوربو</div>
+                    <div className="grid grid-cols-4 gap-0.5 sm:gap-1">
                       {([0, 1, 2, 3] as const).map((lvl) => {
                         const owned = lvl <= ownedUpgrades.maxEngineStage;
                         const active = upgrades.engineStage === lvl;
@@ -592,7 +592,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             type="button"
                             onClick={() => handleStageClick('engine', lvl)}
                             title={owned ? 'مملوك' : formatEgp(ENGINE_STAGE_PRICES[lvl])}
-                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                            className={`py-1 rounded-md border text-[9px] sm:text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
                               active
                                 ? 'border-[#38bdf8] bg-[#0e324a] text-white'
                                 : owned
@@ -613,8 +613,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </div>
 
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5">التعليق والمكابح</div>
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">التعليق والمكابح</div>
+                    <div className="grid grid-cols-4 gap-0.5 sm:gap-1">
                       {([0, 1, 2, 3] as const).map((lvl) => {
                         const owned = lvl <= ownedUpgrades.maxHandlingStage;
                         const active = upgrades.handlingStage === lvl;
@@ -624,7 +624,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             type="button"
                             onClick={() => handleStageClick('handling', lvl)}
                             title={owned ? 'مملوك' : formatEgp(HANDLING_STAGE_PRICES[lvl])}
-                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                            className={`py-1 rounded-md border text-[9px] sm:text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
                               active
                                 ? 'border-emerald-400 bg-emerald-950/60 text-white'
                                 : owned
@@ -645,8 +645,8 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </div>
 
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5">منظومة النيترو</div>
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">منظومة النيترو</div>
+                    <div className="grid grid-cols-4 gap-0.5 sm:gap-1">
                       {([0, 1, 2, 3] as const).map((lvl) => {
                         const owned = lvl <= ownedUpgrades.maxNitroStage;
                         const active = upgrades.nitroStage === lvl;
@@ -656,7 +656,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             type="button"
                             onClick={() => handleStageClick('nitro', lvl)}
                             title={owned ? 'مملوك' : formatEgp(NITRO_STAGE_PRICES[lvl])}
-                            className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                            className={`py-1 rounded-md border text-[9px] sm:text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
                               active
                                 ? 'border-amber-400 bg-amber-950/60 text-white'
                                 : owned
@@ -678,7 +678,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
 
                 <div>
-                  <div className="text-[11px] text-slate-300 mb-1.5">
+                  <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">
                     حزم زيادة السرعة القصوى <span className="text-slate-400">(كل حزمة +{SPEED_STAGE_KMH} كم/س، تُشترى بالعملات)</span>
                   </div>
                   <div className="grid grid-cols-6 gap-1">
@@ -691,7 +691,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           type="button"
                           onClick={() => handleSpeedClick(lvl)}
                           title={owned ? 'مملوك' : formatEgp(SPEED_STAGE_PRICES[lvl])}
-                          className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                          className={`py-1 rounded-md border text-[9px] sm:text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
                             active
                               ? 'border-fuchsia-400 bg-fuchsia-950/60 text-white'
                               : owned
@@ -712,10 +712,10 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 </div>
 
                 <div>
-                  <div className="text-[11px] text-slate-300 mb-1.5">
+                  <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">
                     فئات السرعة القصوى <span className="text-slate-400">(تُشترى بالجنيه المصري ومتاحة لكل اللاعبين)</span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-4 gap-0.5 sm:gap-1">
                     {([0, 1, 2, 3] as const).map((lvl) => {
                       const owned = lvl <= (ownedUpgrades.maxTurboTier ?? 0);
                       const active = (upgrades.turboTier ?? 0) === lvl;
@@ -724,7 +724,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                           key={lvl}
                           type="button"
                           onClick={() => handleTurboClick(lvl)}
-                          className={`py-1.5 rounded-lg border text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
+                          className={`py-1 rounded-md border text-[9px] sm:text-[10px] font-bold font-telemetry cursor-pointer flex flex-col items-center leading-tight ${
                             active
                               ? 'border-emerald-400 bg-emerald-950/60 text-white'
                               : owned
@@ -745,7 +745,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 {/* 3D Aero Body Kit & Headlight Optics */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5">حزمة الهيكل (3D Aero)</div>
+                    <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1">حزمة الهيكل (3D Aero)</div>
                     <div className="flex gap-1.5">
                       {(
                         [
@@ -781,7 +781,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                   </div>
 
                   <div>
-                    <div className="text-[11px] text-slate-300 mb-1.5 flex items-center gap-1">
+                    <div className="text-[9px] sm:text-[11px] text-slate-300 mb-1 flex items-center gap-1">
                       <Sparkles className="w-3 h-3 text-sky-300" />
                       <span>عدسات وإضاءة المصابيح</span>
                     </div>
@@ -909,7 +909,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                               }`}
                             >
                               <span
-                                className="w-2.5 h-2.5 rounded-full border border-white/40"
+                                className="w-2 h-2 rounded-full border border-white/40"
                                 style={{ backgroundColor: ug.hex }}
                               />
                               <span>{ug.label}</span>
@@ -973,7 +973,7 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                             >
                               {cal.hex && (
                                 <span
-                                  className="w-2.5 h-2.5 rounded-full border border-white/40"
+                                  className="w-2 h-2 rounded-full border border-white/40"
                                   style={{ backgroundColor: cal.hex }}
                                 />
                               )}
