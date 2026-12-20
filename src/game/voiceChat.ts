@@ -79,8 +79,14 @@ export class VoiceChat {
         payload: JSON.stringify(payload),
         createdAt: serverTimestamp(),
       });
-    } catch {
-      this.emit({ error: 'تعذر إرسال إشارة الصوت (تأكد من قواعد Firebase).' });
+    } catch (err) {
+      const code = (err as { code?: string })?.code || 'unknown';
+      this.emit({
+        error:
+          code === 'permission-denied'
+            ? 'قاعدة البيانات رفضت إشارة الصوت: انشر قواعد Firebase الجديدة (permission-denied).'
+            : `تعذر إرسال إشارة الصوت (${code}).`,
+      });
     }
   }
 
@@ -96,7 +102,15 @@ export class VoiceChat {
           void this.handleSignal(data);
         });
       },
-      () => this.emit({ error: 'تعذر الاتصال بقناة الصوت.' })
+      (err) => {
+        const code = (err as { code?: string })?.code || 'unknown';
+        this.emit({
+          error:
+            code === 'permission-denied'
+              ? 'قاعدة البيانات رفضت قناة الصوت: انشر قواعد Firebase الجديدة (permission-denied).'
+              : `تعذر الاتصال بقناة الصوت (${code}).`,
+        });
+      }
     );
   }
 
@@ -208,8 +222,14 @@ export class VoiceChat {
         this.stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
-      } catch {
-        this.emit({ error: 'تم رفض إذن الميكروفون. فعّله من إعدادات المتصفح.' });
+      } catch (err) {
+        const name = (err as { name?: string })?.name || 'Error';
+        this.emit({
+          error:
+            name === 'NotFoundError'
+              ? 'لا يوجد ميكروفون في الجهاز.'
+              : `تم رفض إذن الميكروفون (${name}). فعّله من إعدادات الموقع في المتصفح ثم أعد المحاولة.`,
+        });
         return;
       }
       this.emit({ micOn: true, muted: false, error: '' });

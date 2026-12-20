@@ -2709,6 +2709,11 @@ export default function App() {
               {voiceState.connected > 0 ? ` · ${voiceState.connected}` : ''}
             </button>
           )}
+          {activeRoomCode && voiceState.error && (
+            <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[26] max-w-[88vw] rounded-lg bg-rose-950/95 border border-rose-400/60 px-3 py-1.5 text-[10px] font-bold text-rose-100 text-center" dir="rtl">
+              {voiceState.error}
+            </div>
+          )}
           {mpRaceActive && activeRoom && (
             <div className="hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold text-amber-300 font-telemetry whitespace-nowrap">
               {Math.round(activeRoom.potEgp).toLocaleString('en-US')}{' '}
