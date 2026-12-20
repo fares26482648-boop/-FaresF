@@ -732,9 +732,9 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                                 : 'border-amber-400/30 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
                           }`}
                         >
-                          <span>{lvl === 0 ? 'STD' : TURBO_TIERS[lvl].kmh}</span>
+                          <span>{lvl === 0 ? 'STD' : TURBO_TIERS[lvl as 1 | 2 | 3].kmh}</span>
                           {!owned && lvl > 0 && (
-                            <span className="text-[8px] opacity-85">🔒 {TURBO_TIERS[lvl].pounds} جنيه</span>
+                            <span className="text-[8px] opacity-85">🔒 {TURBO_TIERS[lvl as 1 | 2 | 3].pounds} جنيه</span>
                           )}
                         </button>
                       );
