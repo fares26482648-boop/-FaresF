@@ -1027,6 +1027,7 @@ export default function App() {
       const myName = racerName.trim() || 'متسابق';
       const multiplayerEngine = engineRef.current;
       if (multiplayerEngine) {
+        multiplayerEngine.setRoomBetEgp(activeRoom.betEgp);
         void multiplayerEngine
           .startMultiplayerRace(activeRoom.trackId, slotIndex, async (finishTimeMs) => {
             if (mpFinishedCodeRef.current === code) return;
@@ -2033,7 +2034,7 @@ export default function App() {
       await ensureSyncedPlayerAccount();
       const { room, newMoneyEgp, newEgyptianPoundBalance } = await createBettingRoom({
         uid: playerId,
-        playerName: racerName,
+        playerName: vpnPaid ? `${racerName} ⚡` : racerName,
         trackId: track.id,
         trackNameAr: distanceKm ? withRoomDistance(track.nameAr, distanceKm) : track.nameAr,
         betEgp,
@@ -2074,7 +2075,7 @@ export default function App() {
       await ensureSyncedPlayerAccount();
       const { room, newMoneyEgp, newEgyptianPoundBalance } = await createBettingRoom({
         uid: playerId,
-        playerName: racerName,
+        playerName: vpnPaid ? `${racerName} ⚡` : racerName,
         trackId: track.id,
         trackNameAr: track.nameAr,
         betEgp,
@@ -2119,7 +2120,7 @@ export default function App() {
       const { room, slotIndex, newMoneyEgp, newEgyptianPoundBalance } = await joinBettingRoom({
         code,
         uid: playerId,
-        playerName: racerName,
+        playerName: vpnPaid ? `${racerName} ⚡` : racerName,
         carId: selectedCarId,
         colorHex: selectedColor,
       });
