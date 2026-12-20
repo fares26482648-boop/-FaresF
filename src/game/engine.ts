@@ -355,6 +355,7 @@ export class FaresRacingEngine {
   // Live Online Multiplayer state
   private multiplayerActive = false;
   private adminVpnAllowed = false;
+  private adminVpnEnabled = true;
   private roomShowcaseActive = false;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
@@ -1906,6 +1907,11 @@ export class FaresRacingEngine {
   /** Enables the admin-only VPN speed mode (never available in online rooms). */
   public setAdminVpnAllowed(allowed: boolean) {
     this.adminVpnAllowed = allowed;
+  }
+
+  /** Admin's own on/off switch for VPN speed. */
+  public setAdminVpnEnabled(enabled: boolean) {
+    this.adminVpnEnabled = enabled;
   }
 
   public setInputs(partial: Partial<ControlInputs>) {
@@ -3478,7 +3484,7 @@ export class FaresRacingEngine {
     const effSpec = this.playerEffectiveSpec;
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
     const maxMs = effSpec.maxSpeedKmh / 3.6;
-    const speedBoost = this.adminVpnAllowed && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
+    const speedBoost = this.adminVpnAllowed && this.adminVpnEnabled && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
     const vm = speedBoost ? maxMs * 3 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt

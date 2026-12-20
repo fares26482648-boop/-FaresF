@@ -722,6 +722,21 @@ export default function App() {
 
   // VPN speed mode is reserved for signed-in game admins (checked again inside the engine).
   const adminVpnAllowed = isAdminUser(authUser);
+  const [adminVpnEnabled, setAdminVpnEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('fr_admin_vpn') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    engineRef.current?.setAdminVpnEnabled(adminVpnEnabled);
+    try {
+      localStorage.setItem('fr_admin_vpn', adminVpnEnabled ? '1' : '0');
+    } catch {
+      // storage unavailable: the switch still works for this session
+    }
+  }, [adminVpnEnabled, ready]);
   useEffect(() => {
     engineRef.current?.setAdminVpnAllowed(adminVpnAllowed);
   }, [adminVpnAllowed, ready]);
@@ -2833,6 +2848,7 @@ export default function App() {
         }}
         onControlSettingsChange={setControlSettings}
         onEnterLayoutEdit={() => setLayoutEditMode(true)}
+        adminVpn={adminVpnAllowed ? { enabled: adminVpnEnabled, onChange: setAdminVpnEnabled } : undefined}
         onClose={() => setSettingsOpen(false)}
       />
 
