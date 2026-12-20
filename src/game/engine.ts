@@ -5445,15 +5445,15 @@ export class FaresRacingEngine {
       (this.camMode === 0
         ? isMpCountdown
           ? isPortrait
-            ? 66
-            : 54
+            ? 62
+            : 50
           : this.multiplayerActive
             ? isPortrait
-              ? 62
-              : 50
-            : isPortrait
               ? 58
               : 46
+            : isPortrait
+              ? 54
+              : 42
         : this.camMode === 2
           ? 76
           : isPortrait
@@ -5461,36 +5461,34 @@ export class FaresRacingEngine {
             : 46) + tallFovBoost;
 
     if (this.camMode === 0) {
-      // Exact rear-bumper frustum fit so tires, mirrors, rear/front bumpers, and roof show completely.
+      // Closer, lower chase framing makes the car feel substantial and photorealistic.
+      // Keep a conservative fit margin so the full vehicle remains visible.
       const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
       const distFromRearH = (realW * 0.5) / tanH;
-      const distFromRearV = (realRoofH * 0.86 + Math.max(0, tallExtra * 0.25)) / tanV;
-      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV);
+      const distFromRearV = (realRoofH * 0.72 + Math.max(0, tallExtra * 0.18)) / tanV;
+      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.82;
       const dBase =
-        (isMpCountdown ? 11.2 : this.multiplayerActive ? 6.5 : 5.4) +
-        (isPortrait ? 0.65 : 0) +
-        lenExtra * 0.48 +
-        tallExtra * 0.9;
-      // Slightly tighter framing so the car fills more of the screen.
-      // Never closer than the exact frustum fit (dMin), so the whole car is always in view.
-      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.92, dMin);
-      // Guarantee camera sits comfortably ABOVE the real roofline for clear forward vision
-      const minClearLift = realRoofH + 0.95 + Math.min(0.85, tallExtra * 0.5);
+        (isMpCountdown ? 10.4 : this.multiplayerActive ? 5.8 : 4.65) +
+        (isPortrait ? 0.45 : 0) +
+        lenExtra * 0.36 +
+        tallExtra * 0.72;
+      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.88, dMin);
+      // Lower camera angle, but retain clearance above the roof and visibility of the road.
+      const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
-        (isMpCountdown ? 3.8 : this.multiplayerActive ? 2.55 : 2.25) +
-        (isPortrait ? 0.55 : 0) +
-        tallExtra * 1.15;
+        (isMpCountdown ? 3.45 : this.multiplayerActive ? 2.15 : 1.82) +
+        (isPortrait ? 0.42 : 0) +
+        tallExtra * 0.92;
       const camLift = Math.max(baseLift, minClearLift);
-      // Aim slightly further ahead for tall vehicles so the road ahead is framed cleanly above the roof
-      const lookAhead = (isMpCountdown ? 2.4 : 1.75) + tallExtra * 1.8 + lenExtra * 0.12;
+      const lookAhead = (isMpCountdown ? 2.2 : 1.28) + tallExtra * 1.45 + lenExtra * 0.10;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * lookAhead;
-      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.34 : 0.46);
+      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.30 : 0.40);
       lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
