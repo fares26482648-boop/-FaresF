@@ -2234,18 +2234,31 @@ export class FaresRacingEngine {
   public async startMultiplayerRace(
     trackId: string,
     slotIndex: number,
-    onFinish: (finishTimeMs: number) => void
+    onFinish: (finishTimeMs: number) => void,
+    distanceKm: number | null = null
   ): Promise<void> {
     const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     this.roomShowcaseActive = false;
     if (this.city?.mapId !== baseTrack.mapId && (this.raceStatus === 'free' || this.raceStatus === 'fin')) {
       await this.setRaceMap(baseTrack.mapId);
     }
+    // The room host can pick a shorter race: keep only the waypoints inside that distance.
+    let roomWaypoints = this.city.waypoints;
+    let roomDistanceLabel = this.city.distanceLabelAr;
+    if (distanceKm && distanceKm > 0 && roomWaypoints.length > 2) {
+      const first = roomWaypoints[0];
+      const last = roomWaypoints[roomWaypoints.length - 1];
+      const totalM = Math.hypot(last.x - first.x, last.z - first.z) || 1;
+      const ratio = Math.min(1, (distanceKm * 1000) / totalM);
+      const count = Math.max(3, Math.min(roomWaypoints.length, Math.round((roomWaypoints.length - 1) * ratio) + 1));
+      roomWaypoints = roomWaypoints.slice(0, count);
+      roomDistanceLabel = `${distanceKm} كم`;
+    }
     const track: RaceTrackDef = {
       ...baseTrack,
-      waypoints: this.city.waypoints,
+      waypoints: roomWaypoints,
       startHeading: this.city.startHeading,
-      distanceLabelAr: this.city.distanceLabelAr,
+      distanceLabelAr: roomDistanceLabel,
     };
     this.audio.init();
     this.multiplayerActive = true;
@@ -3420,7 +3433,7 @@ export class FaresRacingEngine {
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
     const maxMs = effSpec.maxSpeedKmh / 3.6;
     const speedBoost = this.adminVpnAllowed && gas && this.inputs.speedBoost && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
-    const vm = speedBoost ? maxMs * 2 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
+    const vm = speedBoost ? maxMs * 3 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
     const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
@@ -3458,7 +3471,7 @@ export class FaresRacingEngine {
         } else {
           const launchBoost = 1 + 0.14 * Math.exp(-sv / 18);
           const nitroBoost = 1.38 + nitroStage * 0.08;
-          const speedBoostAccel = speedBoost ? 2 : 1;
+          const speedBoostAccel = speedBoost ? 3 : 1;
           const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost * speedBoostAccel;
           a =
             accelBase *

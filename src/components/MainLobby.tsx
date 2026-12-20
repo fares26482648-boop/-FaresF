@@ -27,7 +27,14 @@ import {
   type ArtKey,
 } from './FullScreenShell';
 import { CarThumb } from './CarThumb';
-import { formatEgp, getCarPriceEgp, RACE_TRACKS } from '../game/racesAndMissions';
+import {
+  formatEgp,
+  getCarPriceEgp,
+  parseRoomDistanceKm,
+  RACE_TRACKS,
+  ROOM_DISTANCE_MAX_KM,
+  ROOM_DISTANCE_PRESETS_KM,
+} from '../game/racesAndMissions';
 import type { BetCurrency } from '../game/multiplayer';
 import {
   normalizeRoomCode,
@@ -80,7 +87,13 @@ interface MainLobbyProps {
   roomPlayers: RoomPlayerDoc[];
   roomBusy: boolean;
   roomError: string;
-  onCreateRoom: (trackId: string, betEgp: number, maxPlayers: number, currencyType: BetCurrency) => void;
+  onCreateRoom: (
+    trackId: string,
+    betEgp: number,
+    maxPlayers: number,
+    currencyType: BetCurrency,
+    distanceKm: number | null
+  ) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onToggleReady: () => void;
@@ -192,6 +205,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [idCopied, setIdCopied] = useState(false);
   const [currencyShopOpen, setCurrencyShopOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [roomDistanceKm, setRoomDistanceKm] = useState<number>(5);
   const [withdrawMethod, setWithdrawMethod] = useState<WithdrawMethodId>('vodafone');
   const [withdrawWallet, setWithdrawWallet] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -785,7 +799,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           <span>غرفة سباق مفتوحة</span>
                         </span>
                         <span className="text-[10px] font-bold text-sky-200 font-telemetry">
-                          {RACE_TRACKS.find((t) => t.id === activeRoom.trackId)?.distanceLabelAr || 'مسار واسع'}
+                          {parseRoomDistanceKm(activeRoom.trackNameAr) !== null
+                            ? `${parseRoomDistanceKm(activeRoom.trackNameAr)} كم`
+                            : RACE_TRACKS.find((t) => t.id === activeRoom.trackId)?.distanceLabelAr || 'مسار واسع'}
                         </span>
                       </div>
 
@@ -1236,10 +1252,43 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         </div>
                       </div>
 
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] text-slate-300 font-semibold">مسافة السباق (كم)</span>
+                        <div className="grid grid-cols-7 gap-1">
+                          {ROOM_DISTANCE_PRESETS_KM.map((km) => (
+                            <button
+                              key={km}
+                              type="button"
+                              onClick={() => setRoomDistanceKm(km)}
+                              className={`py-1.5 rounded-lg border text-[10px] font-extrabold font-telemetry cursor-pointer ${
+                                roomDistanceKm === km
+                                  ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                  : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                              }`}
+                            >
+                              {km}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={roomDistanceKm}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                            const num = Number(cleaned || '0');
+                            setRoomDistanceKm(Math.min(ROOM_DISTANCE_MAX_KM, Number.isFinite(num) ? num : 0));
+                          }}
+                          placeholder="مسافة مخصصة بالكيلومتر"
+                          className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
+                        />
+                      </div>
+
                       <button
                         type="button"
-                        disabled={roomBusy || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
-                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency)}
+                        disabled={roomBusy || roomDistanceKm < 0.5 || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
+                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency, roomDistanceKm)}
                         className={`w-full py-2.5 rounded-xl font-black text-xs ${
                           (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'

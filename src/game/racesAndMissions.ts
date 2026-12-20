@@ -197,3 +197,20 @@ export interface MissionDef {
 }
 
 export const GOVERNORATE_MISSIONS: MissionDef[] = [];
+
+
+/** Race lengths a room host can pick (km). The distance is stored inside the room's track label. */
+export const ROOM_DISTANCE_PRESETS_KM = [1, 2, 5, 10, 20, 40, 80] as const;
+export const ROOM_DISTANCE_MAX_KM = 80;
+
+export function withRoomDistance(nameAr: string, km: number): string {
+  const clean = Math.max(0.5, Math.min(ROOM_DISTANCE_MAX_KM, Math.round(km * 10) / 10));
+  return `${nameAr} · ${clean} كم`;
+}
+
+export function parseRoomDistanceKm(nameAr: string | undefined | null): number | null {
+  const match = /·\s*(\d+(?:\.\d+)?)\s*كم$/.exec(nameAr ?? '');
+  if (!match) return null;
+  const km = Number(match[1]);
+  return Number.isFinite(km) && km > 0 ? Math.min(ROOM_DISTANCE_MAX_KM, km) : null;
+}

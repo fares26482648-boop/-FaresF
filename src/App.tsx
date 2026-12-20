@@ -66,7 +66,7 @@ import {
   type BetCurrency,
   type RoomPlayerDoc,
 } from './game/multiplayer';
-import { formatEgp } from './game/racesAndMissions';
+import { formatEgp, parseRoomDistanceKm, withRoomDistance } from './game/racesAndMissions';
 import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
@@ -1020,7 +1020,7 @@ export default function App() {
                 trackNameAr: activeRoom.trackNameAr,
               });
             }
-          })
+          }, parseRoomDistanceKm(activeRoom.trackNameAr))
           .then(() => {
             const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
             if (track) setSelectedMapId(track.mapId);
@@ -1969,7 +1969,13 @@ export default function App() {
     }
   };
 
-  const handleCreateRoom = async (trackId: string, betEgp: number, maxPlayers: number, currencyType: BetCurrency) => {
+  const handleCreateRoom = async (
+    trackId: string,
+    betEgp: number,
+    maxPlayers: number,
+    currencyType: BetCurrency,
+    distanceKm: number | null = null
+  ) => {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
@@ -1980,7 +1986,7 @@ export default function App() {
         uid: playerId,
         playerName: racerName,
         trackId: track.id,
-        trackNameAr: track.nameAr,
+        trackNameAr: distanceKm ? withRoomDistance(track.nameAr, distanceKm) : track.nameAr,
         betEgp,
         currencyType,
         maxPlayers,
