@@ -173,9 +173,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.88 },
-    uContrast: { value: 1.10 },
-    uSaturation: { value: 1.34 },
+    // Conservative edge sharpening prevents grain/noise amplification while retaining crisp detail.
+    uSharpness: { value: 0.56 },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.28 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -206,10 +207,11 @@ const CLARITY_GRADE_SHADER = {
       float maxSpan = max(span.r, max(span.g, span.b));
 
       // RCAS-style bounded sharpening: crisp mid-contrast details, zero noise amplification, zero halo overshoot
-      float noiseFloor = smoothstep(0.015, 0.075, maxSpan);
-      float edgeGuard = 1.0 - smoothstep(0.22, 0.62, maxSpan);
+      // Ignore subtle pixel-level variation (grain/compression); sharpen only clear edges.
+      float noiseFloor = smoothstep(0.035, 0.12, maxSpan);
+      float edgeGuard = 1.0 - smoothstep(0.28, 0.70, maxSpan);
       vec3 avg4 = (n + s + e + w) * 0.25;
-      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.45 + 0.55 * edgeGuard));
+      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.35 + 0.65 * edgeGuard));
       vec3 col = clamp(sharpened, mn, mx);
 
       col = (col - 0.5) * uContrast + 0.5;
