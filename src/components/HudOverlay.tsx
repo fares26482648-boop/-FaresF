@@ -48,6 +48,8 @@ import {
 type LayoutGroupKey = 'steer' | 'pedals' | 'actions';
 
 interface HudOverlayProps {
+  /** True only for signed-in admins: shows the VPN speed button. */
+  adminVpn?: boolean;
   hud: HudState;
   moneyEgp: number;
   egyptianPoundBalance: number;
@@ -116,6 +118,7 @@ function radioStationLabel(station?: number): string {
 }
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
+  adminVpn = false,
   hud,
   moneyEgp,
   egyptianPoundBalance,
@@ -1212,15 +1215,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" fill="currentColor" />
               <span>NITRO</span>
             </button>
-            <button
-              type="button"
-              {...bindBtn('speedBoost')}
-              className="game-btn game-btn--nitro w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 text-[7px] sm:text-[8px] md:text-[9px]"
-              title="زيادة السرعة (B) — في القيادة الفردية فقط"
-            >
-              <ChevronsUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" strokeWidth={3} />
-              <span>BOOST</span>
-            </button>
+            {adminVpn && (
+              <button
+                type="button"
+                {...bindBtn('speedBoost')}
+                className="game-btn game-btn--nitro w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 text-[7px] sm:text-[8px] md:text-[9px]"
+                title="VPN — سرعة مضاعفة (B) — للمدير في القيادة الفردية فقط"
+              >
+                <ChevronsUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" strokeWidth={3} />
+                <span>VPN</span>
+              </button>
+            )}
             <button
               type="button"
               {...bindBtn('hb')}

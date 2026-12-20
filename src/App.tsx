@@ -76,6 +76,7 @@ import {
   ensurePlayerAccountRegistered,
   fetchPlayerAccountById,
   generatePlayerId,
+  isAdminUser,
   isLegacyAccountSchemaActive,
   isValidPlayerIdFormat,
   normalizePlayerIdInput,
@@ -716,6 +717,12 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCompletedMissions(completedMissionIds);
   }, [completedMissionIds, ready]);
+
+  // VPN speed mode is reserved for signed-in game admins (checked again inside the engine).
+  const adminVpnAllowed = isAdminUser(authUser);
+  useEffect(() => {
+    engineRef.current?.setAdminVpnAllowed(adminVpnAllowed);
+  }, [adminVpnAllowed, ready]);
 
   useEffect(() => {
     engineRef.current?.setWheelSensitivity(controlSettings.wheelSensitivity);
@@ -2643,6 +2650,7 @@ export default function App() {
       {/* HUD (hidden while in the Main Waiting-Room Lobby, before sign-in, or if banned) */}
       {hasAccount && !accountBanned && screen === 'playing' && (
       <HudOverlay
+        adminVpn={adminVpnAllowed}
         hud={hud}
         moneyEgp={moneyEgp}
         egyptianPoundBalance={egyptianPoundBalance}
