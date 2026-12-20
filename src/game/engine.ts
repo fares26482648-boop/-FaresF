@@ -3451,9 +3451,11 @@ export class FaresRacingEngine {
     this.playerCar?.setRainWetness(this.roadWetness);
     this.playerCar?.setDust(this.carDust / 100);
 
-    // Online rooms share ONE wall-clock day cycle so every racer sees the same time of day.
-    const dayClockSec = this.multiplayerActive ? Date.now() / 1000 : this.elapsedSec;
-    this.dayPhase = (DAY_CYCLE_START_PHASE + dayClockSec / DAY_CYCLE_SECONDS) % 1;
+    // Online rooms use one fixed bright midday for everyone. (A shared wall-clock cycle put
+    // half of all rooms at night, which made the screen dark and unreadable.)
+    this.dayPhase = this.multiplayerActive
+      ? 0.5
+      : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
     this.updateDayNightCycle(this.dayPhase);
     const locked = this.raceStatus === 'cd';
 
