@@ -5470,7 +5470,8 @@ export class FaresRacingEngine {
         lenExtra * 0.48 +
         tallExtra * 0.9;
       // Slightly tighter framing so the car fills more of the screen.
-      const d = Math.max(dBase, dMin) * (isMpCountdown ? 1 : 0.9);
+      // Never closer than the exact frustum fit (dMin), so the whole car is always in view.
+      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.92, dMin);
       // Guarantee camera sits comfortably ABOVE the real roofline for clear forward vision
       const minClearLift = realRoofH + 0.95 + Math.min(0.85, tallExtra * 0.5);
       const baseLift =
@@ -5482,17 +5483,12 @@ export class FaresRacingEngine {
       const lookAhead = (isMpCountdown ? 2.4 : 1.75) + tallExtra * 1.8 + lenExtra * 0.12;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
-      // Velocity feed-forward: an exponentially smoothed camera trails a moving target by
-      // speed / rate metres, which made the car shrink at high speed. Lead the target by the
-      // same amount so the framing distance stays constant at any speed.
-      const camLead = THREE.MathUtils.clamp(this.vf, -30, 260) / 12.5;
-      const lookLead = THREE.MathUtils.clamp(this.vf, -30, 260) / 15;
-      targetCamX = px - sh * camLead + csh * d + cch * latOffset;
+      targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
-      targetCamZ = pz - ch * camLead + cch * d - csh * latOffset;
-      lookX = px - sh * (lookAhead + lookLead);
+      targetCamZ = pz + cch * d - csh * latOffset;
+      lookX = px - sh * lookAhead;
       lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.34 : 0.46);
-      lookZ = pz - ch * (lookAhead + lookLead);
+      lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
@@ -5543,8 +5539,10 @@ export class FaresRacingEngine {
       this._v3CamLook.lerp(this._v3b, glideAlpha);
     } else if (this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
       // Smooth spring response for chase views, with direct tracking retained for cockpit cameras.
-      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 12.5 : 18));
-      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 15 : 20));
+      // Follow rate grows with speed so the trailing gap stays small (never leads the car).
+      const camSpeedRate = Math.min(60, Math.abs(this.vf) * 0.25);
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 12.5 + camSpeedRate : 18));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 15 + camSpeedRate : 20));
       if (this.camMode === 2) {
         this.cam.position.set(targetCamX, targetCamY, targetCamZ);
       } else {
