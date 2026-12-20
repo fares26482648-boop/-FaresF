@@ -115,9 +115,9 @@ export type SpeedStage = 0 | 1 | 2 | 3 | 4 | 5;
 export type TurboTier = 0 | 1 | 2 | 3;
 /** Paid top-speed classes, bought with Egyptian pounds and open to every player. */
 export const TURBO_TIERS: Record<1 | 2 | 3, { kmh: number; pounds: number; accel: number }> = {
-  1: { kmh: 400, pounds: 10, accel: 1.15 },
-  2: { kmh: 500, pounds: 20, accel: 1.3 },
-  3: { kmh: 700, pounds: 40, accel: 1.5 },
+  1: { kmh: 400, pounds: 10, accel: 1.35 },
+  2: { kmh: 500, pounds: 20, accel: 1.75 },
+  3: { kmh: 700, pounds: 40, accel: 2.35 },
 };
 
 export interface CarUpgrades {
