@@ -2065,7 +2065,15 @@ export default function App() {
     if (msg.includes('unavailable') || msg.includes('offline')) {
       return 'تعذر الوصول لخادم قاعدة البيانات. تحقق من الإنترنت وحاول مجدداً.';
     }
-    return fallback;
+    let detail = msg;
+    try {
+      const info = JSON.parse(msg) as { error?: string; operationType?: string; path?: string | null };
+      detail = `${info.error ?? ''} [${info.operationType ?? ''} ${info.path ?? ''}]`;
+    } catch {
+      // plain message
+    }
+    detail = detail.replace(/\s+/g, ' ').trim().slice(0, 160);
+    return detail ? `${fallback} (السبب: ${detail})` : fallback;
   };
 
   const handleRetryOnlineSync = async () => {
