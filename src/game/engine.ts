@@ -3171,24 +3171,25 @@ export class FaresRacingEngine {
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
       const targetFps = Math.min(effectiveTargetFps, 60);
 
-      // Stage 1: Smooth continuous Dynamic Resolution scaling every 0.45s (zero pop, instant relief)
+      // Stage 1: Avoid frequent render-target reallocations that themselves cause mobile hitching.
+      // Use a slower, smaller resolution governor with hysteresis for steadier frame pacing.
       this.dynamicResTimer += dt;
-      if (this.fpsEma > targetFps * 0.96) {
+      if (this.fpsEma > targetFps * 0.98) {
         this.dynamicResGoodTimer += dt;
       } else {
         this.dynamicResGoodTimer = 0;
       }
-      if (this.dynamicResTimer >= 0.45) {
+      if (this.dynamicResTimer >= (isMob ? 1.1 : 0.75)) {
         this.dynamicResTimer = 0;
         const isUltra = this.settings.quality === 'ultra';
         const minRes = isMob ? 0.75 : isUltra ? 0.78 : 0.7;
-        // Smooth dynamic resolution governor: keeps frame pacing locked with zero visible hitching
-        if (this.fpsEma < targetFps * 0.95 && this.dynamicResScale > minRes) {
-          const stepDown = isMob ? 0.08 : isUltra ? 0.05 : 0.07;
+        // Make gradual adjustments only after sustained pressure/recovery, reducing visible resolution pulsing.
+        if (this.fpsEma < targetFps * (isMob ? 0.90 : 0.93) && this.dynamicResScale > minRes) {
+          const stepDown = isMob ? 0.035 : isUltra ? 0.03 : 0.04;
           this.dynamicResScale = Math.max(minRes, this.dynamicResScale - stepDown);
           this.applyDynamicPixelRatio();
-        } else if (this.dynamicResGoodTimer >= (isMob ? 2.6 : 1.6) && this.dynamicResScale < 1.0) {
-          const stepUp = isMob ? 0.03 : isUltra ? 0.035 : 0.04;
+        } else if (this.dynamicResGoodTimer >= (isMob ? 4.0 : 2.8) && this.dynamicResScale < 1.0) {
+          const stepUp = isMob ? 0.015 : isUltra ? 0.02 : 0.025;
           this.dynamicResScale = Math.min(1.0, this.dynamicResScale + stepUp);
           this.applyDynamicPixelRatio();
         }
