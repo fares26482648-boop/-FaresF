@@ -141,7 +141,7 @@ const LobbyTile: React.FC<LobbyTileProps> = ({ art, label, sub, icon, accent, bi
     }`}
     style={artBackground(art, OVERLAY_CARD)}
   >
-    <span className="tile-3d__icon absolute top-2 right-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-black/40 border border-white/25 flex items-center justify-center text-white">
+    <span className="tile-3d__icon absolute top-2 right-2 w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-sky-300/90 via-blue-600/95 to-slate-950 border border-cyan-200/70 flex items-center justify-center text-white shadow-[0_0_12px_rgba(0,160,255,0.55),inset_0_1px_3px_rgba(255,255,255,0.55)] ring-1 ring-blue-300/30">
       {icon}
     </span>
     <span className="absolute bottom-1.5 sm:bottom-2 right-2.5 left-2.5 block">
