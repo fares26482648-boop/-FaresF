@@ -2305,6 +2305,9 @@ export class FaresRacingEngine {
       distanceLabelAr: roomDistanceLabel,
     };
     this.audio.init();
+    // Recompute the garage-tuned performance spec at room-race start. This avoids
+    // a stale base-spec top-speed/acceleration cap after garage upgrades load.
+    this.playerEffectiveSpec = applyCarUpgrades(this.playerSpec, this.playerUpgrades);
     this.multiplayerActive = true;
     this.onMultiplayerFinish = onFinish;
     this.activeTrack = track;
