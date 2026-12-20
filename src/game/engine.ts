@@ -1424,15 +1424,24 @@ export class FaresRacingEngine {
     return this.anisotropy;
   }
 
+  private mobileViewportCache: { value: boolean; at: number } | null = null;
+
+  /** Cached for 1.5 s: it used to run matchMedia several times per frame. */
   private isMobileViewport(): boolean {
     if (typeof window === 'undefined') return false;
+    const now = performance.now();
+    if (this.mobileViewportCache && now - this.mobileViewportCache.at < 1500) {
+      return this.mobileViewportCache.value;
+    }
     // Treat compact touch devices as phones; keep tablets on their normal layout/render path.
     const compactTouchScreen =
       (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
       window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
     const deviceMemory = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
     const lowPowerHardware = (navigator.hardwareConcurrency || 8) <= 4 || (deviceMemory > 0 && deviceMemory <= 4);
-    return compactTouchScreen || lowPowerHardware;
+    const value = compactTouchScreen || lowPowerHardware;
+    this.mobileViewportCache = { value, at: now };
+    return value;
   }
 
   private setupComposer(viewW: number, viewH: number) {
@@ -3327,7 +3336,7 @@ export class FaresRacingEngine {
       this.skySystem.update(now, this.cam.position);
       this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
       this.renderSceneFrame();
-      if (performance.now() - this.lastHudEmit > 80) {
+      if (performance.now() - this.lastHudEmit > (this.isMobileViewport() ? 110 : 80)) {
         this.lastHudEmit = performance.now();
         this.onHudUpdate({
           speedKmh: 0,
@@ -5730,7 +5739,7 @@ export class FaresRacingEngine {
     }
 
     // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
-    if (perfNow - this.lastHudEmit > 80) {
+    if (perfNow - this.lastHudEmit > (this.isMobileViewport() ? 110 : 80)) {
       this.lastHudEmit = perfNow;
       const distName = this.city.nameAr;
       const speedLimitKmh = 120;
