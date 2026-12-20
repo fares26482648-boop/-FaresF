@@ -2680,7 +2680,6 @@ export default function App() {
       {/* HUD (hidden while in the Main Waiting-Room Lobby, before sign-in, or if banned) */}
       {hasAccount && !accountBanned && screen === 'playing' && (
       <HudOverlay
-        adminVpn={adminVpnAllowed}
         hud={hud}
         moneyEgp={moneyEgp}
         egyptianPoundBalance={egyptianPoundBalance}

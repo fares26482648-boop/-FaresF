@@ -3432,7 +3432,7 @@ export class FaresRacingEngine {
     const effSpec = this.playerEffectiveSpec;
     const nitroStage = this.playerUpgrades.nitroStage ?? 0;
     const maxMs = effSpec.maxSpeedKmh / 3.6;
-    const speedBoost = this.adminVpnAllowed && gas && this.inputs.speedBoost && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
+    const speedBoost = this.adminVpnAllowed && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
     const vm = speedBoost ? maxMs * 3 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
