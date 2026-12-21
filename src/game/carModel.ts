@@ -1846,7 +1846,7 @@ function hardenAndCloneGlbMaterial(
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
       phys.clearcoatRoughness = 0.028;
-      phys.envMapIntensity = lightweight ? 0.72 : 1.48;
+      phys.envMapIntensity = lightweight ? 0.68 : 1.12;
     } else {
       mat.envMapIntensity = lightweight ? 0.72 : 1.25;
     }
@@ -1900,19 +1900,19 @@ function hardenAndCloneGlbMaterial(
       mat.color.copy(paint.value);
     }
     // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection on hero car, fast on traffic/rivals.
-    mat.roughness = lightweight ? 0.28 : (isTukTukTrim ? 0.22 : 0.14);
-    mat.metalness = isTukTukTrim ? 0.36 : 0.58;
+    mat.roughness = lightweight ? 0.30 : (isTukTukTrim ? 0.24 : 0.20);
+    mat.metalness = isTukTukTrim ? 0.32 : 0.45;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
       mat.normalScale = new THREE.Vector2(0.22, 0.22);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.06 : 0.022;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.07 : 0.045;
       if ('reflectivity' in phys) phys.reflectivity = 1.0;
       phys.envMapIntensity = lightweight ? 0.72 : 1.48;
     } else {
-      mat.envMapIntensity = lightweight ? 0.72 : 1.38;
+      mat.envMapIntensity = lightweight ? 0.68 : 1.02;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
@@ -4593,7 +4593,7 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.48), THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.90));
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.12), THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.90));
     return color;
   };
   enrichPaintSaturation(paint.value);
@@ -4613,14 +4613,14 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.28 : 0.14) - w * 0.04 + d * 0.30, 0.09, 0.62);
+      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.30 : 0.20) - w * 0.035 + d * 0.30, 0.09, 0.62);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
         phys.clearcoat = lightweight ? 0 : Math.max(0.28, 1.0 - d * 0.36);
         phys.clearcoatRoughness = THREE.MathUtils.clamp(0.022 - w * 0.01 + d * 0.22, 0.014, 0.38);
-        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.48) : 0;
+        phys.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.12) : 0;
       } else {
-        m.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.32) : 0;
+        m.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.02) : 0;
       }
     }
     for (const tMat of tireMaterials) {
