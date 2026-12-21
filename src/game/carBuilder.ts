@@ -844,7 +844,7 @@ export function buildDetailedCar(
     polygonOffsetUnits: -2,
   }));
   const headPoolGeo = opts.withLights
-    ? trackGeo(new THREE.PlaneGeometry(3.8, 22).rotateX(-Math.PI / 2))
+    ? trackGeo(new THREE.PlaneGeometry(4.6, 28).rotateX(-Math.PI / 2))
     : null;
   for (const side of [-1, 1]) {
     const lampX = side * halfW * 0.64;
@@ -853,17 +853,17 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      const spot = new THREE.SpotLight(beamHex, 0, 230, 0.42, 0.74, 1.2);
+      const spot = new THREE.SpotLight(beamHex, 0, 280, 0.34, 0.78, 1.05);
       spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
       spot.castShadow = false;
-      spot.target.position.set(lampX * 0.85, 0.08, lampZ - 118);
+      spot.target.position.set(lampX * 0.85, 0.08, lampZ - 145);
       root.add(spot, spot.target);
       headSpots.push(spot);
 
       if (headPoolGeo) {
         const pool = new THREE.Mesh(headPoolGeo, headGroundMat);
-        // Entire 22m pool sits strictly ahead of lampZ (z from lampZ - 23 to lampZ - 1)
-        pool.position.set(lampX * 0.78, 0.155, lampZ - 12.2);
+        // Extended realistic road beam remains strictly ahead of the headlamp.
+        pool.position.set(lampX * 0.78, 0.155, lampZ - 15.4);
         pool.rotation.y = side * -0.045;
         pool.visible = false;
         pool.renderOrder = 2;
@@ -932,7 +932,7 @@ export function buildDetailedCar(
     setNightBeamIntensity: (factor: number) => {
       const amount = THREE.MathUtils.clamp(factor, 0, 1);
       for (const spot of headSpots) {
-        spot.intensity = amount * 760;
+        spot.intensity = amount * 1250;
         spot.visible = amount > 0.02;
       }
       headBeamMat.emissiveIntensity = amount * 8.5;
@@ -941,7 +941,7 @@ export function buildDetailedCar(
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.62;
+      headGroundMat.opacity = amount * 0.78;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },
