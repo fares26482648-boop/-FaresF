@@ -932,16 +932,16 @@ export function buildDetailedCar(
     setNightBeamIntensity: (factor: number) => {
       const amount = THREE.MathUtils.clamp(factor, 0, 1);
       for (const spot of headSpots) {
-        spot.intensity = amount * 1800;
+        spot.intensity = amount * 3600;
         spot.visible = amount > 0.02;
       }
-      headBeamMat.emissiveIntensity = amount * 8.5;
+      headBeamMat.emissiveIntensity = amount * 13.0;
       headBeamMat.color.setRGB(
         beamColor.r * (0.86 + amount * 0.14),
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.58;
+      headGroundMat.opacity = amount * 0.82;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },
