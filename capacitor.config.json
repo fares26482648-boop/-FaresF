@@ -1,0 +1,8 @@
+{
+  "appId": "com.faresf.racing",
+  "appName": "FARES RACING",
+  "webDir": "dist",
+  "backgroundColor": "#060e18",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false }
+}
