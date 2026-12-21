@@ -635,7 +635,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     if (!d || d.y < 1) return false;
     const smallest = Math.min(d.x, d.z);
     const largest = Math.max(d.x, d.y, d.z);
-    return smallest >= 1.5 && smallest / largest >= 0.06 && d.x >= 2.5 && d.z >= 2.5 && d.y >= 3.5;
+    // Reject thin billboard/card meshes more aggressively: a true building must
+    // have substantial depth as well as width and height.
+    return smallest >= 2.8 && smallest / largest >= 0.085 && d.x >= 3.5 && d.z >= 3.5 && d.y >= 5;
   });
   // Deterministic city distribution across the whole 80 km course.
   // Scale every genuine 3D building by its height, so tiny source models are
@@ -678,7 +680,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const rotatedDepth = Math.abs(Math.cos(inwardYaw)) * modelDepth + Math.abs(Math.sin(inwardYaw)) * modelWidth;
       const scaledHalfDepth = rotatedDepth * uniformScale * 0.5;
       const lateralOffset = barrierOffsetZ + 8 + scaledHalfDepth;
-      copy.position.set(buildingX, 0, side * lateralOffset);
+      // Ground-align the transformed model using its actual bounds. This prevents
+      // source GLB pivots, unusual origins, and rotation from leaving buildings
+      // hovering above the terrain or partially buried.
+      copy.position.set(0, 0, 0);
+      copy.updateMatrixWorld(true);
+      const placedBounds = new THREE.Box3().setFromObject(copy);
+      const groundCorrection = placedBounds.isEmpty() ? 0 : -placedBounds.min.y;
+      copy.position.set(buildingX, groundCorrection, side * lateralOffset);
+      copy.updateMatrixWorld(true);
       copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
       copy.traverse((object) => {
         const mesh = object as THREE.Mesh;
