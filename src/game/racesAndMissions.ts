@@ -151,13 +151,24 @@ export const RACE_TRACKS: RaceTrackDef[] = [
   {
     id: 'practice_oval',
     mapId: 'practice',
-    nameAr: 'ساحة تدريب مولدة',
-    regionAr: 'مسار افتراضي',
-    descAr: 'مسار بيضاوي بسيط يولد برمجيًا.',
+    nameAr: 'طريق سباق مستقيم',
+    regionAr: 'مسار سباق',
+    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
     country: 'arena',
     basePrizeEgp: 250_000,
-    distanceLabelAr: '1.3 كم',
+    distanceLabelAr: '80 كم',
     ...mapTrack('practice'),
+  },
+  {
+    id: 'hongkong_city',
+    mapId: 'hongkong',
+    nameAr: 'هونج كونج',
+    regionAr: 'هونج كونج',
+    descAr: 'مدينة هونج كونج ثلاثية الأبعاد مع ناطحات سحاب ومسار قيادة مخصص.',
+    country: 'arena',
+    basePrizeEgp: 350_000,
+    distanceLabelAr: '80 كم',
+    ...mapTrack('hongkong'),
   },
 ];
 

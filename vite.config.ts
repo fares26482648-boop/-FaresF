@@ -13,8 +13,41 @@ export default defineConfig(() => {
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
       {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
+        name: 'serve-and-copy-root-assets',
+        configureServer(server): void {
+          const rootAssets = path.resolve(__dirname, 'assets');
+          server.middlewares.use('/assets', (req, res, next) => {
+            if (!req.url || req.method !== 'GET' && req.method !== 'HEAD') {
+              next();
+              return;
+            }
+            const cleanPath = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
+            if (!cleanPath || cleanPath.includes('..')) {
+              next();
+              return;
+            }
+            const filePath = path.resolve(rootAssets, cleanPath);
+            if (!filePath.startsWith(rootAssets + path.sep) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+              next();
+              return;
+            }
+            const ext = path.extname(filePath).toLowerCase();
+            const mime =
+              ext === '.glb' ? 'model/gltf-binary'
+                : ext === '.gltf' ? 'model/gltf+json'
+                  : ext === '.png' ? 'image/png'
+                    : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
+                      : ext === '.webp' ? 'image/webp'
+                        : 'application/octet-stream';
+            res.setHeader('Content-Type', mime);
+            if (req.method === 'HEAD') {
+              res.statusCode = 200;
+              res.end();
+              return;
+            }
+            fs.createReadStream(filePath).pipe(res);
+          });
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;

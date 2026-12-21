@@ -71,7 +71,7 @@ import {
   type RoomPlayerDoc,
 } from './game/multiplayer';
 import { formatEgp, parseRoomDistanceKm, withRoomDistance } from './game/racesAndMissions';
-import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
+import { DEFAULT_RACE_MAP_ID, isRaceMapId, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';
@@ -623,8 +623,16 @@ export default function App() {
 
   const [garageOpen, setGarageOpen] = useState(false);
   const [mapsOpen, setMapsOpen] = useState(false);
-  const [selectedMapId, setSelectedMapId] = useState<RaceMapId>(DEFAULT_RACE_MAP_ID);
+  const [selectedMapId, setSelectedMapId] = useState<RaceMapId>(() => {
+    try {
+      const saved = localStorage.getItem('fares_selected_map_v1');
+      return isRaceMapId(saved) ? saved : DEFAULT_RACE_MAP_ID;
+    } catch {
+      return DEFAULT_RACE_MAP_ID;
+    }
+  });
   const [mapSelectionError, setMapSelectionError] = useState('');
+  const [hongKongAssetMissing, setHongKongAssetMissing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [racesOpen, setRacesOpen] = useState(false);
   const [racesInitialTab, setRacesInitialTab] = useState<'races' | 'missions'>('races');
@@ -2015,6 +2023,12 @@ export default function App() {
     if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
     await engine.setRaceMap(mapId);
     setSelectedMapId(mapId);
+    setHongKongAssetMissing(engine.isHongKongAssetMissing());
+    try {
+      localStorage.setItem('fares_selected_map_v1', mapId);
+    } catch {
+      // ignore storage errors
+    }
     setMapSelectionError('');
   };
 
@@ -2033,6 +2047,7 @@ export default function App() {
     }
     try {
       await engine.setRaceMap(selectedMapId);
+      setHongKongAssetMissing(engine.isHongKongAssetMissing());
     } catch (error) {
       setMapSelectionError(error instanceof Error ? error.message : String(error));
       setMapsOpen(true);
@@ -2768,6 +2783,8 @@ export default function App() {
         }}
         onBuyCar={handleBuyCar}
         onEnterGame={handleEnterGameFromLobby}
+        selectedMapId={selectedMapId}
+        onSelectMap={handleSelectMap}
         onOpenMaps={() => setMapsOpen(true)}
         onOpenGarage={() => {
           const upg = equippedUpgradesByCar[selectedCarId] || DEFAULT_CAR_UPGRADES;
@@ -3080,6 +3097,7 @@ export default function App() {
         open={mapsOpen}
         selectedMapId={selectedMapId}
         errorMessage={mapSelectionError}
+        hongKongAssetMissing={hongKongAssetMissing}
         onSelectMap={handleSelectMap}
         onClose={() => setMapsOpen(false)}
       />

@@ -6,6 +6,7 @@ import {
   Compass,
   Copy,
   Flame,
+  MapPin,
   Music,
   Play,
   RefreshCw,
@@ -36,6 +37,7 @@ import {
   ROOM_DISTANCE_PRESETS_KM,
 } from '../game/racesAndMissions';
 import type { BetCurrency } from '../game/multiplayer';
+import { RACE_MAPS, type RaceMapId } from '../game/raceMaps';
 import {
   normalizeRoomCode,
   type OnlinePresenceDoc,
@@ -61,6 +63,8 @@ interface MainLobbyProps {
   onSelectOwnedCar: (carId: string, colorHex: string) => void;
   onBuyCar: (carId: string, priceEgp: number) => boolean;
   onEnterGame: () => void;
+  selectedMapId: RaceMapId;
+  onSelectMap: (mapId: RaceMapId) => Promise<void>;
   onOpenMaps: () => void;
   onOpenGarage: () => void;
   onOpenSettings: () => void;
@@ -195,6 +199,8 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   onSelectOwnedCar,
   onBuyCar,
   onEnterGame,
+  selectedMapId,
+  onSelectMap,
   onOpenMaps,
   onOpenGarage,
   onOpenSettings,
@@ -228,6 +234,8 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [switchingMapId, setSwitchingMapId] = useState<RaceMapId | null>(null);
+  const [mapSwitchErr, setMapSwitchErr] = useState('');
   const [carFilter, setCarFilter] = useState<'all' | 'owned'>('all');
   const [buyFeedback, setBuyFeedback] = useState('');
   const [idCopied, setIdCopied] = useState(false);
@@ -508,23 +516,80 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
               />
             </div>
 
-            {/* Right: promo card */}
-            <button
-              type="button"
+            {/* Right: promo card + map selector box */}
+            <div
               data-lobby-interactive
-              onClick={() => onTabChange('friends')}
-              className="pointer-events-auto absolute right-0 top-0 w-[34%] max-w-[250px] rounded-2xl overflow-hidden border border-sky-300/50 shadow-xl cursor-pointer text-center"
+              className="pointer-events-auto absolute right-0 top-0 w-[40%] max-w-[255px] flex flex-col gap-1.5"
               dir="rtl"
-              style={{ background: 'linear-gradient(135deg, rgba(20,40,80,0.95), rgba(120,30,40,0.88))' }}
             >
-              <div className="px-3 py-3">
-                <div className="flex items-center justify-center gap-1.5 text-lg sm:text-xl font-black text-yellow-300 drop-shadow">
-                  <Trophy className="w-5 h-5" />
-                  <span>سباق الأبطال</span>
+              <button
+                type="button"
+                onClick={() => onTabChange('friends')}
+                className="w-full rounded-2xl overflow-hidden border border-sky-300/50 shadow-xl cursor-pointer text-center"
+                style={{ background: 'linear-gradient(135deg, rgba(20,40,80,0.95), rgba(120,30,40,0.88))' }}
+              >
+                <div className="px-3 py-2">
+                  <div className="flex items-center justify-center gap-1.5 text-sm sm:text-lg font-black text-yellow-300 drop-shadow">
+                    <Trophy className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <span>سباق الأبطال</span>
+                  </div>
+                  <div className="text-[10px] sm:text-[11px] font-bold text-white mt-0.5">تنافس وكن الأسرع!</div>
                 </div>
-                <div className="text-[11px] font-bold text-white mt-0.5">دنافس وكن الأسرع!</div>
+              </button>
+
+              {/* Map Selector Box */}
+              <div className="hud-surface rounded-2xl p-2 border border-sky-400/45 shadow-xl space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1 text-[11px] font-black text-sky-200">
+                    <MapPin className="w-3.5 h-3.5 text-sky-300" />
+                    <span>اختر الخريطة</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenMaps}
+                    className="text-[9px] font-bold text-slate-200 hover:text-white px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 cursor-pointer"
+                  >
+                    عرض الكل
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {RACE_MAPS.map((map) => {
+                    const active = selectedMapId === map.id;
+                    const loading = switchingMapId === map.id;
+                    return (
+                      <button
+                        key={map.id}
+                        type="button"
+                        disabled={switchingMapId !== null}
+                        onClick={() => {
+                          setSwitchingMapId(map.id);
+                          setMapSwitchErr('');
+                          void onSelectMap(map.id)
+                            .catch((reason) => {
+                              setMapSwitchErr(reason instanceof Error ? reason.message : String(reason));
+                            })
+                            .finally(() => {
+                              setSwitchingMapId(null);
+                            });
+                        }}
+                        className={`rounded-xl border px-1.5 py-1.5 text-[10px] sm:text-[11px] font-extrabold text-center transition-colors cursor-pointer disabled:opacity-60 ${
+                          active
+                            ? 'border-sky-300 bg-sky-500/35 text-white shadow'
+                            : 'border-white/15 bg-black/30 text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="block truncate">
+                          {loading ? 'تحميل...' : map.shortNameAr}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {mapSwitchErr && (
+                  <p className="text-[9px] font-bold text-rose-200 leading-tight">{mapSwitchErr}</p>
+                )}
               </div>
-            </button>
+            </div>
 
             {/* Bottom-left: selected car card */}
             <div

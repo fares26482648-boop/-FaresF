@@ -7,6 +7,7 @@ interface RaceMapSelectorModalProps {
   open: boolean;
   selectedMapId: RaceMapId;
   errorMessage?: string;
+  hongKongAssetMissing?: boolean;
   onSelectMap: (mapId: RaceMapId) => Promise<void>;
   onClose: () => void;
 }
@@ -15,6 +16,7 @@ export const RaceMapSelectorModal: React.FC<RaceMapSelectorModalProps> = ({
   open,
   selectedMapId,
   errorMessage = '',
+  hongKongAssetMissing = false,
   onSelectMap,
   onClose,
 }) => {
@@ -56,6 +58,11 @@ export const RaceMapSelectorModal: React.FC<RaceMapSelectorModalProps> = ({
         {(error || errorMessage) && (
           <p role="alert" className="mb-3 rounded-xl border border-rose-400/40 bg-rose-950/60 p-3 text-xs text-rose-100">
             تعذّر تحميل الخريطة: {error || errorMessage}
+          </p>
+        )}
+        {hongKongAssetMissing && selectedMapId === 'hongkong' && (
+          <p className="mb-3 rounded-xl border border-amber-400/40 bg-amber-950/55 p-3 text-xs text-amber-100 leading-5">
+            ملاحظة: ملف <strong>assets/hongkong_city.glb</strong> غير موجود في المستودع المستورد حالياً، لذلك تم تشغيل مسار هونج كونج البديل بناطحات السحاب والإضاءة الليلية بدون أخطاء. بمجرد رفع ملف <strong>hongkong_city.glb</strong> داخل مجلد <strong>assets/</strong> سيتم تحميله تلقائياً.
           </p>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">

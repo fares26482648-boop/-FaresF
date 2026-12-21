@@ -2235,6 +2235,10 @@ export class FaresRacingEngine {
     if (this.playerCar) this.startFreeDrive();
   }
 
+  public isHongKongAssetMissing(): boolean {
+    return Boolean(this.city?.mapId === 'hongkong' && this.city?.hongKongAssetMissing);
+  }
+
   /** Ambient cars driving and parked on the arena road so the track never looks empty. */
   private rebuildAmbientTraffic() {
     this.ambient?.dispose();

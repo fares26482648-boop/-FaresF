@@ -17,6 +17,7 @@ export interface TrackWorld {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   fuelStations: FuelStationZone[]; checkpoints: CheckpointZone[]; solids: Record<string, SolidBox[]>;
   speedBumps: SpeedBumpZone[]; challengeGates: ChallengeGateZone[]; ready: Promise<void>;
+  hongKongAssetMissing?: boolean;
   setDrawDistance: (_distance: string | number) => void;
   setDayNightState: (_nightBlend: number, _goldenBlend: number) => void;
   setTextureAnisotropy: (_anisotropy: number) => void;
@@ -27,8 +28,9 @@ export interface TrackWorld {
 }
 
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
+  const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();
-  root.name = 'GeneratedStraightRaceRoad';
+  root.name = isHongKong ? 'HongKongRaceWorld' : 'GeneratedStraightRaceRoad';
 
   const roadLength = 80000;
   const roadHalfWidth = 18;
@@ -537,26 +539,41 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
   const buildingLoader = new GLTFLoader();
-  const buildingFiles = [
-    'brooklyn_street_building_low_poly.glb',
-    'brooklyn_street_row_buildings_low_poly.glb',
-    'building_apartment_13.glb',
-    'chicago_buildings.glb',
-    'futuristic_building.glb',
-    'half_life_2_buildings__props_buildings.glb',
-    'new_york_buildings.glb',
-    'panelka.glb',
-    'realistic_building.glb',
-    'realistic_chicago_buildings (1).glb',
-  ];
-  const buildingByteWeights = [517800, 7767092, 1086200, 2650312, 9085076, 4555372, 12038476, 1618928, 1638768, 2090572];
+  const buildingFiles = isHongKong
+    ? [
+        'futuristic_building.glb',
+        'chicago_buildings.glb',
+        'realistic_chicago_buildings (1).glb',
+        'realistic_building.glb',
+        'building_apartment_13.glb',
+        'brooklyn_street_row_buildings_low_poly.glb',
+      ]
+    : [
+        'brooklyn_street_building_low_poly.glb',
+        'brooklyn_street_row_buildings_low_poly.glb',
+        'building_apartment_13.glb',
+        'chicago_buildings.glb',
+        'futuristic_building.glb',
+        'half_life_2_buildings__props_buildings.glb',
+        'panelka.glb',
+        'realistic_building.glb',
+        'realistic_chicago_buildings (1).glb',
+      ];
+  const buildingByteWeights = isHongKong
+    ? [9085076, 2650312, 2090572, 1638768, 1086200, 7767092]
+    : [517800, 7767092, 1086200, 2650312, 9085076, 4555372, 1618928, 1638768, 2090572];
   const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
   const buildingBytesLoaded = buildingFiles.map(() => 0);
   const buildingTemplates: THREE.Group[] = [];
   const buildingSharedGeometries: THREE.BufferGeometry[] = [];
   const buildingSharedMaterials = new Set<THREE.Material>();
   const buildingInstances: { x: number; group: THREE.Group }[] = [];
-  const assetBase = new URL('assets/', window.location.href);
+  const baseHref = typeof document !== 'undefined' && document.baseURI
+    ? document.baseURI
+    : (typeof window !== 'undefined' ? window.location.href : 'http://localhost/');
+  const basePrefix = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  const assetBase = new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}assets/`, baseHref);
+  const modelsBase = new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}models/`, baseHref);
   const reportBuildingDownload = () => {
     const fraction = buildingBytesLoaded.reduce((sum, value) => sum + value, 0) / buildingByteTotal;
     onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل مباني المدينة... ${Math.round(Math.min(1, fraction) * 100)}%`);
@@ -684,8 +701,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     buildingSeed = (buildingSeed * 1664525 + 1013904223) | 0;
     return (buildingSeed >>> 0) / 4294967296;
   };
-  const buildingSpacingMin = 260;
-  const buildingSpacingMax = 420;
+  const buildingSpacingMin = isHongKong ? 185 : 260;
+  const buildingSpacingMax = isHongKong ? 290 : 420;
   let buildingIndex = 0;
   for (const side of solidBuildingTemplates.length ? [-1, 1] : []) {
     let buildingX = roadStart + 170 + (side === 1 ? 95 : 0);
@@ -702,7 +719,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const sourceHeight = Math.max(1, dimensions?.y ?? 20);
       // Bring every accepted building to the same tall city-block height.
       // Do not cap scaling at 12: that cap left tiny source assets visibly tiny.
-      const targetHeight = 42;
+      const targetHeight = isHongKong ? 64 + ((buildingIndex % 4) * 9) : 42;
       const uniformScale = Math.max(0.25, Math.min(40, targetHeight / sourceHeight));
       const variation = 1;
       copy.scale.setScalar(uniformScale);
@@ -747,35 +764,144 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   onProgress?.(48, `اكتمل تجهيز المباني: ${buildingInstances.length} مبنى`);
 
   // Load the Hong Kong city GLB as a distinct selectable map environment.
+  // Checks both assets/hongkong_city.glb and models/hongkong_city.glb and verifies
+  // the binary glTF magic header so an SPA HTML fallback never triggers a parse crash.
   let hongKongCityRoot: THREE.Group | null = null;
-  if (mapId === 'hongkong') {
+  let hongKongAssetMissing = false;
+  const hongKongSharedGeometries: THREE.BufferGeometry[] = [];
+  const hongKongSharedMaterials = new Set<THREE.Material>();
+  const neonMaterials: THREE.MeshStandardMaterial[] = [];
+
+  if (isHongKong) {
     onProgress?.(48, 'جاري تحميل مجسم مدينة هونج كونج...');
-    try {
-      const cityGltf = await buildingLoader.loadAsync(new URL('hongkong_city.glb', assetBase).href);
-      hongKongCityRoot = cityGltf.scene;
-      hongKongCityRoot.name = 'HongKongCityEnvironment';
-      hongKongCityRoot.updateMatrixWorld(true);
-      const cityBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
-      if (!cityBounds.isEmpty()) {
-        const citySize = cityBounds.getSize(new THREE.Vector3());
-        const cityCenter = cityBounds.getCenter(new THREE.Vector3());
-        const cityScale = 18;
-        hongKongCityRoot.scale.setScalar(cityScale);
-        hongKongCityRoot.position.set(-2200 - cityCenter.x * cityScale, -cityBounds.min.y * cityScale, 95 - cityCenter.z * cityScale);
-        hongKongCityRoot.traverse((object) => {
-          const mesh = object as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            mesh.frustumCulled = true;
-          }
-        });
-        root.add(hongKongCityRoot);
+    const candidates = [
+      new URL('hongkong_city.glb', assetBase).href,
+      new URL('hongkong_city.glb', modelsBase).href,
+    ];
+    let resolvedGlbUrl: string | null = null;
+    for (const url of candidates) {
+      try {
+        const probe = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-3' } });
+        if (!probe.ok) continue;
+        const buf = await probe.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        // Binary glTF starts with ASCII "glTF" (0x67 0x6C 0x54 0x46).
+        if (bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+          resolvedGlbUrl = url;
+          break;
+        }
+      } catch {
+        // Ignore network/range probe failure and try next candidate.
       }
-      onProgress?.(49, 'تم تحميل مجسم هونج كونج...');
-    } catch (error) {
-      console.error('Hong Kong city asset failed to load:', error);
-      throw new Error('تعذّر تحميل ملف مدينة هونج كونج assets/hongkong_city.glb.');
+    }
+
+    if (resolvedGlbUrl) {
+      try {
+        const cityGltf = await buildingLoader.loadAsync(resolvedGlbUrl);
+        hongKongCityRoot = cityGltf.scene;
+        hongKongCityRoot.name = 'HongKongCityEnvironment';
+        hongKongCityRoot.updateMatrixWorld(true);
+        const cityBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
+        if (!cityBounds.isEmpty()) {
+          const citySize = cityBounds.getSize(new THREE.Vector3());
+          const cityCenter = cityBounds.getCenter(new THREE.Vector3());
+          const maxHoriz = Math.max(1, citySize.x, citySize.z);
+          // Scale sensibly relative to the road corridor regardless of GLB export units.
+          const targetSpan = 900;
+          const cityScale = maxHoriz < 120 || maxHoriz > 2400
+            ? Math.max(0.25, Math.min(24, targetSpan / maxHoriz))
+            : 1;
+          hongKongCityRoot.scale.setScalar(cityScale);
+          hongKongCityRoot.updateMatrixWorld(true);
+          const scaledBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
+          const scaledSize = scaledBounds.getSize(new THREE.Vector3());
+          const lateralClearance = barrierOffsetZ + 12 + scaledSize.z * 0.5;
+          hongKongCityRoot.position.set(
+            (roadStart + 520) - cityCenter.x * cityScale,
+            -scaledBounds.min.y,
+            lateralClearance - cityCenter.z * cityScale
+          );
+          hongKongCityRoot.traverse((object) => {
+            const mesh = object as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              mesh.frustumCulled = true;
+              if (mesh.geometry) hongKongSharedGeometries.push(mesh.geometry);
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              mats.forEach((m) => {
+                if (m) hongKongSharedMaterials.add(m);
+              });
+            }
+          });
+          root.add(hongKongCityRoot);
+        }
+        onProgress?.(49, 'تم تحميل مجسم هونج كونج...');
+      } catch (error) {
+        console.warn('Hong Kong city GLB failed to parse; using built-in skyline:', error);
+        hongKongAssetMissing = true;
+      }
+    } else {
+      console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
+      hongKongAssetMissing = true;
+    }
+
+    // Add distinct Hong Kong neon avenue accents along the whole corridor (and taller skyline feel)
+    const neonPalette = [0x00f0ff, 0xff2f92, 0xffb300, 0x38bdf8];
+    const signGeo = new THREE.BoxGeometry(0.45, 7.5, 2.6);
+    const frameGeo = new THREE.BoxGeometry(0.6, 8.2, 3.0);
+    const gantryGeo = new THREE.BoxGeometry(1.1, 1.1, roadHalfWidth * 2 + shoulderWidth * 2 + 2.4);
+    const pillarGeo = new THREE.BoxGeometry(1.1, 13.5, 1.1);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x16202e, roughness: 0.45, metalness: 0.72 });
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1a2636, roughness: 0.38, metalness: 0.78 });
+    hongKongSharedGeometries.push(signGeo, frameGeo, gantryGeo, pillarGeo);
+    hongKongSharedMaterials.add(frameMat);
+    hongKongSharedMaterials.add(gantryMat);
+
+    const signMeshesByColor = neonPalette.map((hex) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 1.5,
+        roughness: 0.25,
+        metalness: 0.1,
+      });
+      neonMaterials.push(mat);
+      hongKongSharedMaterials.add(mat);
+      return mat;
+    });
+
+    for (let gx = roadStart + 320; gx < roadEnd - 200; gx += 720) {
+      const gantryGroup = new THREE.Group();
+      const cross = new THREE.Mesh(gantryGeo, gantryMat);
+      cross.position.set(gx, 13.2, 0);
+      gantryGroup.add(cross);
+
+      for (const side of [-1, 1]) {
+        const pillar = new THREE.Mesh(pillarGeo, gantryMat);
+        pillar.position.set(gx, 6.75, side * (barrierOffsetZ + 0.9));
+        gantryGroup.add(pillar);
+
+        const signMat = signMeshesByColor[Math.abs(Math.floor(gx / 720) + (side > 0 ? 1 : 0)) % signMeshesByColor.length];
+        const frame = new THREE.Mesh(frameGeo, frameMat);
+        frame.position.set(gx + 16, 12.5, side * (barrierOffsetZ + 2.6));
+        gantryGroup.add(frame);
+
+        const neon = new THREE.Mesh(signGeo, signMat);
+        neon.position.set(gx + 16, 12.5, side * (barrierOffsetZ + 2.2));
+        gantryGroup.add(neon);
+      }
+
+      const neonStripMat = signMeshesByColor[Math.abs(Math.floor(gx / 720)) % signMeshesByColor.length];
+      const stripGeo = new THREE.BoxGeometry(0.35, 0.35, roadHalfWidth * 2 - 4);
+      hongKongSharedGeometries.push(stripGeo);
+      const strip = new THREE.Mesh(stripGeo, neonStripMat);
+      strip.position.set(gx - 0.55, 13.2, 0);
+      gantryGroup.add(strip);
+
+      gantryGroup.visible = Math.abs(gx - (roadStart + 65)) <= 8200;
+      root.add(gantryGroup);
+      buildingInstances.push({ x: gx, group: gantryGroup });
     }
   }
 
@@ -827,6 +953,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     speedBumps: [],
     challengeGates: [],
     ready: Promise.resolve(),
+    hongKongAssetMissing,
     setDrawDistance: (distance) => {
       const drawRadius = typeof distance === 'number'
         ? Math.max(1800, distance)
@@ -843,6 +970,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 8.0;
       lampPoolMaterial.opacity = lampOn * 0.48;
       barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 2.2;
+      neonMaterials.forEach((mat) => {
+        mat.emissiveIntensity = 1.2 + lampOn * 3.8;
+      });
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
@@ -916,6 +1046,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       (finish.geometry as THREE.BufferGeometry).dispose();
       buildingSharedGeometries.forEach((geometry) => geometry.dispose());
       buildingSharedMaterials.forEach((material) => {
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        material.dispose();
+      });
+      hongKongSharedGeometries.forEach((geometry) => geometry.dispose());
+      hongKongSharedMaterials.forEach((material) => {
+        if (buildingSharedMaterials.has(material)) return;
         for (const value of Object.values(material)) {
           if (value instanceof THREE.Texture) value.dispose();
         }
