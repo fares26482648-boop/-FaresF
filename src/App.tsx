@@ -2846,7 +2846,7 @@ export default function App() {
                 voiceState.error
                   ? 'border-rose-400/60 text-rose-300'
                   : voiceState.micOn && !voiceState.muted
-                    ? 'border-emerald-400/70 text-emerald-300'
+                    ? 'hud-live border-emerald-400/70 text-emerald-300'
                     : 'border-white/20 text-slate-200'
               }`}
             >
@@ -2860,7 +2860,7 @@ export default function App() {
               onClick={() => void voiceRef.current?.toggleCam()}
               title={voiceState.camOn ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
               className={`hud-surface px-2 py-1 rounded-lg text-[10px] font-extrabold whitespace-nowrap cursor-pointer border ${
-                voiceState.camOn ? 'border-emerald-400/70 text-emerald-300' : 'border-white/20 text-slate-200'
+                voiceState.camOn ? 'hud-live border-emerald-400/70 text-emerald-300' : 'border-white/20 text-slate-200'
               }`}
             >
               {voiceState.camOn ? '📷 الكاميرا تعمل' : '📷 كاميرا'}

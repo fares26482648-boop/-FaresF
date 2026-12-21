@@ -1309,7 +1309,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency, roomDistanceKm)}
                         className={`w-full py-2.5 rounded-xl font-black text-xs ${
                           (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                            ? 'cta-sheen bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                             : 'bg-white/10 text-slate-400 cursor-not-allowed'
                         }`}
                       >
