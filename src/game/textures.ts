@@ -555,17 +555,31 @@ export function createSmokePuffTexture(): THREE.CanvasTexture {
 
 export function createVolumetricBeamTexture(): THREE.CanvasTexture {
   return makeCanvasTex(
-    128,
+    256,
     128,
     (g, w, h) => {
       g.clearRect(0, 0, w, h);
-      const vert = g.createLinearGradient(0, 0, 0, h);
-      vert.addColorStop(0.0, 'rgba(255,255,255,0.92)');
-      vert.addColorStop(0.28, 'rgba(255,255,255,0.38)');
-      vert.addColorStop(0.7, 'rgba(255,255,255,0.08)');
-      vert.addColorStop(1.0, 'rgba(255,255,255,0)');
-      g.fillStyle = vert;
+
+      // Photographic headlamp pool: soft horizontal falloff, no hard-edged rectangle.
+      const horizontal = g.createRadialGradient(w * 0.5, h * 0.52, 2, w * 0.5, h * 0.52, w * 0.52);
+      horizontal.addColorStop(0.0, 'rgba(255,255,255,0.42)');
+      horizontal.addColorStop(0.28, 'rgba(255,255,255,0.30)');
+      horizontal.addColorStop(0.62, 'rgba(255,255,255,0.12)');
+      horizontal.addColorStop(1.0, 'rgba(255,255,255,0)');
+
+      const vertical = g.createLinearGradient(0, 0, 0, h);
+      vertical.addColorStop(0.0, 'rgba(255,255,255,0.02)');
+      vertical.addColorStop(0.12, 'rgba(255,255,255,0.20)');
+      vertical.addColorStop(0.42, 'rgba(255,255,255,0.62)');
+      vertical.addColorStop(0.72, 'rgba(255,255,255,0.30)');
+      vertical.addColorStop(1.0, 'rgba(255,255,255,0)');
+
+      g.fillStyle = horizontal;
       g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = vertical;
+      g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
     },
     { srgb: true, clamp: true }
   );
