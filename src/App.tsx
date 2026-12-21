@@ -2,6 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
+import { createPortal } from 'react-dom';
 import { vpnDaysLeft } from './game/vpnAccess';
 import { VoiceChat, type VoiceState } from './game/voiceChat';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -2876,8 +2877,8 @@ export default function App() {
               {voiceState.camOn ? '📷 الكاميرا تعمل' : '📷 كاميرا'}
             </button>
           )}
-          {activeRoomCode && Object.keys(voiceVideos).length > 0 && (
-            <div className="fixed bottom-24 left-2 z-[24] flex flex-col gap-1.5 pointer-events-none">
+          {activeRoomCode && Object.keys(voiceVideos).length > 0 && createPortal(
+            <div className="fixed bottom-24 left-2 z-[60] flex flex-col gap-1.5 pointer-events-none">
               {Object.entries(voiceVideos).map(([id, stream]) => (
                 <VideoTile
                   key={id}
@@ -2886,12 +2887,14 @@ export default function App() {
                   label={id === 'self' ? 'أنت' : roomPlayers.find((p) => p.uid === id)?.name || 'لاعب'}
                 />
               ))}
-            </div>
+            </div>,
+            document.body
           )}
-          {achievementToast && (
+          {achievementToast && createPortal(
             <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[27] max-w-[90vw] rounded-xl bg-amber-500/95 border border-amber-200 px-3 py-1.5 text-[11px] font-extrabold text-black text-center" dir="rtl">
               {achievementToast}
-            </div>
+            </div>,
+            document.body
           )}
           {activeRoomCode && voiceState.error && (
             <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[26] max-w-[88vw] rounded-lg bg-rose-950/95 border border-rose-400/60 px-3 py-1.5 text-[10px] font-bold text-rose-100 text-center" dir="rtl">
