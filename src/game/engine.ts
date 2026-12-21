@@ -5834,6 +5834,11 @@ export class FaresRacingEngine {
     }
   };
 
+  /** True while the page is hidden: engine, radio and effects go silent so nothing keeps playing in the background. */
+  public setBackgrounded(backgrounded: boolean) {
+    this.audio.setBackgrounded(backgrounded);
+  }
+
   public dispose() {
     this.coins?.dispose();
     this.horizon?.dispose();

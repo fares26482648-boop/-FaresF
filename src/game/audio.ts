@@ -405,6 +405,24 @@ export class RacingAudioEngine {
     }
   }
 
+  /** Silence everything while the page is hidden (app switched away / screen off) and bring it back on return. */
+  setBackgrounded(backgrounded: boolean) {
+    if (!this.ctx) return;
+    if (backgrounded) {
+      this.ctx.suspend().catch(() => {});
+      this.customAudioEl?.pause();
+      return;
+    }
+    this.ctx
+      .resume()
+      .then(() => {
+        if (this.customAudioEl && this.customAudioUrl && this.radioStation === 4 && !this.muted) {
+          this.customAudioEl.play().catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
+
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.masterGain && this.ctx) {

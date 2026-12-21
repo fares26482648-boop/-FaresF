@@ -1574,6 +1574,18 @@ export default function App() {
 
   // Local achievements: small coin rewards when milestones are reached (no Firestore writes of their own).
   const [achievementToast, setAchievementToast] = useState('');
+  // Leaving the app (home button, switching apps, screen off) silences the game; coming back resumes it.
+  useEffect(() => {
+    const apply = () => engineRef.current?.setBackgrounded(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', apply);
+    window.addEventListener('pagehide', apply);
+    window.addEventListener('pageshow', apply);
+    return () => {
+      document.removeEventListener('visibilitychange', apply);
+      window.removeEventListener('pagehide', apply);
+      window.removeEventListener('pageshow', apply);
+    };
+  }, []);
   useEffect(() => {
     if (!playerId || !accountHydratedRef.current) return;
     const list: { id: string; title: string; reward: number; ok: boolean }[] = [
