@@ -495,32 +495,38 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     z: 0,
   }));
 
-  // Realistic roadside architecture loaded from the repository's four GLB assets.
-  // Merge each static model by material to keep draw calls manageable, then reuse
-  // the merged geometry for randomized copies along both sides of the 80 km road.
+  // Roadside architecture: load every actual building GLB from /assets, normalize its pivot
+  // to the ground and reuse optimized shared geometry for dense city blocks along the full road.
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
   const buildingLoader = new GLTFLoader();
-  // Load one roadside asset at startup to avoid merging 34 MB before play.
   const buildingFiles = [
+    'brooklyn_street_building_low_poly.glb',
     'brooklyn_street_row_buildings_low_poly.glb',
+    'building_apartment_13.glb',
+    'chicago_buildings.glb',
+    'futuristic_building.glb',
+    'half_life_2_buildings__props_buildings.glb',
+    'new_york_buildings.glb',
+    'panelka.glb',
+    'realistic_building.glb',
+    'realistic_chicago_buildings (1).glb',
   ];
+  const buildingByteWeights = [517800, 7767092, 1086200, 2650312, 9085076, 4555372, 12038476, 1618928, 1638768, 2090572];
+  const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
+  const buildingBytesLoaded = buildingFiles.map(() => 0);
   const buildingTemplates: THREE.Group[] = [];
   const buildingSharedGeometries: THREE.BufferGeometry[] = [];
   const buildingSharedMaterials = new Set<THREE.Material>();
   const buildingInstances: { x: number; group: THREE.Group }[] = [];
   const assetBase = new URL('assets/', window.location.href);
-  // Track aggregate download progress for the four large GLB assets instead of
-  // leaving the loading screen frozen at 42% while the files transfer.
-  const buildingByteWeights = [7767092];
-  const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
-  const buildingBytesLoaded = buildingFiles.map(() => 0);
   const reportBuildingDownload = () => {
     const fraction = buildingBytesLoaded.reduce((sum, value) => sum + value, 0) / buildingByteTotal;
-    onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل المباني ثلاثية الأبعاد... ${Math.round(Math.min(1, fraction) * 100)}%`);
+    onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل مباني المدينة... ${Math.round(Math.min(1, fraction) * 100)}%`);
   };
-  // Load roadside assets independently. A single missing/slow/corrupt GLB must
-  // never reject the entire world build and leave the game stuck on its loader.
+
+  // Download all building assets in parallel; each failed model is skipped safely,
+  // so an unavailable file never prevents the racing world from starting.
   const buildingResults = await Promise.all(buildingFiles.map(async (file, index) => {
     try {
       const gltf = await buildingLoader.loadAsync(new URL(file, assetBase).href, (event) => {
@@ -543,7 +549,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     (result): result is { file: string; gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF } => result !== null
   );
 
-  onProgress?.(46, 'اكتمل تحميل ملفات المباني المتاحة، جاري تحسين المجسمات...');
+  onProgress?.(46, 'تم تحميل ملفات المباني، جاري إصلاح مواضعها وتحسينها...');
   for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
     const { file, gltf } = loadedBuildings[modelIndex];
     const sourceRoot = gltf.scene;
@@ -567,16 +573,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     });
 
     const mergedRoot = new THREE.Group();
-    mergedRoot.name = 'OptimizedRoadsideBuilding';
+    mergedRoot.name = 'OptimizedRoadsideBuilding_' + file;
     for (const { material, geometries } of materialGeometryMap.values()) {
       let merged: THREE.BufferGeometry | null = null;
       try {
         merged = mergeGeometries(geometries, false);
       } catch (error) {
-        // Some imported GLB assets contain unusual attribute layouts. Keep the
-        // game booting by retaining those meshes individually instead of failing
-        // the whole world build during geometry batching.
-        console.warn('Building geometry merge skipped; using source meshes.', error);
+        console.warn('Building geometry merge skipped; retaining mesh parts:', file, error);
       }
       if (merged) {
         geometries.forEach((geometry) => geometry.dispose());
@@ -601,61 +604,63 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         }
       }
     }
+
     mergedRoot.updateMatrixWorld(true);
     const modelBounds = new THREE.Box3().setFromObject(mergedRoot);
     if (!modelBounds.isEmpty()) {
       const center = modelBounds.getCenter(new THREE.Vector3());
-      const bottom = modelBounds.min.y;
+      const size = modelBounds.getSize(new THREE.Vector3());
       const normalized = new THREE.Group();
       normalized.add(mergedRoot);
-      mergedRoot.position.set(-center.x, -bottom, -center.z);
-      normalized.name = 'NormalizedRoadsideBuilding';
+      mergedRoot.position.set(-center.x, -modelBounds.min.y, -center.z);
+      normalized.name = 'NormalizedRoadsideBuilding_' + file;
+      normalized.userData.buildingSize = { x: size.x, y: size.y, z: size.z };
       buildingTemplates.push(normalized);
     } else {
       buildingTemplates.push(mergedRoot);
     }
 
-    // Dispose the unmerged source meshes; merged buffers and materials are shared
-    // by all copies and remain alive until the TrackWorld is disposed.
     sourceRoot.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
     });
-    onProgress?.(46 + ((modelIndex + 1) / loadedBuildings.length), `جاري تحسين مجسمات المباني... ${modelIndex + 1}/${loadedBuildings.length}`);
-    // Give the browser a frame between models so the loading indicator stays responsive.
+    onProgress?.(46 + ((modelIndex + 1) / Math.max(1, loadedBuildings.length)), `جاري تجهيز مبنى ${modelIndex + 1}/${loadedBuildings.length}...`);
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
 
-  // Seeded randomization ensures buildings keep their positions and proportions
-  // consistent between sessions instead of visibly reshuffling.
+  // Deterministic city distribution across the whole 80 km course. Tightened spacing
+  // greatly increases the number of buildings while keeping model geometry shared.
   let buildingSeed = 928371;
   const buildingRandom = () => {
     buildingSeed = (buildingSeed * 1664525 + 1013904223) | 0;
     return (buildingSeed >>> 0) / 4294967296;
   };
-  const buildingSpacingMin = 1000;
-  const buildingSpacingMax = 1450;
+  const buildingSpacingMin = 260;
+  const buildingSpacingMax = 420;
   let buildingIndex = 0;
   for (const side of buildingTemplates.length ? [-1, 1] : []) {
-    let buildingX = roadStart + 280 + (side === 1 ? 190 : 0);
-    // Populate the first 16 km around the start; distant scenery won't block boot.
-    while (buildingX < roadStart + 16000) {
-      const templateIndex = (buildingIndex + Math.floor(buildingRandom() * buildingFiles.length)) % buildingTemplates.length;
+    let buildingX = roadStart + 170 + (side === 1 ? 95 : 0);
+    while (buildingX < roadEnd - 100) {
+      const templateIndex = buildingIndex % buildingTemplates.length;
       const template = buildingTemplates[templateIndex];
       if (!template) break;
       const copy = template.clone(true);
-      copy.name = 'RoadsideBuilding_' + loadedBuildings[templateIndex % loadedBuildings.length].file;
-      const scaleX = 1.35 + buildingRandom() * 0.55;
-      const scaleY = 1.45 + buildingRandom() * 0.75;
-      const scaleZ = 1.30 + buildingRandom() * 0.60;
-      copy.scale.set(scaleX, scaleY, scaleZ);
-      // Keep each asset's long facade aligned with the road; avoid 180-degree
-      // flips that can make the street-facing facade point away from traffic.
-      const baseYaw = templateIndex === 0 ? Math.PI / 2 : 0;
-      copy.rotation.y = baseYaw + (buildingRandom() - 0.5) * 0.12;
-      const lateralOffset = 47 + buildingRandom() * 14;
+      const file = loadedBuildings[templateIndex % loadedBuildings.length]?.file ?? 'building';
+      copy.name = 'RoadsideBuilding_' + file + '_' + buildingIndex;
+      const dimensions = template.userData.buildingSize as { x: number; y: number; z: number } | undefined;
+      // Scale models to a consistent plausible urban range instead of letting source
+      // GLB units create tiny, floating, or oversized buildings.
+      const longestFootprint = Math.max(dimensions?.x ?? 18, dimensions?.z ?? 18, 1);
+      const targetFootprint = 22 + buildingRandom() * 20;
+      const uniformScale = Math.max(0.35, Math.min(3.2, targetFootprint / longestFootprint));
+      const variation = 0.88 + buildingRandom() * 0.28;
+      copy.scale.setScalar(uniformScale * variation);
+      // Rotate assets by quarter-turns to vary frontage without skewing their geometry.
+      const baseYaw = templateIndex === 1 ? Math.PI / 2 : 0;
+      copy.rotation.y = baseYaw + Math.floor(buildingRandom() * 4) * (Math.PI / 2);
+      const lateralOffset = 48 + buildingRandom() * 26;
       copy.position.set(buildingX, 0, side * lateralOffset);
-      copy.visible = Math.abs(buildingX - (roadStart + 65)) < 8200;
+      copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
       copy.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh) {
@@ -667,14 +672,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       buildingInstances.push({ x: buildingX, group: copy });
       buildingIndex++;
       buildingX += buildingSpacingMin + buildingRandom() * (buildingSpacingMax - buildingSpacingMin);
-      if (buildingIndex % 20 === 0) {
-        onProgress?.(47 + Math.min(0.9, (buildingIndex / 300) * 0.9), 'جاري توزيع المباني على جانبي الطريق...');
-        // Yield periodically while creating hundreds of roadside copies.
+      if (buildingIndex % 40 === 0) {
+        onProgress?.(47 + Math.min(0.9, (buildingIndex / 700) * 0.9), `جاري توزيع مباني المدينة... ${buildingIndex} مبنى`);
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
     }
   }
-  onProgress?.(48, 'اكتمل تجهيز المباني والخريطة...');
+  onProgress?.(48, `اكتمل تجهيز المباني: ${buildingInstances.length} مبنى`);
 
   let lastBuildingPlayerX = roadStart + 65;
   let activeBuildingDrawRadius = 8200;
