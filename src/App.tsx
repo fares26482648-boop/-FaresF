@@ -361,6 +361,8 @@ const arenaBackdrop =
   'radial-gradient(circle at 50% 25%, rgba(14,165,233,0.22), rgba(7,17,29,0.96) 72%), linear-gradient(180deg, #07111d 0%, #050b14 100%)';
 
 
+type P2PPose = { x: number; y: number; z: number; heading: number; speedKmh: number; at: number };
+
 function VideoTile({ stream, label, mirrored }: { stream: MediaStream; label: string; mirrored: boolean }) {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
@@ -753,12 +755,26 @@ export default function App() {
   const adminVpnAllowed = isAdminUser(authUser);
   // Room voice chat (WebRTC). One instance per active room.
   const voiceRef = useRef<VoiceChat | null>(null);
+  const p2pPosesRef = useRef<Map<string, P2PPose>>(new Map());
   const [voiceState, setVoiceState] = useState<VoiceState>({ camOn: false, micOn: false, muted: false, error: '', connected: 0 });
   const [voiceVideos, setVoiceVideos] = useState<Record<string, MediaStream>>({});
   useEffect(() => {
     if (!activeRoomCode || !playerId) return;
     const voice = new VoiceChat(activeRoomCode, playerId, setVoiceState, setVoiceVideos);
     voiceRef.current = voice;
+    p2pPosesRef.current.clear();
+    voice.setTelemetryHandler((peerId, data) => {
+      const d = data as Partial<P2PPose> | null;
+      if (!d || ![d.x, d.y, d.z, d.heading, d.speedKmh].every((n) => typeof n === 'number' && Number.isFinite(n))) return;
+      p2pPosesRef.current.set(peerId, {
+        x: d.x as number,
+        y: d.y as number,
+        z: d.z as number,
+        heading: d.heading as number,
+        speedKmh: d.speedKmh as number,
+        at: Date.now(),
+      });
+    });
     return () => {
       voice.dispose();
       voiceRef.current = null;
@@ -1036,6 +1052,28 @@ export default function App() {
     }
   }, [roomPlayers, mpRaceActive, activeRoomCode, activeRoom, screen, playerId]);
 
+  // Overlay fresh peer-to-peer positions on the Firestore ones while racing (about 10 updates/s).
+  useEffect(() => {
+    if (!mpRaceActive || !activeRoomCode || !playerId) return;
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current;
+      if (!engine || p2pPosesRef.current.size === 0) return;
+      const now = Date.now();
+      const remotes = roomPlayersRef.current
+        .filter((p) => p.uid !== playerId)
+        .map((p) => {
+          const base = decodeRoomPlayerPose(p);
+          const live = p2pPosesRef.current.get(p.uid);
+          if (live && now - live.at < 1500) {
+            return { ...base, x: live.x, y: live.y, z: live.z, heading: live.heading, speedKmh: live.speedKmh };
+          }
+          return base;
+        });
+      if (remotes.length > 0) engine.setMultiplayerOpponents(remotes);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [mpRaceActive, activeRoomCode, playerId]);
+
   // Keep the local player's chosen car & paint synced inside the waiting room so friends see updates live
   useEffect(() => {
     if (!activeRoomCode || !playerId || !activeRoom || activeRoom.status !== 'waiting') return;
@@ -1193,23 +1231,33 @@ export default function App() {
     if (activeRoom?.status === 'finished') return;
     let last: { x: number; z: number; s: number } | null = null;
     let lastAt = 0;
+    let lastP2pAt = 0;
     const pushNow = () => {
       const tel = engineRef.current?.getLocalRaceTelemetry();
       if (!tel) return;
       const now = Date.now();
-      // Free Firestore quota is tiny: skip writes while parked, and send a heartbeat every 3 s.
+      // Live positions go peer-to-peer (free, no Firestore quota).
+      const voice = voiceRef.current;
+      if (voice && now - lastP2pAt >= 100) {
+        lastP2pAt = now;
+        voice.sendTelemetry({ x: tel.x, y: tel.y, z: tel.z, heading: tel.heading, speedKmh: tel.speedKmh });
+      }
+      // Firestore is only the fallback: slow heartbeat when everyone is linked, faster otherwise.
+      const linked = !!voice?.allPeersLinked();
+      const minGap = linked ? 4000 : 450;
       const still =
         last &&
         Math.abs(tel.x - last.x) < 0.3 &&
         Math.abs(tel.z - last.z) < 0.3 &&
         Math.abs(tel.speedKmh - last.s) < 2;
+      if (now - lastAt < minGap) return;
       if (still && now - lastAt < 3000) return;
       last = { x: tel.x, z: tel.z, s: tel.speedKmh };
       lastAt = now;
       void pushLocalRaceTelemetry(activeRoomCode, playerId, tel);
     };
     pushNow();
-    const timer = window.setInterval(pushNow, 450);
+    const timer = window.setInterval(pushNow, 100);
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, playerId, activeRoom?.status]);
 

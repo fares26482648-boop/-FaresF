@@ -28,7 +28,7 @@ interface SignalDoc {
   payload: string;
 }
 
-type Channel = 'a' | 'v';
+type Channel = 'a' | 'v' | 't';
 
 export interface VoiceState {
   camOn: boolean;
@@ -68,6 +68,9 @@ export class VoiceChat {
   private readonly onState: (s: VoiceState) => void;
   private readonly onVideos: (v: Record<string, MediaStream>) => void;
   private camStream: MediaStream | null = null;
+  /** Open peer-to-peer data channels used for live race telemetry (no Firestore writes). */
+  private dataChannels = new Map<string, RTCDataChannel>();
+  private telemetryHandler: ((peerId: string, data: unknown) => void) | null = null;
   private remoteVideos: Record<string, MediaStream> = {};
   private unsub: Unsubscribe | null = null;
   private stream: MediaStream | null = null;
@@ -96,8 +99,8 @@ export class VoiceChat {
 
   private emit(patch: Partial<VoiceState> = {}) {
     this.state = { ...this.state, ...patch };
-    this.state.connected = [...this.incoming.values(), ...this.outgoing.values()].filter(
-      (pc) => pc.connectionState === 'connected'
+    this.state.connected = [...this.incoming.entries(), ...this.outgoing.entries()].filter(
+      ([k, pc]) => !k.startsWith('t:') && pc.connectionState === 'connected'
     ).length;
     this.onState({ ...this.state });
   }
@@ -193,7 +196,7 @@ export class VoiceChat {
       return;
     }
     const peerId = sig.from;
-    const ch: Channel = body.ch === 'v' ? 'v' : 'a';
+    const ch: Channel = body.ch === 'v' ? 'v' : body.ch === 't' ? 't' : 'a';
     const key = (dir: 'in' | 'out') => `${dir}:${ch}:${peerId}`;
 
     try {
@@ -210,6 +213,9 @@ export class VoiceChat {
         this.incoming.get(mapKey)?.close();
         const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: peerId, ch, cand }));
         this.incoming.set(mapKey, pc);
+        if (ch === 't') {
+          pc.ondatachannel = (e) => this.registerDataChannel(peerId, e.channel);
+        }
         pc.ontrack = (e) => {
           const stream = e.streams[0] || new MediaStream([e.track]);
           if (ch === 'v') {
@@ -281,6 +287,76 @@ export class VoiceChat {
     }
   }
 
+  private registerDataChannel(peerId: string, dc: RTCDataChannel) {
+    dc.onopen = () => {
+      this.dataChannels.set(peerId, dc);
+      this.emit();
+    };
+    dc.onclose = () => {
+      if (this.dataChannels.get(peerId) === dc) this.dataChannels.delete(peerId);
+    };
+    dc.onmessage = (e) => {
+      try {
+        this.telemetryHandler?.(peerId, JSON.parse(String(e.data)));
+      } catch {
+        /* ignore malformed packet */
+      }
+    };
+    if (dc.readyState === 'open') this.dataChannels.set(peerId, dc);
+  }
+
+  /** The player with the smaller id opens the telemetry data channel to the other one. */
+  private async linkTelemetry(peerId: string) {
+    const mapKey = `t:${peerId}`;
+    if (peerId === this.selfId || this.selfId > peerId || this.outgoing.has(mapKey)) return;
+    try {
+      const pc = this.newPeer((cand) => void this.send(peerId, 'ice', { owner: this.selfId, ch: 't', cand }));
+      this.outgoing.set(mapKey, pc);
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          if (this.outgoing.get(mapKey) === pc) this.outgoing.delete(mapKey);
+          this.dataChannels.delete(peerId);
+        }
+        this.emit();
+      };
+      const dc = pc.createDataChannel('t', { ordered: false, maxRetransmits: 0 });
+      this.registerDataChannel(peerId, dc);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.send(peerId, 'offer', { owner: this.selfId, ch: 't', sdp: pc.localDescription });
+    } catch (err) {
+      this.outgoing.delete(mapKey);
+      console.warn('Telemetry link failed', err);
+    }
+  }
+
+  public setTelemetryHandler(fn: ((peerId: string, data: unknown) => void) | null) {
+    this.telemetryHandler = fn;
+  }
+
+  /** Broadcast a small JSON packet to every open peer. Returns how many peers got it. */
+  public sendTelemetry(data: unknown): number {
+    const text = JSON.stringify(data);
+    let sent = 0;
+    for (const dc of this.dataChannels.values()) {
+      if (dc.readyState === 'open') {
+        try {
+          dc.send(text);
+          sent++;
+        } catch {
+          /* channel closing */
+        }
+      }
+    }
+    return sent;
+  }
+
+  /** True when every other room member is reachable over a live data channel. */
+  public allPeersLinked(): boolean {
+    if (this.peers.length === 0) return false;
+    return this.peers.every((id) => this.dataChannels.get(id)?.readyState === 'open');
+  }
+
   /** Keep outgoing connections in sync with the current room roster. */
   public setPeers(ids: string[]) {
     this.peers = ids.filter((id) => id !== this.selfId);
@@ -288,11 +364,13 @@ export class VoiceChat {
       if (!this.peers.includes(mapKey.slice(2))) {
         pc.close();
         this.outgoing.delete(mapKey);
+        this.dataChannels.delete(mapKey.slice(2));
       }
     }
     for (const id of Object.keys(this.remoteVideos)) {
       if (!this.peers.includes(id)) this.dropRemoteVideo(id);
     }
+    this.peers.forEach((id) => void this.linkTelemetry(id));
     if (this.state.micOn) this.peers.forEach((id) => void this.offerTo(id, 'a'));
     if (this.state.camOn) this.peers.forEach((id) => void this.offerTo(id, 'v'));
   }
@@ -362,6 +440,8 @@ export class VoiceChat {
     this.camStream?.getTracks().forEach((t) => t.stop());
     this.camStream = null;
     this.remoteVideos = {};
+    this.dataChannels.clear();
+    this.telemetryHandler = null;
     [...this.outgoing.values(), ...this.incoming.values()].forEach((pc) => pc.close());
     this.audioEls.forEach((el) => {
       el.srcObject = null;
