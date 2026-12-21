@@ -121,6 +121,34 @@ const TILE_ACCENTS = {
   yellow: 'border-yellow-300/80 shadow-yellow-400/30',
 } as const;
 
+
+interface HomeMenuItemProps {
+  icon: React.ReactNode;
+  tone: string;
+  title: string;
+  sub: string;
+  badge?: boolean;
+  onClick: () => void;
+}
+
+/** صف في القائمة الرئيسية لساحة الانتظار (الجراج / المتجر / سحب الأرباح ...). */
+const HomeMenuItem: React.FC<HomeMenuItemProps> = ({ icon, tone, title, sub, badge, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="hud-surface relative flex items-center gap-2 rounded-xl px-2 py-1.5 text-right cursor-pointer w-full"
+  >
+    <span className={`shrink-0 w-9 h-9 rounded-lg bg-gradient-to-br ${tone} flex items-center justify-center shadow-md`}>
+      {icon}
+    </span>
+    <span className="min-w-0 flex-1 leading-tight">
+      <span className="block text-[13px] font-black text-white truncate">{title}</span>
+      <span className="block text-[10px] font-bold text-slate-300 truncate">{sub}</span>
+    </span>
+    {badge && <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center">!</span>}
+  </button>
+);
+
 interface LobbyTileProps {
   art: ArtKey;
   label: string;
@@ -438,127 +466,132 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
       <div className="ui-compact flex-1 min-h-0 flex items-end md:items-stretch justify-between p-2 sm:p-4 overflow-hidden">
         {/* TAB 1: Main Waiting Room (3D Car takes center stage) */}
         {tab === 'home' && (
-          <div className="w-full self-end flex flex-col gap-2">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2 sm:gap-3">
-              <div
-                data-lobby-interactive
-                className="bg-[#07121f]/86 backdrop-blur-md border border-white/12 rounded-xl sm:rounded-2xl p-2.5 sm:p-3.5 max-w-[290px] sm:max-w-sm space-y-1.5 sm:space-y-2 shadow-lg"
-              >
-                <div className="space-y-0.5">
-                  <h1 className="text-sm sm:text-lg font-black text-white leading-snug">
-                    {previewSpec.arLabel}
-                  </h1>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] text-slate-300 font-telemetry">
-                    <span>{previewSpec.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{previewSpec.horsepower} حصان</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{previewSpec.maxSpeedKmh} كم/س</span>
-                  </div>
-                </div>
+          <div className="w-full self-stretch relative pointer-events-none" dir="ltr">
+            {/* Left: main menu */}
+            <div data-lobby-interactive className="pointer-events-auto absolute left-0 top-0 flex flex-col gap-1.5 w-[38%] max-w-[230px]" dir="rtl">
+              <HomeMenuItem
+                icon={<Car className="w-5 h-5 text-white" />}
+                tone="from-sky-500 to-blue-700"
+                title="الجراج"
+                sub="تطوير السيارات"
+                badge
+                onClick={onOpenGarage}
+              />
+              <HomeMenuItem
+                icon={<Compass className="w-5 h-5 text-white" />}
+                tone="from-rose-500 to-orange-600"
+                title="المتجر"
+                sub="شراء السيارات"
+                onClick={() => onTabChange('cars')}
+              />
+              <HomeMenuItem
+                icon={<Wallet className="w-5 h-5 text-slate-950" />}
+                tone="from-amber-300 to-yellow-500"
+                title="سحب الأرباح"
+                sub={`${Math.round(egyptianPoundBalance).toLocaleString('en-US')} جنيه · فودافون / أورنج / اتصالات`}
+                badge={egyptianPoundBalance >= WITHDRAW_MIN_EGP}
+                onClick={() => setWithdrawOpen(true)}
+              />
+              <HomeMenuItem
+                icon={<Users className="w-5 h-5 text-white" />}
+                tone="from-violet-500 to-fuchsia-600"
+                title={`الرومات${otherOnlinePlayers.length > 0 ? ` (${otherOnlinePlayers.length})` : ''}`}
+                sub="اللعب مع الأصدقاء"
+                onClick={() => onTabChange('friends')}
+              />
+              <HomeMenuItem
+                icon={<Settings className="w-5 h-5 text-white" />}
+                tone="from-slate-500 to-slate-700"
+                title="الإعدادات"
+                sub="تحكم وجرافيك"
+                onClick={onOpenSettings}
+              />
+            </div>
 
-                <div className="flex items-center gap-1.5">
-                  {previewSpec.palette.map((sw) => {
-                    const active = previewColor.toLowerCase() === sw.hex.toLowerCase();
-                    return (
-                      <button
-                        key={sw.hex}
-                        type="button"
-                        onClick={() => onPreviewCar(previewSpec.id, sw.hex)}
-                        title={sw.name}
-                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full cursor-pointer border-2 transition-transform ${
-                          active ? 'border-white scale-110' : 'border-white/25 hover:scale-105'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                        aria-label={sw.name}
-                      />
-                    );
-                  })}
+            {/* Right: promo card */}
+            <button
+              type="button"
+              data-lobby-interactive
+              onClick={() => onTabChange('friends')}
+              className="pointer-events-auto absolute right-0 top-0 w-[34%] max-w-[250px] rounded-2xl overflow-hidden border border-sky-300/50 shadow-xl cursor-pointer text-center"
+              dir="rtl"
+              style={{ background: 'linear-gradient(135deg, rgba(20,40,80,0.95), rgba(120,30,40,0.88))' }}
+            >
+              <div className="px-3 py-3">
+                <div className="flex items-center justify-center gap-1.5 text-lg sm:text-xl font-black text-yellow-300 drop-shadow">
+                  <Trophy className="w-5 h-5" />
+                  <span>سباق الأبطال</span>
                 </div>
-
-                <div className="sm:hidden flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/10 text-[10px] font-bold font-telemetry">
-                  <div className="flex items-center gap-1 text-[#ffd24a]">
-                    <Wallet className="w-3 h-3" />
-                    <span>{formatEgp(moneyEgp)}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrencyShopMessage('');
-                      setCurrencyShopOpen(true);
-                    }}
-                    className="text-emerald-300 hover:text-emerald-200 cursor-pointer"
-                  >
-                    {Math.round(egyptianPoundBalance).toLocaleString('en-US')} ج.م +
-                  </button>
-                  {playerId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(playerId).catch(() => {});
-                        setIdCopied(true);
-                        window.setTimeout(() => setIdCopied(false), 1600);
-                      }}
-                      className="text-[9px] font-bold text-[#7dd3fc] hover:text-white flex items-center gap-1 cursor-pointer"
-                      dir="ltr"
-                    >
-                      <span>{idCopied ? 'تم ✓' : playerId}</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="hidden sm:block text-[10px] text-slate-400">
-                  اسحب في منتصف الشاشة لتدوير السيارة بالكامل
-                </div>
+                <div className="text-[11px] font-bold text-white mt-0.5">دنافس وكن الأسرع!</div>
               </div>
+            </button>
 
-              <div
-                data-lobby-interactive
-                className="flex flex-wrap items-stretch gap-2 sm:gap-3"
-              >
-                <LobbyTile
-                  art="pyramids"
-                  label="ابدأ القيادة"
-                  sub="العالم المفتوح"
-                  accent="emerald"
-                  big
-                  icon={<Play className="w-5 h-5 fill-white" />}
-                  onClick={onEnterGame}
-                />
-                <LobbyTile
-                  art="nile"
-                  label={`تحدي أونلاين${otherOnlinePlayers.length > 0 ? ` (${otherOnlinePlayers.length})` : ''}`}
-                  sub="سباق ورهان"
-                  accent="amber"
-                  icon={<Swords className="w-5 h-5" />}
-                  onClick={() => onTabChange('friends')}
-                />
-                <LobbyTile
-                  art="dunes"
-                  label="التعديل"
-                  sub="الجراج والمتجر"
-                  accent="sky"
-                  icon={<Wrench className="w-5 h-5" />}
-                  onClick={onOpenGarage}
-                />
-                <LobbyTile
-                  art="withdraw"
-                  label="سحب المال"
-                  sub="فودافون · أورنج · اتصالات"
-                  accent="amber"
-                  icon={<Wallet className="w-5 h-5" />}
-                  onClick={() => setWithdrawOpen(true)}
-                />
-                <LobbyTile
-                  art="sky"
-                  label="الإعدادات"
-                  sub="الجودة والصوت"
-                  accent="yellow"
-                  icon={<Settings className="w-5 h-5" />}
-                  onClick={onOpenSettings}
-                />
+            {/* Bottom-left: selected car card */}
+            <div
+              data-lobby-interactive
+              className="pointer-events-auto absolute left-0 bottom-0 max-w-[230px] rounded-xl border border-white/20 bg-[#07121f]/85 p-2 space-y-1"
+              dir="rtl"
+            >
+              <div className="text-[13px] font-black text-white leading-tight">{previewSpec.arLabel}</div>
+              <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-300 font-telemetry">
+                <span>{previewSpec.horsepower} حصان</span>
+                <span aria-hidden="true">·</span>
+                <span>{previewSpec.maxSpeedKmh} كم/س</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {previewSpec.palette.map((sw) => {
+                  const active = previewColor.toLowerCase() === sw.hex.toLowerCase();
+                  return (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => onPreviewCar(previewSpec.id, sw.hex)}
+                      title={sw.name}
+                      aria-label={sw.name}
+                      className={`w-5 h-5 rounded-full cursor-pointer border-2 transition-transform ${
+                        active ? 'border-white scale-110' : 'border-white/25 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  );
+                })}
               </div>
             </div>
+
+            {/* Bottom-center: quick actions */}
+            <div
+              data-lobby-interactive
+              className="pointer-events-auto absolute bottom-0 left-1/2 -translate-x-[20%] flex items-stretch gap-1.5"
+              dir="rtl"
+            >
+              {[
+                { label: 'القيادة الحرة', icon: <Play className="w-4 h-4 fill-white text-white" />, onClick: onEnterGame },
+                { label: 'تخصيص السيارة', icon: <Wrench className="w-4 h-4 text-white" />, onClick: onOpenGarage },
+                { label: 'ترقية الأداء', icon: <Flame className="w-4 h-4 text-orange-300" />, onClick: onOpenGarage },
+              ].map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={q.onClick}
+                  className="hud-surface w-[74px] sm:w-24 rounded-xl px-1 py-1.5 flex flex-col items-center gap-0.5 text-[10px] font-extrabold text-white cursor-pointer"
+                >
+                  {q.icon}
+                  <span className="leading-tight text-center">{q.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Bottom-right: start the race */}
+            <button
+              type="button"
+              data-lobby-interactive
+              onClick={onEnterGame}
+              className="cta-sheen pointer-events-auto absolute right-0 bottom-0 rounded-2xl border-2 border-yellow-200 px-5 sm:px-8 py-2.5 sm:py-3 text-base sm:text-xl font-black text-slate-950 shadow-xl cursor-pointer"
+              style={{ background: 'linear-gradient(180deg, #ffd84a, #ff9f1a)' }}
+              dir="rtl"
+            >
+              <span>ابدأ السباق »</span>
+            </button>
           </div>
         )}
 
