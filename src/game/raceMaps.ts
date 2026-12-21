@@ -8,6 +8,15 @@ export const RACE_MAPS = [
     width: 80000,
     depth: 46,
   },
+  {
+    id: 'hongkong',
+    nameAr: 'هونج كونج',
+    regionAr: 'هونج كونج',
+    descAr: 'مدينة هونج كونج ثلاثية الأبعاد مع مسار قيادة مستقيم.',
+    file: 'assets/hongkong_city.glb',
+    width: 80000,
+    depth: 46,
+  },
 ] as const;
 
 export type RaceMapId = (typeof RACE_MAPS)[number]['id'];
