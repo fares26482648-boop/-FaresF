@@ -661,22 +661,22 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Scale models to a consistent plausible urban range instead of letting source
       // GLB units create tiny, floating, or oversized buildings.
       const sourceHeight = Math.max(1, dimensions?.y ?? 20);
-      const targetHeight = 34 + buildingRandom() * 14; // consistent 34–48 m city-building height
-      const uniformScale = Math.max(0.25, Math.min(12, targetHeight / sourceHeight));
-      const variation = 0.96 + buildingRandom() * 0.08;
-      copy.scale.setScalar(uniformScale * variation);
-      // Rotate assets by quarter-turns to vary frontage without skewing their geometry.
-      const baseYaw = templateIndex === 1 ? Math.PI / 2 : 0;
-      copy.rotation.y = baseYaw + Math.floor(buildingRandom() * 4) * (Math.PI / 2);
-      // Keep the entire building footprint beyond the guardrail and shoulder.
-      // Compute its road-facing depth after rotation so no asset can spill onto asphalt.
-      const frontageAxisOffset = templateIndex === 1 ? Math.PI / 2 : 0;
-      const inwardYaw = (side === -1 ? 0 : Math.PI) + frontageAxisOffset;
-      copy.rotation.y = inwardYaw;
+      // Bring every accepted building to the same tall city-block height.
+      // Do not cap scaling at 12: that cap left tiny source assets visibly tiny.
+      const targetHeight = 42;
+      const uniformScale = Math.max(0.25, Math.min(40, targetHeight / sourceHeight));
+      const variation = 1;
+      copy.scale.setScalar(uniformScale);
+      // GLB convention: front faces local -Z. Rotate the buildings on each roadside
+      // so their front doors/windows face inward toward the road, not away from it.
+      // Keep them upright: only yaw is applied, never pitch or roll.
+      const inwardYaw = side === -1 ? Math.PI : 0;
+      copy.rotation.set(0, inwardYaw, 0);
+      // Keep the whole footprint outside the guardrail and shoulder.
       const modelDepth = Math.max(1, dimensions?.z ?? 18);
       const modelWidth = Math.max(1, dimensions?.x ?? 18);
       const rotatedDepth = Math.abs(Math.cos(inwardYaw)) * modelDepth + Math.abs(Math.sin(inwardYaw)) * modelWidth;
-      const scaledHalfDepth = rotatedDepth * uniformScale * variation * 0.5;
+      const scaledHalfDepth = rotatedDepth * uniformScale * 0.5;
       const lateralOffset = barrierOffsetZ + 8 + scaledHalfDepth;
       copy.position.set(buildingX, 0, side * lateralOffset);
       copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
