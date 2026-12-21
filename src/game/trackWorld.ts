@@ -310,6 +310,34 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     metalness: 0.05, roughness: 0.28,
   });
 
+  // Broad, soft photometric-looking light pools across the asphalt. Instanced per
+  // 2 km section so the 80 km road keeps a low draw-call count on mobile.
+  const lampPoolCanvas = document.createElement('canvas');
+  lampPoolCanvas.width = 512;
+  lampPoolCanvas.height = 512;
+  const lampPoolCtx = lampPoolCanvas.getContext('2d');
+  if (lampPoolCtx) {
+    const glow = lampPoolCtx.createRadialGradient(256, 256, 12, 256, 256, 250);
+    glow.addColorStop(0, 'rgba(255, 239, 196, 0.78)');
+    glow.addColorStop(0.28, 'rgba(255, 224, 157, 0.42)');
+    glow.addColorStop(0.62, 'rgba(255, 210, 130, 0.13)');
+    glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
+    lampPoolCtx.fillStyle = glow;
+    lampPoolCtx.fillRect(0, 0, 512, 512);
+  }
+  const lampPoolTexture = new THREE.CanvasTexture(lampPoolCanvas);
+  lampPoolTexture.colorSpace = THREE.SRGBColorSpace;
+  const lampPoolMaterial = new THREE.MeshBasicMaterial({
+    map: lampPoolTexture,
+    color: 0xffe7b8,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const lampPoolGeometry = new THREE.PlaneGeometry(84, 34).rotateX(-Math.PI / 2);
+
   const poleSpacing = 120;
   const poleStart = roadStart + 60;
   for (let section = 0; section < sectionCount; section++) {
@@ -329,6 +357,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const armInstances = new THREE.InstancedMesh(armGeometry, armMaterial, capacity);
     const lampInstances = new THREE.InstancedMesh(lampGeometry, lampMaterial, capacity);
     const lensInstances = new THREE.InstancedMesh(lampLensGeometry, lampLensMaterial, capacity);
+    const lampPoolInstances = new THREE.InstancedMesh(lampPoolGeometry, lampPoolMaterial, capacity);
     const dummy = new THREE.Object3D();
     let instance = 0;
     let collarIndex = 0;
@@ -384,6 +413,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         dummy.rotation.set(0.05 * side, 0, 0);
         dummy.updateMatrix();
         lensInstances.setMatrixAt(instance, dummy.matrix);
+
+        // Pool is centered over the carriageway; warm spill reaches both lanes.
+        dummy.position.set(localX, 0.035, 0);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampPoolInstances.setMatrixAt(instance, dummy.matrix);
         instance++;
       }
     }
@@ -395,7 +431,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     doorInstances.count = instance;
     lampInstances.count = instance;
     lensInstances.count = instance;
-    for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, doorInstances, lampInstances, lensInstances]) {
+    lampPoolInstances.count = instance;
+    for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, doorInstances, lampInstances, lensInstances, lampPoolInstances]) {
       instanced.computeBoundingSphere();
       instanced.castShadow = true;
       instanced.receiveShadow = true;
@@ -770,8 +807,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const nb = Math.max(0, Math.min(1, nightBlend));
       const gb = Math.max(0, Math.min(1, goldenBlend));
       const lampOn = Math.max(nb, gb * 0.55);
-      lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 3.6;
-      barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 1.45;
+      lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 8.0;
+      lampPoolMaterial.opacity = lampOn * 0.48;
+      barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 2.2;
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
@@ -826,6 +864,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       doorGeometry.dispose();
       lampGeometry.dispose();
       lampLensGeometry.dispose();
+      lampPoolGeometry.dispose();
+      lampPoolTexture.dispose();
+      lampPoolMaterial.dispose();
       poleMaterial.dispose();
       baseMaterial.dispose();
       collarMaterial.dispose();
