@@ -746,6 +746,39 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   }
   onProgress?.(48, `اكتمل تجهيز المباني: ${buildingInstances.length} مبنى`);
 
+  // Load the Hong Kong city GLB as a distinct selectable map environment.
+  let hongKongCityRoot: THREE.Group | null = null;
+  if (mapId === 'hongkong') {
+    onProgress?.(48, 'جاري تحميل مجسم مدينة هونج كونج...');
+    try {
+      const cityGltf = await buildingLoader.loadAsync(new URL('hongkong_city.glb', assetBase).href);
+      hongKongCityRoot = cityGltf.scene;
+      hongKongCityRoot.name = 'HongKongCityEnvironment';
+      hongKongCityRoot.updateMatrixWorld(true);
+      const cityBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
+      if (!cityBounds.isEmpty()) {
+        const citySize = cityBounds.getSize(new THREE.Vector3());
+        const cityCenter = cityBounds.getCenter(new THREE.Vector3());
+        const cityScale = 18;
+        hongKongCityRoot.scale.setScalar(cityScale);
+        hongKongCityRoot.position.set(-2200 - cityCenter.x * cityScale, -cityBounds.min.y * cityScale, 95 - cityCenter.z * cityScale);
+        hongKongCityRoot.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.frustumCulled = true;
+          }
+        });
+        root.add(hongKongCityRoot);
+      }
+      onProgress?.(49, 'تم تحميل مجسم هونج كونج...');
+    } catch (error) {
+      console.error('Hong Kong city asset failed to load:', error);
+      throw new Error('تعذّر تحميل ملف مدينة هونج كونج assets/hongkong_city.glb.');
+    }
+  }
+
   let lastBuildingPlayerX = roadStart + 65;
   let activeBuildingDrawRadius = 8200;
   scene.add(root);
@@ -776,7 +809,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   return {
     mapId,
-    nameAr: 'طريق سباق مستقيم',
+    nameAr: mapId === 'hongkong' ? 'هونج كونج' : 'طريق سباق مستقيم',
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
     getRenderedRoadY: () => 0,
