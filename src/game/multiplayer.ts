@@ -172,7 +172,7 @@ export function decodeRoomPlayerPose(p: RoomPlayerDoc): RemoteRacerPose {
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ONLINE_STALE_MS = 220_000;
+const ONLINE_STALE_MS = 540_000;
 
 function clampName(raw: string | null | undefined, fallback = 'متسابق'): string {
   const cleaned = (raw || '').trim().slice(0, 48);
@@ -536,7 +536,7 @@ export function subscribeOnlinePlayers(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = 'presence';
-  const q = query(collection(db, path), where('online', '==', true), limit(30));
+  const q = query(collection(db, path), where('online', '==', true), limit(20));
   return onSnapshot(
     q,
     (snap) => {

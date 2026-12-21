@@ -883,7 +883,7 @@ export default function App() {
     triggerPresenceBeat();
     const iv = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') triggerPresenceBeat();
-    }, presenceError ? 30_000 : 90_000);
+    }, presenceError ? 60_000 : 240_000);
     const onResume = () => {
       if (document.visibilityState !== 'hidden') {
         triggerPresenceBeat();
@@ -1645,7 +1645,7 @@ export default function App() {
         }
         if (ok) recordCloudMoney(playerId, targetMoney);
       });
-    }, 20_000);
+    }, 60_000);
     return () => window.clearTimeout(t);
   }, [
     playerId,
