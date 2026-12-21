@@ -865,7 +865,7 @@ export default function App() {
       return;
     }
     triggerPresenceBeat();
-    const iv = window.setInterval(triggerPresenceBeat, presenceError ? 6_000 : 15_000);
+    const iv = window.setInterval(triggerPresenceBeat, presenceError ? 20_000 : 50_000);
     const onResume = () => {
       if (document.visibilityState !== 'hidden') {
         triggerPresenceBeat();
@@ -1191,14 +1191,25 @@ export default function App() {
   useEffect(() => {
     if (!mpRaceActive || !activeRoomCode || !playerId) return;
     if (activeRoom?.status === 'finished') return;
+    let last: { x: number; z: number; s: number } | null = null;
+    let lastAt = 0;
     const pushNow = () => {
       const tel = engineRef.current?.getLocalRaceTelemetry();
-      if (tel) {
-        void pushLocalRaceTelemetry(activeRoomCode, playerId, tel);
-      }
+      if (!tel) return;
+      const now = Date.now();
+      // Free Firestore quota is tiny: skip writes while parked, and send a heartbeat every 3 s.
+      const still =
+        last &&
+        Math.abs(tel.x - last.x) < 0.3 &&
+        Math.abs(tel.z - last.z) < 0.3 &&
+        Math.abs(tel.speedKmh - last.s) < 2;
+      if (still && now - lastAt < 3000) return;
+      last = { x: tel.x, z: tel.z, s: tel.speedKmh };
+      lastAt = now;
+      void pushLocalRaceTelemetry(activeRoomCode, playerId, tel);
     };
     pushNow();
-    const timer = window.setInterval(pushNow, 180);
+    const timer = window.setInterval(pushNow, 450);
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, playerId, activeRoom?.status]);
 
