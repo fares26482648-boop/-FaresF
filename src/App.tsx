@@ -881,7 +881,9 @@ export default function App() {
       return;
     }
     triggerPresenceBeat();
-    const iv = window.setInterval(triggerPresenceBeat, presenceError ? 20_000 : 50_000);
+    const iv = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') triggerPresenceBeat();
+    }, presenceError ? 30_000 : 90_000);
     const onResume = () => {
       if (document.visibilityState !== 'hidden') {
         triggerPresenceBeat();
@@ -910,7 +912,10 @@ export default function App() {
       setIncomingInvites([]);
       return;
     }
-    const unsubPresence = subscribeOnlinePlayers(
+    // The online-players list is only needed on the lobby "friends" tab; every other
+    // screen skips it so each heartbeat from anyone else does not cost this client a read.
+    const needsPresenceList = screen === 'lobby' && lobbyTab === 'friends' && !activeRoomCode;
+    const unsubPresence = !needsPresenceList ? () => undefined : subscribeOnlinePlayers(
       (list) => {
         setOnlinePlayers(list);
         setPresenceError('');
@@ -930,7 +935,7 @@ export default function App() {
       unsubPresence();
       unsubInvites();
     };
-  }, [playerId, racerName, accountBanned]);
+  }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
 
   // Subscribe to open waiting rooms when browsing Online Arena tab
   useEffect(() => {
@@ -1566,6 +1571,43 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerId, racerName]);
 
+
+  // Local achievements: small coin rewards when milestones are reached (no Firestore writes of their own).
+  const [achievementToast, setAchievementToast] = useState('');
+  useEffect(() => {
+    if (!playerId || !accountHydratedRef.current) return;
+    const list: { id: string; title: string; reward: number; ok: boolean }[] = [
+      { id: 'race1', title: 'أول سباق', reward: 2000, ok: racesCompleted >= 1 },
+      { id: 'race10', title: '10 سباقات', reward: 10000, ok: racesCompleted >= 10 },
+      { id: 'race50', title: '50 سباق', reward: 50000, ok: racesCompleted >= 50 },
+      { id: 'win1', title: 'أول فوز أونلاين', reward: 15000, ok: mpWins >= 1 },
+      { id: 'win10', title: '10 انتصارات أونلاين', reward: 100000, ok: mpWins >= 10 },
+      { id: 'drift1k', title: 'درفت 1000 نقطة', reward: 5000, ok: driftBest >= 1000 },
+      { id: 'speed250', title: 'سرعة 250 كم/س', reward: 8000, ok: radarBestKmh >= 250 },
+      { id: 'speed400', title: 'سرعة 400 كم/س', reward: 30000, ok: radarBestKmh >= 400 },
+      { id: 'cars5', title: 'تملك 5 سيارات', reward: 20000, ok: ownedCarIds.length >= 5 },
+    ];
+    const key = `fr_ach_${playerId}`;
+    let done: string[] = [];
+    try {
+      done = JSON.parse(localStorage.getItem(key) || '[]') as string[];
+    } catch {
+      done = [];
+    }
+    const fresh = list.filter((a) => a.ok && !done.includes(a.id));
+    if (fresh.length === 0) return;
+    try {
+      localStorage.setItem(key, JSON.stringify([...done, ...fresh.map((a) => a.id)]));
+    } catch {
+      // storage unavailable: rewards may repeat next session, harmless
+    }
+    const total = fresh.reduce((sum, a) => sum + a.reward, 0);
+    setMoneyEgp((m) => m + total);
+    setAchievementToast(`🏆 إنجاز: ${fresh.map((a) => a.title).join(' + ')} · +${total.toLocaleString('en-US')} عملة`);
+    const t = window.setTimeout(() => setAchievementToast(''), 5000);
+    return () => window.clearTimeout(t);
+  }, [playerId, racesCompleted, mpWins, driftBest, radarBestKmh, ownedCarIds.length]);
+
   // Debounced sync of ALL active player game progress to /playerAccounts/{playerId}
   useEffect(() => {
     if (!playerId || !racerName.trim() || !accountHydratedRef.current || accountBanned) return;
@@ -1603,7 +1645,7 @@ export default function App() {
         }
         if (ok) recordCloudMoney(playerId, targetMoney);
       });
-    }, 2500);
+    }, 20_000);
     return () => window.clearTimeout(t);
   }, [
     playerId,
@@ -2834,6 +2876,11 @@ export default function App() {
                   label={id === 'self' ? 'أنت' : roomPlayers.find((p) => p.uid === id)?.name || 'لاعب'}
                 />
               ))}
+            </div>
+          )}
+          {achievementToast && (
+            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[27] max-w-[90vw] rounded-xl bg-amber-500/95 border border-amber-200 px-3 py-1.5 text-[11px] font-extrabold text-black text-center" dir="rtl">
+              {achievementToast}
             </div>
           )}
           {activeRoomCode && voiceState.error && (

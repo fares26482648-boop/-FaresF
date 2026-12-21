@@ -172,7 +172,7 @@ export function decodeRoomPlayerPose(p: RoomPlayerDoc): RemoteRacerPose {
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ONLINE_STALE_MS = 170_000;
+const ONLINE_STALE_MS = 220_000;
 
 function clampName(raw: string | null | undefined, fallback = 'متسابق'): string {
   const cleaned = (raw || '').trim().slice(0, 48);
