@@ -31,6 +31,8 @@ interface TrafficCar {
   fx: number;
   fz: number;
   modelReady: boolean;
+  /** Extra parked cars that only exist in online rooms, so every player sees the same obstacles. */
+  roomOnly?: boolean;
 }
 
 interface CachedModelMetrics {
@@ -154,6 +156,14 @@ export class AmbientTrafficSystem {
   private updateAccumulator = 0;
   private path: TrafficPath;
   private bodies: TrafficBody[] = [];
+  /** In online rooms only parked cars are used: moving traffic reacts to each device's own player and would differ between friends. */
+  private roomMode = false;
+  setRoomMode(on: boolean) {
+    this.roomMode = on;
+  }
+  private isActive(car: TrafficCar): boolean {
+    return this.roomMode ? car.parked : !car.roomOnly;
+  }
   private groundY: (_x: number, _z: number) => number | null;
   get roadCoverage() { return this.path.onRoad / this.path.samples.length; }
 
@@ -168,8 +178,9 @@ export class AmbientTrafficSystem {
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     this.path = new TrafficPath(waypoints, groundY);
-    const moving = mobile ? 6 : 14;
-    const parked = mobile ? 4 : 9;
+    const moving = mobile ? 10 : 22;
+    const parked = mobile ? 6 : 12;
+    const roomExtra = mobile ? 6 : 10;
     const L = this.path.length;
     let idx = 0;
     // Spread moving cars around the loop, away from the start line.
@@ -181,9 +192,13 @@ export class AmbientTrafficSystem {
       const s = this.avoidS + 70 + ((L - 140) * (i + 0.25)) / parked;
       this.addCar(idx++, s, i % 2 === 0 ? 1 : -1, true);
     }
+    for (let i = 0; i < roomExtra; i++) {
+      const s = this.avoidS + 95 + ((L - 190) * (i + 0.6)) / roomExtra;
+      this.addCar(idx++, s, i % 2 === 0 ? -1 : 1, true, true);
+    }
   }
 
-  private addCar(index: number, along: number, direction: 1 | -1, parked: boolean) {
+  private addCar(index: number, along: number, direction: 1 | -1, parked: boolean, roomOnly = false) {
     if (parked) {
       const p = this.path.at(along);
       const rx = p.x - p.tz * direction * PARK_OFFSET;
@@ -212,7 +227,7 @@ export class AmbientTrafficSystem {
         color: 0xaa111a, emissive: 0xff1a24, emissiveIntensity: 0, roughness: 0.25, metalness: 0,
       }),
       frontZ: -2.2, rearZ: 2.2, lampX: 0.65, lampY: 0.55,
-      facing: -1, braking: false, fx: 0, fz: -1, modelReady: false,
+      facing: -1, braking: false, fx: 0, fz: -1, modelReady: false, roomOnly,
     };
     this.root.add(group);
     this.cars.push(car);
@@ -301,7 +316,7 @@ export class AmbientTrafficSystem {
     const r2 = radius * radius;
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
-      if (!car.modelReady) continue;
+      if (!car.modelReady || !this.isActive(car)) continue;
       const dx = car.group.position.x - x;
       const dz = car.group.position.z - z;
       if (dx * dx + dz * dz > r2) continue;
@@ -332,7 +347,7 @@ export class AmbientTrafficSystem {
 
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
-      if (!car.parked) {
+      if (!car.parked && this.isActive(car)) {
         let targetSpeed = car.baseSpeed;
         let braking = false;
         for (let j = 0; j < this.cars.length; j++) {
@@ -369,7 +384,7 @@ export class AmbientTrafficSystem {
       }
       const dx = car.group.position.x - playerX;
       const dz = car.group.position.z - playerZ;
-      const show = car.modelReady && dx * dx + dz * dz < 520 * 520;
+      const show = car.modelReady && this.isActive(car) && dx * dx + dz * dz < 520 * 520;
       if (car.group.visible !== show) car.group.visible = show;
       car.headlightMaterial.emissiveIntensity = nightOn && show && !car.parked ? 3.2 : 0;
       car.taillightMaterial.emissiveIntensity = show

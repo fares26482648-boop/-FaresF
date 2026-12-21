@@ -3928,6 +3928,26 @@ export class FaresRacingEngine {
       }
     });
 
+    // Friends' cars in online rooms are solid too. Each device pushes only its own car, so both cars bounce.
+    if (this.multiplayerActive && this.remoteRacers.size > 0) {
+      this.remoteRacers.forEach((entry) => {
+        const rp = entry.car.group.position;
+        if (Math.abs(px - rp.x) > 7 || Math.abs(pz - rp.z) > 7) return;
+        const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, rp.x, rp.z, carHalfW, carHalfLen, entry.car.group.rotation.y);
+        if (!hit) return;
+        px += hit.nx * hit.pen;
+        pz += hit.nz * hit.pen;
+        const relVn = (this.vx - entry.velX) * hit.nx + (this.vz - entry.velZ) * hit.nz;
+        if (relVn < 0) {
+          this.vx -= hit.nx * relVn * 1.3;
+          this.vz -= hit.nz * relVn * 1.3;
+          if (Math.abs(relVn) > 3.5) {
+            this.crash(Math.min(1.3, Math.abs(relVn) / 34 + 0.25), (px + rp.x) * 0.5, (pz + rp.z) * 0.5);
+          }
+        }
+      });
+    }
+
     // Lamp collisions (ground level only; skip while cruising overhead on كوبري الدائري)
     if (this.visualRideY < 3.2) {
       let lampRes = this.city.checkLampHit(px, pz, sv, this.vx, this.vz, (s) => this.crash(s, px, pz));
@@ -5387,6 +5407,7 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.ambient?.setRoomMode(this.multiplayerActive);
     this.ambient?.update(dt, px, pz, this.nightBlendNow);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
