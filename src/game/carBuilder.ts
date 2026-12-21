@@ -853,7 +853,7 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      const spot = new THREE.SpotLight(beamHex, 0, 280, 0.24, 0.92, 2.0);
+      const spot = new THREE.SpotLight(beamHex, 0, 300, 0.28, 0.78, 1.8);
       spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
       spot.castShadow = false;
       spot.target.position.set(lampX * 0.85, 0.08, lampZ - 145);
