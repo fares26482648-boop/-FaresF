@@ -628,8 +628,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
 
-  // Deterministic city distribution across the whole 80 km course. Tightened spacing
-  // greatly increases the number of buildings while keeping model geometry shared.
+  // Remove billboard/image-like assets: models with an almost zero thickness
+  // are flat facade cards, not genuine 3D buildings.
+  const solidBuildingTemplates = buildingTemplates.filter((template) => {
+    const d = template.userData.buildingSize as { x: number; y: number; z: number } | undefined;
+    if (!d || d.y < 1) return false;
+    const smallest = Math.min(d.x, d.z);
+    const largest = Math.max(d.x, d.y, d.z);
+    return smallest >= 0.75 && smallest / largest >= 0.025;
+  });
+  // Deterministic city distribution across the whole 80 km course.
+  // Scale every genuine 3D building by its height, so tiny source models are
+  // enlarged and all buildings occupy a consistent realistic height range.
   let buildingSeed = 928371;
   const buildingRandom = () => {
     buildingSeed = (buildingSeed * 1664525 + 1013904223) | 0;
@@ -638,22 +648,22 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const buildingSpacingMin = 260;
   const buildingSpacingMax = 420;
   let buildingIndex = 0;
-  for (const side of buildingTemplates.length ? [-1, 1] : []) {
+  for (const side of solidBuildingTemplates.length ? [-1, 1] : []) {
     let buildingX = roadStart + 170 + (side === 1 ? 95 : 0);
     while (buildingX < roadEnd - 100) {
-      const templateIndex = buildingIndex % buildingTemplates.length;
-      const template = buildingTemplates[templateIndex];
+      const templateIndex = buildingIndex % solidBuildingTemplates.length;
+      const template = solidBuildingTemplates[templateIndex];
       if (!template) break;
       const copy = template.clone(true);
-      const file = loadedBuildings[templateIndex % loadedBuildings.length]?.file ?? 'building';
+      const file = template.name.replace('NormalizedRoadsideBuilding_', '') || 'building';
       copy.name = 'RoadsideBuilding_' + file + '_' + buildingIndex;
       const dimensions = template.userData.buildingSize as { x: number; y: number; z: number } | undefined;
       // Scale models to a consistent plausible urban range instead of letting source
       // GLB units create tiny, floating, or oversized buildings.
-      const longestFootprint = Math.max(dimensions?.x ?? 18, dimensions?.z ?? 18, 1);
-      const targetFootprint = 22 + buildingRandom() * 20;
-      const uniformScale = Math.max(0.35, Math.min(3.2, targetFootprint / longestFootprint));
-      const variation = 0.88 + buildingRandom() * 0.28;
+      const sourceHeight = Math.max(1, dimensions?.y ?? 20);
+      const targetHeight = 34 + buildingRandom() * 14; // consistent 34–48 m city-building height
+      const uniformScale = Math.max(0.25, Math.min(12, targetHeight / sourceHeight));
+      const variation = 0.96 + buildingRandom() * 0.08;
       copy.scale.setScalar(uniformScale * variation);
       // Rotate assets by quarter-turns to vary frontage without skewing their geometry.
       const baseYaw = templateIndex === 1 ? Math.PI / 2 : 0;
