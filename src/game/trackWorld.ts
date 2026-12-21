@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { type RaceMapId } from './raceMaps';
+import {
+  createMapWaypoints,
+  HONG_KONG_SCALE,
+  HONG_KONG_SPAWN_RAW,
+  type RaceMapId,
+} from './raceMaps';
 
 interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
 interface CheckpointZone { id: string; x: number; z: number; speedLimit: number; nameAr: string }
@@ -27,10 +32,278 @@ export interface TrackWorld {
   dispose: () => void;
 }
 
-export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
-  const isHongKong = mapId === 'hongkong';
+function resolveAssetBase(folder: 'assets' | 'models'): URL {
+  const baseHref = typeof document !== 'undefined' && document.baseURI
+    ? document.baseURI
+    : (typeof window !== 'undefined' ? window.location.href : 'http://localhost/');
+  const basePrefix = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  return new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}${folder}/`, baseHref);
+}
+
+async function buildHongKongWorld(
+  scene: THREE.Scene,
+  onProgress?: (pct: number, stageAr: string) => void
+): Promise<TrackWorld> {
+  onProgress?.(20, 'جاري تحميل خريطة هونج كونج الأصلية...');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+  const assetBase = resolveAssetBase('assets');
+  const modelsBase = resolveAssetBase('models');
+  const candidates = [
+    new URL('hongkong_city.glb', assetBase).href,
+    new URL('hongkong_city.glb', modelsBase).href,
+  ];
+
+  let resolvedUrl: string | null = null;
+  for (const url of candidates) {
+    try {
+      const probe = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-3' } });
+      if (!probe.ok) continue;
+      const bytes = new Uint8Array(await probe.arrayBuffer());
+      if (bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+        resolvedUrl = url;
+        break;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  if (!resolvedUrl) {
+    throw new Error('ملف خريطة هونج كونج assets/hongkong_city.glb غير موجود أو تالف.');
+  }
+
+  const gltf = await loader.loadAsync(resolvedUrl, (event) => {
+    if (event.total > 0) {
+      const frac = Math.min(1, event.loaded / event.total);
+      onProgress?.(20 + frac * 55, `جاري تحميل خريطة هونج كونج... ${Math.round(frac * 100)}%`);
+    }
+  });
+
+  onProgress?.(78, 'جاري تجهيز مسارات وطرق هونج كونج...');
   const root = new THREE.Group();
-  root.name = isHongKong ? 'HongKongRaceWorld' : 'GeneratedStraightRaceRoad';
+  root.name = 'HongKongRaceWorld';
+
+  const city = gltf.scene;
+  city.name = 'HongKongCityEnvironment';
+  city.scale.setScalar(HONG_KONG_SCALE);
+  city.position.set(
+    -HONG_KONG_SPAWN_RAW.x,
+    -HONG_KONG_SPAWN_RAW.y,
+    -HONG_KONG_SPAWN_RAW.z
+  );
+  root.add(city);
+
+  // Subtle dark harbor sea plane below the map so edges never reveal an empty void.
+  const harborGeo = new THREE.PlaneGeometry(8000, 8000);
+  harborGeo.rotateX(-Math.PI / 2);
+  const harborMat = new THREE.MeshStandardMaterial({
+    color: 0x0b1f2e,
+    roughness: 0.35,
+    metalness: 0.35,
+    envMapIntensity: 1.0,
+  });
+  const harborSkirt = new THREE.Mesh(harborGeo, harborMat);
+  harborSkirt.position.set(0, -48, 0);
+  harborSkirt.receiveShadow = true;
+  root.add(harborSkirt);
+
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const sharedGeometries: THREE.BufferGeometry[] = [harborGeo];
+  const sharedMaterials = new Set<THREE.Material>([harborMat]);
+  const diffuseTextures = new Set<THREE.Texture>();
+  const CELL_SIZE = 40;
+  const surfaceGrid = new Map<string, THREE.Mesh[]>();
+  const allBounds = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  const tmpSize = new THREE.Vector3();
+
+  city.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) sharedGeometries.push(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mats.forEach((m) => {
+      if (!m) return;
+      sharedMaterials.add(m);
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.map) {
+        std.map.colorSpace = THREE.SRGBColorSpace;
+        diffuseTextures.add(std.map);
+      }
+      // Keep GLB double-sided roads/fences visible from every angle.
+      std.side = THREE.DoubleSide;
+      if (std.roughness < 0.25) std.roughness = 0.45;
+    });
+
+    const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
+    const isBackdrop = /backdrop/i.test(nodeName);
+    const isProp = /prop_/i.test(nodeName);
+    tmpBox.setFromObject(mesh);
+    if (tmpBox.isEmpty()) return;
+    tmpBox.getSize(tmpSize);
+    if (!isBackdrop) allBounds.union(tmpBox);
+
+    const isFlatRoad = tmpSize.y < 14 && (tmpSize.x * tmpSize.z) > 250;
+    mesh.receiveShadow = true;
+    mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp;
+    mesh.frustumCulled = true;
+
+    // Index non-backdrop meshes by 40 m XZ grid cells for fast per-frame road raycasting.
+    if (!isBackdrop && !isProp) {
+      const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
+      const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
+      const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
+      const gz1 = Math.floor(tmpBox.max.z / CELL_SIZE);
+      // Skip absurdly wide meshes beyond the city span to avoid polluting every cell.
+      if ((gx1 - gx0) * (gz1 - gz0) <= 64) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const key = `${gx},${gz}`;
+            let bucket = surfaceGrid.get(key);
+            if (!bucket) {
+              bucket = [];
+              surfaceGrid.set(key, bucket);
+            }
+            bucket.push(mesh);
+          }
+        }
+      }
+    }
+  });
+
+  // Reusable raycaster & vectors (zero allocations in the game loop).
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+  const hitNormal = new THREE.Vector3();
+  const normalMat = new THREE.Matrix3();
+
+  const sampleRoadY = (x: number, z: number, refY: number): number | null => {
+    const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
+    if (!bucket || bucket.length === 0) return null;
+    // Allow stepping up gently (~4.5m) or dropping smoothly (~18m) along hills/ramps.
+    rayOrigin.set(x, refY + 4.5, z);
+    raycaster.set(rayOrigin, rayDown);
+    raycaster.near = 0;
+    raycaster.far = 22.5;
+    const hits = raycaster.intersectObjects(bucket, false);
+    let bestY: number | null = null;
+    let bestDiff = Infinity;
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (!hit.face) continue;
+      normalMat.getNormalMatrix(hit.object.matrixWorld);
+      hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+      // Drivable surfaces (double-sided meshes may have upward or downward winding).
+      if (Math.abs(hitNormal.y) < 0.55) continue;
+      const diff = Math.abs(hit.point.y - refY);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestY = hit.point.y;
+      }
+    }
+    return bestY;
+  };
+
+  // Refine every waypoint's exact elevation against the actual Hong Kong GLB asphalt.
+  const rawWaypoints = createMapWaypoints('hongkong');
+  const waypoints: { x: number; y: number; z: number }[] = rawWaypoints.map((wp) => {
+    const approxY = wp.y ?? 0;
+    const hitY = sampleRoadY(wp.x, wp.z, approxY);
+    return { x: wp.x, y: hitY ?? approxY, z: wp.z };
+  });
+
+  // Compute safe start heading pointing straight down the first Hong Kong road segment (+X).
+  const firstWp = waypoints[0] ?? { x: 0, y: 0, z: 0 };
+  const secondWp = waypoints[1] ?? { x: 1, y: 0, z: 0 };
+  const startHeading = Math.atan2(-(secondWp.x - firstWp.x), -(secondWp.z - firstWp.z));
+
+  const cityBounds = allBounds.isEmpty()
+    ? { minX: -900, maxX: 900, minZ: -900, maxZ: 900 }
+    : {
+        minX: allBounds.min.x - 40,
+        maxX: allBounds.max.x + 40,
+        minZ: allBounds.min.z - 40,
+        maxZ: allBounds.max.z + 40,
+      };
+
+  onProgress?.(98, 'اكتمل تجهيز خريطة هونج كونج!');
+
+  return {
+    mapId: 'hongkong',
+    nameAr: 'هونج كونج',
+    waypoints,
+    getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY = 0) => {
+      const y = sampleRoadY(x, z, referenceY);
+      if (y !== null) return { distance: 0, y };
+      // If slightly off-cell or on a gap, keep the player near the reference level within bounds.
+      if (
+        x >= cityBounds.minX &&
+        x <= cityBounds.maxX &&
+        z >= cityBounds.minZ &&
+        z <= cityBounds.maxZ &&
+        maxDistance >= 10
+      ) {
+        return { distance: 6, y: referenceY };
+      }
+      return null;
+    },
+    getRenderedRoadY: (x, z, fromY) => sampleRoadY(x, z, fromY),
+    startHeading,
+    distanceLabelAr: '2.4 كم',
+    bounds: cityBounds,
+    fuelStations: [],
+    checkpoints: [],
+    solids: {},
+    speedBumps: [],
+    challengeGates: [],
+    ready: Promise.resolve(),
+    hongKongAssetMissing: false,
+    setDrawDistance: () => {},
+    setDayNightState: (nightBlend = 0) => {
+      const nb = Math.max(0, Math.min(1, nightBlend));
+      harborMat.color.setRGB(
+        0.043 * (1 - nb * 0.45),
+        0.122 * (1 - nb * 0.45),
+        0.18 * (1 - nb * 0.35)
+      );
+    },
+    setTextureAnisotropy: (anisotropy) => {
+      const a = Math.max(1, anisotropy);
+      diffuseTextures.forEach((tex) => {
+        if (tex.anisotropy !== a) {
+          tex.anisotropy = a;
+          tex.needsUpdate = true;
+        }
+      });
+    },
+    update: () => {},
+    prewarm: () => {},
+    checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
+    dispose: () => {
+      scene.remove(root);
+      sharedGeometries.forEach((g) => g.dispose());
+      sharedMaterials.forEach((m) => {
+        for (const value of Object.values(m)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        m.dispose();
+      });
+      diffuseTextures.clear();
+      surfaceGrid.clear();
+    },
+  };
+}
+
+export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
+  if (mapId === 'hongkong') {
+    return buildHongKongWorld(scene, onProgress);
+  }
+  const isHongKong = false;
+  const root = new THREE.Group();
+  root.name = 'GeneratedStraightRaceRoad';
 
   const roadLength = 80000;
   const roadHalfWidth = 18;

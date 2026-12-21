@@ -164,10 +164,10 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     mapId: 'hongkong',
     nameAr: 'هونج كونج',
     regionAr: 'هونج كونج',
-    descAr: 'مدينة هونج كونج ثلاثية الأبعاد مع ناطحات سحاب ومسار قيادة مخصص.',
+    descAr: 'خريطة مدينة هونج كونج ثلاثية الأبعاد الأصلية بمسارها الجبلي والساحلي الكامل.',
     country: 'arena',
     basePrizeEgp: 350_000,
-    distanceLabelAr: '80 كم',
+    distanceLabelAr: '2.4 كم',
     ...mapTrack('hongkong'),
   },
 ];
