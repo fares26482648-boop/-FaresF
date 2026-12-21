@@ -658,7 +658,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Rotate assets by quarter-turns to vary frontage without skewing their geometry.
       const baseYaw = templateIndex === 1 ? Math.PI / 2 : 0;
       copy.rotation.y = baseYaw + Math.floor(buildingRandom() * 4) * (Math.PI / 2);
-      const lateralOffset = 48 + buildingRandom() * 26;
+      // Keep the entire building footprint beyond the guardrail and shoulder.
+      // Compute its road-facing depth after rotation so no asset can spill onto asphalt.
+      const frontageAxisOffset = templateIndex === 1 ? Math.PI / 2 : 0;
+      const inwardYaw = (side === -1 ? 0 : Math.PI) + frontageAxisOffset;
+      copy.rotation.y = inwardYaw;
+      const modelDepth = Math.max(1, dimensions?.z ?? 18);
+      const modelWidth = Math.max(1, dimensions?.x ?? 18);
+      const rotatedDepth = Math.abs(Math.cos(inwardYaw)) * modelDepth + Math.abs(Math.sin(inwardYaw)) * modelWidth;
+      const scaledHalfDepth = rotatedDepth * uniformScale * variation * 0.5;
+      const lateralOffset = barrierOffsetZ + 8 + scaledHalfDepth;
       copy.position.set(buildingX, 0, side * lateralOffset);
       copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
       copy.traverse((object) => {
