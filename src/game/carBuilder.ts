@@ -844,7 +844,7 @@ export function buildDetailedCar(
     polygonOffsetUnits: -2,
   }));
   const headPoolGeo = opts.withLights
-    ? trackGeo(new THREE.PlaneGeometry(4.6, 28).rotateX(-Math.PI / 2))
+    ? trackGeo(new THREE.PlaneGeometry(5.8, 34).rotateX(-Math.PI / 2))
     : null;
   for (const side of [-1, 1]) {
     const lampX = side * halfW * 0.64;
@@ -853,7 +853,7 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      const spot = new THREE.SpotLight(beamHex, 0, 280, 0.34, 0.78, 1.05);
+      const spot = new THREE.SpotLight(beamHex, 0, 280, 0.24, 0.92, 2.0);
       spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
       spot.castShadow = false;
       spot.target.position.set(lampX * 0.85, 0.08, lampZ - 145);
@@ -941,7 +941,7 @@ export function buildDetailedCar(
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.9;
+      headGroundMat.opacity = amount * 0.58;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },
