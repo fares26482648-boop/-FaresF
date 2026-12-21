@@ -29,7 +29,7 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adminVpn, playerId, playerName, onVpnPaidChange }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adminVpn, playerId, playerName, onVpnPaidChange, settings, onChange }) => {
   const [codeInput, setCodeInput] = React.useState('');
   const [daysLeft, setDaysLeft] = React.useState(0);
   const [msg, setMsg] = React.useState('');
@@ -56,6 +56,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
         <p className="text-xs sm:text-sm leading-6 text-slate-200">
           تم إلغاء خانات تغيير الجرافيك وباقي الخيارات. اللعبة تضبط الجودة تلقائياً على أعلى إعداد متاح مع حماية الأداء.
         </p>
+        <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-right">
+          <div className="text-xs font-bold text-white mb-1.5">🌦️ الطقس (في القيادة الحرة)</div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {([
+              ['auto', 'تلقائي'],
+              ['clear', 'صافي'],
+              ['rain', 'مطر'],
+              ['sandstorm', 'عاصفة رملية'],
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onChange({ ...settings, weatherMode: mode })}
+                className={`rounded-lg px-1 py-1.5 text-[10px] font-extrabold cursor-pointer border ${
+                  settings.weatherMode === mode
+                    ? 'bg-sky-500 border-sky-200 text-white'
+                    : 'bg-black/30 border-white/15 text-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-1 text-[9px] text-slate-400">في الرومات الجماعية الطقس صافي للجميع لتجنب التقطيع.</div>
+        </div>
         {adminVpn && (
           <label className="flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-right cursor-pointer">
             <span className="text-sm font-bold text-white">VPN</span>
