@@ -635,7 +635,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     if (!d || d.y < 1) return false;
     const smallest = Math.min(d.x, d.z);
     const largest = Math.max(d.x, d.y, d.z);
-    return smallest >= 0.75 && smallest / largest >= 0.025;
+    return smallest >= 1.5 && smallest / largest >= 0.06 && d.x >= 2.5 && d.z >= 2.5 && d.y >= 3.5;
   });
   // Deterministic city distribution across the whole 80 km course.
   // Scale every genuine 3D building by its height, so tiny source models are
