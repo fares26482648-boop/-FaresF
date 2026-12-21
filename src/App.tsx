@@ -2486,13 +2486,11 @@ export default function App() {
       {/* Loading / Error Backdrop */}
       {!ready && (
         <div
-          className="fixed inset-0 z-50 grid place-items-center bg-[#07111d] bg-cover bg-center text-center p-6"
-          style={{ backgroundImage: arenaBackdrop }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#07111d] bg-cover bg-center text-center p-4 pb-8"
+          style={artBackground('cover', 'linear-gradient(180deg, rgba(4,10,18,0) 55%, rgba(4,10,18,0.78) 100%)')}
         >
-          <div className="max-w-md">
-            <h1 className="text-5xl sm:text-6xl font-black text-[#42d9ff] drop-shadow-[0_0_24px_rgba(0,170,255,0.65)]">
-              FARES RACING
-            </h1>
+          <div className="max-w-md w-full rounded-2xl bg-black/35 backdrop-blur-sm px-4 py-3">
+            <h1 className="sr-only">FARES RACING</h1>
             {engineError ? (
               <div className="mt-5 space-y-4">
                 <p className="text-rose-300 text-sm leading-relaxed">{engineError}</p>
@@ -2526,7 +2524,7 @@ export default function App() {
       {authReady && !hasAccount && !engineError && (
         <div
           className="fixed inset-0 z-[52] grid place-items-center p-3 sm:p-5 fs-in"
-          style={artBackground('pyramids')}
+          style={artBackground('cover', 'linear-gradient(180deg, rgba(4,10,18,0.35) 0%, rgba(4,10,18,0.7) 100%)')}
           dir="rtl"
         >
           <div className="card-pop w-full max-w-sm sm:max-w-md rounded-3xl border border-white/20 bg-[#071422]/85 backdrop-blur-xl p-5 sm:p-8 shadow-2xl text-center space-y-4">
