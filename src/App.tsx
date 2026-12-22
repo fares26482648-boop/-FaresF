@@ -1174,7 +1174,10 @@ export default function App() {
           }, parseRoomDistanceKm(activeRoom.trackNameAr))
           .then(() => {
             const track = RACE_TRACKS.find((item) => item.id === activeRoom.trackId);
-            if (track) setSelectedMapId(track.mapId);
+            if (track) {
+              setSelectedMapId(track.mapId);
+              try { localStorage.setItem('fares_selected_map_v2', track.mapId); } catch { /* storage may be unavailable */ }
+            }
             // Re-apply the room's latest opponent snapshots after the shared race map
             // finishes loading using roomPlayersRef to avoid reading a stale closure.
             const initialRemotePoses = roomPlayersRef.current
@@ -2015,7 +2018,10 @@ export default function App() {
     if (!engine) throw new Error('محرك اللعبة غير جاهز بعد.');
     await engine.startRace(trackId, diff);
     const track = RACE_TRACKS.find((item) => item.id === trackId);
-    if (track) setSelectedMapId(track.mapId);
+    if (track) {
+      setSelectedMapId(track.mapId);
+      try { localStorage.setItem('fares_selected_map_v2', track.mapId); } catch { /* storage may be unavailable */ }
+    }
   };
 
   const handleSelectMap = async (mapId: RaceMapId) => {
