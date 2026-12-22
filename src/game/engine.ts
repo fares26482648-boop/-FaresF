@@ -176,8 +176,8 @@ const CLARITY_GRADE_SHADER = {
     uResolution: { value: new THREE.Vector2(1280, 720) },
     // Conservative edge sharpening prevents grain/noise amplification while retaining crisp detail.
     uSharpness: { value: 0.56 },
-    uContrast: { value: 1.06 },
-    uSaturation: { value: 1.28 },
+    uContrast: { value: 1.08 },
+    uSaturation: { value: 1.32 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -1583,7 +1583,7 @@ export class FaresRacingEngine {
       this.adaptiveLevel < 2 &&
       Boolean(this.sunLight);
     this.renderer.shadowMap.enabled = wantShadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = wantShadows;
     if (this.sunLight) {
       this.sunLight.castShadow = wantShadows;
@@ -1738,7 +1738,7 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 0.58 * db + 0.42 * gb + 0.12 * nb;
-    const qualityExposure = this.settings.quality === 'ultra' ? 0.98 : this.settings.quality === 'high' ? 0.95 : 0.92;
+    const qualityExposure = this.settings.quality === 'ultra' ? 1.02 : this.settings.quality === 'high' ? 0.99 : 0.94;
     this.renderer.toneMappingExposure =
       qualityExposure * (0.94 * db + 0.89 * gb + 0.82 * nb);
     // Subtle bloom on headlights, taillights & streetlamps during golden hour and night
