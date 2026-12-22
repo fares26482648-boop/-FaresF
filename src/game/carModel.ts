@@ -4593,7 +4593,7 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.12), THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.90));
+    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.16), THREE.MathUtils.clamp(hsl.l * 1.025, 0.06, 0.90));
     return color;
   };
   enrichPaintSaturation(paint.value);
@@ -4618,7 +4618,7 @@ export function attachCarModel(
         const phys = m as THREE.MeshPhysicalMaterial;
         phys.clearcoat = lightweight ? 0 : Math.max(0.28, 1.0 - d * 0.36);
         phys.clearcoatRoughness = THREE.MathUtils.clamp(0.022 - w * 0.01 + d * 0.22, 0.014, 0.38);
-        phys.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.12) : 0;
+        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.25) : 0;
       } else {
         m.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.02) : 0;
       }
@@ -4745,11 +4745,11 @@ export function attachCarModel(
                   : new THREE.Vector2(source.normalMap ? 1 : 0.16, source.normalMap ? 1 : 0.16),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.26 : 0.16,
+                roughness: lightweight ? 0.26 : 0.145,
                 metalness: 0.64,
                 clearcoat: lightweight ? 0.28 : 1.0,
-                clearcoatRoughness: 0.032,
-                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 1.38) : 0,
+                clearcoatRoughness: 0.025,
+                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 1.52) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
