@@ -149,17 +149,6 @@ function mapTrack(mapId: RaceMapId): { waypoints: Waypoint[]; startHeading: numb
 
 export const RACE_TRACKS: RaceTrackDef[] = [
   {
-    id: 'practice_oval',
-    mapId: 'practice',
-    nameAr: 'طريق سباق مستقيم',
-    regionAr: 'مسار سباق',
-    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
-    country: 'arena',
-    basePrizeEgp: 250_000,
-    distanceLabelAr: '80 كم',
-    ...mapTrack('practice'),
-  },
-  {
     id: 'hongkong_city',
     mapId: 'hongkong',
     nameAr: 'هونج كونج',
@@ -169,6 +158,17 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     basePrizeEgp: 350_000,
     distanceLabelAr: '2.4 كم',
     ...mapTrack('hongkong'),
+  },
+  {
+    id: 'practice_oval',
+    mapId: 'practice',
+    nameAr: 'طريق سباق مستقيم',
+    regionAr: 'مسار سباق',
+    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
+    country: 'arena',
+    basePrizeEgp: 250_000,
+    distanceLabelAr: '80 كم',
+    ...mapTrack('practice'),
   },
 ];
 

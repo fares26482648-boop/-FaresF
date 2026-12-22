@@ -625,7 +625,7 @@ export default function App() {
   const [mapsOpen, setMapsOpen] = useState(false);
   const [selectedMapId, setSelectedMapId] = useState<RaceMapId>(() => {
     try {
-      const saved = localStorage.getItem('fares_selected_map_v1');
+      const saved = localStorage.getItem('fares_selected_map_v2');
       return isRaceMapId(saved) ? saved : DEFAULT_RACE_MAP_ID;
     } catch {
       return DEFAULT_RACE_MAP_ID;
@@ -2025,7 +2025,7 @@ export default function App() {
     setSelectedMapId(mapId);
     setHongKongAssetMissing(engine.isHongKongAssetMissing());
     try {
-      localStorage.setItem('fares_selected_map_v1', mapId);
+      localStorage.setItem('fares_selected_map_v2', mapId);
     } catch {
       // ignore storage errors
     }

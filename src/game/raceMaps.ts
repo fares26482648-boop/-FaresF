@@ -25,7 +25,7 @@ export const RACE_MAPS = [
 
 export type RaceMapId = (typeof RACE_MAPS)[number]['id'];
 
-export const DEFAULT_RACE_MAP_ID: RaceMapId = 'practice';
+export const DEFAULT_RACE_MAP_ID: RaceMapId = 'hongkong';
 
 export const HONG_KONG_SPAWN_RAW = { x: 60, y: 36.07, z: 150 } as const;
 export const HONG_KONG_SCALE = 100;
