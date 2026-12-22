@@ -34,6 +34,9 @@ export interface TrackWorld {
   dispose: () => void;
 }
 
+// Keep the downloaded Hong Kong GLB in memory across map switches; browser cache alone still incurs fetch/stream overhead.
+let hongKongGlbBufferCache: ArrayBuffer | null = null;
+
 function resolveAssetBase(folder: 'assets' | 'models'): URL {
   const baseHref = typeof document !== 'undefined' && document.baseURI
     ? document.baseURI
@@ -58,7 +61,7 @@ async function buildHongKongWorld(
 
   // One full download (no Range probe: a cached 4-byte partial response made
   // GLTFLoader fail with "Invalid DataView length 12").
-  let buffer: ArrayBuffer | null = null;
+  let buffer: ArrayBuffer | null = hongKongGlbBufferCache;
   for (const url of candidates) {
     try {
       const res = await fetch(url, { cache: 'force-cache' });
@@ -87,6 +90,7 @@ async function buildHongKongWorld(
       }
       if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
         buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+        hongKongGlbBufferCache = buffer;
         break;
       }
     } catch {
