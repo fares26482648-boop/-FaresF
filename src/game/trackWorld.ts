@@ -23,6 +23,8 @@ export interface TrackWorld {
   fuelStations: FuelStationZone[]; checkpoints: CheckpointZone[]; solids: Record<string, SolidBox[]>;
   speedBumps: SpeedBumpZone[]; challengeGates: ChallengeGateZone[]; ready: Promise<void>;
   hongKongAssetMissing?: boolean;
+  /** Vertical-wall collision (buildings, fences, poles) built from the map triangles. */
+  wallHit?: (_x: number, _z: number, _r: number, _yBottom: number, _prevX: number, _prevZ: number) => { nx: number; nz: number; pen: number } | null;
   setDrawDistance: (_distance: string | number) => void;
   setDayNightState: (_nightBlend: number, _goldenBlend: number) => void;
   setTextureAnisotropy: (_anisotropy: number) => void;
@@ -191,6 +193,110 @@ async function buildHongKongWorld(
     }
   });
 
+  // ---- Wall collision index: every near-vertical triangle becomes a 2D wall segment ----
+  const WALL_CELL = 8;
+  const wallSegs: number[] = []; // ax, az, bx, bz, minY, maxY per segment
+  const wallHash = new Map<number, number[]>();
+  const wallKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  {
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    city.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
+      if (/backdrop|chevron/i.test(nodeName)) return;
+      const pos = mesh.geometry.getAttribute('position');
+      if (!pos) return;
+      const index = mesh.geometry.getIndex();
+      const triCount = index ? index.count / 3 : pos.count / 3;
+      mesh.updateMatrixWorld(true);
+      const m = mesh.matrixWorld;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+        va.fromBufferAttribute(pos, i0).applyMatrix4(m);
+        vb.fromBufferAttribute(pos, i1).applyMatrix4(m);
+        vc.fromBufferAttribute(pos, i2).applyMatrix4(m);
+        e1.subVectors(vb, va);
+        e2.subVectors(vc, va);
+        nrm.crossVectors(e1, e2);
+        const len = nrm.length();
+        if (len < 1e-6) continue;
+        if (Math.abs(nrm.y / len) > 0.5) continue; // floor / roof / slope, not a wall
+        const minY = Math.min(va.y, vb.y, vc.y);
+        const maxY = Math.max(va.y, vb.y, vc.y);
+        if (maxY - minY < 0.3) continue;
+        // longest horizontal edge represents the wall piece
+        const dAB = Math.hypot(vb.x - va.x, vb.z - va.z);
+        const dBC = Math.hypot(vc.x - vb.x, vc.z - vb.z);
+        const dCA = Math.hypot(va.x - vc.x, va.z - vc.z);
+        let ax = va.x, az = va.z, bx = vb.x, bz = vb.z, d = dAB;
+        if (dBC > d) { ax = vb.x; az = vb.z; bx = vc.x; bz = vc.z; d = dBC; }
+        if (dCA > d) { ax = vc.x; az = vc.z; bx = va.x; bz = va.z; d = dCA; }
+        if (d < 0.15 || d > 120) continue;
+        const sid = wallSegs.length / 6;
+        wallSegs.push(ax, az, bx, bz, minY, maxY);
+        const c0x = Math.floor(Math.min(ax, bx) / WALL_CELL);
+        const c1x = Math.floor(Math.max(ax, bx) / WALL_CELL);
+        const c0z = Math.floor(Math.min(az, bz) / WALL_CELL);
+        const c1z = Math.floor(Math.max(az, bz) / WALL_CELL);
+        for (let cx = c0x; cx <= c1x; cx++) {
+          for (let cz = c0z; cz <= c1z; cz++) {
+            const key = wallKey(cx, cz);
+            let list = wallHash.get(key);
+            if (!list) { list = []; wallHash.set(key, list); }
+            list.push(sid);
+          }
+        }
+      }
+    });
+  }
+  const wallHit: NonNullable<TrackWorld['wallHit']> = (x, z, r, yBottom, prevX, prevZ) => {
+    const c0x = Math.floor((x - r) / WALL_CELL);
+    const c1x = Math.floor((x + r) / WALL_CELL);
+    const c0z = Math.floor((z - r) / WALL_CELL);
+    const c1z = Math.floor((z + r) / WALL_CELL);
+    let bestPen = 0;
+    let bnx = 0;
+    let bnz = 0;
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cz = c0z; cz <= c1z; cz++) {
+        const list = wallHash.get(wallKey(cx, cz));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const o = list[k] * 6;
+          if (wallSegs[o + 5] < yBottom + 0.45 || wallSegs[o + 4] > yBottom + 1.5) continue;
+          const ax = wallSegs[o], az = wallSegs[o + 1];
+          const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
+          const l2 = dx * dx + dz * dz;
+          let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const qx = ax + dx * t, qz = az + dz * t;
+          let nx = x - qx, nz = z - qz;
+          const dist = Math.hypot(nx, nz);
+          if (dist >= r) continue;
+          if (dist < 1e-4) {
+            // centre on the wall: push back toward where the car came from
+            nx = prevX - qx; nz = prevZ - qz;
+            const dl = Math.hypot(nx, nz) || 1;
+            nx /= dl; nz /= dl;
+          } else {
+            nx /= dist; nz /= dist;
+          }
+          const pen = r - dist;
+          if (pen > bestPen) { bestPen = pen; bnx = nx; bnz = nz; }
+        }
+      }
+    }
+    return bestPen > 0 ? { nx: bnx, nz: bnz, pen: bestPen } : null;
+  };
+
   // Reusable raycaster & vectors (zero allocations in the game loop).
   const raycaster = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
@@ -279,6 +385,7 @@ async function buildHongKongWorld(
     challengeGates: [],
     ready: Promise.resolve(),
     hongKongAssetMissing: false,
+    wallHit,
     setDrawDistance: () => {},
     setDayNightState: (nightBlend = 0) => {
       const nb = Math.max(0, Math.min(1, nightBlend));

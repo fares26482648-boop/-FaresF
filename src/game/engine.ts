@@ -3917,6 +3917,44 @@ export class FaresRacingEngine {
           }
         }
 
+    // Map walls (buildings, fences, poles) from the world geometry: three circles
+    // along the car body, pushed out of every wall they overlap.
+    if (this.city.wallHit) {
+      const wallY = this.visualRideY + this.airHeight;
+      const hx = -Math.sin(this.heading);
+      const hz = -Math.cos(this.heading);
+      const offs = [carHalfLen * 0.62, 0, -carHalfLen * 0.62];
+      for (let pass = 0; pass < 2; pass++) {
+        for (const off of offs) {
+          const w = this.city.wallHit(px + hx * off, pz + hz * off, carHalfW * 0.95, wallY, previousPx + hx * off, previousPz + hz * off);
+          if (!w) continue;
+          px += w.nx * w.pen;
+          pz += w.nz * w.pen;
+          const vn = this.vx * w.nx + this.vz * w.nz;
+          if (vn < 0) {
+            const tx = -w.nz;
+            const tz = w.nx;
+            const vt = this.vx * tx + this.vz * tz;
+            const impactMag = -vn;
+            const restitution = impactMag < 6 ? 0.06 : 0.2;
+            const slide = Math.max(0.6, 1 - Math.min(0.4, impactMag * 0.014));
+            this.vx = w.nx * (-vn * restitution) + tx * vt * slide;
+            this.vz = w.nz * (-vn * restitution) + tz * vt * slide;
+            const lever = off / Math.max(1, carHalfLen);
+            this.angularVel -= THREE.MathUtils.clamp(lever * impactMag * 0.05, -1.5, 1.5);
+            if (impactMag > 4.2) {
+              this.heaveVel -= Math.min(1.6, impactMag * 0.06);
+              this.crash(Math.min(1.5, impactMag / 34 + 0.28), px - w.nx * carHalfW, pz - w.nz * carHalfW);
+            } else if (Math.abs(vt) > 7 && now - this.lastScrapeTime > 0.09) {
+              this.lastScrapeTime = now;
+              this.emitImpactSparks(px - w.nx * carHalfW, 0.75, pz - w.nz * carHalfW, 4);
+              this.audio.playScrape(Math.min(1.1, Math.abs(vt) / 26));
+            }
+          }
+        }
+      }
+    }
+
     // Ambient traffic / parked cars: solid bodies for the player
     this.ambient?.forEachNear(px, pz, 9, (c) => {
       const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, c.x, c.z, c.hw, c.hl, c.heading);
@@ -4026,20 +4064,21 @@ export class FaresRacingEngine {
 
     // Real vertical dynamics: gravity + ground contact. Crests launch the car,
     // downhill drops follow gravity, landings compress the suspension.
-    const GRAV = 11;
+    const GRAV = 15;
     const gDt = Math.max(dt, 1e-3);
-    const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -16, 16);
+    const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -9, 9);
     this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 14, dt);
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * GRAV * dt * dt;
     if (!this.wasAirborne) {
-      if (sv > 7 && ballisticY > groundY + 0.14) {
+      if (sv > 10 && ballisticY > groundY + 0.22) {
         this.wasAirborne = true;
         this.airVelY -= GRAV * dt;
         this.airHeight = ballisticY - groundY;
       } else {
         this.airHeight = 0;
-        this.airVelY = this.groundVySmooth;
+        // suspension soaks up most of the upward kick when the road flattens
+        this.airVelY = this.groundVySmooth > 0 ? this.groundVySmooth * 0.45 : this.groundVySmooth;
       }
     } else {
       const impactV = -(this.airVelY - GRAV * dt) + this.groundVySmooth;
@@ -4054,7 +4093,7 @@ export class FaresRacingEngine {
         }
       } else {
         this.airVelY -= GRAV * dt;
-        this.airHeight = ballisticY - groundY;
+        this.airHeight = Math.min(1.6, ballisticY - groundY);
       }
     }
 
