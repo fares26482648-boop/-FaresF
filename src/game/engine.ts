@@ -530,6 +530,7 @@ export class FaresRacingEngine {
   private lastCrackleAt = -9;
   private airHeight = 0;
   private airVelY = 0;
+  private groundVySmooth = 0;
   private wasAirborne = false;
   private backfireTimer = 0;
   private shiftKick = 0;
@@ -4011,16 +4012,51 @@ export class FaresRacingEngine {
     // Reject abrupt vertical sample changes caused by overlapping road triangles
     // or mesh seams. The limit scales with travel speed so real road gradients
     // remain smooth without allowing the chassis to pop up/down in one frame.
-    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.16 + 0.025, 0.04, 0.16);
+    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.5 + 0.06, 0.1, 0.6);
+    const prevGroundY = this.visualRideY;
+    const prevAbsY = prevGroundY + this.airHeight;
     const stableRideTarget = THREE.MathUtils.clamp(
       rideBaseY,
       this.visualRideY - maxRideStep,
       this.visualRideY + maxRideStep
     );
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 14, dt);
-    this.airHeight = 0;
-    this.airVelY = 0;
-    this.wasAirborne = false;
+    // Fast tracking so the tyres sit on the drawn asphalt (slow smoothing made
+    // the car float above / sink below slopes).
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 42, dt);
+
+    // Real vertical dynamics: gravity + ground contact. Crests launch the car,
+    // downhill drops follow gravity, landings compress the suspension.
+    const GRAV = 11;
+    const gDt = Math.max(dt, 1e-3);
+    const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -16, 16);
+    this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 14, dt);
+    const groundY = this.visualRideY;
+    const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * GRAV * dt * dt;
+    if (!this.wasAirborne) {
+      if (sv > 7 && ballisticY > groundY + 0.14) {
+        this.wasAirborne = true;
+        this.airVelY -= GRAV * dt;
+        this.airHeight = ballisticY - groundY;
+      } else {
+        this.airHeight = 0;
+        this.airVelY = this.groundVySmooth;
+      }
+    } else {
+      const impactV = -(this.airVelY - GRAV * dt) + this.groundVySmooth;
+      if (ballisticY <= groundY + 0.02) {
+        this.wasAirborne = false;
+        this.airHeight = 0;
+        this.airVelY = this.groundVySmooth;
+        if (impactV > 2.5) {
+          this.heaveVel -= Math.min(1.2, impactV * 0.07);
+          this.pitchVel -= Math.min(0.5, impactV * 0.02);
+          if (impactV > 11) this.crash(Math.min(1.3, impactV / 34 + 0.25), px, pz);
+        }
+      } else {
+        this.airVelY -= GRAV * dt;
+        this.airHeight = ballisticY - groundY;
+      }
+    }
 
     const gradeFx = -Math.sin(this.heading);
     const gradeFz = -Math.cos(this.heading);
