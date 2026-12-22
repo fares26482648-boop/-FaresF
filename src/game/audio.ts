@@ -812,6 +812,167 @@ export class RacingAudioEngine {
     }
   }
 
+  private monsterRumble: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+
+  /** Continuous low growl that gets louder as the monster gets closer (0..1). */
+  setMonsterProximity(level: number) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      if (!this.monsterRumble) {
+        const osc = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 220;
+        osc.type = 'sawtooth';
+        osc2.type = 'square';
+        osc.frequency.value = 38;
+        osc2.frequency.value = 57;
+        gain.gain.value = 0;
+        osc.connect(lp);
+        osc2.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.comp || this.masterGain);
+        osc.start();
+        osc2.start();
+        this.monsterRumble = { osc, osc2, gain };
+      }
+      const t = ctx.currentTime;
+      const l = Math.max(0, Math.min(1, level));
+      this.monsterRumble.gain.gain.setTargetAtTime(l * 0.2, t, 0.15);
+      this.monsterRumble.osc.frequency.setTargetAtTime(34 + l * 16 + Math.random() * 3, t, 0.1);
+      this.monsterRumble.osc2.frequency.setTargetAtTime(51 + l * 22 + Math.random() * 4, t, 0.1);
+    } catch {
+      // ignore
+    }
+  }
+
+  stopMonsterAudio() {
+    if (!this.monsterRumble || !this.ctx) return;
+    try {
+      this.monsterRumble.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+      const r = this.monsterRumble;
+      window.setTimeout(() => {
+        try { r.osc.stop(); r.osc2.stop(); } catch { /* ignore */ }
+      }, 600);
+    } catch {
+      // ignore
+    }
+    this.monsterRumble = null;
+  }
+
+  /** Terrifying roar: distorted growl + falling shriek + wet noise rasp. */
+  playMonsterRoar(power = 1) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const dur = 1.9 + power * 0.5;
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;
+        curve[i] = Math.tanh(x * 5.5);
+      }
+      shaper.curve = curve;
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, now);
+      out.gain.exponentialRampToValueAtTime(0.5 * power, now + 0.12);
+      out.gain.setValueAtTime(0.5 * power, now + dur * 0.55);
+      out.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      shaper.connect(out);
+      out.connect(this.comp || this.masterGain);
+
+      // Deep growl with fast tremolo
+      const growl = ctx.createOscillator();
+      growl.type = 'sawtooth';
+      growl.frequency.setValueAtTime(62, now);
+      growl.frequency.linearRampToValueAtTime(96, now + dur * 0.35);
+      growl.frequency.linearRampToValueAtTime(44, now + dur);
+      const trem = ctx.createOscillator();
+      const tremG = ctx.createGain();
+      trem.frequency.value = 23;
+      tremG.gain.value = 22;
+      trem.connect(tremG);
+      tremG.connect(growl.frequency);
+      const gg = ctx.createGain();
+      gg.gain.value = 0.9;
+      growl.connect(gg);
+      gg.connect(shaper);
+
+      // Screech that rises then drops
+      const scr = ctx.createOscillator();
+      scr.type = 'sawtooth';
+      scr.frequency.setValueAtTime(520, now);
+      scr.frequency.exponentialRampToValueAtTime(1750, now + dur * 0.3);
+      scr.frequency.exponentialRampToValueAtTime(380, now + dur);
+      const vib = ctx.createOscillator();
+      const vibG = ctx.createGain();
+      vib.frequency.value = 34;
+      vibG.gain.value = 90;
+      vib.connect(vibG);
+      vibG.connect(scr.frequency);
+      const sg = ctx.createGain();
+      sg.gain.value = 0.22;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1300;
+      bp.Q.value = 0.9;
+      scr.connect(bp);
+      bp.connect(sg);
+      sg.connect(shaper);
+
+      // Rasping breath noise
+      if (this.noiseBuf) {
+        const nz = ctx.createBufferSource();
+        nz.buffer = this.noiseBuf;
+        nz.loop = true;
+        const nbp = ctx.createBiquadFilter();
+        nbp.type = 'bandpass';
+        nbp.frequency.setValueAtTime(900, now);
+        nbp.frequency.linearRampToValueAtTime(2600, now + dur * 0.4);
+        nbp.Q.value = 1.4;
+        const ng = ctx.createGain();
+        ng.gain.value = 0.42;
+        nz.connect(nbp);
+        nbp.connect(ng);
+        ng.connect(shaper);
+        nz.start(now);
+        nz.stop(now + dur + 0.05);
+      }
+      growl.start(now);
+      scr.start(now);
+      trem.start(now);
+      vib.start(now);
+      [growl, scr, trem, vib].forEach((o) => o.stop(now + dur + 0.05));
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Heavy footstep thud, volume 0..1. */
+  playMonsterStomp(vol = 0.6) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(70, now);
+      osc.frequency.exponentialRampToValueAtTime(24, now + 0.22);
+      g.gain.setValueAtTime(Math.min(0.55, 0.5 * vol), now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    } catch {
+      // ignore
+    }
+  }
+
   playScrape(strength = 0.5) {
     if (!this.ctx || !this.masterGain || !this.noiseBuf || this.muted) return;
     try {

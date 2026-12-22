@@ -52,6 +52,7 @@ import {
   buildTrackWorld,
 } from './trackWorld';
 import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './raceMaps';
+import { MonsterSystem, type MonsterFrame } from './monster';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -531,6 +532,9 @@ export class FaresRacingEngine {
   private airHeight = 0;
   private airVelY = 0;
   private groundVySmooth = 0;
+  private monster: MonsterSystem | null = null;
+  private monsterCarry: MonsterFrame['carry'] = null;
+  private thrown: { yaw: number; pitch: number; roll: number; sy: number; sp: number; sr: number } | null = null;
   private wasAirborne = false;
   private backfireTimer = 0;
   private shiftKick = 0;
@@ -2233,11 +2237,63 @@ export class FaresRacingEngine {
     previousWorld?.dispose();
     this.rebuildAmbientTraffic();
     this.buildMinimapBase();
+    this.syncMonster();
     if (this.playerCar) this.startFreeDrive();
   }
 
   public isHongKongAssetMissing(): boolean {
     return Boolean(this.city?.mapId === 'hongkong' && this.city?.hongKongAssetMissing);
+  }
+
+  /** The spider monster hunts the player on the straight-road map only (free roam). */
+  private syncMonster() {
+    const wanted = this.city?.mapId === 'practice' && !this.destroyed;
+    if (wanted && !this.monster) {
+      const mon = new MonsterSystem(this.scene, {
+        roar: (power) => this.audio.playMonsterRoar(power),
+        stomp: (vol) => this.audio.playMonsterStomp(vol),
+        proximity: (level) => this.audio.setMonsterProximity(level),
+      });
+      this.monster = mon;
+      mon.load().then(
+        () => {
+          if (this.monster === mon && this.playerCar) mon.reset(this.playerCar.group.position.x, this.playerCar.group.position.z, this.heading);
+        },
+        (error) => console.warn('Monster failed to load:', error)
+      );
+    } else if (!wanted && this.monster) {
+      this.monster.dispose();
+      this.monster = null;
+      this.monsterCarry = null;
+      this.thrown = null;
+      this.audio.stopMonsterAudio();
+    }
+  }
+
+  private updateMonster(dt: number, px: number, pz: number) {
+    const mon = this.monster;
+    if (!mon) return;
+    if (this.multiplayerActive || this.raceStatus !== 'free' || this.roomShowcaseActive) {
+      mon.group.visible = false;
+      this.audio.setMonsterProximity(0);
+      this.monsterCarry = null;
+      return;
+    }
+    const frame = mon.update(dt, px, pz, this.vx, this.vz, this.visualRideY + this.airHeight);
+    if (frame.grabbed) this.say('🕷️ الوحش مسكك!', 2000);
+    this.monsterCarry = frame.carry;
+    if (frame.throwEvent) {
+      const t = frame.throwEvent;
+      this.vx = t.vx;
+      this.vz = t.vz;
+      this.airVelY = t.vy;
+      this.airHeight = t.height;
+      this.wasAirborne = true;
+      const c = frame.carry;
+      this.thrown = { yaw: this.heading, pitch: 0.6, roll: 0.1, sy: t.spinYaw, sp: t.spinPitch, sr: t.spinRoll };
+      void c;
+      this.monsterCarry = null;
+    }
   }
 
   /** Ambient cars driving and parked on the arena road so the track never looks empty. */
@@ -2263,7 +2319,11 @@ export class FaresRacingEngine {
     if (this.playerCar) {
       this.playerCar.group.visible = true;
     }
+    this.monsterCarry = null;
+    this.thrown = null;
     this.teleportTo(start.x, start.z, this.city.nameAr, this.city.startHeading);
+    this.syncMonster();
+    this.monster?.reset(start.x, start.z, this.city.startHeading);
   }
 
   public async startRace(_trackId: string, _difficulty: RaceDifficulty = 'medium'): Promise<void> {
@@ -3468,7 +3528,7 @@ export class FaresRacingEngine {
       ? 0.5
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
     this.updateDayNightCycle(this.dayPhase);
-    const locked = this.raceStatus === 'cd';
+    const locked = this.raceStatus === 'cd' || this.monsterCarry !== null;
 
     const rawGas = !locked && this.inputs.gas;
     const hasFuel = this.fuel > 0.05;
@@ -4086,6 +4146,16 @@ export class FaresRacingEngine {
         this.wasAirborne = false;
         this.airHeight = 0;
         this.airVelY = this.groundVySmooth;
+        if (this.thrown) {
+          this.heading = this.thrown.yaw;
+          this.thrown = null;
+          this.vx *= 0.55;
+          this.vz *= 0.55;
+          this.angularVel = 0;
+          this.crash(1.5, px, pz);
+          this.emitImpactSparks(px, 0.6, pz, 14);
+          this.say('💥 الوحش رماك!', 1800);
+        }
         if (impactV > 2.5) {
           this.heaveVel -= Math.min(1.2, impactV * 0.07);
           this.pitchVel -= Math.min(0.5, impactV * 0.02);
@@ -4093,7 +4163,7 @@ export class FaresRacingEngine {
         }
       } else {
         this.airVelY -= GRAV * dt;
-        this.airHeight = Math.min(1.6, ballisticY - groundY);
+        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(1.6, ballisticY - groundY);
       }
     }
 
@@ -4212,6 +4282,23 @@ export class FaresRacingEngine {
     this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + this.groundTrim, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
+    if (this.monsterCarry) {
+      const c = this.monsterCarry;
+      this.vx = 0;
+      this.vz = 0;
+      this.vf = 0;
+      this.heading = c.yaw;
+      this.playerCar.group.position.set(c.x, c.y, c.z);
+      this.playerCar.group.rotation.set(c.pitch, c.yaw, c.roll);
+    } else if (this.thrown) {
+      const t = this.thrown;
+      t.yaw += t.sy * dt;
+      t.pitch += t.sp * dt;
+      t.roll += t.sr * dt;
+      // Spin slows near the ground so the car lands roughly flat before the impact.
+      const ease = Math.min(1, this.airHeight / 2.5);
+      this.playerCar.group.rotation.set(t.pitch * ease, t.yaw, t.roll * ease);
+    }
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
@@ -5488,6 +5575,7 @@ export class FaresRacingEngine {
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
     this.ambient?.setRoomMode(this.multiplayerActive);
     this.ambient?.update(dt, px, pz, this.nightBlendNow);
+    this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
     if (coinsGot > 0) {
@@ -5940,6 +6028,9 @@ export class FaresRacingEngine {
   }
 
   public dispose() {
+    this.monster?.dispose();
+    this.monster = null;
+    this.audio.stopMonsterAudio();
     this.coins?.dispose();
     this.horizon?.dispose();
     this.destroyed = true;
