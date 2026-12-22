@@ -534,7 +534,7 @@ export class FaresRacingEngine {
   private groundVySmooth = 0;
   private monster: MonsterSystem | null = null;
   private monsterCarry: MonsterFrame['carry'] = null;
-  private thrown: { yaw: number; pitch: number; roll: number; sy: number; sp: number; sr: number } | null = null;
+  private thrown: { yaw: number; pitch: number; roll: number; sy: number; sp: number; sr: number; bounces: number; settle: number } | null = null;
   private wasAirborne = false;
   private backfireTimer = 0;
   private shiftKick = 0;
@@ -2253,6 +2253,8 @@ export class FaresRacingEngine {
         roar: (power) => this.audio.playMonsterRoar(power),
         stomp: (vol) => this.audio.playMonsterStomp(vol),
         proximity: (level) => this.audio.setMonsterProximity(level),
+        crunch: (strength) => this.audio.playImpact(strength),
+        whoosh: () => this.audio.playMonsterWhoosh(),
       });
       this.monster = mon;
       mon.load().then(
@@ -2279,7 +2281,7 @@ export class FaresRacingEngine {
       this.monsterCarry = null;
       return;
     }
-    const frame = mon.update(dt, px, pz, this.vx, this.vz, this.visualRideY + this.airHeight);
+    const frame = mon.update(dt, px, pz, this.vx, this.vz, this.visualRideY + this.airHeight, this.heading);
     if (frame.grabbed) this.say('🕷️ الوحش مسكك!', 2000);
     this.monsterCarry = frame.carry;
     if (frame.throwEvent) {
@@ -2290,7 +2292,7 @@ export class FaresRacingEngine {
       this.airHeight = t.height;
       this.wasAirborne = true;
       const c = frame.carry;
-      this.thrown = { yaw: this.heading, pitch: 0.6, roll: 0.1, sy: t.spinYaw, sp: t.spinPitch, sr: t.spinRoll };
+      this.thrown = { yaw: t.yaw, pitch: t.pitch, roll: t.roll, sy: t.spinYaw, sp: t.spinPitch, sr: t.spinRoll, bounces: 0, settle: 0 };
       void c;
       this.monsterCarry = null;
     }
@@ -4124,7 +4126,7 @@ export class FaresRacingEngine {
 
     // Real vertical dynamics: gravity + ground contact. Crests launch the car,
     // downhill drops follow gravity, landings compress the suspension.
-    const GRAV = 15;
+    const GRAV = this.thrown ? 11 : 15;
     const gDt = Math.max(dt, 1e-3);
     const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -9, 9);
     this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 14, dt);
@@ -4146,15 +4148,27 @@ export class FaresRacingEngine {
         this.wasAirborne = false;
         this.airHeight = 0;
         this.airVelY = this.groundVySmooth;
-        if (this.thrown) {
-          this.heading = this.thrown.yaw;
-          this.thrown = null;
-          this.vx *= 0.55;
-          this.vz *= 0.55;
-          this.angularVel = 0;
-          this.crash(1.5, px, pz);
-          this.emitImpactSparks(px, 0.6, pz, 14);
-          this.say('💥 الوحش رماك!', 1800);
+        if (this.thrown && this.thrown.settle === 0) {
+          const th = this.thrown;
+          this.crash(Math.min(1.0, 0.45 + impactV / 40), px, pz);
+          this.emitImpactSparks(px, 0.6, pz, 16);
+          if (th.bounces < 2 && impactV > 9) {
+            // Rebound: loses most of its energy each hit, keeps tumbling.
+            th.bounces++;
+            this.wasAirborne = true;
+            this.airVelY = impactV * 0.32;
+            this.airHeight = 0.05;
+            this.vx *= 0.7;
+            this.vz *= 0.7;
+            th.sy *= 0.6;
+            th.sp *= 0.55;
+            th.sr *= 0.55;
+          } else {
+            th.settle = 0.001;
+            this.vx *= 0.8;
+            this.vz *= 0.8;
+            this.say('💥 الوحش رماك!', 1800);
+          }
         }
         if (impactV > 2.5) {
           this.heaveVel -= Math.min(1.2, impactV * 0.07);
@@ -4292,12 +4306,26 @@ export class FaresRacingEngine {
       this.playerCar.group.rotation.set(c.pitch, c.yaw, c.roll);
     } else if (this.thrown) {
       const t = this.thrown;
-      t.yaw += t.sy * dt;
-      t.pitch += t.sp * dt;
-      t.roll += t.sr * dt;
-      // Spin slows near the ground so the car lands roughly flat before the impact.
-      const ease = Math.min(1, this.airHeight / 2.5);
-      this.playerCar.group.rotation.set(t.pitch * ease, t.yaw, t.roll * ease);
+      if (t.settle === 0) {
+        t.yaw += t.sy * dt;
+        t.pitch += t.sp * dt;
+        t.roll += t.sr * dt;
+        // Spin fades near the ground so the car meets the road at a believable angle.
+        const ease = Math.min(1, this.airHeight / 2.2);
+        this.playerCar.group.rotation.set(t.pitch * ease, t.yaw, t.roll * ease);
+      } else {
+        // Slides, wobbles back onto its wheels, then control returns.
+        t.settle += dt;
+        t.yaw += t.sy * dt * 0.3;
+        t.sy *= Math.max(0, 1 - dt * 4);
+        t.pitch *= Math.max(0, 1 - dt * 5);
+        t.roll = t.roll * Math.max(0, 1 - dt * 5) + Math.sin(t.settle * 14) * 0.03 * Math.max(0, 1 - t.settle);
+        this.playerCar.group.rotation.set(t.pitch * 0.3, t.yaw, t.roll * 0.3);
+        this.heading = t.yaw;
+        this.vx *= Math.max(0, 1 - dt * 1.4);
+        this.vz *= Math.max(0, 1 - dt * 1.4);
+        if (t.settle > 0.9) this.thrown = null;
+      }
     }
 
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;

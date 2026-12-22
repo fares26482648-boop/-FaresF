@@ -953,6 +953,31 @@ export class RacingAudioEngine {
     }
   }
 
+  /** Fast air whoosh for the monster's swing. */
+  playMonsterWhoosh() {
+    if (!this.ctx || !this.masterGain || !this.noiseBuf || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(300, now);
+      bp.frequency.exponentialRampToValueAtTime(1800, now + 0.4);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.45, now + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.comp || this.masterGain);
+      src.start(now, Math.random() * 0.5, 0.6);
+    } catch {
+      // ignore
+    }
+  }
+
   /** Heavy footstep thud, volume 0..1. */
   playMonsterStomp(vol = 0.6) {
     if (!this.ctx || !this.masterGain || this.muted) return;
