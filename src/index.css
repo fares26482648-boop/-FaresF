@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@source not "../assets";
+@source not "../android-res";
+@source not "../public";
 
 @layer base {
   html,
