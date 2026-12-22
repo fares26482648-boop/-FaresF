@@ -54,30 +54,48 @@ async function buildHongKongWorld(
     new URL('hongkong_city.glb', modelsBase).href,
   ];
 
-  let resolvedUrl: string | null = null;
+  // One full download (no Range probe: a cached 4-byte partial response made
+  // GLTFLoader fail with "Invalid DataView length 12").
+  let buffer: ArrayBuffer | null = null;
   for (const url of candidates) {
     try {
-      const probe = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-3' } });
-      if (!probe.ok) continue;
-      const bytes = new Uint8Array(await probe.arrayBuffer());
-      if (bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
-        resolvedUrl = url;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const total = Number(res.headers.get('content-length')) || 0;
+      let data: Uint8Array;
+      if (res.body && total > 0) {
+        const reader = res.body.getReader();
+        data = new Uint8Array(total);
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (got + value.length > data.length) {
+            const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
+            bigger.set(data.subarray(0, got));
+            data = bigger;
+          }
+          data.set(value, got);
+          got += value.length;
+          onProgress?.(20 + Math.min(1, got / total) * 55, `جاري تحميل خريطة هونج كونج... ${Math.round(Math.min(1, got / total) * 100)}%`);
+        }
+        data = data.subarray(0, got);
+      } else {
+        data = new Uint8Array(await res.arrayBuffer());
+      }
+      if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
+        buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
         break;
       }
     } catch {
       // try next candidate
     }
   }
-  if (!resolvedUrl) {
+  if (!buffer) {
     throw new Error('ملف خريطة هونج كونج assets/hongkong_city.glb غير موجود أو تالف.');
   }
 
-  const gltf = await loader.loadAsync(resolvedUrl, (event) => {
-    if (event.total > 0) {
-      const frac = Math.min(1, event.loaded / event.total);
-      onProgress?.(20 + frac * 55, `جاري تحميل خريطة هونج كونج... ${Math.round(frac * 100)}%`);
-    }
-  });
+  const gltf = await loader.parseAsync(buffer, '');
 
   onProgress?.(78, 'جاري تجهيز مسارات وطرق هونج كونج...');
   const root = new THREE.Group();
