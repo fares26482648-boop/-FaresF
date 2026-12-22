@@ -61,7 +61,7 @@ async function buildHongKongWorld(
   let buffer: ArrayBuffer | null = null;
   for (const url of candidates) {
     try {
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await fetch(url, { cache: 'force-cache' });
       if (!res.ok) continue;
       const total = Number(res.headers.get('content-length')) || 0;
       let data: Uint8Array;
