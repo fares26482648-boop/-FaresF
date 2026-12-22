@@ -1337,7 +1337,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
     getRenderedRoadY: () => 0,
-    startHeading: 0,
+    // The road runs along +X, so the car must face +X at the start (forward = (-sin h, -cos h)).
+    startHeading: -Math.PI / 2,
     distanceLabelAr: '80 كم',
     bounds: {
       minX: roadStart - 100,
