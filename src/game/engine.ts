@@ -177,7 +177,7 @@ const CLARITY_GRADE_SHADER = {
     // Conservative edge sharpening prevents grain/noise amplification while retaining crisp detail.
     uSharpness: { value: 0.56 },
     uContrast: { value: 1.08 },
-    uSaturation: { value: 1.32 },
+    uSaturation: { value: 1.36 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -717,7 +717,7 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.90;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
