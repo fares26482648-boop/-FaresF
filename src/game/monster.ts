@@ -46,6 +46,9 @@ export class MonsterSystem {
   private carryStart = { x: 0, z: 0, yaw: 0, y: 0 };
   private throwDir = { x: 0, z: 1 };
   private heldYaw = 0;
+  private bodyBob = 0;
+  private bodyLean = 0;
+  private capturedSpeed = 0;
 
   constructor(private scene: THREE.Scene, private hooks: MonsterHooks) {
     this.group.visible = false;
@@ -100,8 +103,9 @@ export class MonsterSystem {
   }
 
   private applyTransform() {
-    this.group.position.set(this.x, 0, this.z);
-    this.group.rotation.y = this.yaw;
+    // Small, speed-driven body motion gives the creature weight without jitter.
+    this.group.position.set(this.x, this.bodyBob, this.z);
+    this.group.rotation.set(0, this.yaw, this.bodyLean, 'YXZ');
   }
 
   private wrap(a: number) {
@@ -133,21 +137,21 @@ export class MonsterSystem {
       }
       case 'chase': {
         // Aim slightly ahead of the car, turn with limited rate (no instant snapping).
-        const lead = Math.min(0.9, dist / 120);
+        const lead = THREE.MathUtils.clamp(dist / 95, 0.25, 1.35);
         const tx = px + pvx * lead * 0.6;
         const tz = pz + pvz * lead * 0.6;
         const want = Math.atan2(tx - this.x, tz - this.z);
         const diff = this.wrap(want - this.yaw);
-        const maxTurn = (1.25 + 1.3 / (1 + this.speed * 0.08)) * dt;
+        const maxTurn = (1.05 + 1.15 / (1 + this.speed * 0.07)) * dt;
         this.yaw += THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
         // Rubber-banded top speed: always faster than the car, never teleporting.
-        let vMax = THREE.MathUtils.clamp(pSpeed * 0.98 + 4, 15, 65);
+        let vMax = THREE.MathUtils.clamp(pSpeed * 0.94 + 3.5, 13, 58);
         if (dist > 160) vMax *= 1.2;
         if (this.graceT > 0) {
           this.graceT -= dt;
           vMax *= 0.55;
         }
-        const accel = this.speed < vMax ? 16 : 30;
+        const accel = this.speed < vMax ? 10.5 : 20;
         this.speed += THREE.MathUtils.clamp(vMax - this.speed, -accel * dt, accel * dt);
         this.x += Math.sin(this.yaw) * this.speed * dt;
         this.z += Math.cos(this.yaw) * this.speed * dt;
@@ -156,6 +160,7 @@ export class MonsterSystem {
           this.state = 'grab';
           this.stateT = 0;
           this.carryStart = { x: px, z: pz, yaw: Math.atan2(-pvx, -pvz), y: playerY };
+          this.capturedSpeed = pSpeed;
           frame.grabbed = true;
           this.hooks.roar(1);
         }
@@ -183,9 +188,16 @@ export class MonsterSystem {
           this.stateT = 0;
           this.heldYaw = this.yaw;
           // Throw direction: roughly away from where it came from, with a random sideways kick.
-          const side = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.5);
+          // Blend the creature's swing direction with the car's incoming momentum.
+          const side = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.28);
           const a = this.yaw + side;
-          this.throwDir = { x: Math.sin(a), z: Math.cos(a) };
+          const fx = Math.sin(a), fz = Math.cos(a);
+          const momentum = Math.min(0.32, this.capturedSpeed / 95);
+          const mx = -Math.sin(this.carryStart.yaw), mz = -Math.cos(this.carryStart.yaw);
+          const tx = fx * (1 - momentum) + mx * momentum;
+          const tz = fz * (1 - momentum) + mz * momentum;
+          const len = Math.hypot(tx, tz) || 1;
+          this.throwDir = { x: tx / len, z: tz / len };
         }
         break;
       }
@@ -221,15 +233,15 @@ export class MonsterSystem {
           roll: 0.2,
         };
         if (this.stateT >= 0.42) {
-          const speed = THREE.MathUtils.clamp(27 + this.speed * 0.16, 27, 38);
+          const speed = THREE.MathUtils.clamp(23 + this.capturedSpeed * 0.12, 23, 34);
           frame.throwEvent = {
             vx: this.throwDir.x * speed,
             vz: this.throwDir.z * speed,
-            vy: 15,
-            height: 7.2,
-            spinYaw: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 3),
-            spinPitch: 4 + Math.random() * 3,
-            spinRoll: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 3),
+            vy: 12.5 + Math.min(1.5, this.capturedSpeed * 0.025),
+            height: 6.3,
+            spinYaw: (Math.random() < 0.5 ? -1 : 1) * (2.2 + Math.random() * 1.8),
+            spinPitch: 2.6 + Math.random() * 1.8,
+            spinRoll: (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random() * 1.8),
           };
           this.state = 'recover';
           this.stateT = 0;
@@ -250,7 +262,7 @@ export class MonsterSystem {
 
     // Walk/run cycle speed follows the real ground speed, so the legs do not skate.
     if (this.mixer) {
-      const scale = this.state === 'chase' ? THREE.MathUtils.clamp(this.speed / 13, 0.55, 2.6) : this.state === 'wait' ? 0.22 : 0.35;
+      const scale = this.state === 'chase' ? THREE.MathUtils.clamp(this.speed / 15, 0.48, 2.15) : this.state === 'wait' ? 0.18 : 0.28;
       this.mixer.timeScale = scale;
       this.mixer.update(dt);
     }
@@ -264,6 +276,11 @@ export class MonsterSystem {
     }
     this.hooks.proximity(this.state === 'wait' ? 0 : Math.max(0, 1 - dist / 220));
 
+    // Smooth body bob and turn lean track the movement state, avoiding abrupt model snaps.
+    const bobTarget = this.state === 'chase' ? Math.sin(this.stateT * (5.2 + this.speed * 0.08)) * Math.min(0.16, this.speed * 0.003) : 0;
+    this.bodyBob = THREE.MathUtils.damp(this.bodyBob, bobTarget, 7.5, dt);
+    const leanTarget = this.state === 'chase' ? THREE.MathUtils.clamp(this.wrap(this.yaw - this.group.rotation.y) * -0.65, -0.09, 0.09) : 0;
+    this.bodyLean = THREE.MathUtils.damp(this.bodyLean, leanTarget, 5, dt);
     // Face the car while holding it.
     if (this.state === 'grab') {
       const want = Math.atan2(dx, dz);
