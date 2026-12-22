@@ -166,19 +166,19 @@ export class MonsterSystem {
         this.speed = Math.max(0, this.speed - 60 * dt);
         this.x += Math.sin(this.yaw) * this.speed * dt;
         this.z += Math.cos(this.yaw) * this.speed * dt;
-        const k = Math.min(1, this.stateT / 1.3);
+        const k = Math.min(1, this.stateT / 1.55);
         const e = k * k * (3 - 2 * k);
         const holdX = this.x + Math.sin(this.yaw) * 4.4;
         const holdZ = this.z + Math.cos(this.yaw) * 4.4;
         frame.carry = {
           x: THREE.MathUtils.lerp(this.carryStart.x, holdX, e),
-          y: THREE.MathUtils.lerp(this.carryStart.y, 6.5, e) + Math.sin(this.stateT * 38) * 0.08 * e,
+          y: THREE.MathUtils.lerp(this.carryStart.y, 5.2, e) + Math.sin(this.stateT * 5.5) * 0.12 * e,
           z: THREE.MathUtils.lerp(this.carryStart.z, holdZ, e),
           yaw: this.carryStart.yaw + e * 0.9,
           pitch: e * 0.55,
           roll: Math.sin(this.stateT * 21) * 0.12 * e,
         };
-        if (this.stateT >= 1.3) {
+        if (this.stateT >= 1.55) {
           this.state = 'wind';
           this.stateT = 0;
           this.heldYaw = this.yaw;
@@ -191,37 +191,37 @@ export class MonsterSystem {
       }
       case 'wind': {
         // Pull the car back over the shoulder before the swing.
-        const k = Math.min(1, this.stateT / 0.7);
+        const k = Math.min(1, this.stateT / 0.85);
         this.yaw = this.heldYaw - k * 1.1;
         const r = 4.4;
         frame.carry = {
           x: this.x + Math.sin(this.yaw) * r,
-          y: 6.5 + k * 1.2,
+          y: 5.2 + k * 0.8 + Math.sin(this.stateT * 4) * 0.08,
           z: this.z + Math.cos(this.yaw) * r,
           yaw: this.carryStart.yaw + 0.9 + k * 1.4,
           pitch: 0.55 + k * 0.3,
           roll: Math.sin(this.stateT * 18) * 0.1,
         };
-        if (this.stateT >= 0.7) {
+        if (this.stateT >= 0.85) {
           this.state = 'swing';
           this.stateT = 0;
         }
         break;
       }
       case 'swing': {
-        const k = Math.min(1, this.stateT / 0.28);
+        const k = Math.min(1, this.stateT / 0.42);
         this.yaw = this.heldYaw - 1.1 + k * 2.2;
-        const r = 4.4 + k * 1.5;
+        const r = 4.4 + k * 1.25;
         frame.carry = {
           x: this.x + Math.sin(this.yaw) * r,
-          y: 7.7 - k * 0.5,
+          y: 6.0 + Math.sin(k * Math.PI) * 0.45,
           z: this.z + Math.cos(this.yaw) * r,
           yaw: this.carryStart.yaw + 2.3 + k * 2.5,
           pitch: 0.85 - k * 0.3,
           roll: 0.2,
         };
-        if (this.stateT >= 0.28) {
-          const speed = 34;
+        if (this.stateT >= 0.42) {
+          const speed = THREE.MathUtils.clamp(27 + this.speed * 0.16, 27, 38);
           frame.throwEvent = {
             vx: this.throwDir.x * speed,
             vz: this.throwDir.z * speed,
