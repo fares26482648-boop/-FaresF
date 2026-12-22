@@ -1208,7 +1208,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   return {
     mapId,
-    nameAr: mapId === 'hongkong' ? 'هونج كونج' : 'طريق سباق مستقيم',
+    nameAr: 'طريق سباق مستقيم',
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
     getRenderedRoadY: () => 0,
