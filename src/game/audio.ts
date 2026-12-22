@@ -841,7 +841,7 @@ export class RacingAudioEngine {
       }
       const t = ctx.currentTime;
       const l = Math.max(0, Math.min(1, level));
-      this.monsterRumble.gain.gain.setTargetAtTime(l * 0.2, t, 0.15);
+      this.monsterRumble.gain.gain.setTargetAtTime(l * 0.24, t, 0.15);
       this.monsterRumble.osc.frequency.setTargetAtTime(34 + l * 16 + Math.random() * 3, t, 0.1);
       this.monsterRumble.osc2.frequency.setTargetAtTime(51 + l * 22 + Math.random() * 4, t, 0.1);
     } catch {
@@ -869,7 +869,8 @@ export class RacingAudioEngine {
     try {
       const ctx = this.ctx;
       const now = ctx.currentTime;
-      const dur = 1.9 + power * 0.5;
+      const p = Math.max(0.25, Math.min(1.2, power));
+      const dur = 2.25 + p * 0.55;
       const shaper = ctx.createWaveShaper();
       const curve = new Float32Array(1024);
       for (let i = 0; i < curve.length; i++) {
@@ -879,8 +880,8 @@ export class RacingAudioEngine {
       shaper.curve = curve;
       const out = ctx.createGain();
       out.gain.setValueAtTime(0.0001, now);
-      out.gain.exponentialRampToValueAtTime(0.5 * power, now + 0.12);
-      out.gain.setValueAtTime(0.5 * power, now + dur * 0.55);
+      out.gain.exponentialRampToValueAtTime(0.58 * p, now + 0.12);
+      out.gain.setValueAtTime(0.58 * p, now + dur * 0.55);
       out.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       shaper.connect(out);
       out.connect(this.comp || this.masterGain);
@@ -888,13 +889,13 @@ export class RacingAudioEngine {
       // Deep growl with fast tremolo
       const growl = ctx.createOscillator();
       growl.type = 'sawtooth';
-      growl.frequency.setValueAtTime(62, now);
-      growl.frequency.linearRampToValueAtTime(96, now + dur * 0.35);
-      growl.frequency.linearRampToValueAtTime(44, now + dur);
+      growl.frequency.setValueAtTime(48, now);
+      growl.frequency.linearRampToValueAtTime(82, now + dur * 0.35);
+      growl.frequency.linearRampToValueAtTime(36, now + dur);
       const trem = ctx.createOscillator();
       const tremG = ctx.createGain();
-      trem.frequency.value = 23;
-      tremG.gain.value = 22;
+      trem.frequency.value = 18;
+      tremG.gain.value = 16;
       trem.connect(tremG);
       tremG.connect(growl.frequency);
       const gg = ctx.createGain();
@@ -915,7 +916,7 @@ export class RacingAudioEngine {
       vib.connect(vibG);
       vibG.connect(scr.frequency);
       const sg = ctx.createGain();
-      sg.gain.value = 0.22;
+      sg.gain.value = 0.27;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.value = 1300;
@@ -935,7 +936,7 @@ export class RacingAudioEngine {
         nbp.frequency.linearRampToValueAtTime(2600, now + dur * 0.4);
         nbp.Q.value = 1.4;
         const ng = ctx.createGain();
-        ng.gain.value = 0.42;
+        ng.gain.value = 0.36;
         nz.connect(nbp);
         nbp.connect(ng);
         ng.connect(shaper);
