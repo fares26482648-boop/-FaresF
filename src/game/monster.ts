@@ -138,11 +138,11 @@ export class MonsterSystem {
         const tz = pz + pvz * lead * 0.6;
         const want = Math.atan2(tx - this.x, tz - this.z);
         const diff = this.wrap(want - this.yaw);
-        const maxTurn = (1.6 + 1.8 / (1 + this.speed * 0.08)) * dt;
+        const maxTurn = (1.25 + 1.3 / (1 + this.speed * 0.08)) * dt;
         this.yaw += THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
         // Rubber-banded top speed: always faster than the car, never teleporting.
-        let vMax = THREE.MathUtils.clamp(pSpeed * 1.08 + 6, 18, 78);
-        if (dist > 160) vMax *= 1.35;
+        let vMax = THREE.MathUtils.clamp(pSpeed * 0.98 + 4, 15, 65);
+        if (dist > 160) vMax *= 1.2;
         if (this.graceT > 0) {
           this.graceT -= dt;
           vMax *= 0.55;
@@ -250,15 +250,15 @@ export class MonsterSystem {
 
     // Walk/run cycle speed follows the real ground speed, so the legs do not skate.
     if (this.mixer) {
-      const scale = this.state === 'chase' ? THREE.MathUtils.clamp(this.speed / 9, 0.5, 3.6) : this.state === 'wait' ? 0.25 : 0.4;
+      const scale = this.state === 'chase' ? THREE.MathUtils.clamp(this.speed / 13, 0.55, 2.6) : this.state === 'wait' ? 0.22 : 0.35;
       this.mixer.timeScale = scale;
       this.mixer.update(dt);
     }
     // Footsteps: one heavy stomp per stride while running near the player.
     if (this.state === 'chase' && this.speed > 4) {
-      this.stompT -= dt * (this.speed / 6.5);
+      this.stompT -= dt * (this.speed / 9);
       if (this.stompT <= 0) {
-        this.stompT = 1;
+        this.stompT = 0.92;
         this.hooks.stomp(Math.max(0.08, 1 - dist / 260));
       }
     }
