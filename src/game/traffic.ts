@@ -41,6 +41,7 @@ interface TrafficCar {
   modelReady: boolean;
   /** Not on the road right now (waiting to be re-spawned near the player). */
   waiting: boolean;
+  pendingMode: 'ahead' | 'behind' | 'seed';
   braking: boolean;
   fx: number;
   fz: number;
@@ -87,20 +88,19 @@ const TRAFFIC_MODELS = CARS_CATALOG.filter((spec) =>
 const isHeavyModel = (url: string) => url.includes('lotus') || url.includes('aston');
 
 /**
- * Model pool for traffic. The detailed sports cars have ~100 meshes each, so they appear
- * less often than the light models to keep the number of draw calls low with dense traffic.
+ * Model pool for traffic. The detailed sports cars have ~100 meshes each, so phones only get the
+ * light models and desktops get the sports cars rarely, keeping draw calls low with dense traffic.
  */
-const MODEL_POOL: string[] = (() => {
+function buildModelPool(mobile: boolean): string[] {
   const pool: string[] = [];
-  for (let round = 0; round < 3; round++) {
-    for (const spec of TRAFFIC_MODELS) {
-      const url = spec.modelUrl!;
-      if (round > 0 && isHeavyModel(url)) continue;
-      pool.push(url);
-    }
+  const light = TRAFFIC_MODELS.map((spec) => spec.modelUrl!).filter((url) => !isHeavyModel(url));
+  const heavy = TRAFFIC_MODELS.map((spec) => spec.modelUrl!).filter((url) => isHeavyModel(url));
+  for (let round = 0; round < 5; round++) {
+    for (const url of light) pool.push(url);
+    if (!mobile && round % 2 === 0) for (const url of heavy) pool.push(url);
   }
-  return pool;
-})();
+  return pool.length > 0 ? pool : TRAFFIC_MODELS.map((spec) => spec.modelUrl!);
+}
 
 const modelMetricsCache = new Map<string, CachedModelMetrics>();
 const _tmpCenter = new THREE.Vector3();
@@ -341,6 +341,8 @@ export class AmbientTrafficSystem {
   private loopPath: LoopPath | null = null;
   private bodies: TrafficBody[] = [];
   private readonly straight: boolean;
+  private readonly modelPool: string[];
+  private readonly minSpacing: number;
   private readonly viewAhead: number;
   private readonly viewBehind: number;
   private readonly startX: number;
@@ -370,14 +372,16 @@ export class AmbientTrafficSystem {
     this.endX = waypoints[waypoints.length - 1]?.x ?? 0;
     const mobile = opts.mobile;
     this.viewAhead = mobile ? 340 : 470;
-    this.viewBehind = this.viewAhead * 0.55;
+    this.viewBehind = this.viewAhead * 0.35;
+    this.modelPool = buildModelPool(mobile);
+    this.minSpacing = mobile ? 36 : 31;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     const avoidS = opts.avoidS ?? 0;
 
     let idx = 0;
     if (this.straight) {
-      const moving = mobile ? 30 : 72;
+      const moving = mobile ? 60 : 104;
       const parked = mobile ? 6 : 14;
       const roomExtra = mobile ? 4 : 8;
       for (let i = 0; i < moving; i++) {
@@ -497,6 +501,7 @@ export class AmbientTrafficSystem {
       rearZ: 2.2,
       modelReady: false,
       waiting: init.waiting,
+      pendingMode: 'seed',
       braking: false,
       fx: 0,
       fz: -1,
@@ -523,7 +528,7 @@ export class AmbientTrafficSystem {
     this.cars.push(car);
     if (!car.waiting) this.placeCar(car, 0);
 
-    const url = MODEL_POOL[index % MODEL_POOL.length];
+    const url = this.modelPool[index % this.modelPool.length];
     const generation = this.loadGeneration;
     void loadGlbModel(url).then((gltf) => {
       if (this.disposed || generation !== this.loadGeneration) return;
@@ -686,8 +691,8 @@ export class AmbientTrafficSystem {
     const B = this.viewBehind;
     for (let attempt = 0; attempt < 14; attempt++) {
       let s: number;
-      if (mode === 'seed') s = px - B * 0.85 + Math.random() * (A + B * 0.85);
-      else if (mode === 'ahead') s = px + A * 0.74 + Math.random() * A * 0.24;
+      if (mode === 'seed') s = Math.random() < 0.65 ? px + 50 + Math.random() * A * 0.55 : px - B * 0.85 + Math.random() * (A + B * 0.85);
+      else if (mode === 'ahead') s = px + A * 0.8 + Math.random() * A * 0.18;
       else s = px - B - Math.random() * 55;
       s = THREE.MathUtils.clamp(s, this.startX + 120, this.endX - 120);
       if (mode === 'seed' && Math.abs(s - px) < 45) continue;
@@ -696,12 +701,13 @@ export class AmbientTrafficSystem {
         const o = this.cars[j];
         if (o === car || o.parked || o.waiting) continue;
         if (o.direction !== car.direction || o.laneIdx !== car.laneIdx) continue;
-        if (Math.abs(o.along - s) < 42) {
+        if (Math.abs(o.along - s) < this.minSpacing) {
           free = false;
           break;
         }
       }
       if (!free) continue;
+      car.pendingMode = 'ahead';
       car.along = s;
       car.speed = car.v0 * (0.85 + Math.random() * 0.1);
       car.crash = 0;
@@ -713,6 +719,8 @@ export class AmbientTrafficSystem {
       this.placeCar(car, 0);
       return true;
     }
+    car.waiting = true;
+    car.pendingMode = mode === 'seed' ? 'seed' : mode;
     return false;
   }
 
@@ -782,7 +790,7 @@ export class AmbientTrafficSystem {
       if (!car.parked) {
         if (this.straight) {
           if (car.waiting) {
-            const farLoss = this.respawnStraight(car, playerX, 'seed');
+            const farLoss = this.respawnStraight(car, playerX, car.pendingMode);
             if (!farLoss) {
               car.group.visible = false;
               continue;
