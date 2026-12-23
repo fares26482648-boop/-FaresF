@@ -61,7 +61,6 @@ import {
 } from './carModel';
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
-import { AmbientTrafficSystem } from './traffic';
 import { dentCar, resetCarDamage } from './damage';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
@@ -269,7 +268,6 @@ export class FaresRacingEngine {
 
   private city!: TrackWorld;
   private nightBlendNow = 0;
-  private ambient: AmbientTrafficSystem | null = null;
   private mapLoadToken = 0;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
@@ -2307,23 +2305,9 @@ export class FaresRacingEngine {
     }
   }
 
-  /** Dense lane-based ambient traffic on the straight highway. */
+  /** Ambient traffic disabled: maps contain only the player's selected car. */
   private rebuildAmbientTraffic() {
-    this.ambient?.dispose();
     this.ambient = null;
-    // Traffic runs on the straight highway only; Hong Kong stays free of ambient cars.
-    if (!this.city || this.destroyed || this.city.mapId === 'hongkong') return;
-    const city = this.city;
-    this.ambient = new AmbientTrafficSystem(
-      this.scene,
-      city.waypoints,
-      (x, z, refY) => {
-        const surf = city.getRoadSurfaceAt(x, z, 2.5, refY);
-        if (!surf || surf.distance > 2.5) return null;
-        return city.getRenderedRoadY(x, z, refY) ?? surf.y;
-      },
-      { kind: 'straight', mobile: this.isMobileViewport() }
-    );
   }
 
   public startFreeDrive(): void {
@@ -3929,8 +3913,8 @@ export class FaresRacingEngine {
 
       // Caster self-aligning torque gently stabilizes slides when steering is released
       const driftStabilize =
-        !isAirborneNow && !hb && Math.abs(vl) > 1.1 && Math.abs(this.steer) < 0.24
-          ? Math.sign(vl) * Math.min(0.64, Math.abs(vl) * 0.068)
+        !isAirborneNow && !hb && Math.abs(vl) > 1.1 && Math.abs(this.steer) < 0.12
+          ? -Math.sign(vl) * Math.min(0.42, Math.abs(vl) * 0.045)
           : 0;
 
       const airSteerMult = isAirborneNow ? 0.08 : 1.0;
@@ -3951,7 +3935,7 @@ export class FaresRacingEngine {
         airSteerMult;
 
       // Crisp yaw inertia damping tuned per chassis weight
-      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 9.4 : isRwdSport ? 12.2 : 10.6;
+      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 12.0 : isRwdSport ? 15.0 : 13.5;
       this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, yawDamp, subDt);
 
       // Lateral friction envelope with smooth drift breakaway & instant grip recovery
@@ -4178,72 +4162,7 @@ export class FaresRacingEngine {
     }
 
     // Ambient traffic / parked cars: solid bodies for the player
-    this.ambient?.forEachNear(px, pz, 9, (c) => {
-      const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, c.x, c.z, c.hw, c.hl, c.heading);
-      if (!hit) return;
-      px += hit.nx * hit.pen;
-      pz += hit.nz * hit.pen;
-      const rvx = this.vx - c.vx;
-      const rvz = this.vz - c.vz;
-      const vn = rvx * hit.nx + rvz * hit.nz;
-      if (vn >= 0) return;
-      const impact = -vn;
-      // Contact point: midpoint of the two hulls' deepest corners.
-      const cp = this.hullContact(this.heading, carHalfW, carHalfLen, -hit.nx, -hit.nz);
-      const co = this.hullContact(c.heading, c.hw, c.hl, hit.nx, hit.nz);
-      const wx = (px + cp.rx + c.x + co.rx) * 0.5;
-      const wz = (pz + cp.rz + c.z + co.rz) * 0.5;
-      const rpx = wx - px;
-      const rpz = wz - pz;
-      const rox = wx - c.x;
-      const roz = wz - c.z;
-      const mO = c.speed < 0.5 ? 1.5 : 1.1;
-      const k2 = 1.35;
-      const e = impact < 4 ? 0.08 : impact < 12 ? 0.2 : 0.3;
-      const armP = rpz * hit.nx - rpx * hit.nz;
-      const armO = roz * hit.nx - rox * hit.nz;
-      const jn = (-(1 + e) * vn) / (1 + 1 / mO + (armP * armP) / k2 + (armO * armO) / (mO * k2));
-      const tx = -hit.nz;
-      const tz = hit.nx;
-      const vt = rvx * tx + rvz * tz;
-      const armPT = rpz * tx - rpx * tz;
-      const armOT = roz * tx - rox * tz;
-      const maxF = 0.3 * jn;
-      const jt = THREE.MathUtils.clamp(
-        -vt / (1 + 1 / mO + (armPT * armPT) / k2 + (armOT * armOT) / (mO * k2)),
-        -maxF,
-        maxF
-      );
-      const jx = jn * hit.nx + jt * tx;
-      const jz = jn * hit.nz + jt * tz;
-      // Player: equal and opposite impulse, spin from the lever arm of the contact point.
-      this.vx += jx;
-      this.vz += jz;
-      this.angularVel = THREE.MathUtils.clamp(this.angularVel - ((rpz * jx - rpx * jz) / k2) * 0.8, -5, 5);
-      // Traffic car: the other half of the impulse, plus its own spin.
-      c.knock(-jx / mO, -jz / mO, ((roz * -jx - rox * -jz) / (mO * k2)) * 0.8);
-      // Both cars crumple at the contact point.
-      this.dentPlayerCar(wx, wz, hit.nx, hit.nz, impact);
-      if (impact > 5) {
-        this.emitDebris(wx, this.visualRideY + 0.5, wz, hit.nx, hit.nz, c.vx, c.vz, Math.min(7, Math.round(2 + impact * 0.3)), 0x9aa3ad);
-      }
-      c.dent(
-        wx,
-        wz,
-        -hit.nx,
-        -hit.nz,
-        THREE.MathUtils.clamp(impact * 0.028, 0.04, 0.5),
-        THREE.MathUtils.clamp(0.8 + impact * 0.05, 0.9, 2.0)
-      );
-      if (impact > 3.5) {
-        this.heaveVel -= Math.min(1.2, impact * 0.045);
-        this.crash(Math.min(1.4, impact / 30 + 0.25), wx, wz);
-      } else if (Math.abs(vt) > 6 && now - this.lastScrapeTime > 0.09) {
-        this.lastScrapeTime = now;
-        this.emitImpactSparks(wx, 0.7, wz, 3);
-        this.audio.playScrape(Math.min(1, Math.abs(vt) / 24));
-      }
-    });
+
 
     // Friends' cars in online rooms are solid too. Each device pushes only its own car, so both cars bounce.
     if (this.multiplayerActive && this.remoteRacers.size > 0) {
@@ -5828,8 +5747,6 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
-    this.ambient?.setRoomMode(this.multiplayerActive);
-    this.ambient?.update(dt, px, pz, this.nightBlendNow);
     this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
