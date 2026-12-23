@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CARS_CATALOG } from './carsCatalog';
 import { CAR_SCALE } from './carBuilder';
 import { loadGlbModel } from './carModel';
+import type { RaceMapId } from './raceMaps';
 
 interface TrafficWheel {
   mesh: THREE.Object3D;
@@ -158,6 +159,9 @@ export class AmbientTrafficSystem {
   private bodies: TrafficBody[] = [];
   /** In online rooms only parked cars are used: moving traffic reacts to each device's own player and would differ between friends. */
   private roomMode = false;
+  private readonly straightTraffic: boolean;
+  private readonly straightMinX: number;
+  private readonly straightMaxX: number;
   setRoomMode(on: boolean) {
     this.roomMode = on;
   }
@@ -172,14 +176,19 @@ export class AmbientTrafficSystem {
     waypoints: { x: number; z: number }[],
     groundY: (_x: number, _z: number) => number | null,
     mobile: boolean,
-    private avoidS = 0
+    private avoidS = 0,
+    mapId: RaceMapId = 'hongkong'
   ) {
     this.groundY = groundY;
+    this.straightTraffic = mapId === 'practice';
+    this.straightMinX = Math.min(...waypoints.map((p) => p.x));
+    this.straightMaxX = Math.max(...waypoints.map((p) => p.x));
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     this.path = new TrafficPath(waypoints, groundY);
-    const moving = mobile ? 10 : 22;
-    const parked = mobile ? 6 : 12;
+    // Stream dense traffic around the player on the long straight road, with stable lane assignment.
+    const moving = this.straightTraffic ? (mobile ? 18 : 40) : (mobile ? 10 : 22);
+    const parked = this.straightTraffic ? 0 : (mobile ? 6 : 12);
     const roomExtra = mobile ? 6 : 10;
     const L = this.path.length;
     let idx = 0;
@@ -344,10 +353,26 @@ export class AmbientTrafficSystem {
     this.updateAccumulator = 0;
     const nightOn = nightBlend > 0.14;
     const L = this.path.length;
+    const straightPlayerAlong = this.straightTraffic
+      ? THREE.MathUtils.clamp(
+          ((playerX - this.straightMinX) / Math.max(1, this.straightMaxX - this.straightMinX)) * L,
+          0,
+          L
+        )
+      : 0;
+    const straightBand = this.mobile ? 430 : 620;
+    const movingCount = this.straightTraffic
+      ? this.cars.filter((entry) => !entry.parked && this.isActive(entry)).length
+      : 0;
 
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
       if (!car.parked && this.isActive(car)) {
+        if (this.straightTraffic) {
+          const slot = movingCount > 1 ? (i / (movingCount - 1)) * 2 - 1 : 0;
+          car.along = THREE.MathUtils.clamp(straightPlayerAlong + slot * straightBand, 8, L - 8);
+          car.lane = 3.35 + (Math.floor(i / 2) % 2) * 3.7;
+        }
         let targetSpeed = car.baseSpeed;
         let braking = false;
         for (let j = 0; j < this.cars.length; j++) {
