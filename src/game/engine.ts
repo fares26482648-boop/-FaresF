@@ -4704,7 +4704,7 @@ export class FaresRacingEngine {
     if (isDrifting || isFrontLockup || isOffroadDust || isHardBraking) {
       const inten = Math.min(
         1,
-        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (isHardBraking ? Math.min(9, 2.5 + Math.abs(a) * 0.42 + sv * 0.08) : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8 : 0)) /
+        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (isHardBraking ? Math.min(9, 2.5 + Math.abs(a) * 0.42 + sv * 0.08) : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8) : 0)) /
           15
       );
       if ((isDrifting || isHardBraking) && onPavedRoad) {
