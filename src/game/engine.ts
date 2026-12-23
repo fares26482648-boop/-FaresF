@@ -2312,7 +2312,9 @@ export class FaresRacingEngine {
         if (!surf || surf.distance > 2.5) return null;
         return city.getRenderedRoadY(x, z, surf.y) ?? surf.y;
       },
-      this.isMobileViewport()
+      this.isMobileViewport(),
+      0,
+      city.mapId
     );
   }
 
