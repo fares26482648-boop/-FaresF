@@ -61,7 +61,7 @@ import {
 } from './carModel';
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
-
+import { AmbientTrafficSystem } from './traffic';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
 
@@ -268,6 +268,7 @@ export class FaresRacingEngine {
 
   private city!: TrackWorld;
   private nightBlendNow = 0;
+  private ambient: AmbientTrafficSystem | null = null;
   private mapLoadToken = 0;
   private skidMarks!: SkidMarkSystem;
   private carAssets!: ReturnType<typeof createSharedCarAssets>;
@@ -2297,8 +2298,23 @@ export class FaresRacingEngine {
     }
   }
 
-  /** Ambient traffic disabled on both maps; only the player's selected car remains. */
+  /** Dense lane-based ambient traffic on the straight highway. */
   private rebuildAmbientTraffic() {
+    this.ambient?.dispose();
+    this.ambient = null;
+    // Traffic runs on the straight highway only; Hong Kong stays free of ambient cars.
+    if (!this.city || this.destroyed || this.city.mapId === 'hongkong') return;
+    const city = this.city;
+    this.ambient = new AmbientTrafficSystem(
+      this.scene,
+      city.waypoints,
+      (x, z, refY) => {
+        const surf = city.getRoadSurfaceAt(x, z, 2.5, refY);
+        if (!surf || surf.distance > 2.5) return null;
+        return city.getRenderedRoadY(x, z, refY) ?? surf.y;
+      },
+      { kind: 'straight', mobile: this.isMobileViewport() }
+    );
   }
 
   public startFreeDrive(): void {
@@ -3048,6 +3064,64 @@ export class FaresRacingEngine {
     if (!testAxis(bfx, bfz)) return null;
 
     return { nx: bestNx, nz: bestNz, pen: minPen };
+  }
+
+  /** Hull point (relative to the car centre) that digs deepest into a surface whose outward normal is (nx,nz). */
+  private hullContact(heading: number, hw: number, hl: number, nx: number, nz: number): { rx: number; rz: number } {
+    const fx = -Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const rxv = Math.cos(heading);
+    const rzv = -Math.sin(heading);
+    let minD = Infinity;
+    for (let a = -1; a <= 1; a += 2) {
+      for (let b = -1; b <= 1; b += 2) {
+        const d = (fx * hl * a + rxv * hw * b) * nx + (fz * hl * a + rzv * hw * b) * nz;
+        if (d < minD) minD = d;
+      }
+    }
+    let sx = 0;
+    let sz = 0;
+    let n = 0;
+    for (let a = -1; a <= 1; a += 2) {
+      for (let b = -1; b <= 1; b += 2) {
+        const cx = fx * hl * a + rxv * hw * b;
+        const cz = fz * hl * a + rzv * hw * b;
+        if (cx * nx + cz * nz < minD + 0.15) {
+          sx += cx;
+          sz += cz;
+          n++;
+        }
+      }
+    }
+    return { rx: sx / Math.max(1, n), rz: sz / Math.max(1, n) };
+  }
+
+  /**
+   * Rigid-body impact of the player's car against an immovable surface (wall, barrier, building).
+   * Uses the contact point's lever arm: nose-first hits bounce back, corner hits spin the car, and
+   * glancing hits scrape along the surface (Coulomb friction) while the car is turned parallel to it.
+   */
+  private applyStaticImpact(nx: number, nz: number, rx: number, rz: number): { impact: number; slide: number } | null {
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn >= 0) return null;
+    const impact = -vn;
+    const k2 = 1.35;
+    const e = impact < 4 ? 0.06 : impact < 12 ? 0.16 : 0.24;
+    const arm = rz * nx - rx * nz;
+    const jn = (-(1 + e) * vn) / (1 + (arm * arm) / k2);
+    const tx = -nz;
+    const tz = nx;
+    const vt = this.vx * tx + this.vz * tz;
+    const armT = rz * tx - rx * tz;
+    const maxFriction = 0.32 * jn;
+    const jt = THREE.MathUtils.clamp(-vt / (1 + (armT * armT) / k2), -maxFriction, maxFriction);
+    const jx = jn * nx + jt * tx;
+    const jz = jn * nz + jt * tz;
+    this.vx += jx;
+    this.vz += jz;
+    const dOmega = (rz * jx - rx * jz) / k2;
+    this.angularVel = THREE.MathUtils.clamp(this.angularVel - dOmega * 0.8, -5, 5);
+    return { impact, slide: vt };
   }
 
   private roadSurfaceAt(x: number, z: number, rideY: number): number {
@@ -3931,34 +4005,18 @@ export class FaresRacingEngine {
             px += hit.nx * hit.pen;
             pz += hit.nz * hit.pen;
 
-            const vn = this.vx * hit.nx + this.vz * hit.nz;
-            if (vn < 0) {
-              const tx = -hit.nz;
-              const tz = hit.nx;
-              const vt = this.vx * tx + this.vz * tz;
-              const impactMag = Math.abs(vn);
-              const restitution = impactMag < 6 ? 0.08 : 0.25;
-              const slideFriction = Math.max(0.56, 1 - Math.min(0.42, impactMag * 0.014));
-              const newVn = -vn * restitution;
-              const newVt = vt * slideFriction;
-
-              this.vx = hit.nx * newVn + tx * newVt;
-              this.vz = hit.nz * newVn + tz * newVt;
-
-              const hitDistX = b.x - px;
-              const hitDistZ = b.z - pz;
-              const torqueArm = (hitDistX * hit.nz - hitDistZ * hit.nx) / Math.max(1, carHalfLen);
-              if (!b.obb) this.angularVel -= THREE.MathUtils.clamp(torqueArm * impactMag * 0.09, -2.4, 2.4);
-
-              const contactX = px - hit.nx * (carHalfW * 0.8);
-              const contactZ = pz - hit.nz * (carHalfW * 0.8);
-              if (impactMag > 4.2) {
-                this.heaveVel -= Math.min(1.6, impactMag * 0.06);
-                this.crash(Math.min(1.5, impactMag / 34 + 0.28), contactX, contactZ);
-              } else if (Math.abs(vt) > 7 && now - this.lastScrapeTime > 0.09) {
+            const contact = this.hullContact(this.heading, carHalfW, carHalfLen, hit.nx, hit.nz);
+            const imp = this.applyStaticImpact(hit.nx, hit.nz, contact.rx, contact.rz);
+            if (imp) {
+              const contactX = px + contact.rx;
+              const contactZ = pz + contact.rz;
+              if (imp.impact > 4.2) {
+                this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
+                this.crash(Math.min(1.5, imp.impact / 34 + 0.28), contactX, contactZ);
+              } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
                 this.lastScrapeTime = now;
                 this.emitImpactSparks(contactX, 0.75, contactZ, 4);
-                this.audio.playScrape(Math.min(1.1, Math.abs(vt) / 26));
+                this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
               }
             }
           }
@@ -3977,30 +4035,75 @@ export class FaresRacingEngine {
           if (!w) continue;
           px += w.nx * w.pen;
           pz += w.nz * w.pen;
-          const vn = this.vx * w.nx + this.vz * w.nz;
-          if (vn < 0) {
-            const tx = -w.nz;
-            const tz = w.nx;
-            const vt = this.vx * tx + this.vz * tz;
-            const impactMag = -vn;
-            const restitution = impactMag < 6 ? 0.06 : 0.2;
-            const slide = Math.max(0.6, 1 - Math.min(0.4, impactMag * 0.014));
-            this.vx = w.nx * (-vn * restitution) + tx * vt * slide;
-            this.vz = w.nz * (-vn * restitution) + tz * vt * slide;
-            const lever = off / Math.max(1, carHalfLen);
-            this.angularVel -= THREE.MathUtils.clamp(lever * impactMag * 0.05, -1.5, 1.5);
-            if (impactMag > 4.2) {
-              this.heaveVel -= Math.min(1.6, impactMag * 0.06);
-              this.crash(Math.min(1.5, impactMag / 34 + 0.28), px - w.nx * carHalfW, pz - w.nz * carHalfW);
-            } else if (Math.abs(vt) > 7 && now - this.lastScrapeTime > 0.09) {
+          const imp = this.applyStaticImpact(w.nx, w.nz, hx * off - w.nx * carHalfW * 0.95, hz * off - w.nz * carHalfW * 0.95);
+          if (imp) {
+            if (imp.impact > 4.2) {
+              this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
+              this.crash(Math.min(1.5, imp.impact / 34 + 0.28), px - w.nx * carHalfW, pz - w.nz * carHalfW);
+            } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
               this.lastScrapeTime = now;
               this.emitImpactSparks(px - w.nx * carHalfW, 0.75, pz - w.nz * carHalfW, 4);
-              this.audio.playScrape(Math.min(1.1, Math.abs(vt) / 26));
+              this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
             }
           }
         }
       }
     }
+
+    // Ambient traffic / parked cars: solid bodies for the player
+    this.ambient?.forEachNear(px, pz, 9, (c) => {
+      const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, c.x, c.z, c.hw, c.hl, c.heading);
+      if (!hit) return;
+      px += hit.nx * hit.pen;
+      pz += hit.nz * hit.pen;
+      const rvx = this.vx - c.vx;
+      const rvz = this.vz - c.vz;
+      const vn = rvx * hit.nx + rvz * hit.nz;
+      if (vn >= 0) return;
+      const impact = -vn;
+      // Contact point: midpoint of the two hulls' deepest corners.
+      const cp = this.hullContact(this.heading, carHalfW, carHalfLen, -hit.nx, -hit.nz);
+      const co = this.hullContact(c.heading, c.hw, c.hl, hit.nx, hit.nz);
+      const wx = (px + cp.rx + c.x + co.rx) * 0.5;
+      const wz = (pz + cp.rz + c.z + co.rz) * 0.5;
+      const rpx = wx - px;
+      const rpz = wz - pz;
+      const rox = wx - c.x;
+      const roz = wz - c.z;
+      const mO = c.speed < 0.5 ? 1.5 : 1.1;
+      const k2 = 1.35;
+      const e = impact < 4 ? 0.08 : impact < 12 ? 0.2 : 0.3;
+      const armP = rpz * hit.nx - rpx * hit.nz;
+      const armO = roz * hit.nx - rox * hit.nz;
+      const jn = (-(1 + e) * vn) / (1 + 1 / mO + (armP * armP) / k2 + (armO * armO) / (mO * k2));
+      const tx = -hit.nz;
+      const tz = hit.nx;
+      const vt = rvx * tx + rvz * tz;
+      const armPT = rpz * tx - rpx * tz;
+      const armOT = roz * tx - rox * tz;
+      const maxF = 0.3 * jn;
+      const jt = THREE.MathUtils.clamp(
+        -vt / (1 + 1 / mO + (armPT * armPT) / k2 + (armOT * armOT) / (mO * k2)),
+        -maxF,
+        maxF
+      );
+      const jx = jn * hit.nx + jt * tx;
+      const jz = jn * hit.nz + jt * tz;
+      // Player: equal and opposite impulse, spin from the lever arm of the contact point.
+      this.vx += jx;
+      this.vz += jz;
+      this.angularVel = THREE.MathUtils.clamp(this.angularVel - ((rpz * jx - rpx * jz) / k2) * 0.8, -5, 5);
+      // Traffic car: the other half of the impulse, plus its own spin.
+      c.knock(-jx / mO, -jz / mO, ((roz * -jx - rox * -jz) / (mO * k2)) * 0.8);
+      if (impact > 3.5) {
+        this.heaveVel -= Math.min(1.2, impact * 0.045);
+        this.crash(Math.min(1.4, impact / 30 + 0.25), wx, wz);
+      } else if (Math.abs(vt) > 6 && now - this.lastScrapeTime > 0.09) {
+        this.lastScrapeTime = now;
+        this.emitImpactSparks(wx, 0.7, wz, 3);
+        this.audio.playScrape(Math.min(1, Math.abs(vt) / 24));
+      }
+    });
 
     // Friends' cars in online rooms are solid too. Each device pushes only its own car, so both cars bounce.
     if (this.multiplayerActive && this.remoteRacers.size > 0) {
@@ -5582,6 +5685,8 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    this.ambient?.setRoomMode(this.multiplayerActive);
+    this.ambient?.update(dt, px, pz, this.nightBlendNow);
     this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
@@ -6035,6 +6140,7 @@ export class FaresRacingEngine {
   }
 
   public dispose() {
+    this.ambient?.dispose();
     this.monster?.dispose();
     this.monster = null;
     this.audio.stopMonsterAudio();
