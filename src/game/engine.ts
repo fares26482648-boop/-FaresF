@@ -267,7 +267,6 @@ export class FaresRacingEngine {
   private skyPlane: SkyPlaneSystem | null = null;
 
   private city!: TrackWorld;
-  private ambient: AmbientTrafficSystem | null = null;
   private nightBlendNow = 0;
   private mapLoadToken = 0;
   private skidMarks!: SkidMarkSystem;
@@ -2300,8 +2299,6 @@ export class FaresRacingEngine {
 
   /** Ambient traffic disabled on both maps; only the player's selected car remains. */
   private rebuildAmbientTraffic() {
-    this.ambient?.dispose();
-    this.ambient = null;
   }
 
   public startFreeDrive(): void {
@@ -4005,22 +4002,6 @@ export class FaresRacingEngine {
       }
     }
 
-    // Ambient traffic / parked cars: solid bodies for the player
-    this.ambient?.forEachNear(px, pz, 9, (c) => {
-      const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, c.x, c.z, c.hw, c.hl, c.heading);
-      if (!hit) return;
-      px += hit.nx * hit.pen;
-      pz += hit.nz * hit.pen;
-      const vn = this.vx * hit.nx + this.vz * hit.nz;
-      if (vn < 0) {
-        const impact = Math.abs(vn);
-        this.vx -= hit.nx * vn * 1.18;
-        this.vz -= hit.nz * vn * 1.18;
-        c.slow(0.35);
-        if (impact > 3.5) this.crash(Math.min(1.3, impact / 34 + 0.25), px - hit.nx * carHalfW, pz - hit.nz * carHalfW);
-      }
-    });
-
     // Friends' cars in online rooms are solid too. Each device pushes only its own car, so both cars bounce.
     if (this.multiplayerActive && this.remoteRacers.size > 0) {
       this.remoteRacers.forEach((entry) => {
@@ -5601,8 +5582,6 @@ export class FaresRacingEngine {
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
     this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
-    this.ambient?.setRoomMode(this.multiplayerActive);
-    this.ambient?.update(dt, px, pz, this.nightBlendNow);
     this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
@@ -6069,7 +6048,6 @@ export class FaresRacingEngine {
     this.audio.dispose();
     this.skySystem?.dispose();
     this.skyPlane?.dispose();
-    this.ambient?.dispose();
     this.city?.dispose();
     this.skidMarks?.dispose();
     this.dashCluster?.dispose();
