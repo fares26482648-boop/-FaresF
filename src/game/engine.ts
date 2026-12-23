@@ -5832,21 +5832,21 @@ export class FaresRacingEngine {
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
       const distFromRearH = (realW * 0.5) / tanH;
       const distFromRearV = (realRoofH * 0.72 + Math.max(0, tallExtra * 0.18)) / tanV;
-      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.72;
+      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.50;
       const dBase =
-        (isMpCountdown ? 9.8 : this.multiplayerActive ? 4.6 : 3.55) +
+        (isMpCountdown ? 9.8 : this.multiplayerActive ? 3.5 : 2.45) +
         (isPortrait ? 0.30 : 0) +
         lenExtra * 0.28 +
         tallExtra * 0.62;
-      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.80, dMin);
+      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin);
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
-        (isMpCountdown ? 3.45 : this.multiplayerActive ? 2.15 : 1.82) +
+        (isMpCountdown ? 3.45 : this.multiplayerActive ? 1.85 : 1.40) +
         (isPortrait ? 0.42 : 0) +
         tallExtra * 0.92;
       const camLift = Math.max(baseLift, minClearLift);
-      const lookAhead = (isMpCountdown ? 2.2 : 1.28) + tallExtra * 1.45 + lenExtra * 0.10;
+      const lookAhead = (isMpCountdown ? 2.2 : 0.85) + tallExtra * 1.20 + lenExtra * 0.10;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
