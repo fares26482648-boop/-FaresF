@@ -413,6 +413,10 @@ export class FaresRacingEngine {
   // Player Progression, Car Condition, Drift Scoring, Tunnel & Photo Mode
   private carHealth = 100;
   private playerDented = false;
+  private damagePull = 0;
+  private impactShake = 0;
+  private fxDebris: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number }[] = [];
+  private debrisAssets: { geo: THREE.BoxGeometry; paint: THREE.MeshStandardMaterial; plastic: THREE.MeshStandardMaterial; glass: THREE.MeshStandardMaterial } | null = null;
   private lastDentAt = 0;
   private readonly dentContact = new THREE.Vector3();
   private readonly dentInto = new THREE.Vector3();
@@ -2989,6 +2993,7 @@ export class FaresRacingEngine {
     const now = this.elapsedSec;
     this.shake = 0;
     this.impactFlash = Math.max(this.impactFlash, Math.min(1.0, strength * 0.85));
+    if (strength > 0.4) this.impactShake = Math.max(this.impactShake, Math.min(1, strength * 0.8));
     const p = this.playerCar.group.position;
     if (now - this.lastImpactSoundTime > 0.22) {
       this.audio.playImpact(strength);
@@ -3090,12 +3095,96 @@ export class FaresRacingEngine {
     } catch (error) {
       console.warn('Car damage failed:', error);
     }
+    if (impact > 5) {
+      const col = (this.playerCar.paintMaterial.color as THREE.Color).getHex();
+      this.emitDebris(wx, g.position.y + 0.5, wz, -nx, -nz, this.vx, this.vz, Math.min(9, Math.round(2 + impact * 0.35)), col);
+      // A heavy hit on one side leaves the car pulling toward that side.
+      const rx = Math.cos(this.heading);
+      const rz = -Math.sin(this.heading);
+      const lateral = (wx - g.position.x) * rx + (wz - g.position.z) * rz;
+      if (Math.abs(lateral) > 0.35 && impact > 6) {
+        this.damagePull = THREE.MathUtils.clamp(this.damagePull + Math.sign(lateral) * Math.min(0.6, impact * 0.03), -1, 1);
+      }
+    }
   }
 
   private repairPlayerCar() {
     if (!this.playerDented || !this.playerCar) return;
     resetCarDamage(this.playerCar.group);
     this.playerDented = false;
+    this.damagePull = 0;
+  }
+
+  private ensureDebrisPool() {
+    if (this.debrisAssets) return;
+    const mobile = this.isMobileViewport();
+    this.debrisAssets = {
+      geo: new THREE.BoxGeometry(1, 1, 1),
+      paint: new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.35, metalness: 0.5 }),
+      plastic: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7, metalness: 0.05 }),
+      glass: new THREE.MeshStandardMaterial({ color: 0xbfe6f2, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.55 }),
+    };
+    const n = mobile ? 18 : 44;
+    for (let i = 0; i < n; i++) {
+      const mat = i % 3 === 0 ? this.debrisAssets.paint : i % 3 === 1 ? this.debrisAssets.plastic : this.debrisAssets.glass;
+      const mesh = new THREE.Mesh(this.debrisAssets.geo, mat);
+      mesh.visible = false;
+      mesh.castShadow = false;
+      this.scene.add(mesh);
+      this.fxDebris.push({ mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0 });
+    }
+  }
+
+  /** Flying body fragments (paint flakes, plastic, glass) thrown from an impact point. */
+  private emitDebris(x: number, y: number, z: number, outX: number, outZ: number, baseVx: number, baseVz: number, count: number, paintHex: number) {
+    this.ensureDebrisPool();
+    this.debrisAssets!.paint.color.setHex(paintHex);
+    let left = count;
+    for (let i = 0; i < this.fxDebris.length && left > 0; i++) {
+      const d = this.fxDebris[i];
+      if (d.life > 0) continue;
+      left--;
+      d.life = 3.5 + Math.random() * 2.5;
+      d.mesh.position.set(x + (Math.random() - 0.5) * 0.7, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.7);
+      const isGlass = i % 3 === 2;
+      const size = isGlass ? 0.05 + Math.random() * 0.07 : 0.09 + Math.random() * 0.2;
+      d.mesh.scale.set(size * (0.6 + Math.random()), size * (0.25 + Math.random() * 0.4), size * (0.6 + Math.random()));
+      const spread = 3 + Math.random() * 7;
+      d.vel.set(
+        baseVx * 0.6 + outX * spread + (Math.random() - 0.5) * 6,
+        2.5 + Math.random() * 6,
+        baseVz * 0.6 + outZ * spread + (Math.random() - 0.5) * 6
+      );
+      d.spin.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
+      d.mesh.visible = true;
+    }
+  }
+
+  private updateDebris(dt: number) {
+    if (this.fxDebris.length === 0) return;
+    const floor = this.visualRideY + 0.04;
+    for (let i = 0; i < this.fxDebris.length; i++) {
+      const d = this.fxDebris[i];
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.mesh.visible = false;
+        continue;
+      }
+      d.vel.y -= 18 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      if (d.mesh.position.y < floor) {
+        d.mesh.position.y = floor;
+        d.vel.y *= -0.3;
+        d.vel.x *= 0.72;
+        d.vel.z *= 0.72;
+        d.spin.multiplyScalar(0.6);
+      }
+      d.mesh.rotation.x += d.spin.x * dt;
+      d.mesh.rotation.y += d.spin.y * dt;
+      d.mesh.rotation.z += d.spin.z * dt;
+      if (d.life < 0.8) d.mesh.scale.multiplyScalar(Math.max(0.0, 1 - dt * 2.2));
+    }
   }
 
   /** Hull point (relative to the car centre) that digs deepest into a surface whose outward normal is (nx,nz). */
@@ -3675,7 +3764,10 @@ export class FaresRacingEngine {
     const maxMs = effSpec.maxSpeedKmh / 3.6;
     const speedBoost = this.adminVpnAllowed && this.adminVpnEnabled && gas && this.raceStatus === 'free' && !this.multiplayerActive && !this.roomShowcaseActive;
     const paidBoost = this.vpnPaid && !this.adminVpnAllowed && gas && !this.roomShowcaseActive && (this.multiplayerActive ? this.roomBetEgp === 0 : this.raceStatus === 'free');
-    const vm = speedBoost ? maxMs * 3 : paidBoost ? maxMs * 2 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs;
+    // A wrecked car loses power: up to 25% top speed when almost destroyed.
+    const damageFrac = THREE.MathUtils.clamp((60 - this.carHealth) / 52, 0, 1);
+    const damagePower = 1 - 0.25 * damageFrac;
+    const vm = speedBoost ? maxMs * 3 : (paidBoost ? maxMs * 2 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs) * damagePower;
     const sv = Math.abs(this.vf);
     // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
     const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
@@ -3933,7 +4025,8 @@ export class FaresRacingEngine {
 
       // Integrate heading & world position in the car's rotated frame per substep
       this.angularVel *= Math.exp(-subDt * 7.6);
-      this.heading -= (this.yawRate + this.angularVel) * subDt;
+      const damageTurn = this.damagePull * damageFrac * 0.07 * Math.min(1, Math.abs(this.vf) / 25);
+      this.heading -= (this.yawRate + this.angularVel + damageTurn) * subDt;
       const sFx = -Math.sin(this.heading);
       const sFz = -Math.cos(this.heading);
       const sRx = Math.cos(this.heading);
@@ -4131,6 +4224,9 @@ export class FaresRacingEngine {
       c.knock(-jx / mO, -jz / mO, ((roz * -jx - rox * -jz) / (mO * k2)) * 0.8);
       // Both cars crumple at the contact point.
       this.dentPlayerCar(wx, wz, hit.nx, hit.nz, impact);
+      if (impact > 5) {
+        this.emitDebris(wx, this.visualRideY + 0.5, wz, hit.nx, hit.nz, c.vx, c.vz, Math.min(7, Math.round(2 + impact * 0.3)), 0x9aa3ad);
+      }
       c.dent(
         wx,
         wz,
@@ -4833,6 +4929,8 @@ export class FaresRacingEngine {
 
     // Update 3D Sparks, Turbulent Tire Smoke, Exhaust Vapor & Wheel Wake
     this.impactFlash = THREE.MathUtils.damp(this.impactFlash, 0, 10, dt);
+    this.impactShake = THREE.MathUtils.damp(this.impactShake, 0, 6, dt);
+    this.updateDebris(dt);
 
     const sparkFloor = this.visualRideY > 1 ? this.visualRideY + 0.08 : 0.08;
     for (let i = 0; i < this.fxSparks.length; i++) {
@@ -5915,6 +6013,13 @@ export class FaresRacingEngine {
     } else {
       this.cam.lookAt(lookX, lookY, lookZ);
     }
+    // Short camera jolt only right after a real impact; the view stays steady otherwise.
+    if (this.impactShake > 0.03) {
+      const j = this.impactShake * 0.018;
+      this.cam.rotateX((Math.random() - 0.5) * j);
+      this.cam.rotateY((Math.random() - 0.5) * j);
+      this.cam.rotateZ((Math.random() - 0.5) * j * 1.5);
+    }
     // ميل طفيف وناعم جداً للكاميرا في المنعطفات بدون أي اهتزاز
     if (this.camMode === 0) {
       const lean = 0;
@@ -6218,6 +6323,13 @@ export class FaresRacingEngine {
     this.envTex = null;
     this.ghostMat?.dispose();
     this.fxSparks.forEach((s) => (s.material as THREE.Material).dispose());
+    if (this.debrisAssets) {
+      this.fxDebris.forEach((d) => this.scene.remove(d.mesh));
+      this.debrisAssets.geo.dispose();
+      this.debrisAssets.paint.dispose();
+      this.debrisAssets.plastic.dispose();
+      this.debrisAssets.glass.dispose();
+    }
     this.fxSmoke.forEach((s) => (s.material as THREE.Material).dispose());
     this.fxExhaust.forEach((s) => (s.material as THREE.Material).dispose());
     this.fxWake.forEach((s) => (s.material as THREE.Material).dispose());
