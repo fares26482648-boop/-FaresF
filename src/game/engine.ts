@@ -4198,10 +4198,22 @@ export class FaresRacingEngine {
     const leftRoadY = routeGrade
       ? this.roadElevationAt(px - gradeRx * 2, pz - gradeRz * 2, this.visualRideY)
       : rideBaseY;
-    const targetDunePitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.3, 0.3);
-    const targetDuneRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.2, 0.2);
-    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, 10, dt);
-    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, 10, dt);
+    const groundPitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.3, 0.3);
+    const groundRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.2, 0.2);
+    let targetDunePitch = groundPitch;
+    let targetDuneRoll = groundRoll;
+    let attitudeRate = 10;
+    if (this.airHeight > 0.35) {
+      // In the air the body keeps its attitude (angular inertia): the nose follows the flight
+      // path slowly and only swings back to the slope below as the ground gets close.
+      const flightAngle = Math.atan2(this.airVelY, Math.max(6, Math.abs(this.vf)));
+      const nearGround = THREE.MathUtils.clamp(1 - this.airHeight / 1.4, 0, 1);
+      targetDunePitch = THREE.MathUtils.lerp(THREE.MathUtils.clamp(flightAngle, -0.45, 0.45), groundPitch, nearGround);
+      targetDuneRoll = THREE.MathUtils.lerp(this.duneRoll, groundRoll, nearGround);
+      attitudeRate = 2.2 + nearGround * 6;
+    }
+    this.dunePitch = THREE.MathUtils.damp(this.dunePitch, targetDunePitch, attitudeRate, dt);
+    this.duneRoll = THREE.MathUtils.damp(this.duneRoll, targetDuneRoll, attitudeRate, dt);
 
     const roadTexture =
       this.airHeight <= 0.08 && sv > 4
