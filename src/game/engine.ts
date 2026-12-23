@@ -871,7 +871,9 @@ export class FaresRacingEngine {
         ].filter((u) => Boolean(u) && !immediateSet.has(u))
       )
     );
-    preloadCarModels(immediateUrls, mobile ? [] : deferredUrls);
+    // Start background loading for the full garage on phones as well; the loader's idle queue
+    // avoids blocking the first playable frame while preventing placeholder cars in later selections.
+    preloadCarModels(immediateUrls, deferredUrls);
 
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
@@ -1271,7 +1273,9 @@ export class FaresRacingEngine {
 
     onProgress?.(68, 'جاري تجهيز سيارتك...');
     if (foundSpec.modelUrl) {
-      await waitForCarModelReady(foundSpec.modelUrl, mobile ? 1400 : 4500);
+      // Give the selected vehicle enough time to finish downloading before entering the drive scene.
+      // This greatly reduces the chance of spawning the procedural placeholder body.
+      await waitForCarModelReady(foundSpec.modelUrl, mobile ? 10000 : 9000);
     }
     if (this.destroyed || isAborted?.()) return;
 
