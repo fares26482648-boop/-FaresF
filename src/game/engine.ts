@@ -2307,7 +2307,7 @@ export class FaresRacingEngine {
 
   /** Ambient traffic disabled: maps contain only the player's selected car. */
   private rebuildAmbientTraffic() {
-    this.ambient = null;
+    // Ambient traffic system is fully removed; this remains as a no-op for map lifecycle hooks.
   }
 
   public startFreeDrive(): void {
@@ -6207,7 +6207,7 @@ export class FaresRacingEngine {
   }
 
   public dispose() {
-    this.ambient?.dispose();
+    // Ambient traffic system has been removed.
     this.monster?.dispose();
     this.monster = null;
     this.audio.stopMonsterAudio();
