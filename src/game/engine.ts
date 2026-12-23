@@ -61,7 +61,7 @@ import {
 } from './carModel';
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
-import { AmbientTrafficSystem } from './traffic';
+
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
 
@@ -2298,24 +2298,10 @@ export class FaresRacingEngine {
     }
   }
 
-  /** Ambient cars driving and parked on the arena road so the track never looks empty. */
+  /** Ambient traffic disabled on both maps; only the player's selected car remains. */
   private rebuildAmbientTraffic() {
     this.ambient?.dispose();
     this.ambient = null;
-    if (!this.city || this.destroyed) return;
-    const city = this.city;
-    this.ambient = new AmbientTrafficSystem(
-      this.scene,
-      city.waypoints,
-      (x, z) => {
-        const surf = city.getRoadSurfaceAt(x, z, 3);
-        if (!surf || surf.distance > 2.5) return null;
-        return city.getRenderedRoadY(x, z, surf.y) ?? surf.y;
-      },
-      this.isMobileViewport(),
-      0,
-      city.mapId
-    );
   }
 
   public startFreeDrive(): void {
