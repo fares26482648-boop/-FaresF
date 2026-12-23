@@ -56,6 +56,10 @@ export class RacingAudioEngine {
   private tunnelDelay: DelayNode | null = null;
   private tunnelFeedback: GainNode | null = null;
 
+  // Subtle tire rolling texture on paved roads, blended with wind at speed.
+  private roadGain: GainNode | null = null;
+  private roadFilter: BiquadFilterNode | null = null;
+
   // High-speed wind rush
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -341,6 +345,21 @@ export class RacingAudioEngine {
       this.windFilter.connect(this.windGain);
       this.windGain.connect(comp);
       windSrc.start();
+
+      // Low-level asphalt rolling noise; velocity and surface control its level.
+      const roadSrc = ctx.createBufferSource();
+      roadSrc.buffer = noiseBuf;
+      roadSrc.loop = true;
+      this.roadFilter = ctx.createBiquadFilter();
+      this.roadFilter.type = 'lowpass';
+      this.roadFilter.frequency.value = 620;
+      this.roadFilter.Q.value = 0.65;
+      this.roadGain = ctx.createGain();
+      this.roadGain.gain.value = 0;
+      roadSrc.connect(this.roadFilter);
+      this.roadFilter.connect(this.roadGain);
+      this.roadGain.connect(comp);
+      roadSrc.start();
 
       // Police Helicopter Rotor Thump (pulsed lowpass noise)
       const heliSrc = ctx.createBufferSource();
@@ -628,7 +647,15 @@ export class RacingAudioEngine {
     if (this.windGain && this.windFilter) {
       const windNorm = Math.min(1, Math.max(0, (speedMs - 14) / 68));
       this.windFilter.frequency.setTargetAtTime(280 + windNorm * 920, now, 0.08);
-      this.windGain.gain.setTargetAtTime(windNorm * windNorm * 0.075, now, 0.09);
+      this.windGain.gain.setTargetAtTime(windNorm * windNorm * 0.082, now, 0.09);
+    }
+
+    // Tire-road rolling texture: soft on asphalt, distinct from sand/wet tire effects.
+    if (this.roadGain && this.roadFilter) {
+      const rollNorm = Math.min(1, Math.max(0, speedMs / 52));
+      const paved = surface === 'asphalt';
+      this.roadFilter.frequency.setTargetAtTime(420 + rollNorm * 980, now, 0.08);
+      this.roadGain.gain.setTargetAtTime(paved ? rollNorm * rollNorm * 0.028 : 0, now, 0.11);
     }
   }
 
