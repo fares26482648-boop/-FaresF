@@ -1370,8 +1370,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const nb = Math.max(0, Math.min(1, nightBlend));
       const gb = Math.max(0, Math.min(1, goldenBlend));
       const lampOn = Math.max(nb, gb * 0.55);
-      lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 8.0;
-      lampPoolMaterial.opacity = lampOn * 0.48;
+      lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 6.2;
+      lampPoolMaterial.opacity = lampOn * 0.34;
       barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 2.2;
       neonMaterials.forEach((mat) => {
         mat.emissiveIntensity = 1.2 + lampOn * 3.8;
