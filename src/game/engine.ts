@@ -5932,18 +5932,20 @@ export class FaresRacingEngine {
     } else {
       this.cam.lookAt(lookX, lookY, lookZ);
     }
-    // Short camera jolt only right after a real impact; the view stays steady otherwise.
-    if (this.impactShake > 0.03) {
-      const j = this.impactShake * 0.018;
-      this.cam.rotateX((Math.random() - 0.5) * j);
-      this.cam.rotateY((Math.random() - 0.5) * j);
-      this.cam.rotateZ((Math.random() - 0.5) * j * 1.5);
+    // Very restrained, deterministic impact response; no random camera jitter.
+    if (this.impactShake > 0.025 && this.camMode === 0) {
+      const impactPulse = this.impactShake * 0.008;
+      this.cam.rotateX(Math.sin(this.elapsedSec * 31) * impactPulse);
+      this.cam.rotateZ(Math.sin(this.elapsedSec * 23) * impactPulse * 0.55);
     }
-    // ميل طفيف وناعم جداً للكاميرا في المنعطفات بدون أي اهتزاز
+    // Smooth, subtle chase-camera roll follows steering only; clamp keeps the view comfortable.
     if (this.camMode === 0) {
-      const lean = 0;
-      this.camLean += (lean - this.camLean) * (1 - Math.exp(-dt * 5));
+      const turnLean = THREE.MathUtils.clamp(this.steer * 0.032, -0.032, 0.032);
+      this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 4.2, dt);
       this.cam.rotateZ(this.camLean);
+      // A tiny vertical response to actual suspension motion (bumps), not continuous road vibration.
+      const bumpPulse = THREE.MathUtils.clamp(this.heaveVel * 0.0018, -0.012, 0.012);
+      this.cam.rotateX(bumpPulse);
     }
 
     // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.
