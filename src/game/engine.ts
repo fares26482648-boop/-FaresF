@@ -1542,10 +1542,10 @@ export class FaresRacingEngine {
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.70
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.93 : 0.85;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.72 : q === 'ultra' ? 0.78 : 0.7;
+    const minPr = mobileViewport ? 0.62 : q === 'ultra' ? 0.78 : 0.7;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -3378,8 +3378,8 @@ export class FaresRacingEngine {
     // Thermal & frame pacing guard: cap mobile effective target FPS at 60Hz so phones don't overheat
     const effectiveTargetFps = isMob ? Math.min(this.settings.targetFps, 60) : this.settings.targetFps;
     const minFrameMs =
-      effectiveTargetFps === 30 ? 30.5 :
-      effectiveTargetFps === 60 ? 14.2 :
+      effectiveTargetFps === 30 ? 32.8 :
+      effectiveTargetFps === 60 ? 16.3 :
       effectiveTargetFps === 120 ? 7.5 : 0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
@@ -3416,10 +3416,10 @@ export class FaresRacingEngine {
       if (this.dynamicResTimer >= (isMob ? 1.1 : 0.75)) {
         this.dynamicResTimer = 0;
         const isUltra = this.settings.quality === 'ultra';
-        const minRes = isMob ? 0.75 : isUltra ? 0.78 : 0.7;
+        const minRes = isMob ? 0.62 : isUltra ? 0.78 : 0.7;
         // Make gradual adjustments only after sustained pressure/recovery, reducing visible resolution pulsing.
         if (this.fpsEma < targetFps * (isMob ? 0.90 : 0.93) && this.dynamicResScale > minRes) {
-          const stepDown = isMob ? 0.035 : isUltra ? 0.03 : 0.04;
+          const stepDown = isMob ? 0.055 : isUltra ? 0.03 : 0.04;
           this.dynamicResScale = Math.max(minRes, this.dynamicResScale - stepDown);
           this.applyDynamicPixelRatio();
         } else if (this.dynamicResGoodTimer >= (isMob ? 4.0 : 2.8) && this.dynamicResScale < 1.0) {
@@ -3438,7 +3438,7 @@ export class FaresRacingEngine {
       }
       if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.5)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = isMob ? 0.92 : this.settings.quality === 'ultra' ? 0.72 : 0.76;
+        const dropThreshold = isMob ? 0.94 : this.settings.quality === 'ultra' ? 0.72 : 0.76;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
