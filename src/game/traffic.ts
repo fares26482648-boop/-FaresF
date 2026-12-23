@@ -162,7 +162,6 @@ export class AmbientTrafficSystem {
   private readonly straightTraffic: boolean;
   private readonly straightMinX: number;
   private readonly straightMaxX: number;
-  private readonly mobile: boolean;
   setRoomMode(on: boolean) {
     this.roomMode = on;
   }
