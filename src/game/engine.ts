@@ -4623,6 +4623,8 @@ export class FaresRacingEngine {
     // Drift / Burnout / ABS Lockup / Offroad Desert Dust, Carved Sand Tracks & Ballistic Sand Rooster-Tails
     const slipSpeed = Math.abs(vl);
     const isFrontLockup = brk && sv > 26 && Math.abs(this.steer) > 0.28;
+    // Strong brake pressure at road speed lays visible rubber marks on asphalt.
+    const isHardBraking = brk && sv > 12 && !isAirborneNow && onPavedRoad;
     const isDrifting = (slipSpeed > 2.6 && sv > 7) || (hb && sv > 8) || (isLaunchBurnout && sv > 1.2);
     const isOffroadDust = onSand && (sv > 3.2 || (gas && !locked && sv < 16));
 
@@ -4699,13 +4701,13 @@ export class FaresRacingEngine {
       this.skidMarks.resetSandTrail(3);
     }
 
-    if (isDrifting || isFrontLockup || isOffroadDust) {
+    if (isDrifting || isFrontLockup || isOffroadDust || isHardBraking) {
       const inten = Math.min(
         1,
-        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8) : 0)) /
+        (slipSpeed + (hb ? 6.5 : 0) + (isLaunchBurnout ? 5.5 : 0) + (isFrontLockup ? 4 : 0) + (isHardBraking ? Math.min(9, 2.5 + Math.abs(a) * 0.42 + sv * 0.08) : 0) + (onSand ? Math.min(9, sv * 0.32 + 2.8 : 0)) /
           15
       );
-      if (isDrifting && onPavedRoad) {
+      if ((isDrifting || isHardBraking) && onPavedRoad) {
         this.skidMarks.emit(0, lx, lz, this.heading, inten);
         this.skidMarks.emit(1, rxp, rzp, this.heading, inten);
       } else {
