@@ -3811,12 +3811,12 @@ export class FaresRacingEngine {
         this.reverseHoldTimer = 0;
         if (!isAirborneNow) {
           // Progressive ABS threshold braking aided by aerodynamic downforce & surface grip
-          const absMod = 1 - Math.abs(this.steer) * 0.08;
+          const absMod = 1 - Math.abs(this.steer) * 0.12;
           const wetBrakeMult = 1 - wetness * (effSpec.isBedouin4x4 ? 0.07 : 0.14);
           const sandBrakeMult = onSandInit ? (effSpec.isBedouin4x4 ? 0.94 : 0.86) : 1.0;
           a =
             -effSpec.braking *
-            (0.9 + 0.18 * Math.min(1, sv / 22)) *
+            (0.86 + 0.24 * Math.min(1, sv / 22)) *
             (1 + (downforce - 1) * 0.42) *
             absMod *
             wetBrakeMult *
@@ -3869,7 +3869,7 @@ export class FaresRacingEngine {
       // Steering rack exponential response with faster self-centering & counter-steer assist
       const returningOrCounter =
         Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-      const steerSpeed = hb ? 11.5 : returningOrCounter ? 9.2 : 6.0;
+      const steerSpeed = hb ? 9.0 : returningOrCounter ? 7.4 : 4.8;
       this.steer += (targetSteer - this.steer) * (1 - Math.exp(-subDt * steerSpeed));
 
       const sSpeed = Math.abs(this.vf);
@@ -3893,7 +3893,7 @@ export class FaresRacingEngine {
         absSlip < 0.04 ? 1.0 : THREE.MathUtils.clamp(0.66 + 0.56 * Math.abs(pacejkaRaw), 0.58, 1.24);
 
       // Speed-sensitive steering rack (agile low-speed turn-in, ultra-planted 250+ km/h highway feel)
-      const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 60 : 50), 1.22));
+      const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 66 : 56), 1.34));
       const counterSteerBonus =
         this.steer * vl < -0.35 ? 1 + Math.min(0.76, Math.abs(vl) * 0.056) : 1.0;
 
@@ -3935,7 +3935,7 @@ export class FaresRacingEngine {
         airSteerMult;
 
       // Crisp yaw inertia damping tuned per chassis weight
-      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 12.0 : isRwdSport ? 15.0 : 13.5;
+      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 15.0 : isRwdSport ? 18.0 : 16.5;
       this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, yawDamp, subDt);
 
       // Lateral friction envelope with smooth drift breakaway & instant grip recovery
@@ -3963,12 +3963,12 @@ export class FaresRacingEngine {
                 (0.8 + rearLoad * 0.36) -
                 Math.min(3.1, corneringLoad)
             );
-        const recoveryBoost = Math.abs(this.steer) < 0.18 || this.steer * vl < 0 ? 1.92 : 1.0;
+        const recoveryBoost = Math.abs(this.steer) < 0.22 || this.steer * vl < 0 ? 2.35 : 1.12;
         vl *= Math.exp(-baseGrip * recoveryBoost * subDt);
       }
 
       // Aerodynamic drag + rolling resistance + engine braking + cornering scrub + handbrake lock
-      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.32 + Math.abs(this.yawRate) * sSpeed * 0.03;
+      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.38 + Math.abs(this.yawRate) * sSpeed * 0.04;
       const engineBrake = !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2 ? 0.56 + Math.min(0.72, sSpeed / 52) : 0;
       const rollDrag = isAirborneNow
         ? 0.12
