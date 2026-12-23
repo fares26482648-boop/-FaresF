@@ -355,7 +355,7 @@ export class AmbientTrafficSystem {
     const L = this.path.length;
     const straightPlayerAlong = this.straightTraffic
       ? THREE.MathUtils.clamp(
-          ((playerX - this.straightMinX) / Math.max(1, this.straightMaxX - this.straightMinX)) * L,
+          ((playerX - this.straightMinX) / Math.max(1, this.straightMaxX - this.straightMinX)) * (L * 0.5),
           0,
           L
         )
