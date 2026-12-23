@@ -331,7 +331,7 @@ class LoopPath {
 const STRAIGHT_HALF_WIDTH = 18;
 const STRAIGHT_SHOULDER = 5;
 const STRAIGHT_LANE_LAT = [2.4, 6.75, 11.1, 15.45];
-const STRAIGHT_LANE_SPEED = [33, 28, 23, 18];
+const STRAIGHT_LANE_SPEED = [28.2, 27.8, 27.5, 27.0];
 
 export class AmbientTrafficSystem {
   private cars: TrafficCar[] = [];
@@ -374,15 +374,15 @@ export class AmbientTrafficSystem {
     this.viewAhead = mobile ? 340 : 470;
     this.viewBehind = this.viewAhead * 0.35;
     this.modelPool = buildModelPool(mobile);
-    this.minSpacing = mobile ? 36 : 31;
+    this.minSpacing = mobile ? 70 : 85;
     this.root.name = 'AmbientTrafficRealCars';
     this.scene.add(this.root);
     const avoidS = opts.avoidS ?? 0;
 
     let idx = 0;
     if (this.straight) {
-      const moving = mobile ? 60 : 104;
-      const parked = mobile ? 6 : 14;
+      const moving = mobile ? 16 : 26;
+      const parked = mobile ? 2 : 4;
       const roomExtra = mobile ? 4 : 8;
       for (let i = 0; i < moving; i++) {
         const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
@@ -392,7 +392,7 @@ export class AmbientTrafficSystem {
           parked: false,
           laneIdx: lane,
           lat: STRAIGHT_LANE_LAT[lane],
-          v0: STRAIGHT_LANE_SPEED[lane] * (0.9 + Math.random() * 0.2),
+          v0: STRAIGHT_LANE_SPEED[lane] * (0.96 + Math.random() * 0.08),
           along: 0,
           waiting: true,
         });
