@@ -62,6 +62,7 @@ import {
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { SkidMarkSystem } from './skidMarks';
 import { AmbientTrafficSystem } from './traffic';
+import { dentCar, resetCarDamage } from './damage';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
 
@@ -411,6 +412,10 @@ export class FaresRacingEngine {
 
   // Player Progression, Car Condition, Drift Scoring, Tunnel & Photo Mode
   private carHealth = 100;
+  private playerDented = false;
+  private lastDentAt = 0;
+  private readonly dentContact = new THREE.Vector3();
+  private readonly dentInto = new THREE.Vector3();
   private carDust = 0;
   private driftScore = 0;
   private driftMultiplier = 1;
@@ -2763,6 +2768,7 @@ export class FaresRacingEngine {
   public emergencyRefuel() {
     this.fuel = 100;
     this.carHealth = 100;
+    this.repairPlayerCar();
     this.carDust = 0;
     this.playerCar?.setDust(0);
     this.say('⛽🔧 تم التزويد بالوقود والإصلاح والغسيل الكامل!', 2200);
@@ -3064,6 +3070,32 @@ export class FaresRacingEngine {
     if (!testAxis(bfx, bfz)) return null;
 
     return { nx: bestNx, nz: bestNz, pen: minPen };
+  }
+
+  /** Crumples the player's body panels where something hit them. (nx,nz) points into the car. */
+  private dentPlayerCar(wx: number, wz: number, nx: number, nz: number, impact: number) {
+    if (impact < 3 || !this.playerCar) return;
+    const t = performance.now();
+    if (t - this.lastDentAt < 110) return;
+    this.lastDentAt = t;
+    const g = this.playerCar.group;
+    this.dentContact.set(wx, g.position.y + 0.6, wz);
+    this.dentInto.set(nx, 0, nz);
+    const depth = THREE.MathUtils.clamp(impact * 0.028, 0.04, 0.5);
+    const radius = THREE.MathUtils.clamp(0.8 + impact * 0.05, 0.9, 2.0);
+    const wheelPivots = new Set<THREE.Object3D>();
+    for (const w of this.playerCar.wheels) wheelPivots.add(w.steerPivot);
+    try {
+      if (dentCar(g, this.dentContact, this.dentInto, depth, radius, wheelPivots) > 0) this.playerDented = true;
+    } catch (error) {
+      console.warn('Car damage failed:', error);
+    }
+  }
+
+  private repairPlayerCar() {
+    if (!this.playerDented || !this.playerCar) return;
+    resetCarDamage(this.playerCar.group);
+    this.playerDented = false;
   }
 
   /** Hull point (relative to the car centre) that digs deepest into a surface whose outward normal is (nx,nz). */
@@ -4010,6 +4042,7 @@ export class FaresRacingEngine {
             if (imp) {
               const contactX = px + contact.rx;
               const contactZ = pz + contact.rz;
+              this.dentPlayerCar(contactX, contactZ, hit.nx, hit.nz, imp.impact);
               if (imp.impact > 4.2) {
                 this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
                 this.crash(Math.min(1.5, imp.impact / 34 + 0.28), contactX, contactZ);
@@ -4037,6 +4070,7 @@ export class FaresRacingEngine {
           pz += w.nz * w.pen;
           const imp = this.applyStaticImpact(w.nx, w.nz, hx * off - w.nx * carHalfW * 0.95, hz * off - w.nz * carHalfW * 0.95);
           if (imp) {
+            this.dentPlayerCar(px - w.nx * carHalfW, pz - w.nz * carHalfW, w.nx, w.nz, imp.impact);
             if (imp.impact > 4.2) {
               this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
               this.crash(Math.min(1.5, imp.impact / 34 + 0.28), px - w.nx * carHalfW, pz - w.nz * carHalfW);
@@ -4095,6 +4129,16 @@ export class FaresRacingEngine {
       this.angularVel = THREE.MathUtils.clamp(this.angularVel - ((rpz * jx - rpx * jz) / k2) * 0.8, -5, 5);
       // Traffic car: the other half of the impulse, plus its own spin.
       c.knock(-jx / mO, -jz / mO, ((roz * -jx - rox * -jz) / (mO * k2)) * 0.8);
+      // Both cars crumple at the contact point.
+      this.dentPlayerCar(wx, wz, hit.nx, hit.nz, impact);
+      c.dent(
+        wx,
+        wz,
+        -hit.nx,
+        -hit.nz,
+        THREE.MathUtils.clamp(impact * 0.028, 0.04, 0.5),
+        THREE.MathUtils.clamp(0.8 + impact * 0.05, 0.9, 2.0)
+      );
       if (impact > 3.5) {
         this.heaveVel -= Math.min(1.2, impact * 0.045);
         this.crash(Math.min(1.4, impact / 30 + 0.25), wx, wz);
@@ -5394,6 +5438,7 @@ export class FaresRacingEngine {
           this.fuel = Math.min(100, this.fuel + dt * 65);
           this.nitro = Math.min(100, this.nitro + dt * 50);
           this.carHealth = Math.min(100, this.carHealth + dt * 80);
+          if (this.carHealth > 99.5) this.repairPlayerCar();
           this.carDust = Math.max(0, this.carDust - dt * 110);
           this.playerCar?.setDust(this.carDust / 100);
           if (now - this.lastRefuelToastAt > 2.6) {

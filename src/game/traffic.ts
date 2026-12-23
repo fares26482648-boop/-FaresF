@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CARS_CATALOG } from './carsCatalog';
 import { CAR_SCALE } from './carBuilder';
 import { loadGlbModel } from './carModel';
+import { dentCar, resetCarDamage } from './damage';
 
 /** Returns the drivable surface height at (x,z) near `refY`, or null when there is no road there. */
 export type TrafficGroundY = (_x: number, _z: number, _refY: number) => number | null;
@@ -62,6 +63,8 @@ interface TrafficCar {
   poolPhase: number;
   poolSide: number;
   slot: number;
+  dented: boolean;
+  lastDentAt: number;
 }
 
 interface CachedModelMetrics {
@@ -102,6 +105,8 @@ const MODEL_POOL: string[] = (() => {
 const modelMetricsCache = new Map<string, CachedModelMetrics>();
 const _tmpCenter = new THREE.Vector3();
 const _tmpSize = new THREE.Vector3();
+const _dentContact = new THREE.Vector3();
+const _dentInto = new THREE.Vector3();
 
 function modelYaw(url: string): number {
   return [
@@ -126,6 +131,8 @@ export interface TrafficBody {
   vz: number;
   /** Applies a velocity change (m/s) and a spin change (rad/s) to the traffic car after an impact. */
   knock: (_dvx: number, _dvz: number, _dyaw: number) => void;
+  /** Crumples the car's body panels around a world-space impact point; `into` is the push direction (into the car). */
+  dent: (_wx: number, _wz: number, _intoX: number, _intoZ: number, _depth: number, _radius: number) => void;
 }
 
 interface PathSample {
@@ -509,6 +516,8 @@ export class AmbientTrafficSystem {
       poolPhase: init.pool?.phase ?? 0,
       poolSide: init.pool?.side ?? 0,
       slot: -1,
+      dented: false,
+      lastDentAt: 0,
     };
     this.root.add(group);
     this.cars.push(car);
@@ -614,6 +623,7 @@ export class AmbientTrafficSystem {
       const body = this.bodies[i] ||= {
         x: 0, z: 0, heading: 0, hw: 1.05, hl: 2.2, speed: 0, fx: 0, fz: -1, vx: 0, vz: 0,
         knock: () => {},
+        dent: () => {},
       };
       body.x = car.group.position.x;
       body.z = car.group.position.z;
@@ -625,8 +635,28 @@ export class AmbientTrafficSystem {
       body.vx = car.fx * car.speed + car.offVX;
       body.vz = car.fz * car.speed + car.offVZ;
       body.knock = (dvx, dvz, dyaw) => this.knockCar(car, dvx, dvz, dyaw);
+      body.dent = (wx, wz, ix, iz, depth, rad) => this.dentTrafficCar(car, wx, wz, ix, iz, depth, rad);
       cb(body);
     }
+  }
+
+  private dentTrafficCar(car: TrafficCar, wx: number, wz: number, ix: number, iz: number, depth: number, radius: number) {
+    const now = performance.now();
+    if (now - car.lastDentAt < 110) return;
+    car.lastDentAt = now;
+    _dentContact.set(wx, car.group.position.y + 0.6, wz);
+    _dentInto.set(ix, 0, iz);
+    try {
+      if (dentCar(car.group, _dentContact, _dentInto, depth, radius) > 0) car.dented = true;
+    } catch (error) {
+      console.warn('Traffic car damage failed:', error);
+    }
+  }
+
+  private repairTrafficCar(car: TrafficCar) {
+    if (!car.dented) return;
+    resetCarDamage(car.group);
+    car.dented = false;
   }
 
   private knockCar(car: TrafficCar, dvx: number, dvz: number, dyaw: number) {
@@ -675,6 +705,7 @@ export class AmbientTrafficSystem {
       car.along = s;
       car.speed = car.v0 * (0.85 + Math.random() * 0.1);
       car.crash = 0;
+      this.repairTrafficCar(car);
       car.offX = car.offZ = car.offVX = car.offVZ = car.yawOff = car.yawVel = 0;
       car.pitch = 0;
       car.roll = 0;
@@ -703,6 +734,7 @@ export class AmbientTrafficSystem {
         continue;
       }
       car.along = along;
+      this.repairTrafficCar(car);
       car.direction = ((k + car.poolSide) & 1) === 0 ? 1 : -1;
       car.offX = car.offZ = car.offVX = car.offVZ = car.yawOff = car.yawVel = 0;
       car.waiting = false;
