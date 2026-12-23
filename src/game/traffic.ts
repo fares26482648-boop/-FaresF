@@ -162,6 +162,7 @@ export class AmbientTrafficSystem {
   private readonly straightTraffic: boolean;
   private readonly straightMinX: number;
   private readonly straightMaxX: number;
+  private readonly mobile: boolean;
   setRoomMode(on: boolean) {
     this.roomMode = on;
   }
@@ -175,7 +176,7 @@ export class AmbientTrafficSystem {
     private scene: THREE.Scene,
     waypoints: { x: number; z: number }[],
     groundY: (_x: number, _z: number) => number | null,
-    mobile: boolean,
+    private readonly mobile: boolean,
     private avoidS = 0,
     mapId: RaceMapId = 'hongkong'
   ) {
