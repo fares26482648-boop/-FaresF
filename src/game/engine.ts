@@ -4009,7 +4009,10 @@ export class FaresRacingEngine {
 
       // Integrate heading & world position in the car's rotated frame per substep
       this.angularVel *= Math.exp(-subDt * 7.6);
-      const damageTurn = this.damagePull * damageFrac * 0.07 * Math.min(1, Math.abs(this.vf) / 25);
+      // Damage-induced steering bias must not create a persistent unattended lane drift.
+      // Keep a very brief residual pull after impacts, then smoothly return the chassis to neutral.
+      this.damagePull *= Math.exp(-subDt * 1.8);
+      const damageTurn = this.damagePull * damageFrac * 0.018 * Math.min(1, Math.abs(this.vf) / 25);
       this.heading -= (this.yawRate + this.angularVel + damageTurn) * subDt;
       const sFx = -Math.sin(this.heading);
       const sFz = -Math.cos(this.heading);
