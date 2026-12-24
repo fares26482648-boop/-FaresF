@@ -60,6 +60,7 @@ import {
   waitForCarModelReady,
 } from './carModel';
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
+import { syncCarEnvironment } from './carEnv';
 import { SkidMarkSystem } from './skidMarks';
 import { dentCar, resetCarDamage } from './damage';
 import { RacingAudioEngine } from './audio';
@@ -255,6 +256,7 @@ export class FaresRacingEngine {
   private anisotropy: number;
 
   private hemiLight: THREE.HemisphereLight;
+  private carEnvLevel = 0.65;
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight | null = null;
   private envTex: THREE.Texture | null = null;
@@ -1752,6 +1754,13 @@ export class FaresRacingEngine {
     }
 
     this.scene.environmentIntensity = 0.58 * db + 0.42 * gb + 0.12 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * 1.12;
+    {
+      const env = this.scene.environment as THREE.Texture | null;
+      syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
+      for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
+      this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
+    }
     const qualityExposure = this.settings.quality === 'ultra' ? 1.02 : this.settings.quality === 'high' ? 0.99 : 0.94;
     this.renderer.toneMappingExposure =
       qualityExposure * (0.94 * db + 0.89 * gb + 0.82 * nb);
