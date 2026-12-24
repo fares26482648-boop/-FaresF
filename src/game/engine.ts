@@ -540,6 +540,9 @@ export class FaresRacingEngine {
   private lastCrackleAt = -9;
   private airHeight = 0;
   private airVelY = 0;
+  private landGroundPitch = 0;
+  private landGroundRoll = 0;
+  private landKick = 0;
   private groundVySmooth = 0;
   private monster: MonsterSystem | null = null;
   private monsterCarry: MonsterFrame['carry'] = null;
@@ -4320,9 +4323,32 @@ export class FaresRacingEngine {
             this.say('💥 الوحش رماك!', 1800);
           }
         }
-        if (impactV > 2.5) {
-          this.heaveVel -= Math.min(1.2, impactV * 0.07);
-          this.pitchVel -= Math.min(0.5, impactV * 0.02);
+        if (impactV > 1.6) {
+          // Touchdown: the suspension compresses in proportion to the vertical impact speed, the body
+          // rocks according to how the car meets the ground (nose-first dives and rebounds, rear-first
+          // slaps the nose down) and the horizontal speed is scrubbed a little by the tyre/spring load.
+          const misP = THREE.MathUtils.clamp(this.dunePitch - this.landGroundPitch, -0.5, 0.5);
+          const misR = THREE.MathUtils.clamp(this.duneRoll - this.landGroundRoll, -0.4, 0.4);
+          this.heaveVel -= Math.min(2.1, impactV * 0.11);
+          this.pitchVel += THREE.MathUtils.clamp(-misP * 6.5 - impactV * 0.012, -1.2, 1.2);
+          this.rollVel += THREE.MathUtils.clamp(-misR * 5.5, -0.9, 0.9);
+          const scrub = 1 - Math.min(0.1, impactV * 0.0035 + (impactV > 6 ? Math.abs(misP) * 0.1 : 0));
+          this.vx *= scrub;
+          this.vz *= scrub;
+          this.vf *= scrub;
+          if (impactV > 4) {
+            const rxL = Math.cos(this.heading);
+            const rzL = -Math.sin(this.heading);
+            const puff = Math.min(0.85, impactV / 16);
+            const gy = this.visualRideY;
+            this.emitTireSmoke(px + rxL * 0.95, gy, pz + rzL * 0.95, this.vx, this.vz, rxL, rzL, puff, false);
+            this.emitTireSmoke(px - rxL * 0.95, gy, pz - rzL * 0.95, this.vx, this.vz, -rxL, -rzL, puff, false);
+          }
+          if (impactV > 9) {
+            // Suspension bottoms out: the underbody scrapes the road.
+            this.emitImpactSparks(px, this.visualRideY + 0.12, pz, Math.min(14, Math.round(impactV)));
+          }
+          this.landKick = Math.min(1, impactV / 14);
           if (impactV > 11) this.crash(Math.min(1.3, impactV / 34 + 0.25), px, pz);
         }
       } else {
@@ -4350,6 +4376,8 @@ export class FaresRacingEngine {
       : rideBaseY;
     const groundPitch = THREE.MathUtils.clamp(Math.atan2(frontRoadY - rearRoadY, 8), -0.3, 0.3);
     const groundRoll = THREE.MathUtils.clamp(Math.atan2(rightRoadY - leftRoadY, 4), -0.2, 0.2);
+    this.landGroundPitch = groundPitch;
+    this.landGroundRoll = groundRoll;
     let targetDunePitch = groundPitch;
     let targetDuneRoll = groundRoll;
     let attitudeRate = 10;
@@ -4428,8 +4456,9 @@ export class FaresRacingEngine {
     this.rollVel += ((targetRoll - this.roll) * 60 * stiffScale - this.rollVel * 12.8) * dt;
     this.roll += this.rollVel * dt;
 
-    this.heaveVel += (-this.heave * 124 * stiffScale - this.heaveVel * 12.6) * dt;
-    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.16, 0.16);
+    this.landKick *= Math.exp(-dt * 4);
+    this.heaveVel += (-this.heave * 124 * stiffScale - this.heaveVel * 11.0) * dt;
+    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.24, 0.16);
 
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
@@ -4570,7 +4599,7 @@ export class FaresRacingEngine {
       const prevSusp = this.suspOffsets[idx] ?? 0;
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
-        curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect,
+        curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect + this.landKick * 0.075,
         this.airHeight > 0.08 ? 8.5 : 12,
         dt
       );
@@ -4583,7 +4612,7 @@ export class FaresRacingEngine {
       w.suspPivot.position.y = THREE.MathUtils.clamp(
         nextSusp + suspensionRest,
         suspensionRest - 0.085,
-        suspensionRest + 0.065
+        suspensionRest + 0.065 + this.landKick * 0.06
       );
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 - (this.airHeight * 0.96) / CAR_SCALE;
@@ -5972,7 +6001,7 @@ export class FaresRacingEngine {
       this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 4.2, dt);
       this.cam.rotateZ(this.camLean);
       // A tiny vertical response to actual suspension motion (bumps), not continuous road vibration.
-      const bumpPulse = THREE.MathUtils.clamp(this.heaveVel * 0.0018, -0.012, 0.012);
+      const bumpPulse = THREE.MathUtils.clamp(this.heaveVel * 0.0018, -0.02, 0.02) - this.landKick * 0.012;
       this.cam.rotateX(bumpPulse);
     }
 
