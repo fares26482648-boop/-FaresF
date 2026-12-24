@@ -754,7 +754,7 @@ export class FaresRacingEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff8e8, 3.05);
     this.sunLight.castShadow = false;
     this.scene.add(this.sunLight, this.sunLight.target);
-    if (!this.isSoftwareGl && !this.isMobileViewport()) {
+    if (!this.isSoftwareGl) {
       this.rimLight = new THREE.DirectionalLight(0x8ecfff, 0.82);
       this.scene.add(this.rimLight, this.rimLight.target);
     }
@@ -1750,11 +1750,11 @@ export class FaresRacingEngine {
     this.sunLight.intensity = (3.05 * db + 2.25 * gb + 0.13 * nb) * (1 - this.rainIntensity * 0.20);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.88 * db + 0.54 * gb + 0.1 * nb;
+      this.rimLight.intensity = (0.88 * db + 0.54 * gb + 0.1 * nb) * (this.isMobileViewport() ? 0.8 : 1);
     }
 
     this.scene.environmentIntensity = 0.58 * db + 0.42 * gb + 0.12 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * 1.12;
+    this.carEnvLevel = this.scene.environmentIntensity * 1.4;
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);

@@ -20,8 +20,8 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         sky = mix(sky, zenith, smoothstep(0.22, 0.88, up));
 
         // Ground asphalt/sand bounce so lower car doors & curves stay grounded with realistic contrast
-        vec3 gHorizon = vec3(0.28, 0.26, 0.24);
-        vec3 gNadir = vec3(0.07, 0.075, 0.085);
+        vec3 gHorizon = vec3(0.50, 0.47, 0.42);
+        vec3 gNadir = vec3(0.13, 0.135, 0.15);
         vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.55));
         vec3 c = d.y >= 0.0 ? sky : ground;
 
@@ -34,7 +34,7 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
 
         // Subtle dark horizon break line so clearcoat & chrome show sharp automotive horizon contrast
         float horizonBreak = exp(-abs(d.y + 0.025) * 26.0);
-        c = mix(c, vec3(0.16, 0.18, 0.22), horizonBreak * 0.45);
+        c = mix(c, vec3(0.26, 0.28, 0.32), horizonBreak * 0.28);
 
         // Dual directional specular lobes: primary warm sun + cool sky fill softbox
         float sunDot = max(dot(d, normalize(vec3(0.48, 0.62, 0.36))), 0.0);
