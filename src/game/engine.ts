@@ -546,6 +546,10 @@ export class FaresRacingEngine {
   private landGroundRoll = 0;
   private landKick = 0;
   private groundVySmooth = 0;
+  private aeroSquat = 0;
+  private wheelLoadScale = 1;
+  private camHeaveLag = 0;
+  private camHeaveVel = 0;
   private monster: MonsterSystem | null = null;
   private monsterCarry: MonsterFrame['carry'] = null;
   private thrown: { yaw: number; pitch: number; roll: number; sy: number; sp: number; sr: number; bounces: number; settle: number } | null = null;
@@ -599,15 +603,15 @@ export class FaresRacingEngine {
   private _v2Buf = new THREE.Vector2();
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
-  private _cDayHemiSky = new THREE.Color(0x7cc8ff);
-  private _cDayHemiGnd = new THREE.Color(0x7a6342);
-  private _cDaySun = new THREE.Color(0xfffdf2);
-  private _cGoldHemiSky = new THREE.Color(0xffad66);
-  private _cGoldHemiGnd = new THREE.Color(0x6b4b32);
-  private _cGoldSun = new THREE.Color(0xffc660);
-  private _cNightHemiSky = new THREE.Color(0x1f3a6e);
-  private _cNightHemiGnd = new THREE.Color(0x080c14);
-  private _cNightSun = new THREE.Color(0xa6c4f5);
+  private _cDayHemiSky = new THREE.Color(0x88ccff);
+  private _cDayHemiGnd = new THREE.Color(0x6e5f4d);
+  private _cDaySun = new THREE.Color(0xfffaf0);
+  private _cGoldHemiSky = new THREE.Color(0xf49d6e);
+  private _cGoldHemiGnd = new THREE.Color(0x523f35);
+  private _cGoldSun = new THREE.Color(0xffb85c);
+  private _cNightHemiSky = new THREE.Color(0x234278);
+  private _cNightHemiGnd = new THREE.Color(0x0c111a);
+  private _cNightSun = new THREE.Color(0xaed0ff);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -1339,7 +1343,8 @@ export class FaresRacingEngine {
       csGeo.rotateX(-Math.PI / 2);
       this.contactShadowMesh = new THREE.Mesh(csGeo, this.contactShadowMat);
       this.contactShadowMesh.renderOrder = 1;
-      this.contactShadowMesh.visible = !this.renderer.shadowMap.enabled;
+      // Keep a soft ambient-occlusion pool under the car at all times so tires look welded to the tarmac.
+      this.contactShadowMesh.visible = true;
       this.scene.add(this.contactShadowMesh);
     }
     this.updateDayNightCycle(this.dayPhase);
@@ -1656,7 +1661,7 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = wantShadows;
     if (this.contactShadowMesh) {
-      this.contactShadowMesh.visible = !wantShadows;
+      this.contactShadowMesh.visible = true;
     }
     if (this.sunLight) {
       this.sunLight.castShadow = wantShadows;
@@ -1805,26 +1810,26 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.05 * db + 0.82 * gb + 0.28 * nb;
+    this.hemiLight.intensity = 1.08 * db + 0.86 * gb + 0.34 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.35 * db + 2.55 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.18);
+    this.sunLight.intensity = (3.45 * db + 2.75 * gb + 0.22 * nb) * (1 - this.rainIntensity * 0.18);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.96 * db + 0.62 * gb + 0.14 * nb;
+      this.rimLight.intensity = 1.02 * db + 0.72 * gb + 0.20 * nb;
     }
 
-    this.scene.environmentIntensity = 0.72 * db + 0.54 * gb + 0.20 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * 1.48;
+    this.scene.environmentIntensity = 0.78 * db + 0.62 * gb + 0.25 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * 1.5;
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
-    const qualityExposure = this.settings.quality === 'ultra' ? 1.08 : this.settings.quality === 'high' ? 1.05 : 1.02;
+    const qualityExposure = this.settings.quality === 'ultra' ? 1.09 : this.settings.quality === 'high' ? 1.06 : 1.03;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.97 * db + 0.92 * gb + 0.86 * nb);
+      qualityExposure * (0.98 * db + 0.94 * gb + 0.90 * nb);
     // Subtle bloom on headlights, taillights & streetlamps during golden hour and night
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.10;
@@ -3824,8 +3829,30 @@ export class FaresRacingEngine {
     const damagePower = 1 - 0.25 * damageFrac;
     const vm = speedBoost ? maxMs * 3 : (paidBoost ? maxMs * 2 : nt ? maxMs * (1.12 + nitroStage * 0.03) : maxMs) * damagePower;
     const sv = Math.abs(this.vf);
-    // Speed-proportional aerodynamic downforce + gravitational road load pressing tires into street asphalt
-    const downforce = 1.0 + Math.min(0.48, (sv * sv) / 7800);
+    // Class-authentic aerodynamic downforce (real m/s² vertical acceleration added on top of 9.81 m/s² Earth gravity).
+    // Hypercars/supercars plant deeply at high speed; heavy SUVs/4x4/tuk-tuk rely mostly on mass & mechanical grip.
+    const aeroHandlingMult = 1 + (this.playerUpgrades.handlingStage ?? 0) * 0.09;
+    const isHyperAero =
+      !effSpec.isBedouin4x4 &&
+      effSpec.wheelCount !== 3 &&
+      (effSpec.engineType === 'v12' ||
+        effSpec.engineType === 'v10' ||
+        effSpec.engineType === 'v8_fp' ||
+        effSpec.engineType === 'flat6' ||
+        effSpec.maxSpeedKmh >= 290);
+    const isSportAero =
+      !isHyperAero &&
+      !effSpec.isBedouin4x4 &&
+      effSpec.wheelCount !== 3 &&
+      (effSpec.engineType === 'v8_sc' || effSpec.engineType === 'v6_tt' || effSpec.maxSpeedKmh >= 235);
+    const aeroK = isHyperAero ? 0.00056 : isSportAero ? 0.00038 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 0.00012 : 0.00024;
+    const aeroCap = isHyperAero ? 4.8 : isSportAero ? 3.2 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 0.95 : 1.95;
+    const groundEffectMult = THREE.MathUtils.clamp(1.0 - this.airHeight * 0.55, 0.38, 1.0);
+    const aeroDownforceAtSpeed = (speedMs: number) =>
+      Math.min(aeroCap * aeroHandlingMult, speedMs * speedMs * aeroK * aeroHandlingMult) * groundEffectMult;
+    const downforce = 1.0 + aeroDownforceAtSpeed(sv) / 9.81;
+    // Dynamic normal-force scaling: crests unload the suspension slightly, high speed plants the tires hard.
+    const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.45, 1.65);
     let a = 0;
 
     // Fuel consumption curve (~110-140s full-throttle range across highways)
@@ -3866,19 +3893,22 @@ export class FaresRacingEngine {
         if (this.vf < -0.5) {
           a = effSpec.braking * 0.96;
         } else {
-          // Traction-limited standing launch: RWD/high-power cars hook up progressively on wet/sand
+          const isAwdCheck = Boolean(effSpec.isBedouin4x4);
           const surfaceTraction = onSandInit
-            ? (effSpec.isBedouin4x4 ? 0.94 : 0.76)
-            : 1 - wetness * (effSpec.isBedouin4x4 ? 0.05 : 0.14);
+            ? (isAwdCheck ? 0.94 : 0.76)
+            : 1 - wetness * (isAwdCheck ? 0.05 : 0.14);
           const launchBoost = 1 + 0.16 * Math.exp(-sv / 15);
           const nitroBoost = 1.4 + nitroStage * 0.08;
           const speedBoostAccel = speedBoost ? 3 : 1;
           const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost * speedBoostAccel;
+          const gradeTraction = 1 + THREE.MathUtils.clamp(Math.sin(this.dunePitch) * (isAwdCheck ? 0.14 : 0.24), -0.14, 0.18);
           a =
             accelBase *
             torqueBand *
             activeGearTorque *
             surfaceTraction *
+            Math.min(1.18, 0.72 + normalLoadMult * 0.28) *
+            gradeTraction *
             shiftCutMult *
             Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.35));
         }
@@ -3902,7 +3932,7 @@ export class FaresRacingEngine {
           a =
             -effSpec.braking *
             (0.86 + 0.24 * Math.min(1, sv / 22)) *
-            (1 + (downforce - 1) * 0.42) *
+            (1 + (normalLoadMult - 1) * 0.46) *
             absMod *
             wetBrakeMult *
             sandBrakeMult;
@@ -3958,16 +3988,25 @@ export class FaresRacingEngine {
       this.steer += (targetSteer - this.steer) * (1 - Math.exp(-subDt * steerSpeed));
 
       const sSpeed = Math.abs(this.vf);
-      const sDownforce = 1.0 + Math.min(0.56, (sSpeed * sSpeed) / 7200);
+      const sDownforce = 1.0 + aeroDownforceAtSpeed(sSpeed) / 9.81;
 
-      // Dynamic longitudinal weight transfer (braking loads front nose, throttle squats rear axle)
-      const frontLoad = THREE.MathUtils.clamp(0.51 - this.prevAccel * 0.019, 0.2, 0.82);
+      // Dynamic longitudinal weight transfer: acceleration squats rear, braking dives nose,
+      // and real road inclination shifts gravitational load fore/aft!
+      const slopeWeightShift = Math.sin(this.dunePitch) * 0.34;
+      const frontLoad = THREE.MathUtils.clamp(
+        0.51 - this.prevAccel * 0.019 - slopeWeightShift,
+        0.18,
+        0.84
+      );
       const rearLoad = 1.0 - frontLoad;
       // Lateral G-force load transfer: high cornering G shifts weight to outside tires, rewarding smooth lines
       const latAccelG = Math.abs(this.vf * this.yawRate) / 9.81;
       const latLoadLoss = Math.min(0.16, latAccelG * (isAwd4x4 ? 0.055 : isRwdSport ? 0.042 : 0.05));
       // Tire load sensitivity: softer heavy vehicles (Jeep/SUV) roll more & reward smooth inputs
-      const loadSensitivity = (isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0) * (1 - latLoadLoss * 0.45);
+      const loadSensitivity =
+        (isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0) *
+        (1 - latLoadLoss * 0.45) *
+        THREE.MathUtils.clamp(0.75 + this.wheelLoadScale * 0.25, 0.72, 1.12);
 
       // Real Pacejka Magic Formula inspired lateral slip curve (peak grip around ~11–13° slip angle)
       const slipAngle = Math.atan2(vl, Math.max(2.0, sSpeed));
@@ -4423,20 +4462,32 @@ export class FaresRacingEngine {
     // Fast tracking so tyres stay firmly planted on Hong Kong asphalt & slopes.
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 48, dt);
 
-    // Real Earth gravity (9.81 m/s²) + subtle high-speed aerodynamic downforce load:
-    // crests launch naturally, drops arc realistically, landings compress the suspension.
-    const aeroDownforceAccel = this.wasAirborne ? Math.min(1.4, (sv * sv) / 5200) : Math.min(2.8, (sv * sv) / 2800);
+    // Real Earth gravity (9.81 m/s²) + class-authentic aerodynamic downforce load (drops naturally in mid-air):
+    // crests launch crisply, ramps arc realistically, heavy vehicles carry true mass into landings.
+    const aeroDownforceAccel = aeroDownforceAtSpeed(sv);
     const GRAV = this.thrown ? 9.81 : 9.81 + aeroDownforceAccel;
     const gDt = Math.max(dt, 1e-3);
     const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -22, 22);
+    const prevGroundVy = this.groundVySmooth;
     this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 16, dt);
+    const groundAccelY = THREE.MathUtils.clamp((this.groundVySmooth - prevGroundVy) / gDt, -14, 14);
+    const targetWheelLoad = this.wasAirborne ? 0.25 : THREE.MathUtils.clamp(1.0 + groundAccelY / 9.81 * 0.65, 0.48, 1.48);
+    this.wheelLoadScale = THREE.MathUtils.damp(this.wheelLoadScale, targetWheelLoad, 14, dt);
+    const massNormG = THREE.MathUtils.clamp((effSpec.massKg - 850) / 2800, 0, 1);
+    const targetAeroSquat = this.wasAirborne
+      ? -0.025
+      : THREE.MathUtils.clamp((aeroDownforceAccel / 9.81) * (isHyperAero ? 0.14 : isSportAero ? 0.11 : 0.075), 0, 0.072);
+    this.aeroSquat = THREE.MathUtils.damp(this.aeroSquat, targetAeroSquat, 8, dt);
+
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * GRAV * dt * dt;
     if (!this.wasAirborne) {
-      if (sv > 8 && ballisticY > groundY + 0.18) {
+      if (sv > 7 && ballisticY > groundY + 0.12) {
         this.wasAirborne = true;
         this.airVelY -= GRAV * dt;
         this.airHeight = ballisticY - groundY;
+        // Subtle gravity-release lift felt by the chase camera when cresting a hill or ramp
+        this.camHeaveVel += Math.min(1.1, Math.max(0.15, this.airVelY * 0.14));
       } else {
         this.airHeight = 0;
         // Suspension absorbs minor upward kicks when road flattens out.
@@ -4470,37 +4521,44 @@ export class FaresRacingEngine {
             this.say('💥 الوحش رماك!', 1800);
           }
         }
-        if (impactV > 1.6) {
-          // Touchdown: the suspension compresses in proportion to the vertical impact speed, the body
-          // rocks according to how the car meets the ground (nose-first dives and rebounds, rear-first
-          // slaps the nose down) and the horizontal speed is scrubbed a little by the tyre/spring load.
+        if (impactV > 1.35) {
+          // Mass-calibrated touchdown: heavier vehicles sink deeper & rebound more gradually;
+          // nose/rear pitch mismatch transfers real torque through the suspension.
           const misP = THREE.MathUtils.clamp(this.dunePitch - this.landGroundPitch, -0.5, 0.5);
           const misR = THREE.MathUtils.clamp(this.duneRoll - this.landGroundRoll, -0.4, 0.4);
-          this.heaveVel -= Math.min(2.1, impactV * 0.11);
-          this.pitchVel += THREE.MathUtils.clamp(-misP * 6.5 - impactV * 0.012, -1.2, 1.2);
-          this.rollVel += THREE.MathUtils.clamp(-misR * 5.5, -0.9, 0.9);
-          const scrub = 1 - Math.min(0.1, impactV * 0.0035 + (impactV > 6 ? Math.abs(misP) * 0.1 : 0));
+          const heaveImpulse = Math.min(2.65, impactV * (0.125 + massNormG * 0.045));
+          this.heaveVel -= heaveImpulse;
+          this.camHeaveVel -= Math.min(2.2, impactV * 0.16);
+          this.pitchVel += THREE.MathUtils.clamp(-misP * 7.2 - impactV * (0.015 + massNormG * 0.006), -1.35, 1.35);
+          this.rollVel += THREE.MathUtils.clamp(-misR * 6.0, -0.95, 0.95);
+          // Subtle secondary rebound bounce only after substantial drops (never on normal driving)
+          if (!this.thrown && impactV > 11.5 && this.landKick < 0.35) {
+            this.wasAirborne = true;
+            this.airVelY = Math.min(2.1, impactV * 0.12);
+            this.airHeight = 0.03;
+          }
+          const scrub = 1 - Math.min(0.11, impactV * 0.0038 + (impactV > 5.5 ? Math.abs(misP) * 0.11 : 0));
           this.vx *= scrub;
           this.vz *= scrub;
           this.vf *= scrub;
-          if (impactV > 4) {
+          if (impactV > 3.6) {
             const rxL = Math.cos(this.heading);
             const rzL = -Math.sin(this.heading);
-            const puff = Math.min(0.85, impactV / 16);
+            const puff = Math.min(0.9, impactV / 15);
             const gy = this.visualRideY;
             this.emitTireSmoke(px + rxL * 0.95, gy, pz + rzL * 0.95, this.vx, this.vz, rxL, rzL, puff, false);
             this.emitTireSmoke(px - rxL * 0.95, gy, pz - rzL * 0.95, this.vx, this.vz, -rxL, -rzL, puff, false);
           }
-          if (impactV > 9) {
+          if (impactV > 8.5) {
             // Suspension bottoms out: the underbody scrapes the road.
-            this.emitImpactSparks(px, this.visualRideY + 0.12, pz, Math.min(14, Math.round(impactV)));
+            this.emitImpactSparks(px, this.visualRideY + 0.12, pz, Math.min(16, Math.round(impactV * 1.1)));
           }
-          this.landKick = Math.min(1, impactV / 14);
+          this.landKick = Math.min(1, impactV / 12.5);
           if (impactV > 11) this.crash(Math.min(1.3, impactV / 34 + 0.25), px, pz);
         }
       } else {
         this.airVelY -= GRAV * dt;
-        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(8.0, ballisticY - groundY);
+        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(8.5, ballisticY - groundY);
       }
     }
 
@@ -4610,10 +4668,15 @@ export class FaresRacingEngine {
     this.roll += this.rollVel * dt;
 
     this.landKick *= Math.exp(-dt * 4);
-    const kHeave = 132 * stiffScale;
-    const cHeave = 2 * 0.72 * Math.sqrt(kHeave);
+    const kHeave = (132 - massNorm * 24) * stiffScale;
+    const cHeave = 2 * (0.72 + (1 - massNorm) * 0.08) * Math.sqrt(kHeave);
     this.heaveVel += (-this.heave * kHeave - this.heaveVel * cHeave) * dt;
-    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.24, 0.16);
+    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.26, 0.17);
+    // Critically damped vertical camera lag gives authentic gravity/weight feel on landings & crests (zero jitter).
+    const kCamHeave = 74;
+    const cCamHeave = 2 * 0.86 * Math.sqrt(kCamHeave);
+    this.camHeaveVel += (-this.camHeaveLag * kCamHeave - this.camHeaveVel * cCamHeave) * dt;
+    this.camHeaveLag = THREE.MathUtils.clamp(this.camHeaveLag + this.camHeaveVel * dt, -0.22, 0.22);
 
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
@@ -4647,9 +4710,10 @@ export class FaresRacingEngine {
       this.contactShadowMesh.position.set(px, this.visualRideY + 0.03, pz);
       this.contactShadowMesh.rotation.y = this.heading;
       const lift = Math.max(0, this.airHeight);
-      const liftScale = 1 + Math.min(0.45, lift * 0.12);
+      const liftScale = 1 + Math.min(0.55, lift * 0.15);
+      const baseShadowOpacity = this.renderer.shadowMap.enabled ? 0.34 : 0.78;
       this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
-      this.contactShadowMat.opacity = Math.max(0, 0.78 - lift * 0.18);
+      this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.42));
     }
     if (this.monsterCarry) {
       const c = this.monsterCarry;
@@ -4686,9 +4750,8 @@ export class FaresRacingEngine {
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
     const rideLift = this.smoothLift(this.playerCar, pBodyLift, dt, this.airHeight);
-    // Lower the chassis relative to the wheel hubs; the tires stay on the asphalt
-    // while the body settles into a realistic, tighter ground clearance.
-    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY - 0.055;
+    // Lower the chassis relative to the wheel hubs; high-speed aerodynamic downforce squats it closer to the asphalt!
+    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY - 0.055 - this.aeroSquat;
     this.seatGroundEffects(this.playerCar, centerSurface, this.airHeight);
 
     // Lifelike 4-wheel kinematics: Ackermann steering, caster/camber lean, handbrake rear lockup,
@@ -4761,9 +4824,10 @@ export class FaresRacingEngine {
         ? THREE.MathUtils.clamp(-this.steer * sv * w.side * 0.00012, -0.012, 0.012)
         : 0;
       const prevSusp = this.suspOffsets[idx] ?? 0;
+      const aeroWheelSquat = this.airHeight <= 0.08 ? this.aeroSquat * 0.45 : -Math.min(0.03, this.airHeight * 0.08);
       const nextSusp = THREE.MathUtils.damp(
         prevSusp,
-        curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect + this.landKick * 0.075,
+        curbDelta + cornerBump + lateralLoadDeflect + longitudinalLoadDeflect + corneringLoadDeflect + this.landKick * 0.082 + aeroWheelSquat,
         this.airHeight > 0.08 ? 8.5 : 12,
         dt
       );
@@ -4775,8 +4839,8 @@ export class FaresRacingEngine {
       const suspensionRest = fit - this.bodyShiftAt(this.playerCar, w);
       w.suspPivot.position.y = THREE.MathUtils.clamp(
         nextSusp + suspensionRest,
-        suspensionRest - 0.085,
-        suspensionRest + 0.065 + this.landKick * 0.06
+        suspensionRest - 0.095,
+        suspensionRest + 0.072 + this.landKick * 0.065
       );
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 - (this.airHeight * 0.96) / CAR_SCALE;
@@ -6076,12 +6140,12 @@ export class FaresRacingEngine {
       const camLift = Math.max(baseLift, minClearLift);
       const lookAhead = (isMpCountdown ? 2.2 : 2.6) + tallExtra * 1.20 + lenExtra * 0.10;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
-      const smoothAirY = this.airHeight * 0.25;
+      const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * lookAhead;
-      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.36 : 0.46);
+      lookY = this.visualRideY + smoothAirY * 0.85 + realRoofH * (isPortrait ? 0.36 : 0.46);
       lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];

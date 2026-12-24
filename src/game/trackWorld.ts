@@ -580,14 +580,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const groundGeometries: THREE.BufferGeometry[] = [];
   const markingGeometries: THREE.BufferGeometry[] = [];
 
-  const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x7a7d72, roughness: 0.96, metalness: 0.0 });
+  const groundMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.94,
+    metalness: 0.02,
+    envMapIntensity: 0.55,
+  });
   const asphaltMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.04,
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.72,
-    envMapIntensity: 0.85,
+    roughness: 0.90,
+    metalness: 0.05,
+    clearcoat: 0.1,
+    clearcoatRoughness: 0.68,
+    envMapIntensity: 0.95,
   });
   // High-resolution 1024x1024 procedural PBR asphalt (albedo + normal + roughness)
   const aSize = 1024;
@@ -657,6 +662,33 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       asphaltRoughCtx.fillStyle = rGrad;
       asphaltRoughCtx.fillRect(0, laneZ - 28, aSize, 56);
     }
+
+    // Subtle longitudinal paving joint & realistic tar-sealed expansion cracks
+    asphaltCtx.fillStyle = 'rgba(14,16,19,0.52)';
+    asphaltCtx.fillRect(0, 510, aSize, 4);
+    asphaltRoughCtx.fillStyle = 'rgba(72,72,72,0.85)';
+    asphaltRoughCtx.fillRect(0, 510, aSize, 4);
+    asphaltCtx.strokeStyle = 'rgba(16,18,22,0.48)';
+    asphaltCtx.lineWidth = 2;
+    asphaltRoughCtx.strokeStyle = 'rgba(68,68,68,0.82)';
+    asphaltRoughCtx.lineWidth = 2;
+    for (let cr = 0; cr < 7; cr++) {
+      let cx = ((cr * 173 + 64) & (aSize - 1));
+      let cy = ((cr * 139 + 30) & (aSize - 1));
+      asphaltCtx.beginPath();
+      asphaltCtx.moveTo(cx, cy);
+      asphaltRoughCtx.beginPath();
+      asphaltRoughCtx.moveTo(cx, cy);
+      for (let seg = 0; seg < 6; seg++) {
+        seed = (seed * 1664525 + 1013904223) | 0;
+        cx += ((seed >>> 16) & 63) - 12;
+        cy += ((seed >>> 8) & 31) - 16;
+        asphaltCtx.lineTo(cx, cy);
+        asphaltRoughCtx.lineTo(cx, cy);
+      }
+      asphaltCtx.stroke();
+      asphaltRoughCtx.stroke();
+    }
   }
 
   // Convert micro-aggregate height buffer into a crisp tileable normal map
@@ -705,13 +737,144 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   asphaltMaterial.map = asphaltTexture;
   asphaltMaterial.normalMap = asphaltNormalMap;
-  asphaltMaterial.normalScale.set(0.45, 0.45);
+  asphaltMaterial.normalScale.set(0.52, 0.52);
   asphaltMaterial.roughnessMap = asphaltRoughnessMap;
   let lastAppliedWetness = -1;
 
-  const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0x9b9b91, roughness: 0.96 });
-  const markingMaterial = new THREE.MeshBasicMaterial({ color: 0xf4f0df });
-  const yellowMaterial = new THREE.MeshBasicMaterial({ color: 0xe6bd28 });
+  // Procedural 512x512 ground texture (urban coastal rock/concrete plaza on HK; dry sunlit aggregate on straight)
+  const gSize = 512;
+  const groundCanvas = document.createElement('canvas');
+  groundCanvas.width = gSize;
+  groundCanvas.height = gSize;
+  const gCtx = groundCanvas.getContext('2d');
+  if (gCtx) {
+    gCtx.fillStyle = isHongKong ? '#4b5257' : '#857f6e';
+    gCtx.fillRect(0, 0, gSize, gSize);
+    let gs = isHongKong ? 60417 : 21983;
+    for (let bi = 0; bi < 42; bi++) {
+      gs = (gs * 1664525 + 1013904223) | 0;
+      const bx = (gs >>> 16) & 511;
+      gs = (gs * 1664525 + 1013904223) | 0;
+      const by = (gs >>> 16) & 511;
+      const br = 36 + ((gs >>> 8) & 80);
+      const grad = gCtx.createRadialGradient(bx, by, 4, bx, by, br);
+      if (isHongKong) {
+        grad.addColorStop(0, (bi & 1) === 0 ? 'rgba(56,64,68,0.28)' : 'rgba(92,99,102,0.20)');
+        grad.addColorStop(1, 'rgba(75,82,87,0)');
+      } else {
+        grad.addColorStop(0, (bi & 1) === 0 ? 'rgba(112,102,84,0.28)' : 'rgba(164,152,126,0.22)');
+        grad.addColorStop(1, 'rgba(133,127,110,0)');
+      }
+      gCtx.fillStyle = grad;
+      gCtx.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    for (let i = 0; i < 24000; i++) {
+      gs = (gs * 1664525 + 1013904223) | 0;
+      const x = (gs >>> 16) & 511;
+      gs = (gs * 1664525 + 1013904223) | 0;
+      const y = (gs >>> 16) & 511;
+      const v = gs & 39;
+      if (isHongKong) {
+        const s = 58 + v;
+        gCtx.fillStyle = `rgba(${s},${s + 4},${s + 7},0.16)`;
+      } else {
+        const s = 110 + v;
+        gCtx.fillStyle = `rgba(${s + 14},${s + 6},${s - 10},0.17)`;
+      }
+      gCtx.fillRect(x, y, 2, 2);
+    }
+    if (isHongKong) {
+      // Faint architectural block paving grid beneath city districts
+      gCtx.fillStyle = 'rgba(28,32,36,0.14)';
+      for (let p = 0; p < gSize; p += 64) {
+        gCtx.fillRect(p, 0, 2, gSize);
+        gCtx.fillRect(0, p, gSize, 2);
+      }
+    }
+  }
+  const groundTexture = new THREE.CanvasTexture(groundCanvas);
+  groundTexture.colorSpace = THREE.SRGBColorSpace;
+  groundTexture.wrapS = THREE.RepeatWrapping;
+  groundTexture.wrapT = THREE.RepeatWrapping;
+  groundTexture.repeat.set(36, 12);
+  groundTexture.anisotropy = 8;
+  groundMaterial.map = groundTexture;
+
+  // Procedural 512x512 concrete shoulder texture with slab expansion joints & subtle curb grit
+  const shCanvas = document.createElement('canvas');
+  shCanvas.width = 512;
+  shCanvas.height = 512;
+  const shCtx = shCanvas.getContext('2d');
+  if (shCtx) {
+    shCtx.fillStyle = isHongKong ? '#7e8489' : '#a09e93';
+    shCtx.fillRect(0, 0, 512, 512);
+    let ss = 49127;
+    for (let i = 0; i < 18000; i++) {
+      ss = (ss * 1664525 + 1013904223) | 0;
+      const sx = (ss >>> 16) & 511;
+      ss = (ss * 1664525 + 1013904223) | 0;
+      const sy = (ss >>> 16) & 511;
+      const v = 112 + (ss & 43);
+      shCtx.fillStyle = `rgba(${v},${v + 2},${v + 1},0.16)`;
+      shCtx.fillRect(sx, sy, 2, 2);
+    }
+    shCtx.fillStyle = 'rgba(42,46,50,0.28)';
+    for (let j = 0; j < 512; j += 128) shCtx.fillRect(j, 0, 3, 512);
+    shCtx.fillStyle = 'rgba(30,34,38,0.18)';
+    shCtx.fillRect(0, 0, 512, 24);
+    shCtx.fillRect(0, 488, 512, 24);
+  }
+  const shoulderTexture = new THREE.CanvasTexture(shCanvas);
+  shoulderTexture.colorSpace = THREE.SRGBColorSpace;
+  shoulderTexture.wrapS = THREE.RepeatWrapping;
+  shoulderTexture.wrapT = THREE.RepeatWrapping;
+  shoulderTexture.repeat.set(60, 1);
+  shoulderTexture.anisotropy = 8;
+
+  const shoulderMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: shoulderTexture,
+    roughness: 0.90,
+    metalness: 0.03,
+    envMapIntensity: 0.65,
+  });
+  // PBR retroreflective road markings: crisp under daylight, softly reflective in headlights at night
+  const markingMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf4f0df,
+    emissive: 0xfff8dc,
+    emissiveIntensity: 0.06,
+    roughness: 0.56,
+    metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const yellowMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe6bd28,
+    emissive: 0xffd24d,
+    emissiveIntensity: 0.08,
+    roughness: 0.54,
+    metalness: 0.05,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const catEyeWhiteGeo = new THREE.BoxGeometry(0.18, 0.045, 0.14);
+  const catEyeAmberGeo = new THREE.BoxGeometry(0.18, 0.045, 0.14);
+  const catEyeWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 0.22,
+    roughness: 0.2,
+    metalness: 0.35,
+  });
+  const catEyeAmberMat = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0xffa500,
+    emissiveIntensity: 0.28,
+    roughness: 0.2,
+    metalness: 0.35,
+  });
 
   const sectionGroups: { x: number; group: THREE.Group; micro: THREE.Object3D[] }[] = [];
   const getSectionGroup = (sectionIdx: number, centerX: number): { group: THREE.Group; micro: THREE.Object3D[] } => {
@@ -748,7 +911,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   for (let section = 0; section < sectionCount; section++) {
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const actualLength = Math.min(sectionLength, roadEnd - (roadStart + section * sectionLength));
-    const secGroup = getSectionGroup(section, centerX).group;
+    const secEntry = getSectionGroup(section, centerX);
+    const secGroup = secEntry.group;
     // On Hong Kong keep ground only on the urban land side so Victoria Harbour water is never buried under dirt.
     const groundGeometry = isHongKong
       ? new THREE.PlaneGeometry(actualLength + 20, 526)
@@ -801,6 +965,39 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     dashMesh.position.set(centerX, 0, 0);
     secGroup.add(dashMesh);
     markingGeometries.push(dashGeometry);
+
+    // Instanced retroreflective road cat's-eyes along center & edge lines (culled with micro-detail on phones)
+    const studSpacing = 28;
+    const firstStud = Math.ceil((sectionStart + 10) / studSpacing) * studSpacing;
+    const studCountPerRow = Math.max(0, Math.floor((sectionEnd - 10 - firstStud) / studSpacing) + 1);
+    if (studCountPerRow > 0) {
+      const catDummy = new THREE.Object3D();
+      const centerStuds = new THREE.InstancedMesh(catEyeAmberGeo, catEyeAmberMat, studCountPerRow);
+      const edgeStuds = new THREE.InstancedMesh(catEyeWhiteGeo, catEyeWhiteMat, studCountPerRow * 2);
+      let ci = 0;
+      let ei = 0;
+      for (let sx = firstStud; sx <= sectionEnd - 10; sx += studSpacing) {
+        const lx = sx - centerX;
+        catDummy.position.set(lx, 0.032, 0);
+        catDummy.updateMatrix();
+        centerStuds.setMatrixAt(ci++, catDummy.matrix);
+        for (const side of [-1, 1]) {
+          catDummy.position.set(lx, 0.032, side * (roadHalfWidth - 1.1));
+          catDummy.updateMatrix();
+          edgeStuds.setMatrixAt(ei++, catDummy.matrix);
+        }
+      }
+      centerStuds.count = ci;
+      edgeStuds.count = ei;
+      centerStuds.position.x = centerX;
+      edgeStuds.position.x = centerX;
+      centerStuds.computeBoundingSphere();
+      edgeStuds.computeBoundingSphere();
+      centerStuds.frustumCulled = true;
+      edgeStuds.frustumCulled = true;
+      secGroup.add(centerStuds, edgeStuds);
+      secEntry.micro.push(centerStuds, edgeStuds);
+    }
   }
 
   // Photorealistic roadside lighting hardware: brushed galvanized steel, tapered shaft,
@@ -1286,6 +1483,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const placedBuildingBox = new THREE.Box3();
   const placedBuildingSize = new THREE.Vector3();
   const placedBuildingCenter = new THREE.Vector3();
+  const hkBeaconPositions: THREE.Vector3[] = [];
 
   for (const side of solidBuildingTemplates.length ? [-1, 1] : []) {
     let buildingX = roadStart + 170 + (side === 1 ? 95 : 0);
@@ -1338,6 +1536,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           hd: Math.max(1.5, placedBuildingSize.z * 0.49),
           h: Math.max(4, placedBuildingSize.y),
         });
+        if (isHongKong && placedBuildingSize.y >= 46) {
+          hkBeaconPositions.push(new THREE.Vector3(placedBuildingCenter.x, placedBuildingBox.max.y + 0.85, placedBuildingCenter.z));
+        }
       }
       copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
       copy.traverse((object) => {
@@ -1371,7 +1572,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const neonMaterials: THREE.MeshStandardMaterial[] = [];
   const hkChevronReflectiveMats: THREE.MeshStandardMaterial[] = [];
   const hkBridgeLightMats: THREE.MeshStandardMaterial[] = [];
+  const hkBeaconMat = new THREE.MeshStandardMaterial({
+    color: 0xff2233,
+    emissive: 0xff1122,
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  hongKongSharedMaterials.add(hkBeaconMat);
   let hkWaterTex: THREE.CanvasTexture | null = null;
+  let hkWaterNormalTex: THREE.DataTexture | null = null;
+  let hkBeaconTimer = 0;
 
   if (isHongKong) {
     if (!hongKongAssetMissing) {
@@ -1515,9 +1726,50 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkWaterTex.repeat.set(80, 12);
     hkManagedTextures.push(hkWaterTex);
 
+    // Tileable procedural water wave normal map for realistic sunlight, moon & neon harbour shimmer
+    const wnSize = 256;
+    const wnHeights = new Float32Array(wnSize * wnSize);
+    for (let y = 0; y < wnSize; y++) {
+      const v = (y / wnSize) * Math.PI * 2;
+      for (let x = 0; x < wnSize; x++) {
+        const u = (x / wnSize) * Math.PI * 2;
+        wnHeights[y * wnSize + x] =
+          Math.sin(u * 4 + v * 2) * 0.35 +
+          Math.cos(u * 7 - v * 5) * 0.25 +
+          Math.sin(u * 13 + v * 9) * 0.2 +
+          Math.cos(u * 3 - v * 11) * 0.2;
+      }
+    }
+    const wnBuf = new Uint8Array(wnSize * wnSize * 4);
+    for (let y = 0; y < wnSize; y++) {
+      const y0 = (y - 1 + wnSize) & (wnSize - 1);
+      const y1 = (y + 1) & (wnSize - 1);
+      for (let x = 0; x < wnSize; x++) {
+        const x0 = (x - 1 + wnSize) & (wnSize - 1);
+        const x1 = (x + 1) & (wnSize - 1);
+        const dx = (wnHeights[y * wnSize + x1] - wnHeights[y * wnSize + x0]) * 0.65;
+        const dy = (wnHeights[y1 * wnSize + x] - wnHeights[y0 * wnSize + x]) * 0.65;
+        const invLen = 1 / Math.hypot(dx, dy, 1);
+        const idx = (y * wnSize + x) * 4;
+        wnBuf[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+        wnBuf[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+        wnBuf[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+        wnBuf[idx + 3] = 255;
+      }
+    }
+    hkWaterNormalTex = new THREE.DataTexture(wnBuf, wnSize, wnSize, THREE.RGBAFormat);
+    hkWaterNormalTex.wrapS = THREE.RepeatWrapping;
+    hkWaterNormalTex.wrapT = THREE.RepeatWrapping;
+    hkWaterNormalTex.repeat.set(96, 16);
+    hkWaterNormalTex.generateMipmaps = true;
+    hkWaterNormalTex.minFilter = THREE.LinearMipmapLinearFilter;
+    hkWaterNormalTex.magFilter = THREE.LinearFilter;
+    hkWaterNormalTex.needsUpdate = true;
+    hkManagedTextures.push(hkWaterNormalTex);
+
     // Upgrade Hong Kong asphalt tone to realistic deep urban tarmac
     asphaltMaterial.color.setRGB(0.84, 0.86, 0.88);
-    groundMaterial.color.setHex(0x4a5054);
+    groundMaterial.color.setHex(0xffffff);
 
     // Shared PBR materials
     const jerseyMat = new THREE.MeshStandardMaterial({
@@ -1596,9 +1848,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const hkWaterMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: hkWaterTex,
-      roughness: 0.18,
-      metalness: 0.45,
-      envMapIntensity: 1.4,
+      normalMap: hkWaterNormalTex,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.14,
+      metalness: 0.52,
+      envMapIntensity: 1.55,
     });
     const peakMat = new THREE.MeshStandardMaterial({
       color: 0x1b3b2c,
@@ -1879,6 +2133,24 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       root.add(gantryGroup);
       buildingInstances.push({ x: gx, group: gantryGroup });
     }
+
+    // 7. Rooftop red aviation warning beacons across tall Hong Kong skyscrapers (single InstancedMesh for zero draw overhead)
+    if (hkBeaconPositions.length > 0) {
+      const beaconGeo = new THREE.SphereGeometry(0.95, 8, 6);
+      hongKongSharedGeometries.push(beaconGeo);
+      const beaconInst = new THREE.InstancedMesh(beaconGeo, hkBeaconMat, hkBeaconPositions.length);
+      const bDummy = new THREE.Object3D();
+      for (let i = 0; i < hkBeaconPositions.length; i++) {
+        const bp = hkBeaconPositions[i];
+        bDummy.position.copy(bp);
+        bDummy.updateMatrix();
+        beaconInst.setMatrixAt(i, bDummy.matrix);
+      }
+      beaconInst.count = hkBeaconPositions.length;
+      beaconInst.computeBoundingSphere();
+      beaconInst.frustumCulled = false;
+      root.add(beaconInst);
+    }
   }
 
   let lastBuildingPlayerX = roadStart + 65;
@@ -1960,6 +2232,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 6.2;
       lampPoolMaterial.opacity = lampOn * 0.34;
       barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 2.2;
+      markingMaterial.emissiveIntensity = 0.04 + lampOn * 0.42;
+      yellowMaterial.emissiveIntensity = 0.06 + lampOn * 0.56;
+      catEyeWhiteMat.emissiveIntensity = 0.18 + lampOn * 2.6;
+      catEyeAmberMat.emissiveIntensity = 0.22 + lampOn * 2.8;
       neonMaterials.forEach((mat) => {
         mat.emissiveIntensity = 1.2 + lampOn * 3.8;
       });
@@ -1972,7 +2248,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
-      for (const tex of [asphaltTexture, asphaltNormalMap, asphaltRoughnessMap, poleTexture, ...hkManagedTextures]) {
+      for (const tex of [
+        asphaltTexture,
+        asphaltNormalMap,
+        asphaltRoughnessMap,
+        groundTexture,
+        shoulderTexture,
+        poleTexture,
+        ...hkManagedTextures,
+      ]) {
         if (tex.anisotropy !== a) {
           tex.anisotropy = a;
           tex.needsUpdate = true;
@@ -1983,6 +2267,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       if (hkWaterTex) {
         hkWaterTex.offset.x = (hkWaterTex.offset.x + dt * 0.022) % 1;
         hkWaterTex.offset.y = (hkWaterTex.offset.y + dt * 0.01) % 1;
+      }
+      if (hkWaterNormalTex) {
+        hkWaterNormalTex.offset.x = (hkWaterNormalTex.offset.x - dt * 0.018 + 1) % 1;
+        hkWaterNormalTex.offset.y = (hkWaterNormalTex.offset.y + dt * 0.026) % 1;
+      }
+      if (hkBeaconPositions.length > 0) {
+        hkBeaconTimer += dt;
+        const pulse = 0.5 + 0.5 * Math.sin(hkBeaconTimer * 2.8);
+        hkBeaconMat.emissiveIntensity = 0.45 + pulse * 3.2;
       }
       const w = Math.max(0, Math.min(1, wetness));
       if (Math.abs(w - lastAppliedWetness) > 0.02) {
@@ -2026,11 +2319,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       asphaltTexture.dispose();
       asphaltNormalMap.dispose();
       asphaltRoughnessMap.dispose();
+      groundTexture.dispose();
+      shoulderTexture.dispose();
       groundMaterial.dispose();
       asphaltMaterial.dispose();
       shoulderMaterial.dispose();
       markingMaterial.dispose();
       yellowMaterial.dispose();
+      catEyeWhiteGeo.dispose();
+      catEyeAmberGeo.dispose();
+      catEyeWhiteMat.dispose();
+      catEyeAmberMat.dispose();
       poleTexture.dispose();
       poleGeometry.dispose();
       baseGeometry.dispose();
