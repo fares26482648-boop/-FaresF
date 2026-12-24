@@ -44,20 +44,26 @@ export function createCoinTrail(
   scene.add(mesh);
 
   const dummy = new THREE.Object3D();
+  const hiddenFlags = new Uint8Array(spots.length);
   let tAcc = 0;
 
   return {
     update(dt: number, px: number, py: number, pz: number): number {
       tAcc += dt;
       let collected = 0;
+      let dirty = false;
 
       for (let i = 0; i < spots.length; i++) {
         const s = spots[i];
         if (s.cooldown > 0) {
           s.cooldown = Math.max(0, s.cooldown - dt);
-          dummy.scale.set(0, 0, 0);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(i, dummy.matrix);
+          if (!hiddenFlags[i]) {
+            hiddenFlags[i] = 1;
+            dummy.scale.set(0, 0, 0);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+            dirty = true;
+          }
           continue;
         }
 
@@ -67,27 +73,37 @@ export function createCoinTrail(
         if (distSq < 11.5 && Math.abs(py - s.y) < 4.5) {
           s.cooldown = 35;
           collected++;
+          hiddenFlags[i] = 1;
           dummy.scale.set(0, 0, 0);
           dummy.updateMatrix();
           mesh.setMatrixAt(i, dummy.matrix);
+          dirty = true;
           continue;
         }
 
         if (distSq > 420 * 420) {
-          dummy.scale.set(0, 0, 0);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(i, dummy.matrix);
+          if (!hiddenFlags[i]) {
+            hiddenFlags[i] = 1;
+            dummy.scale.set(0, 0, 0);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+            dirty = true;
+          }
           continue;
         }
 
+        hiddenFlags[i] = 0;
         dummy.position.set(s.x, s.y + 1.05 + Math.sin(tAcc * 3.1 + s.phase) * 0.18, s.z);
         dummy.rotation.set(0, tAcc * 2.4 + s.phase, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
+        dirty = true;
       }
 
-      mesh.instanceMatrix.needsUpdate = true;
+      if (dirty) {
+        mesh.instanceMatrix.needsUpdate = true;
+      }
       return collected;
     },
     dispose() {

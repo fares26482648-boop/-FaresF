@@ -5,7 +5,7 @@
 import { createPortal } from 'react-dom';
 import { vpnDaysLeft } from './game/vpnAccess';
 import { VoiceChat, type VoiceState } from './game/voiceChat';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { CARS_CATALOG } from './game/carsCatalog';
 import { FaresRacingEngine } from './game/engine';
 import {
@@ -30,6 +30,28 @@ import {
   getGraphicsPresetOverrides,
 } from './game/types';
 import { HudOverlay } from './components/HudOverlay';
+
+type HudListener = (next: HudState) => void;
+
+function LiveHudOverlay({
+  hudRef,
+  hudListenersRef,
+  ...rest
+}: Omit<ComponentProps<typeof HudOverlay>, 'hud'> & {
+  hudRef: MutableRefObject<HudState>;
+  hudListenersRef: MutableRefObject<Set<HudListener>>;
+}) {
+  const [liveHud, setLiveHud] = useState<HudState>(hudRef.current);
+  useEffect(() => {
+    setLiveHud(hudRef.current);
+    const listeners = hudListenersRef.current;
+    listeners.add(setLiveHud);
+    return () => {
+      listeners.delete(setLiveHud);
+    };
+  }, [hudRef, hudListenersRef]);
+  return <HudOverlay hud={liveHud} {...rest} />;
+}
 import {
   CarOwnedUpgrades,
   DEFAULT_OWNED_UPGRADES,
@@ -636,7 +658,10 @@ export default function App() {
   const [raceResult, setRaceResult] = useState<RaceResultSummary | null>(null);
   const [missionResult, setMissionResult] = useState<MissionResultSummary | null>(null);
 
-  const [hud, setHud] = useState<HudState>({
+  const [bestRaceTime, setBestRaceTime] = useState<number | null>(
+    initialPrefs.current.bestRaceTime
+  );
+  const hudRef = useRef<HudState>({
     speedKmh: 0,
     gear: 1,
     rpm: 900,
@@ -677,6 +702,13 @@ export default function App() {
     raceTargetBearingRelRad: 0,
     activeTrackNameAr: '',
   });
+  const hudListenersRef = useRef<Set<HudListener>>(new Set());
+  const publishHud = useCallback((next: HudState | ((prev: HudState) => HudState)) => {
+    const resolved = typeof next === 'function' ? next(hudRef.current) : next;
+    hudRef.current = resolved;
+    setBestRaceTime((prev) => (prev === resolved.bestRaceTime ? prev : resolved.bestRaceTime));
+    hudListenersRef.current.forEach((listener) => listener(resolved));
+  }, []);
 
   // Persist user economy, garage, missions, controls & graphics preferences
   useEffect(() => {
@@ -693,7 +725,7 @@ export default function App() {
         carId: selectedCarId,
         colorHex: selectedColor,
         rimFinish: selectedRim,
-        bestRaceTime: hud.bestRaceTime,
+        bestRaceTime,
         settings,
         xp,
         driftBest,
@@ -721,7 +753,7 @@ export default function App() {
     selectedCarId,
     selectedColor,
     selectedRim,
-    hud.bestRaceTime,
+    bestRaceTime,
     settings,
     xp,
     driftBest,
@@ -1292,7 +1324,7 @@ export default function App() {
     setDailyLastClaimDate(cloudDoc.dailyLastClaimDate);
     setDailyStreak(cloudDoc.dailyStreak);
     if (cloudDoc.bestRaceTime !== null) {
-      setHud((prev) => ({ ...prev, bestRaceTime: cloudDoc.bestRaceTime }));
+      publishHud((prev) => ({ ...prev, bestRaceTime: cloudDoc.bestRaceTime }));
     }
     adminMoneySeqRef.current = cloudDoc.adminMoneySeq;
     recordCloudMoney(cloudDoc.playerId, cloudDoc.moneyEgp);
@@ -1463,7 +1495,7 @@ export default function App() {
             xp,
             driftBest,
             radarBestKmh,
-            bestRaceTime: hud.bestRaceTime,
+            bestRaceTime,
             mpWins,
             racesCompleted,
             dailyLastClaimDate,
@@ -1497,7 +1529,7 @@ export default function App() {
         xp,
         driftBest,
         radarBestKmh,
-        bestRaceTime: hud.bestRaceTime,
+        bestRaceTime,
         mpWins,
         racesCompleted,
         dailyLastClaimDate,
@@ -1653,7 +1685,7 @@ export default function App() {
         xp,
         driftBest,
         radarBestKmh,
-        bestRaceTime: hud.bestRaceTime,
+        bestRaceTime,
         mpWins,
         racesCompleted,
         dailyLastClaimDate,
@@ -1682,7 +1714,7 @@ export default function App() {
     xp,
     driftBest,
     radarBestKmh,
-    hud.bestRaceTime,
+    bestRaceTime,
     mpWins,
     racesCompleted,
     dailyLastClaimDate,
@@ -1839,7 +1871,7 @@ export default function App() {
         startupSettings,
         initialPrefs.current.bestRaceTime,
         (nextHud) => {
-          if (!aborted) setHud(nextHud);
+          if (!aborted) publishHud(nextHud);
         },
         initialPrefs.current.rimFinish,
         (pct, stageAr) => {
@@ -2120,7 +2152,7 @@ export default function App() {
       xp,
       driftBest,
       radarBestKmh,
-      bestRaceTime: hud.bestRaceTime,
+      bestRaceTime,
       mpWins,
       racesCompleted,
       dailyLastClaimDate,
@@ -2958,8 +2990,9 @@ export default function App() {
 
       {/* HUD (hidden while in the Main Waiting-Room Lobby, before sign-in, or if banned) */}
       {hasAccount && !accountBanned && screen === 'playing' && (
-      <HudOverlay
-        hud={hud}
+      <LiveHudOverlay
+        hudRef={hudRef}
+        hudListenersRef={hudListenersRef}
         moneyEgp={moneyEgp}
         egyptianPoundBalance={egyptianPoundBalance}
         carLabel={`${activeCar.brand} ${activeCar.model}`}
@@ -2982,12 +3015,12 @@ export default function App() {
         onCycleCamera={() => engineRef.current?.cycleCamera()}
         onToggleMute={() => {
           const muted = engineRef.current?.toggleMute() ?? false;
-          setHud((prev) => ({ ...prev, muted }));
+          publishHud((prev) => ({ ...prev, muted }));
         }}
         onToggleHeadlights={() => {
           const lightsOn = engineRef.current?.toggleHeadlights();
           if (typeof lightsOn === 'boolean') {
-            setHud((prev) => ({ ...prev, lightsOn }));
+            publishHud((prev) => ({ ...prev, lightsOn }));
           }
         }}
         onOpenGarage={() => setGarageOpen(true)}
@@ -3001,7 +3034,7 @@ export default function App() {
           const next: 0 | 1 = current === 1 ? 0 : 1;
           engineRef.current?.setRadioStation(next);
           setRadioStation(next);
-          setHud((prev) => ({
+          publishHud((prev) => ({
             ...prev,
             radioStation: next,
             muted: next === 1 ? false : prev.muted,
@@ -3010,7 +3043,7 @@ export default function App() {
         onSelectRadioStation={(station) => {
           engineRef.current?.setRadioStation(station);
           setRadioStation(station);
-          setHud((prev) => ({
+          publishHud((prev) => ({
             ...prev,
             radioStation: station,
             muted: station === 1 ? false : prev.muted,

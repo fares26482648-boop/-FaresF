@@ -527,6 +527,7 @@ export class FaresRacingEngine {
   private groundTrimTimer = 0;
   private readonly trimBox = new THREE.Box3();
   private readonly trimVec = new THREE.Vector3();
+  private readonly wheelRadiusCache = new WeakMap<THREE.Object3D, { childCount: number; radius: number }>();
   private roadCalibFrame = 0;
   private brakeHeat = 0;
   private suspOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -1659,7 +1660,10 @@ export class FaresRacingEngine {
       Boolean(this.sunLight);
     this.renderer.shadowMap.enabled = wantShadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = wantShadows;
+    this.syncShadowAutoUpdate();
+    if (wantShadows) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     if (this.contactShadowMesh) {
       this.contactShadowMesh.visible = true;
     }
@@ -1818,6 +1822,9 @@ export class FaresRacingEngine {
     if (this.rimLight) {
       this.rimLight.intensity = 1.02 * db + 0.72 * gb + 0.20 * nb;
     }
+    if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     this.scene.environmentIntensity = 0.78 * db + 0.62 * gb + 0.25 * nb;
     this.carEnvLevel = this.scene.environmentIntensity * 1.5;
@@ -1968,6 +1975,9 @@ export class FaresRacingEngine {
     this.updateDayNightCycle(this.dayPhase);
     this.playerCar.setInteriorView(this.camMode === 2);
     this.scene.add(this.playerCar.group);
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.audio.setEngineType(spec.engineType);
     this.audio.playEngineStart(spec.engineType);
     const hasTuned =
@@ -2182,6 +2192,14 @@ export class FaresRacingEngine {
     this.audio.playHorn(true, this.playerSpec.hornType || 'sport');
   }
 
+  private syncShadowAutoUpdate() {
+    if (!this.renderer) return;
+    const isStaticView =
+      this.photoMode ||
+      (this.showroomMode && (!this.roomShowcaseActive || this.remoteRacers.size === 0));
+    this.renderer.shadowMap.autoUpdate = this.renderer.shadowMap.enabled && !isStaticView;
+  }
+
   public setShowroomMode(active: boolean) {
     this.showroomMode = active;
     this.showroomViewCache.lastDomCheckFrame = -999;
@@ -2195,6 +2213,10 @@ export class FaresRacingEngine {
       this.cam.clearViewOffset();
       this.cam.updateProjectionMatrix();
       this.snapCam = true;
+    }
+    this.syncShadowAutoUpdate();
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -2245,6 +2267,10 @@ export class FaresRacingEngine {
       this.say('📸 وضع التصوير — اسحب للتدوير', 1800);
     } else {
       this.snapCam = true;
+    }
+    this.syncShadowAutoUpdate();
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -2406,6 +2432,7 @@ export class FaresRacingEngine {
   ): Promise<void> {
     const baseTrack = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     this.roomShowcaseActive = false;
+    this.syncShadowAutoUpdate();
     if (this.city?.mapId !== baseTrack.mapId && (this.raceStatus === 'free' || this.raceStatus === 'fin')) {
       await this.setRaceMap(baseTrack.mapId);
     }
@@ -2528,6 +2555,7 @@ export class FaresRacingEngine {
   public stopMultiplayerRace() {
     this.multiplayerActive = false;
     this.roomShowcaseActive = false;
+    this.syncShadowAutoUpdate();
     this.onMultiplayerFinish = undefined;
     if (this.raceStatus !== 'free') {
       this.raceStatus = 'free';
@@ -2554,10 +2582,13 @@ export class FaresRacingEngine {
           entry.labelTex.dispose();
         });
         this.remoteRacers.clear();
+        this.syncShadowAutoUpdate();
+        if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
       }
       return;
     }
     this.roomShowcaseActive = true;
+    this.syncShadowAutoUpdate();
     const basePos = this.playerCar.group.position;
     const baseHdg = this.playerCar.group.rotation.y;
     const rx = Math.cos(baseHdg);
@@ -4182,14 +4213,6 @@ export class FaresRacingEngine {
     const minCellZ = Math.floor((Math.min(previousPz, pz) - collisionMargin) / 80);
     const maxCellZ = Math.floor((Math.max(previousPz, pz) + collisionMargin) / 80);
     this.seenBuildings.clear();
-    const corridorBuildings = new Set<typeof this.city.solids[string][number]>();
-    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
-      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
-        const cellBuildings = this.city.solids[`${cellX},${cellZ}`];
-        if (!cellBuildings) continue;
-        for (const building of cellBuildings) corridorBuildings.add(building);
-      }
-    }
     let bestImpact = 0;
     let bestImpactX = px;
     let bestImpactZ = pz;
@@ -4200,9 +4223,14 @@ export class FaresRacingEngine {
     let bestScrapeZ = pz;
     const carBottomY = this.visualRideY + this.airHeight;
 
-    for (const b of corridorBuildings) {
-      if (this.seenBuildings.has(b)) continue;
-      this.seenBuildings.add(b);
+    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+        const cellBuildings = this.city.solids[`${cellX},${cellZ}`];
+        if (!cellBuildings) continue;
+        for (let bi = 0; bi < cellBuildings.length; bi++) {
+          const b = cellBuildings[bi];
+          if (this.seenBuildings.has(b)) continue;
+          this.seenBuildings.add(b);
           if (
             Math.max(previousPx, px) < b.x - b.hw - carHalfLen - 1 ||
             Math.min(previousPx, px) > b.x + b.hw + carHalfLen + 1 ||
@@ -4287,6 +4315,8 @@ export class FaresRacingEngine {
             }
           }
         }
+      }
+    }
 
     // Solid map walls (buildings, bridge piers, concrete parapets & barriers) from world geometry:
     // swept substeps prevent high-speed tunneling through thin walls or corners.
@@ -4696,13 +4726,32 @@ export class FaresRacingEngine {
       this.groundTrimTimer = 0.35;
       let gapSum = 0;
       let gapN = 0;
-      for (const w of this.playerCar.wheels) {
-        this.trimBox.makeEmpty();
-        this.trimBox.setFromObject(w.spinGroup, true);
-        if (this.trimBox.isEmpty()) continue;
-        w.steerPivot.getWorldPosition(this.trimVec);
+      const steepTilt = Math.abs(this.dunePitch) > 0.08 || Math.abs(this.duneRoll) > 0.08;
+      for (let wi = 0; wi < this.playerCar.wheels.length; wi++) {
+        const w = this.playerCar.wheels[wi];
+        let wheelMinY: number;
+        if (steepTilt) {
+          this.trimBox.makeEmpty();
+          this.trimBox.setFromObject(w.spinGroup, false);
+          if (this.trimBox.isEmpty()) continue;
+          wheelMinY = this.trimBox.min.y;
+          w.steerPivot.getWorldPosition(this.trimVec);
+        } else {
+          const childCount = w.spinGroup.children.length;
+          let cached = this.wheelRadiusCache.get(w.spinGroup);
+          w.spinGroup.getWorldPosition(this.trimVec);
+          if (!cached || cached.childCount !== childCount) {
+            this.trimBox.makeEmpty();
+            this.trimBox.setFromObject(w.spinGroup, true);
+            if (this.trimBox.isEmpty()) continue;
+            const radius = Math.max(0.05, this.trimVec.y - this.trimBox.min.y);
+            cached = { childCount, radius };
+            this.wheelRadiusCache.set(w.spinGroup, cached);
+          }
+          wheelMinY = this.trimVec.y - cached.radius;
+        }
         const ground = this.roadElevationAt(this.trimVec.x, this.trimVec.z, this.visualRideY) + this.roadCalib;
-        gapSum += this.trimBox.min.y - ground;
+        gapSum += wheelMinY - ground;
         gapN++;
       }
       if (gapN > 0) {
@@ -6395,28 +6444,30 @@ export class FaresRacingEngine {
         }
       }
       // Draw live multiplayer friends on the minimap with bright cyan/gold markers
-      const friendColors = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'];
-      let friendIdx = 0;
-      this.remoteRacers.forEach((entry) => {
-        if (!entry.car.group.visible) return;
-        const fx = THREE.MathUtils.clamp((entry.car.group.position.x - mapMinX) * mmScaleX, 6, MM - 6);
-        const fz = THREE.MathUtils.clamp((entry.car.group.position.z - mapMinZ) * mmScaleZ, 6, MM - 6);
+      if (this.remoteRacers.size > 0) {
+        const friendColors = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'];
+        let friendIdx = 0;
         mg.save();
-        mg.fillStyle = friendColors[friendIdx % friendColors.length];
         mg.strokeStyle = '#ffffff';
         mg.lineWidth = 1.6;
-        mg.beginPath();
-        mg.arc(fx, fz, 5.2, 0, Math.PI * 2);
-        mg.fill();
-        mg.stroke();
         mg.font = 'bold 10px Cairo, sans-serif';
         mg.textAlign = 'center';
         mg.textBaseline = 'bottom';
-        mg.fillStyle = '#e0f2fe';
-        mg.fillText((entry.name || 'صديق').slice(0, 8), fx, Math.max(12, fz - 7));
+        this.remoteRacers.forEach((entry) => {
+          if (!entry.car.group.visible) return;
+          const fx = THREE.MathUtils.clamp((entry.car.group.position.x - mapMinX) * mmScaleX, 6, MM - 6);
+          const fz = THREE.MathUtils.clamp((entry.car.group.position.z - mapMinZ) * mmScaleZ, 6, MM - 6);
+          mg.fillStyle = friendColors[friendIdx % friendColors.length];
+          mg.beginPath();
+          mg.arc(fx, fz, 5.2, 0, Math.PI * 2);
+          mg.fill();
+          mg.stroke();
+          mg.fillStyle = '#e0f2fe';
+          mg.fillText((entry.name || 'صديق').slice(0, 8), fx, Math.max(12, fz - 7));
+          friendIdx++;
+        });
         mg.restore();
-        friendIdx++;
-      });
+      }
       mg.save();
       mg.translate((px - mapMinX) * mmScaleX, (pz - mapMinZ) * mmScaleZ);
       mg.rotate(-this.heading);

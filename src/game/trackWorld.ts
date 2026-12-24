@@ -420,6 +420,7 @@ async function buildHongKongWorld(
   const rayDown = new THREE.Vector3(0, -1, 0);
   const hitNormal = new THREE.Vector3();
   const normalMat = new THREE.Matrix3();
+  const rayHits: THREE.Intersection[] = [];
 
   const sampleRoadY = (x: number, z: number, refY: number): number | null => {
     const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
@@ -429,7 +430,9 @@ async function buildHongKongWorld(
     raycaster.set(rayOrigin, rayDown);
     raycaster.near = 0;
     raycaster.far = 24.6;
-    const hits = raycaster.intersectObjects(bucket, false);
+    rayHits.length = 0;
+    raycaster.intersectObjects(bucket, false, rayHits);
+    const hits = rayHits;
     let bestUpY: number | null = null;
     let bestUpScore = Infinity;
     let bestAnyY: number | null = null;
