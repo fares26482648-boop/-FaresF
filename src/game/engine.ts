@@ -324,6 +324,8 @@ export class FaresRacingEngine {
   private rivals: RivalEntity[] = [];
   private pendingRivalIdx = 0;
   private lastCityLightNight = -1;
+  // Throttle CPU-only roadside visibility/wetness maintenance on mobile; rendering stays full fidelity.
+  private cityMaintenanceTimer = 0;
   private lastCityLightGold = -1;
   private thunderCooldown = 9;
   private speedBumpCooldown = 0;
@@ -5798,7 +5800,14 @@ export class FaresRacingEngine {
 
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
     const reflectionStrength = this.roadWetness * 0.35;
-    this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    // City maintenance mostly checks roadside instance visibility and wet-road material state.
+    // Run it at 10 Hz instead of every render frame; the scene itself still renders every frame
+    // with unchanged models, materials, lighting, and camera quality.
+    this.cityMaintenanceTimer += dt;
+    if (this.cityMaintenanceTimer >= 0.1) {
+      this.cityMaintenanceTimer %= 0.1;
+      this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+    }
     this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
     const coinsGot = this.coins.update(dt, px, this.visualRideY, pz);
