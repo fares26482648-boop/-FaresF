@@ -2157,8 +2157,18 @@ export class FaresRacingEngine {
     this.radarBestKmh = Math.max(0, Math.round(radarBestKmh));
   }
 
+  public getRadioStation(): 0 | 1 {
+    return this.audio.radioStation;
+  }
+
   public setRadioStation(station: 0 | 1, silent = false) {
-    this.audio.init();
+    this.audio.onRadioStatus = (msg) => this.say(msg, 2800);
+    if (station === 1) {
+      this.audio.init();
+      if (!silent && this.audio.muted) {
+        this.audio.setMuted(false);
+      }
+    }
     this.audio.setRadioStation(station);
     if (!silent) {
       this.say(station === 1 ? '🎶 ويجز — الحظ' : 'إيقاف الراديو', 2400);

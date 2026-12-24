@@ -711,7 +711,21 @@ export class RacingAudioEngine {
 
   // In-car radio: exclusively plays the built-in Wegz — El Haz track
   public radioStation: 0 | 1 = 0;
+  public onRadioStatus?: (msg: string) => void;
   private builtInTrackEl: HTMLAudioElement | null = null;
+  private builtInTrackUrlUsed = '';
+  private builtInBlobUrl: string | null = null;
+  private builtInArrayBuf: ArrayBuffer | null = null;
+  private builtInFetchPromise: Promise<string | null> | null = null;
+  private builtInWebBuffer: AudioBuffer | null = null;
+  private builtInWebSource: AudioBufferSourceNode | null = null;
+  private builtInWebGain: GainNode | null = null;
+  private builtInWebStartTime = 0;
+  private builtInWebPauseOffset = 0;
+  private builtInUseWebAudio = false;
+  private builtInVolume = 0.86;
+  private radioPlayToken = 0;
+  private radioBlobFallbackTried = false;
 
   private engineType: EngineType = 'i6_tt';
   private lastEngineUpdateMs = 0;
@@ -775,13 +789,14 @@ export class RacingAudioEngine {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().then(() => {
-          if (this.radioStation === 1 && !this.muted) {
+          if (this.radioStation === 1 && !this.muted && !this.isBuiltInPlaying()) {
             this.playBuiltInTrack();
           }
         }).catch(() => {});
-      } else if (this.radioStation === 1 && !this.muted) {
+      } else if (this.radioStation === 1 && !this.muted && !this.isBuiltInPlaying()) {
         this.playBuiltInTrack();
       }
+      this.warmBuiltInTrack();
       return;
     }
     try {
@@ -937,7 +952,12 @@ export class RacingAudioEngine {
       this.tunnelFeedback.connect(this.tunnelDelay);
       tunnelLp.connect(comp);
 
-      // Built-in radio track resumes automatically when enabled
+      // Clean direct music gain (bypasses engine compressor so radio stays crisp and never pumps)
+      this.builtInWebGain = ctx.createGain();
+      this.builtInWebGain.gain.value = this.muted ? 0 : this.builtInVolume;
+      this.builtInWebGain.connect(this.masterGain);
+      // Warm & resume built-in radio track when enabled
+      this.warmBuiltInTrack();
       if (this.radioStation === 1 && !this.muted) {
         this.playBuiltInTrack();
       }
@@ -1272,7 +1292,7 @@ export class RacingAudioEngine {
     if (!this.ctx) return;
     if (backgrounded) {
       this.ctx.suspend().catch(() => {});
-      this.builtInTrackEl?.pause();
+      this.pauseBuiltInTrack();
       return;
     }
     this.ctx
@@ -1291,7 +1311,10 @@ export class RacingAudioEngine {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, this.ctx.currentTime, 0.04);
     }
     if (this.builtInTrackEl) {
-      this.builtInTrackEl.volume = muted ? 0 : 0.62;
+      this.builtInTrackEl.volume = muted ? 0 : this.builtInVolume;
+    }
+    if (this.builtInWebGain && this.ctx) {
+      this.builtInWebGain.gain.setTargetAtTime(muted ? 0 : this.builtInVolume, this.ctx.currentTime, 0.04);
     }
   }
 
@@ -2381,37 +2404,243 @@ export class RacingAudioEngine {
   private getBuiltInTrackUrl(): string {
     const rawBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
     const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-    return `${base}assets/aistudio/Albumaty.Com_wygz_alhz.mp3.mpeg_e0f125d8.mp3`;
+    const rel = `${base}assets/aistudio/Albumaty.Com_wygz_alhz.mp3.mpeg_e0f125d8.mp3`;
+    if (typeof window !== 'undefined' && window.location?.href) {
+      try {
+        return new URL(rel, window.location.href).href;
+      } catch {
+        return rel;
+      }
+    }
+    return rel;
+  }
+
+  private isBuiltInPlaying(): boolean {
+    if (this.builtInWebSource) return true;
+    return !!(this.builtInTrackEl && !this.builtInTrackEl.paused && !this.builtInTrackEl.ended);
+  }
+
+  private fetchBuiltInTrack(): Promise<string | null> {
+    if (this.builtInBlobUrl) return Promise.resolve(this.builtInBlobUrl);
+    if (this.builtInFetchPromise) return this.builtInFetchPromise;
+    if (typeof fetch === 'undefined') return Promise.resolve(null);
+    const url = this.getBuiltInTrackUrl();
+    this.builtInFetchPromise = (async () => {
+      try {
+        let res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) {
+          res = await fetch(url, { credentials: 'same-origin' });
+        }
+        if (!res.ok) return null;
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (ctype.includes('text/html')) return null;
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength < 16384) return null;
+        this.builtInArrayBuf = buf;
+        const blob = new Blob([buf], { type: 'audio/mpeg' });
+        this.builtInBlobUrl = URL.createObjectURL(blob);
+        return this.builtInBlobUrl;
+      } catch {
+        return null;
+      } finally {
+        if (!this.builtInBlobUrl) {
+          this.builtInFetchPromise = null;
+        }
+      }
+    })();
+    return this.builtInFetchPromise;
+  }
+
+  private warmBuiltInTrack() {
+    if (typeof window === 'undefined' || this.builtInBlobUrl || this.builtInFetchPromise) return;
+    void this.fetchBuiltInTrack();
+  }
+
+  private ensureBuiltInAudioEl(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (this.builtInTrackEl) return this.builtInTrackEl;
+    const el = new Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
+    el.style.display = 'none';
+    if (typeof document !== 'undefined' && document.body && !el.parentNode) {
+      document.body.appendChild(el);
+    }
+    el.addEventListener('error', () => {
+      if (this.radioStation !== 1) return;
+      const token = this.radioPlayToken;
+      void this.recoverBuiltInPlayback(token);
+    });
+    this.builtInTrackEl = el;
+    return el;
+  }
+
+  private async recoverBuiltInPlayback(token: number) {
+    if (token !== this.radioPlayToken || this.radioStation !== 1 || this.builtInUseWebAudio) return;
+    if (!this.radioBlobFallbackTried) {
+      this.radioBlobFallbackTried = true;
+      const blobUrl = await this.fetchBuiltInTrack();
+      if (token !== this.radioPlayToken || this.radioStation !== 1) return;
+      if (blobUrl) {
+        const el = this.ensureBuiltInAudioEl();
+        if (el && this.builtInTrackUrlUsed !== blobUrl) {
+          el.src = blobUrl;
+          this.builtInTrackUrlUsed = blobUrl;
+          el.volume = this.muted ? 0 : this.builtInVolume;
+          el.load();
+          try {
+            await el.play();
+            return;
+          } catch (err) {
+            const name = (err as { name?: string } | null)?.name;
+            if (name === 'NotAllowedError') return;
+          }
+        }
+      }
+    }
+    this.builtInUseWebAudio = true;
+    await this.playBuiltInViaWebAudio(token);
+  }
+
+  private stopBuiltInWebSource(saveOffset: boolean) {
+    if (!this.builtInWebSource) return;
+    const src = this.builtInWebSource;
+    this.builtInWebSource = null;
+    if (saveOffset && this.ctx && this.builtInWebBuffer && this.builtInWebBuffer.duration > 0) {
+      const elapsed = Math.max(0, this.ctx.currentTime - this.builtInWebStartTime);
+      this.builtInWebPauseOffset = (this.builtInWebPauseOffset + elapsed) % this.builtInWebBuffer.duration;
+    }
+    try {
+      src.stop();
+    } catch {
+      // already stopped
+    }
+    try {
+      src.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+
+  private async playBuiltInViaWebAudio(token: number) {
+    if (!this.ctx || !this.masterGain) return;
+    if (!this.builtInWebGain) {
+      this.builtInWebGain = this.ctx.createGain();
+      this.builtInWebGain.gain.value = this.muted ? 0 : this.builtInVolume;
+      this.builtInWebGain.connect(this.masterGain);
+    }
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // ignore
+      }
+    }
+    if (!this.builtInWebBuffer) {
+      if (!this.builtInArrayBuf) {
+        await this.fetchBuiltInTrack();
+      }
+      if (token !== this.radioPlayToken || this.radioStation !== 1) return;
+      if (!this.builtInArrayBuf) {
+        this.onRadioStatus?.('تعذر تحميل أغنية ويجز — الحظ');
+        return;
+      }
+      try {
+        // Clone buffer because decodeAudioData detaches the passed ArrayBuffer
+        this.builtInWebBuffer = await this.ctx.decodeAudioData(this.builtInArrayBuf.slice(0));
+      } catch {
+        this.onRadioStatus?.('تعذر تشغيل أغنية ويجز — الحظ على هذا الجهاز');
+        return;
+      }
+    }
+    if (token !== this.radioPlayToken || this.radioStation !== 1 || !this.builtInWebBuffer) return;
+    this.stopBuiltInWebSource(false);
+    this.builtInTrackEl?.pause();
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.builtInWebBuffer;
+    src.loop = true;
+    src.connect(this.builtInWebGain);
+    this.builtInWebGain.gain.setValueAtTime(this.muted ? 0 : this.builtInVolume, this.ctx.currentTime);
+    const offset = this.builtInWebPauseOffset % this.builtInWebBuffer.duration;
+    this.builtInWebStartTime = this.ctx.currentTime;
+    src.start(0, offset);
+    this.builtInWebSource = src;
+  }
+
+  private pauseBuiltInTrack() {
+    this.radioPlayToken++;
+    if (this.builtInTrackEl && !this.builtInTrackEl.paused) {
+      this.builtInTrackEl.pause();
+    }
+    this.stopBuiltInWebSource(true);
   }
 
   private playBuiltInTrack() {
-    if (typeof Audio === 'undefined') return;
-    if (!this.builtInTrackEl) {
-      const el = new Audio(this.getBuiltInTrackUrl());
-      el.loop = true;
-      el.preload = 'metadata';
-      this.builtInTrackEl = el;
+    const token = ++this.radioPlayToken;
+    if (this.builtInUseWebAudio) {
+      void this.playBuiltInViaWebAudio(token);
+      return;
     }
-    this.builtInTrackEl.volume = this.muted ? 0 : 0.62;
-    if (this.builtInTrackEl.paused) {
-      this.builtInTrackEl.play().catch(() => {});
+    const el = this.ensureBuiltInAudioEl();
+    if (!el) {
+      this.builtInUseWebAudio = true;
+      void this.playBuiltInViaWebAudio(token);
+      return;
     }
+    const targetUrl = this.builtInBlobUrl || this.getBuiltInTrackUrl();
+    if (this.builtInTrackUrlUsed !== targetUrl) {
+      el.src = targetUrl;
+      this.builtInTrackUrlUsed = targetUrl;
+    }
+    el.volume = this.muted ? 0 : this.builtInVolume;
+    this.stopBuiltInWebSource(true);
+    // Fire play() synchronously inside the user gesture stack so mobile browsers allow playback
+    if (el.paused) {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err: { name?: string } | null) => {
+          if (token !== this.radioPlayToken || this.radioStation !== 1) return;
+          if (err?.name === 'NotAllowedError') {
+            // Browser blocked autoplay before gesture; next tap/key resumes automatically via init()
+            return;
+          }
+          void this.recoverBuiltInPlayback(token);
+        });
+      }
+    }
+    // Warm Blob cache in background for instant offline-safe retries / zero iframe cookie issues
+    this.warmBuiltInTrack();
   }
 
   setRadioStation(station: 0 | 1) {
     this.radioStation = station;
     if (station === 1) {
+      this.radioBlobFallbackTried = false;
       this.playBuiltInTrack();
-    } else if (this.builtInTrackEl) {
-      this.builtInTrackEl.pause();
+    } else {
+      this.pauseBuiltInTrack();
     }
   }
 
   dispose() {
+    this.pauseBuiltInTrack();
     if (this.builtInTrackEl) {
       this.builtInTrackEl.pause();
+      this.builtInTrackEl.removeAttribute('src');
+      if (this.builtInTrackEl.parentNode) {
+        this.builtInTrackEl.parentNode.removeChild(this.builtInTrackEl);
+      }
       this.builtInTrackEl = null;
     }
+    if (this.builtInBlobUrl) {
+      URL.revokeObjectURL(this.builtInBlobUrl);
+      this.builtInBlobUrl = null;
+    }
+    this.builtInArrayBuf = null;
+    this.builtInWebBuffer = null;
+    this.builtInFetchPromise = null;
     try {
       this.coreSrc?.stop();
       this.mechSrc?.stop();

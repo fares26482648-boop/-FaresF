@@ -2997,15 +2997,24 @@ export default function App() {
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
         activeRoomPotEgp={mpRaceActive && activeRoom ? activeRoom.potEgp : 0}
         onCycleRadio={() => {
-          setRadioStation((prev) => {
-            const next: 0 | 1 = prev === 1 ? 0 : 1;
-            engineRef.current?.setRadioStation(next);
-            return next;
-          });
+          const current = engineRef.current?.getRadioStation() ?? radioStation;
+          const next: 0 | 1 = current === 1 ? 0 : 1;
+          engineRef.current?.setRadioStation(next);
+          setRadioStation(next);
+          setHud((prev) => ({
+            ...prev,
+            radioStation: next,
+            muted: next === 1 ? false : prev.muted,
+          }));
         }}
         onSelectRadioStation={(station) => {
-          setRadioStation(station);
           engineRef.current?.setRadioStation(station);
+          setRadioStation(station);
+          setHud((prev) => ({
+            ...prev,
+            radioStation: station,
+            muted: station === 1 ? false : prev.muted,
+          }));
         }}
         onHorn={() => engineRef.current?.honkHorn()}
         dailyClaimable={dailyClaimable}
