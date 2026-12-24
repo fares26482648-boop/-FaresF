@@ -1693,8 +1693,8 @@ export function createTireTreadNormalMap(anisotropy: number): THREE.DataTexture 
 /** Isotropic molded rubber micro-grain normal map safe for GLB UV-atlased tires. */
 export function createTireRubberGrainNormalMap(anisotropy: number): THREE.DataTexture {
   return makeNormalMapFromHeight(
-    256,
-    256,
+    512,
+    512,
     (g, w, h) => {
       const img = g.createImageData(w, h);
       const d = img.data;

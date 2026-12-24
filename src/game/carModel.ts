@@ -1256,7 +1256,7 @@ function getCachedWheelUpgradeGeos(
     new THREE.Vector2(rimR * 1.03, halfW),
     new THREE.Vector2(innerRimR, halfW * 0.94),
   ];
-  const tireGeo = new THREE.LatheGeometry(tireProfile, 96);
+  const tireGeo = new THREE.LatheGeometry(tireProfile, 128);
   tireGeo.rotateZ(Math.PI / 2);
   tireGeo.computeVertexNormals();
   tireGeo.computeBoundingSphere();
@@ -1264,7 +1264,7 @@ function getCachedWheelUpgradeGeos(
   const swSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   const swParts: THREE.BufferGeometry[] = [];
   for (const s of swSides) {
-    const rg = new THREE.RingGeometry(rimR * 1.01, R * 0.96, 48);
+    const rg = new THREE.RingGeometry(rimR * 1.01, R * 0.96, 72);
     rg.rotateY(s * (Math.PI / 2));
     rg.translate(s * (halfW * 1.012), 0, 0);
     swParts.push(rg);
@@ -1274,19 +1274,19 @@ function getCachedWheelUpgradeGeos(
   const rimParts: THREE.BufferGeometry[] = [];
   const hubParts: THREE.BufferGeometry[] = [];
 
-  const barrelGeo = new THREE.CylinderGeometry(rimR * 1.01, rimR * 1.01, W * 0.86, 48, 1, true);
+  const barrelGeo = new THREE.CylinderGeometry(rimR * 1.01, rimR * 1.01, W * 0.86, 72, 1, true);
   barrelGeo.rotateZ(Math.PI / 2);
   rimParts.push(barrelGeo);
 
   const lipSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   for (const s of lipSides) {
-    const lipGeo = new THREE.TorusGeometry(rimR * 0.99, 0.014, 12, 48);
+    const lipGeo = new THREE.TorusGeometry(rimR * 0.99, 0.014, 16, 72);
     lipGeo.rotateY(Math.PI / 2);
     lipGeo.translate(s * (halfW * 0.82), 0, 0);
     rimParts.push(lipGeo);
   }
 
-  const drumGeo = new THREE.CylinderGeometry(rimR * 0.95, rimR * 0.95, W * 0.56, 40);
+  const drumGeo = new THREE.CylinderGeometry(rimR * 0.95, rimR * 0.95, W * 0.56, 56);
   drumGeo.rotateZ(Math.PI / 2);
   if (!singleCenterFront) drumGeo.translate(-side * (halfW * 0.12), 0, 0);
   hubParts.push(drumGeo);
@@ -1622,7 +1622,21 @@ function hardenAndCloneGlbMaterial(
     }
   }
 
-  const mat = srcMat.clone();
+  // Hero cars: plain glTF standard materials are upgraded to physical ones so paint, glass, rims and
+  // chrome get a real clearcoat layer (sharper, deeper reflections) without changing any texture or shape.
+  const mat: THREE.Material = (() => {
+    const lname = (srcMat.name || '').toLowerCase();
+    if (
+      !lightweight &&
+      srcMat.type === 'MeshStandardMaterial' &&
+      /paint|carosserie|body|exterior|color|coat|main|glass|windshield|window|rim|caliper|calliper|chrome|alum|steel|mirror|exhaust|carbon/.test(lname)
+    ) {
+      const upgraded = new THREE.MeshPhysicalMaterial();
+      THREE.MeshStandardMaterial.prototype.copy.call(upgraded, srcMat);
+      return upgraded;
+    }
+    return srcMat.clone();
+  })();
   clonedMap.set(localKey, mat);
   const trackDisposable = () => disposableMats.push(mat);
 
@@ -1701,7 +1715,8 @@ function hardenAndCloneGlbMaterial(
       phys.clearcoat = lightweight ? 0 : 1.0;
       phys.clearcoatRoughness = 0.015;
     }
-    phys.envMapIntensity = lightweight ? 0.85 : 1.58;
+    phys.envMapIntensity = lightweight ? 0.85 : 2.0;
+    if ('ior' in phys && !lightweight) phys.ior = 1.52;
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
     saveSharedIfAllowed(isRedGlass);
@@ -1748,7 +1763,7 @@ function hardenAndCloneGlbMaterial(
   if (isTireMat) {
     mat.metalness = 0.03;
     mat.roughness = 0.8;
-    mat.envMapIntensity = 0.44;
+    mat.envMapIntensity = 0.5;
     if (!lightweight) {
       if (!mat.normalMap && assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
@@ -1774,7 +1789,7 @@ function hardenAndCloneGlbMaterial(
     }
   } else if (isRimMat) {
     mat.metalness = 0.96;
-    mat.roughness = rimFinish === 'black' ? 0.21 : 0.13;
+    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.21 : 0.13) : rimFinish === 'black' ? 0.17 : 0.09;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x1b1f27);
       else if (rimFinish === 'gold') mat.color.setHex(0xdca84a);
@@ -1782,8 +1797,8 @@ function hardenAndCloneGlbMaterial(
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.03;
-      phys.envMapIntensity = lightweight ? 0.95 : 1.55;
+      phys.clearcoatRoughness = 0.02;
+      phys.envMapIntensity = lightweight ? 0.95 : 1.9;
     }
   } else if (isRotorMat) {
     mat.metalness = 0.97;
@@ -1822,12 +1837,12 @@ function hardenAndCloneGlbMaterial(
     mat.envMapIntensity = 1.35;
   } else if (/chrome|alum|steel|mirror|exhaust|pipe|badge_metal/i.test(name) && !/tire|tyre|rubber|glass|matte|plastic|interior|seat|dash/i.test(name)) {
     mat.metalness = 0.98;
-    mat.roughness = lightweight ? 0.22 : 0.09;
+    mat.roughness = lightweight ? 0.22 : 0.06;
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 0.85;
       phys.clearcoatRoughness = 0.03;
     }
-    mat.envMapIntensity = lightweight ? 1.0 : 1.68;
+    mat.envMapIntensity = lightweight ? 1.0 : 2.0;
   } else if (/leather|seat|dash/i.test(name) && !lightweight && assets) {
     if (!mat.normalMap) {
       mat.normalMap = assets.leatherNormal;
@@ -1900,19 +1915,19 @@ function hardenAndCloneGlbMaterial(
       mat.color.copy(paint.value);
     }
     // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection on hero car, fast on traffic/rivals.
-    mat.roughness = lightweight ? 0.30 : (isTukTukTrim ? 0.24 : 0.20);
-    mat.metalness = isTukTukTrim ? 0.32 : 0.45;
+    mat.roughness = lightweight ? 0.30 : (isTukTukTrim ? 0.24 : 0.16);
+    mat.metalness = isTukTukTrim ? 0.32 : 0.58;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.22, 0.22);
+      mat.normalScale = new THREE.Vector2(0.3, 0.3);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.07 : 0.045;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.07 : 0.03;
       if ('reflectivity' in phys) phys.reflectivity = 1.0;
-      phys.envMapIntensity = lightweight ? 0.72 : 1.48;
+      phys.envMapIntensity = lightweight ? 0.72 : 1.75;
     } else {
-      mat.envMapIntensity = lightweight ? 0.68 : 1.02;
+      mat.envMapIntensity = lightweight ? 0.68 : 1.3;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
@@ -4613,14 +4628,14 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.30 : 0.20) - w * 0.035 + d * 0.30, 0.09, 0.62);
+      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.30 : 0.16) - w * 0.03 + d * 0.30, 0.07, 0.62);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
         phys.clearcoat = lightweight ? 0 : Math.max(0.28, 1.0 - d * 0.36);
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.022 - w * 0.01 + d * 0.22, 0.014, 0.38);
-        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.25) : 0;
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.016 - w * 0.008 + d * 0.22, 0.01, 0.38);
+        phys.envMapIntensity = envEnabled ? (lightweight ? 0.72 : 1.7) : 0;
       } else {
-        m.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.02) : 0;
+        m.envMapIntensity = envEnabled ? (lightweight ? 0.68 : 1.3) : 0;
       }
     }
     for (const tMat of tireMaterials) {
@@ -4635,6 +4650,17 @@ export function attachCarModel(
   const proxyPaintMats: THREE.MeshStandardMaterial[] = [];
   const proxyTailMats: THREE.MeshStandardMaterial[] = [];
   let proxyGroup: THREE.Group | null = null;
+  let loadingHidden = false;
+  const wheelVisibility = new Map<THREE.Object3D, boolean>();
+  const revealCar = () => {
+    if (!loadingHidden) return;
+    loadingHidden = false;
+    bodyTiltGroup.visible = true;
+    wheelVisibility.forEach((wasVisible, pivot) => {
+      pivot.visible = pivot.parent ? wasVisible : false;
+    });
+    wheelVisibility.clear();
+  };
 
   const cleanupProxy = () => {
     if (proxyGroup) {
@@ -4667,6 +4693,7 @@ export function attachCarModel(
       disposableMats
     );
     applySurfaceSheen();
+    revealCar();
     onReady?.(root);
   };
 
@@ -4675,25 +4702,13 @@ export function attachCarModel(
   } else {
     const targetUrl = spec.modelUrl;
     if (!isCarModelReady(targetUrl)) {
-      proxyGroup = new THREE.Group();
-      proxyGroup.name = '__car_loading_proxy';
-      buildProceduralFallbackCar(
-        spec,
-        bodyTiltGroup,
-        root,
-        wheels,
-        paint.value,
-        lightweight,
-        assets,
-        rimFinish,
-        proxyPaintMats,
-        proxyTailMats,
-        proxyGeos,
-        proxyMats,
-        proxyGroup
-      );
-      bodyTiltGroup.add(proxyGroup);
-      root.updateMatrixWorld(true);
+      // Never show a rough placeholder (boxes) while the real model streams in: keep the car hidden until it is ready.
+      loadingHidden = true;
+      bodyTiltGroup.visible = false;
+      for (const w of wheels) {
+        wheelVisibility.set(w.steerPivot, w.steerPivot.visible);
+        w.steerPivot.visible = false;
+      }
     }
 
     loadGlbModel(targetUrl)
@@ -4745,11 +4760,11 @@ export function attachCarModel(
                   : new THREE.Vector2(source.normalMap ? 1 : 0.16, source.normalMap ? 1 : 0.16),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.26 : 0.145,
-                metalness: 0.64,
+                roughness: lightweight ? 0.26 : 0.12,
+                metalness: 0.66,
                 clearcoat: lightweight ? 0.28 : 1.0,
-                clearcoatRoughness: 0.025,
-                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 1.52) : 0,
+                clearcoatRoughness: lightweight ? 0.025 : 0.016,
+                envMapIntensity: envEnabled ? (lightweight ? 0.8 : 1.75) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
@@ -5064,6 +5079,7 @@ export function attachCarModel(
         bodyTiltGroup.position.y = savedY;
         applySurfaceSheen();
         root.updateMatrixWorld(true);
+        revealCar();
         onReady?.(root);
       })
       .catch((error) => {

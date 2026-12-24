@@ -57,6 +57,7 @@ export const CARS_CATALOG: CarSpec[] = [
     hoodScoop: true,
     racingStripe: true,
     quadExhaust: true,
+    targetLengthM: 4.72,
     modelUrl: 'cars/camaro.glb',
   },
   {

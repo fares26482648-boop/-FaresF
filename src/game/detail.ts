@@ -42,6 +42,20 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
         c += vec3(0.55, 0.72, 1.05) * pow(fillDot, 16.0);
 
+        // Distant skyline / tree line along the horizon, so bodywork and glass reflect real shapes
+        float skyAng = atan(d.z, d.x);
+        float skyCell = floor(skyAng * 14.0);
+        float skyHash = fract(sin(skyCell * 91.7) * 43758.5453);
+        float skyH = 0.03 + 0.075 * skyHash * skyHash;
+        float inSkyline = step(0.0, d.y) * step(d.y, skyH);
+        vec3 skylineCol = mix(vec3(0.20, 0.22, 0.26), vec3(0.36, 0.38, 0.42), fract(skyHash * 7.0));
+        c = mix(c, skylineCol, inSkyline * 0.9);
+
+        // Long overhead softbox strips: crisp, bright highlight lines along the roof, bonnet and shoulders
+        float strip1 = smoothstep(0.05, 0.022, abs(d.x - 0.2)) * smoothstep(0.5, 0.66, d.y) * smoothstep(0.99, 0.9, d.y);
+        float strip2 = smoothstep(0.05, 0.022, abs(d.x + 0.38)) * smoothstep(0.5, 0.66, d.y) * smoothstep(0.99, 0.9, d.y);
+        c += vec3(2.4, 2.5, 2.7) * strip1 + vec3(1.7, 1.8, 2.0) * strip2;
+
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
