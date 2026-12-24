@@ -939,7 +939,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       <div className="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 flex items-center gap-1.5 text-[10px] font-bold text-fuchsia-100">
                         <Music className="w-3 h-3 text-fuchsia-300 shrink-0" />
                         <span className="truncate">
-                          حمو المرشدي — الشباب نبارة
+                          ويجز — الحظ
                         </span>
                       </div>
                     </div>
@@ -1265,7 +1265,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           <span>إنشاء غرفة سباق</span>
                         </h3>
                         <span className="text-[9px] font-bold text-fuchsia-200">
-                          الشباب نبارة
+                          ويجز — الحظ
                         </span>
                       </div>
 

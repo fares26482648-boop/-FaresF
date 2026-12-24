@@ -709,13 +709,8 @@ export class RacingAudioEngine {
   private heliLfo: OscillatorNode | null = null;
   private heliLfoGain: GainNode | null = null;
 
-  // Procedural Egyptian / Racing synth radio + built-in track + optional custom MP3 override
-  private radioGain: GainNode | null = null;
-  private radioTimer: number | null = null;
-  private radioStep = 0;
-  public radioStation: 0 | 1 | 2 | 3 | 4 | 5 = 0;
-  private customAudioEl: HTMLAudioElement | null = null;
-  private customAudioUrl: string | null = null;
+  // In-car radio: exclusively plays the built-in Wegz — El Haz track
+  public radioStation: 0 | 1 = 0;
   private builtInTrackEl: HTMLAudioElement | null = null;
 
   private engineType: EngineType = 'i6_tt';
@@ -780,19 +775,11 @@ export class RacingAudioEngine {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().then(() => {
-          if (this.radioStation > 0 && this.radioStation < 5 && !this.radioTimer && !(this.radioStation === 4 && this.customAudioUrl) && this.radioGain) {
-            this.startRadioLoop();
-          }
-          if (this.customAudioEl && this.customAudioUrl && this.radioStation === 4 && !this.muted) {
-            this.customAudioEl.play().catch(() => {});
-          }
-          if (this.radioStation === 5 && !this.muted) {
+          if (this.radioStation === 1 && !this.muted) {
             this.playBuiltInTrack();
           }
         }).catch(() => {});
-      } else if (this.radioStation > 0 && this.radioStation < 5 && !this.radioTimer && !(this.radioStation === 4 && this.customAudioUrl) && this.radioGain) {
-        this.startRadioLoop();
-      } else if (this.radioStation === 5 && !this.muted) {
+      } else if (this.radioStation === 1 && !this.muted) {
         this.playBuiltInTrack();
       }
       return;
@@ -950,13 +937,8 @@ export class RacingAudioEngine {
       this.tunnelFeedback.connect(this.tunnelDelay);
       tunnelLp.connect(comp);
 
-      // Procedural In-Car Radio bus
-      this.radioGain = ctx.createGain();
-      this.radioGain.gain.value = this.radioStation === 4 ? 0.36 : 0.24;
-      this.radioGain.connect(comp);
-      if (this.radioStation > 0 && this.radioStation < 5 && !(this.radioStation === 4 && this.customAudioUrl)) {
-        this.startRadioLoop();
-      } else if (this.radioStation === 5 && !this.muted) {
+      // Built-in radio track resumes automatically when enabled
+      if (this.radioStation === 1 && !this.muted) {
         this.playBuiltInTrack();
       }
 
@@ -1290,17 +1272,13 @@ export class RacingAudioEngine {
     if (!this.ctx) return;
     if (backgrounded) {
       this.ctx.suspend().catch(() => {});
-      this.customAudioEl?.pause();
       this.builtInTrackEl?.pause();
       return;
     }
     this.ctx
       .resume()
       .then(() => {
-        if (this.customAudioEl && this.customAudioUrl && this.radioStation === 4 && !this.muted) {
-          this.customAudioEl.play().catch(() => {});
-        }
-        if (this.radioStation === 5 && !this.muted) {
+        if (this.radioStation === 1 && !this.muted) {
           this.playBuiltInTrack();
         }
       })
@@ -1311,9 +1289,6 @@ export class RacingAudioEngine {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, this.ctx.currentTime, 0.04);
-    }
-    if (this.customAudioEl) {
-      this.customAudioEl.volume = muted ? 0 : 0.68;
     }
     if (this.builtInTrackEl) {
       this.builtInTrackEl.volume = muted ? 0 : 0.62;
@@ -2403,31 +2378,6 @@ export class RacingAudioEngine {
     this.heliGain.gain.setTargetAtTime(active && !this.muted ? 0.14 : 0, now, 0.14);
   }
 
-  public setCustomRadioUrl(url: string | null) {
-    if (this.customAudioEl) {
-      this.customAudioEl.pause();
-    }
-    if (this.customAudioUrl && this.customAudioUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(this.customAudioUrl);
-    }
-    this.customAudioUrl = url;
-    if (!url) {
-      this.customAudioEl = null;
-      if (this.radioStation === 4 && this.ctx && this.radioGain) {
-        this.startRadioLoop();
-      }
-      return;
-    }
-    const el = new Audio(url);
-    el.loop = true;
-    el.volume = this.muted ? 0 : 0.65;
-    this.customAudioEl = el;
-    if (this.radioStation === 4) {
-      this.stopRadioLoop();
-      el.play().catch(() => {});
-    }
-  }
-
   private getBuiltInTrackUrl(): string {
     const rawBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
     const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
@@ -2448,205 +2398,19 @@ export class RacingAudioEngine {
     }
   }
 
-  setRadioStation(station: 0 | 1 | 2 | 3 | 4 | 5) {
+  setRadioStation(station: 0 | 1) {
     this.radioStation = station;
-    this.radioStep = 0;
-    this.stopRadioLoop();
-    if (this.customAudioEl) {
-      this.customAudioEl.pause();
-    }
-    if (station !== 5 && this.builtInTrackEl) {
+    if (station === 1) {
+      this.playBuiltInTrack();
+    } else if (this.builtInTrackEl) {
       this.builtInTrackEl.pause();
     }
-    if (station === 5) {
-      this.playBuiltInTrack();
-      return;
-    }
-    if (station === 4 && this.customAudioEl && this.customAudioUrl) {
-      this.customAudioEl.volume = this.muted ? 0 : 0.68;
-      this.customAudioEl.currentTime = 0;
-      this.customAudioEl.play().catch(() => {});
-      return;
-    }
-    if (station > 0 && this.ctx && this.radioGain) {
-      const targetVol = station === 4 ? 0.36 : 0.24;
-      this.radioGain.gain.setTargetAtTime(this.muted ? 0 : targetVol, this.ctx.currentTime, 0.08);
-      if (this.ctx.state === 'suspended') {
-        this.ctx
-          .resume()
-          .then(() => {
-            if (this.radioStation === station && !this.radioTimer) {
-              this.startRadioLoop();
-            }
-          })
-          .catch(() => {});
-      } else {
-        this.startRadioLoop();
-      }
-    }
-  }
-
-  private stopRadioLoop() {
-    if (this.radioTimer !== null) {
-      window.clearInterval(this.radioTimer);
-      this.radioTimer = null;
-    }
-  }
-
-  private triggerRadioTone(freq: number, dur: number, type: OscillatorType, vol: number, cutoff = 2200) {
-    if (!this.ctx || !this.radioGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const flt = this.ctx.createBiquadFilter();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(cutoff, now);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(vol, now + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(flt);
-    flt.connect(g);
-    g.connect(this.radioGain);
-    osc.start(now);
-    osc.stop(now + dur + 0.03);
-  }
-
-  private triggerRadioDrum(kind: 'kick' | 'hat' | 'dum' | 'tak' | 'clap') {
-    if (!this.ctx || !this.radioGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    if (kind === 'kick' || kind === 'dum') {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(kind === 'dum' ? 156 : 148, now);
-      osc.frequency.exponentialRampToValueAtTime(kind === 'dum' ? 52 : 36, now + 0.14);
-      g.gain.setValueAtTime(kind === 'dum' ? 0.56 : 0.72, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(g);
-      g.connect(this.radioGain);
-      osc.start(now);
-      osc.stop(now + 0.24);
-      return;
-    }
-    if (this.noiseBuf) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      const flt = this.ctx.createBiquadFilter();
-      flt.type = kind === 'tak' || kind === 'clap' ? 'bandpass' : 'highpass';
-      flt.frequency.value = kind === 'clap' ? 2150 : kind === 'tak' ? 1650 : 6200;
-      flt.Q.value = kind === 'clap' ? 1.5 : kind === 'tak' ? 2.4 : 0.8;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(kind === 'clap' ? 0.34 : kind === 'tak' ? 0.28 : 0.14, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + (kind === 'clap' ? 0.12 : kind === 'tak' ? 0.095 : 0.045));
-      src.connect(flt);
-      flt.connect(g);
-      g.connect(this.radioGain);
-      src.start(now);
-      src.stop(now + 0.13);
-    }
-  }
-
-  private startRadioLoop() {
-    this.stopRadioLoop();
-    const bpm =
-      this.radioStation === 1
-        ? 116
-        : this.radioStation === 2
-          ? 104
-          : this.radioStation === 4
-            ? 142
-            : 134;
-    const stepMs = Math.round((60 / bpm / 2) * 1000);
-    // Hijaz scale (D, Eb, F#, G, A, Bb, C#, D) in Hz
-    const hijaz = [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 554.37, 587.33];
-    // Desert Oud-style minor pentatonic / Kurd
-    const desert = [220.0, 233.08, 261.63, 293.66, 329.63, 349.23, 392.0, 440.0];
-    // Night Phonk / Synthwave minor
-    const night = [110.0, 130.81, 146.83, 164.81, 196.0, 220.0, 261.63, 293.66];
-    // Mahraganat Bayati/Hijaz high-energy street festival scale (D, Eb, F#, G, A, Bb, C, D5)
-    const mahragan = [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 523.25, 587.33];
-
-    this.radioTimer = window.setInterval(() => {
-      if (this.customAudioEl && !this.customAudioEl.paused) {
-        this.customAudioEl.volume = this.muted ? 0 : 0.68;
-      }
-      if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.radioStation === 0) return;
-      const s = this.radioStep % 16;
-      const bar = Math.floor(this.radioStep / 16) % 4;
-      if (this.radioStation === 1) {
-        // Egyptian Maqsum / Hijaz electronic beat (دم - تك - - تك - دم - - تك - -)
-        if (s === 0 || s === 2 || s === 8) this.triggerRadioDrum('dum');
-        if (s === 4 || s === 10 || s === 14) this.triggerRadioDrum('tak');
-        if (s % 2 === 1) this.triggerRadioDrum('hat');
-        const pat = [0, 3, 2, 1, 0, -1, 4, 3, 2, 1, 0, 2, 3, 4, 5, 4];
-        const idx = pat[s];
-        if (idx >= 0) this.triggerRadioTone(hijaz[idx], 0.22, 'triangle', 0.28, 2400);
-        if (s % 4 === 0) this.triggerRadioTone(hijaz[0] * 0.5, 0.42, 'sawtooth', 0.2, 620);
-      } else if (this.radioStation === 2) {
-        // Desert Groove (warm bass + rhythmic oud-synth plucks)
-        if (s === 0 || s === 6 || s === 10) this.triggerRadioDrum('dum');
-        if (s === 4 || s === 12) this.triggerRadioDrum('tak');
-        if (s % 2 === 0) this.triggerRadioDrum('hat');
-        const pat = [0, -1, 2, 3, 4, -1, 3, 2, 1, -1, 0, 2, 4, 5, 4, 2];
-        const idx = pat[s];
-        if (idx >= 0) this.triggerRadioTone(desert[idx], 0.28, 'sine', 0.34, 1800);
-        if (s % 8 === 0) this.triggerRadioTone(110, 0.72, 'triangle', 0.26, 480);
-      } else if (this.radioStation === 3) {
-        // Night Racing Synthwave / Phonk
-        if (s % 4 === 0) this.triggerRadioDrum('kick');
-        if (s % 4 === 2) this.triggerRadioDrum('tak');
-        this.triggerRadioDrum('hat');
-        const bassPat = [0, 0, 0, 3, 4, 4, 2, 2, 1, 1, 5, 5, 0, 0, 3, 2];
-        this.triggerRadioTone(night[bassPat[s]], 0.16, 'sawtooth', 0.24, 980);
-        if (s === 0 || s === 3 || s === 6 || s === 10 || s === 12) {
-          this.triggerRadioTone(night[(bassPat[s] + 4) % 8] * 2, 0.18, 'square', 0.1, 2600);
-        }
-      } else if (this.radioStation === 4) {
-        // 142 BPM Egyptian Mahraganat Anthem: "حمو المرشدي — الشباب نبارة (يشعرون بحرارة)"
-        // Driving 808 kick + darbouka doum-tek-tek + snappy festival clap
-        if (s % 4 === 0 || s === 6 || s === 10) this.triggerRadioDrum('kick');
-        if (s === 0 || s === 3 || s === 8 || s === 11) this.triggerRadioDrum('dum');
-        if (s === 4 || s === 12) this.triggerRadioDrum('clap');
-        if (s === 2 || s === 7 || s === 14) this.triggerRadioDrum('tak');
-        if (s % 2 === 1) this.triggerRadioDrum('hat');
-
-        // Sub-bass pump on D2 / Eb2 / C2
-        if (s === 0 || s === 3 || s === 8 || s === 12) {
-          const bassRoot = bar === 2 ? 65.41 : bar === 3 ? 77.78 : 73.42;
-          this.triggerRadioTone(bassRoot, 0.21, 'sawtooth', 0.32, 460);
-        }
-        // Iconic syncopated Mahraganat lead hook ("الشباب نبارة · يشعرون بحرارة")
-        const hookA = [4, 4, 3, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 2, 1, 0];
-        const hookB = [7, -1, 5, 4, 5, 4, 3, 2, 4, 3, 2, 1, 0, 1, 2, 3];
-        const pat = bar % 2 === 0 ? hookA : hookB;
-        const noteIdx = pat[s];
-        if (noteIdx >= 0) {
-          const leadFreq = mahragan[noteIdx];
-          this.triggerRadioTone(leadFreq, 0.16, 'sawtooth', 0.24, 3600);
-          if (s === 0 || s === 4 || s === 8 || s === 12) {
-            this.triggerRadioTone(leadFreq * 0.5, 0.18, 'square', 0.12, 2200);
-          }
-        }
-      }
-      this.radioStep = (this.radioStep + 1) % 64;
-    }, stepMs);
   }
 
   dispose() {
-    this.stopRadioLoop();
-    if (this.customAudioEl) {
-      this.customAudioEl.pause();
-      this.customAudioEl = null;
-    }
     if (this.builtInTrackEl) {
       this.builtInTrackEl.pause();
       this.builtInTrackEl = null;
-    }
-    if (this.customAudioUrl && this.customAudioUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(this.customAudioUrl);
-      this.customAudioUrl = null;
     }
     try {
       this.coreSrc?.stop();

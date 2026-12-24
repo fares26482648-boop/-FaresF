@@ -76,8 +76,7 @@ interface HudOverlayProps {
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
   onCycleRadio?: () => void;
-  onSelectRadioStation?: (station: 0 | 1 | 2 | 3 | 4 | 5) => void;
-  onCustomRadioFile?: (file: File | null) => void;
+  onSelectRadioStation?: (station: 0 | 1) => void;
   activeRoomPotEgp?: number;
   onHorn?: () => void;
   dailyClaimable?: boolean;
@@ -110,11 +109,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function radioStationLabel(station?: number): string {
-  if (station === 1) return 'شرقي';
-  if (station === 2) return 'صحراوي';
-  if (station === 3) return 'ليلي';
-  if (station === 4) return 'نبارة';
-  if (station === 5) return 'ويجز';
+  if (station === 1) return 'ويجز';
   return 'راديو';
 }
 
@@ -146,7 +141,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleCruise,
   onCycleRadio,
   onSelectRadioStation,
-  onCustomRadioFile,
   activeRoomPotEgp = 0,
   onHorn,
   dailyClaimable,
@@ -790,39 +784,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-telemetry text-emerald-300/90 truncate">
                     {Math.round(egyptianPoundBalance).toLocaleString('en-US')} ج.م
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    {onSelectRadioStation && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectRadioStation(hud.radioStation === 5 ? 0 : 5)}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
-                          hud.radioStation === 5
-                            ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
-                            : 'bg-white/10 hover:bg-white/20 text-fuchsia-200 border border-transparent'
-                        }`}
-                      >
-                        {hud.radioStation === 5 ? '⏸ ويجز — الحظ' : '▶ ويجز — الحظ'}
-                      </button>
-                    )}
-                    {onCustomRadioFile && (
-                      <label className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-sky-200 cursor-pointer whitespace-nowrap">
-                        تشغيل MP3
-                        <input
-                          type="file"
-                          accept="audio/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0] ?? null;
-                            if (file) onCustomRadioFile(file);
-                          }}
-                        />
-                      </label>
-                    )}
-                  </div>
+                  {onSelectRadioStation && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectRadioStation(hud.radioStation === 1 ? 0 : 1)}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                        hud.radioStation === 1
+                          ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
+                          : 'bg-white/10 hover:bg-white/20 text-fuchsia-200 border border-transparent'
+                      }`}
+                    >
+                      {hud.radioStation === 1 ? '⏸ ويجز — الحظ' : '▶ ويجز — الحظ'}
+                    </button>
+                  )}
                 </div>
                 <div className="hidden md:block text-[9px] text-slate-400 text-center pt-1">
                   WASD قيادة · Shift نيترو · Space دريفت · Tab الاختصارات

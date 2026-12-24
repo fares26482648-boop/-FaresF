@@ -179,7 +179,7 @@ interface SavedPrefs {
   radarBestKmh?: number;
   mpWins?: number;
   racesCompleted?: number;
-  radioStation?: 0 | 1 | 2 | 3 | 4 | 5;
+  radioStation?: 0 | 1;
   dailyLastClaimDate?: string;
   dailyStreak?: number;
   ghostReplays?: Record<string, GhostSample[]>;
@@ -304,13 +304,7 @@ function loadPrefs(): SavedPrefs {
         mpWins: typeof parsed.mpWins === 'number' && Number.isFinite(parsed.mpWins) ? Math.max(0, Math.round(parsed.mpWins)) : 0,
         racesCompleted: typeof parsed.racesCompleted === 'number' && Number.isFinite(parsed.racesCompleted) ? Math.max(0, Math.round(parsed.racesCompleted)) : 0,
         radioStation:
-          parsed.radioStation === 1 ||
-          parsed.radioStation === 2 ||
-          parsed.radioStation === 3 ||
-          parsed.radioStation === 4 ||
-          parsed.radioStation === 5
-            ? parsed.radioStation
-            : 0,
+          parsed.radioStation === 1 || parsed.radioStation === 5 ? 1 : 0,
         dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
         dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
         ghostReplays: parsed.ghostReplays && typeof parsed.ghostReplays === 'object' ? parsed.ghostReplays : {},
@@ -612,7 +606,7 @@ export default function App() {
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
   const [mpWins, setMpWins] = useState<number>(initialPrefs.current.mpWins ?? 0);
   const [racesCompleted, setRacesCompleted] = useState<number>(initialPrefs.current.racesCompleted ?? 0);
-  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3 | 4 | 5>(initialPrefs.current.radioStation ?? 0);
+  const [radioStation, setRadioStation] = useState<0 | 1>(initialPrefs.current.radioStation ?? 0);
   const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
   const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
   const [ghostReplays, setGhostReplays] = useState<Record<string, GhostSample[]>>(initialPrefs.current.ghostReplays ?? {});
@@ -1126,8 +1120,8 @@ export default function App() {
       setMapsOpen(false);
       setSettingsOpen(false);
       setMpResult(null);
-      setRadioStation(4);
-      engineRef.current?.setRadioStation(4, true);
+      setRadioStation(1);
+      engineRef.current?.setRadioStation(1, true);
 
       const code = activeRoom.code;
       const myName = racerName.trim() || 'متسابق';
@@ -3002,13 +2996,9 @@ export default function App() {
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
         activeRoomPotEgp={mpRaceActive && activeRoom ? activeRoom.potEgp : 0}
-        onCustomRadioFile={(file) => {
-          setRadioStation(4);
-          engineRef.current?.setCustomRadioFile(file);
-        }}
         onCycleRadio={() => {
           setRadioStation((prev) => {
-            const next = (((prev + 1) % 6) as 0 | 1 | 2 | 3 | 4 | 5);
+            const next: 0 | 1 = prev === 1 ? 0 : 1;
             engineRef.current?.setRadioStation(next);
             return next;
           });

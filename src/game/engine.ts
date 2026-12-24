@@ -2157,32 +2157,12 @@ export class FaresRacingEngine {
     this.radarBestKmh = Math.max(0, Math.round(radarBestKmh));
   }
 
-  public setRadioStation(station: 0 | 1 | 2 | 3 | 4 | 5, silent = false) {
+  public setRadioStation(station: 0 | 1, silent = false) {
     this.audio.init();
     this.audio.setRadioStation(station);
     if (!silent) {
-      const names = [
-        'إيقاف الراديو',
-        '🎵 راديو شرقي · إيقاع حجاز',
-        '🏜️ راديو الصحراء',
-        '⚡ راديو الليل سينث',
-        '🔥 حمو المرشدي — الشباب نبارة (يشعرون بحرارة)',
-        '🎶 ويجز — الحظ',
-      ];
-      this.say(names[station], 2400);
+      this.say(station === 1 ? '🎶 ويجز — الحظ' : 'إيقاف الراديو', 2400);
     }
-  }
-
-  public setCustomRadioFile(file: File | null) {
-    this.audio.init();
-    if (!file) {
-      this.audio.setCustomRadioUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    this.audio.setCustomRadioUrl(url);
-    this.audio.setRadioStation(4);
-    this.say(`🔥 تم تشغيل: ${file.name}`, 2400);
   }
 
   public honkHorn() {
@@ -2460,8 +2440,8 @@ export class FaresRacingEngine {
     this.cd = 3.99;
     this.raceTimer = 0;
 
-    // Auto-start room anthem: حمو المرشدي — الشباب نبارة (يشعرون بحرارة)
-    this.audio.setRadioStation(4);
+    // Auto-start room radio track: ويجز — الحظ
+    this.audio.setRadioStation(1);
 
     // Hide AI rivals during friends online betting races
     this.rivals.forEach((r) => {
@@ -2510,7 +2490,7 @@ export class FaresRacingEngine {
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.camHeading = startHdg;
     this.snapCam = true;
-    this.say(`🏆 ${track.nameAr} · 🔥 حمو المرشدي - الشباب نبارة`, 3200);
+    this.say(`🏆 ${track.nameAr} · 🎶 ويجز — الحظ`, 3200);
   }
 
   /** Shared starting grid: tight 2x4 formation supporting up to 8 cars in clear view. */
@@ -5215,7 +5195,7 @@ export class FaresRacingEngine {
             );
           }
         }
-        this.say(this.multiplayerActive ? '🔥 انطلقوا! الشباب نبارة في الشارع!' : '🏁 انطلق! أقصى سرعة!', 1600);
+        this.say(this.multiplayerActive ? '🔥 انطلقوا!' : '🏁 انطلق! أقصى سرعة!', 1600);
       }
     }
 
