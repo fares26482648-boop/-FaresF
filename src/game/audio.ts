@@ -709,13 +709,14 @@ export class RacingAudioEngine {
   private heliLfo: OscillatorNode | null = null;
   private heliLfoGain: GainNode | null = null;
 
-  // Procedural 4-station Egyptian / Racing synth radio + optional custom MP3 override
+  // Procedural Egyptian / Racing synth radio + built-in track + optional custom MP3 override
   private radioGain: GainNode | null = null;
   private radioTimer: number | null = null;
   private radioStep = 0;
-  public radioStation: 0 | 1 | 2 | 3 | 4 = 0;
+  public radioStation: 0 | 1 | 2 | 3 | 4 | 5 = 0;
   private customAudioEl: HTMLAudioElement | null = null;
   private customAudioUrl: string | null = null;
+  private builtInTrackEl: HTMLAudioElement | null = null;
 
   private engineType: EngineType = 'i6_tt';
   private lastEngineUpdateMs = 0;
@@ -779,15 +780,20 @@ export class RacingAudioEngine {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().then(() => {
-          if (this.radioStation > 0 && !this.radioTimer && !this.customAudioUrl && this.radioGain) {
+          if (this.radioStation > 0 && this.radioStation < 5 && !this.radioTimer && !(this.radioStation === 4 && this.customAudioUrl) && this.radioGain) {
             this.startRadioLoop();
           }
           if (this.customAudioEl && this.customAudioUrl && this.radioStation === 4 && !this.muted) {
             this.customAudioEl.play().catch(() => {});
           }
+          if (this.radioStation === 5 && !this.muted) {
+            this.playBuiltInTrack();
+          }
         }).catch(() => {});
-      } else if (this.radioStation > 0 && !this.radioTimer && !this.customAudioUrl && this.radioGain) {
+      } else if (this.radioStation > 0 && this.radioStation < 5 && !this.radioTimer && !(this.radioStation === 4 && this.customAudioUrl) && this.radioGain) {
         this.startRadioLoop();
+      } else if (this.radioStation === 5 && !this.muted) {
+        this.playBuiltInTrack();
       }
       return;
     }
@@ -948,8 +954,10 @@ export class RacingAudioEngine {
       this.radioGain = ctx.createGain();
       this.radioGain.gain.value = this.radioStation === 4 ? 0.36 : 0.24;
       this.radioGain.connect(comp);
-      if (this.radioStation > 0 && !this.customAudioUrl) {
+      if (this.radioStation > 0 && this.radioStation < 5 && !(this.radioStation === 4 && this.customAudioUrl)) {
         this.startRadioLoop();
+      } else if (this.radioStation === 5 && !this.muted) {
+        this.playBuiltInTrack();
       }
 
       this.subOsc.start();
@@ -1283,6 +1291,7 @@ export class RacingAudioEngine {
     if (backgrounded) {
       this.ctx.suspend().catch(() => {});
       this.customAudioEl?.pause();
+      this.builtInTrackEl?.pause();
       return;
     }
     this.ctx
@@ -1290,6 +1299,9 @@ export class RacingAudioEngine {
       .then(() => {
         if (this.customAudioEl && this.customAudioUrl && this.radioStation === 4 && !this.muted) {
           this.customAudioEl.play().catch(() => {});
+        }
+        if (this.radioStation === 5 && !this.muted) {
+          this.playBuiltInTrack();
         }
       })
       .catch(() => {});
@@ -1302,6 +1314,9 @@ export class RacingAudioEngine {
     }
     if (this.customAudioEl) {
       this.customAudioEl.volume = muted ? 0 : 0.68;
+    }
+    if (this.builtInTrackEl) {
+      this.builtInTrackEl.volume = muted ? 0 : 0.62;
     }
   }
 
@@ -2413,12 +2428,39 @@ export class RacingAudioEngine {
     }
   }
 
-  setRadioStation(station: 0 | 1 | 2 | 3 | 4) {
+  private getBuiltInTrackUrl(): string {
+    const rawBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+    const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    return `${base}assets/aistudio/Albumaty.Com_wygz_alhz.mp3.mpeg_e0f125d8.mp3`;
+  }
+
+  private playBuiltInTrack() {
+    if (typeof Audio === 'undefined') return;
+    if (!this.builtInTrackEl) {
+      const el = new Audio(this.getBuiltInTrackUrl());
+      el.loop = true;
+      el.preload = 'metadata';
+      this.builtInTrackEl = el;
+    }
+    this.builtInTrackEl.volume = this.muted ? 0 : 0.62;
+    if (this.builtInTrackEl.paused) {
+      this.builtInTrackEl.play().catch(() => {});
+    }
+  }
+
+  setRadioStation(station: 0 | 1 | 2 | 3 | 4 | 5) {
     this.radioStation = station;
     this.radioStep = 0;
     this.stopRadioLoop();
     if (this.customAudioEl) {
       this.customAudioEl.pause();
+    }
+    if (station !== 5 && this.builtInTrackEl) {
+      this.builtInTrackEl.pause();
+    }
+    if (station === 5) {
+      this.playBuiltInTrack();
+      return;
     }
     if (station === 4 && this.customAudioEl && this.customAudioUrl) {
       this.customAudioEl.volume = this.muted ? 0 : 0.68;
@@ -2597,6 +2639,10 @@ export class RacingAudioEngine {
     if (this.customAudioEl) {
       this.customAudioEl.pause();
       this.customAudioEl = null;
+    }
+    if (this.builtInTrackEl) {
+      this.builtInTrackEl.pause();
+      this.builtInTrackEl = null;
     }
     if (this.customAudioUrl && this.customAudioUrl.startsWith('blob:')) {
       URL.revokeObjectURL(this.customAudioUrl);

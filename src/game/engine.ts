@@ -2157,7 +2157,7 @@ export class FaresRacingEngine {
     this.radarBestKmh = Math.max(0, Math.round(radarBestKmh));
   }
 
-  public setRadioStation(station: 0 | 1 | 2 | 3 | 4, silent = false) {
+  public setRadioStation(station: 0 | 1 | 2 | 3 | 4 | 5, silent = false) {
     this.audio.init();
     this.audio.setRadioStation(station);
     if (!silent) {
@@ -2167,8 +2167,9 @@ export class FaresRacingEngine {
         '🏜️ راديو الصحراء',
         '⚡ راديو الليل سينث',
         '🔥 حمو المرشدي — الشباب نبارة (يشعرون بحرارة)',
+        '🎶 ويجز — الحظ',
       ];
-      this.say(names[station], 2200);
+      this.say(names[station], 2400);
     }
   }
 

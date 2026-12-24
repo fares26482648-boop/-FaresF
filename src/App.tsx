@@ -179,7 +179,7 @@ interface SavedPrefs {
   radarBestKmh?: number;
   mpWins?: number;
   racesCompleted?: number;
-  radioStation?: 0 | 1 | 2 | 3 | 4;
+  radioStation?: 0 | 1 | 2 | 3 | 4 | 5;
   dailyLastClaimDate?: string;
   dailyStreak?: number;
   ghostReplays?: Record<string, GhostSample[]>;
@@ -307,7 +307,8 @@ function loadPrefs(): SavedPrefs {
           parsed.radioStation === 1 ||
           parsed.radioStation === 2 ||
           parsed.radioStation === 3 ||
-          parsed.radioStation === 4
+          parsed.radioStation === 4 ||
+          parsed.radioStation === 5
             ? parsed.radioStation
             : 0,
         dailyLastClaimDate: typeof parsed.dailyLastClaimDate === 'string' ? parsed.dailyLastClaimDate : '',
@@ -611,7 +612,7 @@ export default function App() {
   const [radarBestKmh, setRadarBestKmh] = useState<number>(initialPrefs.current.radarBestKmh ?? 0);
   const [mpWins, setMpWins] = useState<number>(initialPrefs.current.mpWins ?? 0);
   const [racesCompleted, setRacesCompleted] = useState<number>(initialPrefs.current.racesCompleted ?? 0);
-  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3 | 4>(initialPrefs.current.radioStation ?? 0);
+  const [radioStation, setRadioStation] = useState<0 | 1 | 2 | 3 | 4 | 5>(initialPrefs.current.radioStation ?? 0);
   const [dailyLastClaimDate, setDailyLastClaimDate] = useState<string>(initialPrefs.current.dailyLastClaimDate ?? '');
   const [dailyStreak, setDailyStreak] = useState<number>(initialPrefs.current.dailyStreak ?? 0);
   const [ghostReplays, setGhostReplays] = useState<Record<string, GhostSample[]>>(initialPrefs.current.ghostReplays ?? {});
@@ -3007,10 +3008,14 @@ export default function App() {
         }}
         onCycleRadio={() => {
           setRadioStation((prev) => {
-            const next = (((prev + 1) % 5) as 0 | 1 | 2 | 3 | 4);
+            const next = (((prev + 1) % 6) as 0 | 1 | 2 | 3 | 4 | 5);
             engineRef.current?.setRadioStation(next);
             return next;
           });
+        }}
+        onSelectRadioStation={(station) => {
+          setRadioStation(station);
+          engineRef.current?.setRadioStation(station);
         }}
         onHorn={() => engineRef.current?.honkHorn()}
         dailyClaimable={dailyClaimable}
