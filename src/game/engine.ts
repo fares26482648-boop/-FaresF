@@ -586,6 +586,9 @@ export class FaresRacingEngine {
   private _v3a = new THREE.Vector3();
   private _v3b = new THREE.Vector3();
   private _v3CamLook = new THREE.Vector3();
+  /** Chase-camera position / look point stored relative to the car, so speed never changes the car's size on screen. */
+  private _camRelPos = new THREE.Vector3();
+  private _camRelLook = new THREE.Vector3();
   private _v2Buf = new THREE.Vector2();
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
@@ -5849,18 +5852,18 @@ export class FaresRacingEngine {
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
-        (isMpCountdown ? 3.45 : this.multiplayerActive ? 1.85 : 1.40) +
+        (isMpCountdown ? 3.45 : this.multiplayerActive ? 1.95 : 1.62) +
         (isPortrait ? 0.42 : 0) +
         tallExtra * 0.92;
       const camLift = Math.max(baseLift, minClearLift);
-      const lookAhead = (isMpCountdown ? 2.2 : 0.85) + tallExtra * 1.20 + lenExtra * 0.10;
+      const lookAhead = (isMpCountdown ? 2.2 : 2.6) + tallExtra * 1.20 + lenExtra * 0.10;
       const latOffset = THREE.MathUtils.clamp(-vl * 0.0005, -0.014, 0.014);
       const smoothAirY = this.airHeight * 0.25;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift;
       targetCamZ = pz + cch * d - csh * latOffset;
       lookX = px - sh * lookAhead;
-      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.30 : 0.40);
+      lookY = this.visualRideY + smoothAirY + realRoofH * (isPortrait ? 0.36 : 0.46);
       lookZ = pz - ch * lookAhead;
     } else if (this.camMode === 1) {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
@@ -5901,6 +5904,8 @@ export class FaresRacingEngine {
     if (this.snapCam) {
       this.cam.position.set(targetCamX, targetCamY, targetCamZ);
       this._v3CamLook.set(lookX, lookY, lookZ);
+      this._camRelPos.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
+      this._camRelLook.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
       this.snapCam = false;
       this.camTransition = 0;
     } else if (this.camTransition > 0 && this.camMode !== 2) {
@@ -5910,20 +5915,26 @@ export class FaresRacingEngine {
       this.cam.position.lerp(this._v3b, glideAlpha);
       this._v3b.set(lookX, lookY, lookZ);
       this._v3CamLook.lerp(this._v3b, glideAlpha);
+      this._camRelPos.set(this.cam.position.x - px, this.cam.position.y - this.visualRideY, this.cam.position.z - pz);
+      this._camRelLook.set(this._v3CamLook.x - px, this._v3CamLook.y - this.visualRideY, this._v3CamLook.z - pz);
     } else if (this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
-      // Smooth spring response for chase views, with direct tracking retained for cockpit cameras.
-      // Follow rate grows with speed so the trailing gap stays small (never leads the car).
-      const camSpeedRate = Math.min(60, Math.abs(this.vf) * 0.25);
-      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 12.5 + camSpeedRate : 18));
-      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 15 + camSpeedRate : 20));
+      // Smooth response for chase views. The smoothing works on the offset from the car (not on the world
+      // position), so the camera never trails behind at high speed: the car keeps the same size on screen
+      // at 0 or 300 km/h, while turns and bumps are still filtered.
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 11 : 18));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 13 : 20));
       if (this.camMode === 2) {
         this.cam.position.set(targetCamX, targetCamY, targetCamZ);
+        this._v3b.set(lookX, lookY, lookZ);
+        this._v3CamLook.lerp(this._v3b, lookAlpha);
       } else {
-        this._v3b.set(targetCamX, targetCamY, targetCamZ);
-        this.cam.position.lerp(this._v3b, positionAlpha);
+        this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
+        this._camRelPos.lerp(this._v3b, positionAlpha);
+        this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
+        this._v3b.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
+        this._camRelLook.lerp(this._v3b, lookAlpha);
+        this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
       }
-      this._v3b.set(lookX, lookY, lookZ);
-      this._v3CamLook.lerp(this._v3b, lookAlpha);
     } else {
       this._v3b.set(targetCamX, targetCamY, targetCamZ);
       this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 6.5));
