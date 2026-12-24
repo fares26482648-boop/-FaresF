@@ -1964,6 +1964,7 @@ export class FaresRacingEngine {
     this.playerCar.setInteriorView(this.camMode === 2);
     this.scene.add(this.playerCar.group);
     this.audio.setEngineType(spec.engineType);
+    this.audio.playEngineStart(spec.engineType);
     const hasTuned =
       this.playerUpgrades.engineStage > 0 ||
       this.playerUpgrades.handlingStage > 0 ||
@@ -5766,7 +5767,8 @@ export class FaresRacingEngine {
       engKind === 'i6_tt' ||
       engKind === 'v6_tt' ||
       engKind === 'flat6' ||
-      engKind === 'v8_sc';
+      engKind === 'v8_sc' ||
+      (this.playerUpgrades.turboTier ?? 0) > 0;
 
     if (upshift) {
       this.shiftKick = engKind === 'ev_metro' ? 0.14 : 0.45;
@@ -5824,7 +5826,14 @@ export class FaresRacingEngine {
       this.airHeight <= 0.14 && brk && !gas,
       sv,
       surfaceAudioKind,
-      this.roadWetness
+      this.roadWetness,
+      {
+        redlineRpm: redline,
+        isCockpit: this.camMode === 2,
+        tuningStage: this.playerUpgrades.engineStage ?? 0,
+        turboTier: this.playerUpgrades.turboTier ?? 0,
+        shiftCut: this.shiftCutTimer > 0,
+      }
     );
 
     this.inTunnel = false;
