@@ -1549,15 +1549,16 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    const mobilePixelCap = 1.2;
+    // Aggressive mobile fill-rate cap: lower pixel workload on weak GPUs while CSS canvas size stays unchanged.
+    const mobilePixelCap = 0.82;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.86 : 0.70
+      ? this.adaptiveLevel === 0 ? 0.82 : this.adaptiveLevel === 1 ? 0.66 : 0.52
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.93 : 0.85;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.62 : q === 'ultra' ? 0.78 : 0.7;
+    const minPr = mobileViewport ? 0.48 : q === 'ultra' ? 0.78 : 0.7;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -3435,14 +3436,14 @@ export class FaresRacingEngine {
       if (this.dynamicResTimer >= (isMob ? 1.1 : 0.75)) {
         this.dynamicResTimer = 0;
         const isUltra = this.settings.quality === 'ultra';
-        const minRes = isMob ? 0.62 : isUltra ? 0.78 : 0.7;
+        const minRes = isMob ? 0.48 : isUltra ? 0.78 : 0.7;
         // Make gradual adjustments only after sustained pressure/recovery, reducing visible resolution pulsing.
         if (this.fpsEma < targetFps * (isMob ? 0.90 : 0.93) && this.dynamicResScale > minRes) {
-          const stepDown = isMob ? 0.055 : isUltra ? 0.03 : 0.04;
+          const stepDown = isMob ? 0.08 : isUltra ? 0.03 : 0.04;
           this.dynamicResScale = Math.max(minRes, this.dynamicResScale - stepDown);
           this.applyDynamicPixelRatio();
         } else if (this.dynamicResGoodTimer >= (isMob ? 4.0 : 2.8) && this.dynamicResScale < 1.0) {
-          const stepUp = isMob ? 0.015 : isUltra ? 0.02 : 0.025;
+          const stepUp = isMob ? 0.01 : isUltra ? 0.02 : 0.025;
           this.dynamicResScale = Math.min(1.0, this.dynamicResScale + stepUp);
           this.applyDynamicPixelRatio();
         }
@@ -3450,14 +3451,15 @@ export class FaresRacingEngine {
 
       // Stage 2: Quality/Draw-distance step if GPU remains heavily loaded despite dynamic resolution
       this.adaptiveCheckTimer += dt;
-      if (this.fpsEma > targetFps * 0.92) {
+      if (this.fpsEma > targetFps * (isMob ? 0.97 : 0.92)) {
         this.adaptiveGoodTimer += dt;
       } else {
         this.adaptiveGoodTimer = 0;
       }
       if (this.adaptiveCheckTimer >= (isMob ? 0.9 : 1.5)) {
         this.adaptiveCheckTimer = 0;
-        const dropThreshold = isMob ? 0.94 : this.settings.quality === 'ultra' ? 0.72 : 0.76;
+        // Drop mobile scene quality sooner when frame pacing slips; recover very gradually to avoid oscillation.
+        const dropThreshold = isMob ? 0.98 : this.settings.quality === 'ultra' ? 0.72 : 0.76;
         if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
           this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
           this.qualityDrops++;
