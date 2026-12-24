@@ -698,7 +698,7 @@ export class FaresRacingEngine {
       const mobileBoot = this.isMobileViewport();
       this.renderer = new THREE.WebGLRenderer({
         // MSAA can multiply framebuffer memory on phones; crisp resolution is provided by DPR scaling.
-        antialias: !mobileBoot && this.settings.quality !== 'low',
+        antialias: this.settings.quality === 'high' || this.settings.quality === 'ultra',
         powerPreference: mobileBoot ? 'default' : 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
@@ -849,14 +849,14 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, 768)
+        ? Math.min(maxGpuTex, 1024)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
     const texScale =
       this.isSoftwareGl
         ? 0.5
         : mobile
-          ? 0.56
+          ? 0.74
           : tq === 'low'
             ? 0.85
             : 1.0;
@@ -1446,7 +1446,7 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    if (this.isMobileViewport()) return Math.min(4, this.anisotropy);
+    if (this.isMobileViewport()) return Math.min(8, this.anisotropy);
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
@@ -1552,15 +1552,15 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
     // Aggressive mobile fill-rate cap: lower pixel workload on weak GPUs while CSS canvas size stays unchanged.
-    const mobilePixelCap = 0.95;
+    const mobilePixelCap = 1.25;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 0.95 : this.adaptiveLevel === 1 ? 0.84 : 0.74
+      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.82
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.93 : 0.85;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.72 : q === 'ultra' ? 0.78 : 0.7;
+    const minPr = mobileViewport ? 0.88 : q === 'ultra' ? 0.78 : 0.7;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
