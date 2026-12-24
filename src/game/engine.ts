@@ -4217,31 +4217,67 @@ export class FaresRacingEngine {
           }
         }
 
-    // Map walls (buildings, fences, poles) from the world geometry: three circles
-    // along the car body, pushed out of every wall they overlap.
+    // Map walls (buildings, bridge piers, fences, red chevron barrier strips) from world geometry:
+    // swept substeps prevent high-speed tunneling through thin barriers or corners.
     if (this.city.wallHit) {
       const wallY = this.visualRideY + this.airHeight;
       const hx = -Math.sin(this.heading);
       const hz = -Math.cos(this.heading);
+      const headingDeltaWall = wrapAngle(this.heading - previousHeading);
+      const travelWall = Math.hypot(px - previousPx, pz - previousPz);
+      const wallSteps = travelWall > 0.4 ? Math.min(20, Math.ceil(travelWall / 0.45)) : 1;
       const offs = [carHalfLen * 0.62, 0, -carHalfLen * 0.62];
-      for (let pass = 0; pass < 2; pass++) {
-        for (const off of offs) {
-          const w = this.city.wallHit(px + hx * off, pz + hz * off, carHalfW * 0.95, wallY, previousPx + hx * off, previousPz + hz * off);
-          if (!w) continue;
-          px += w.nx * w.pen;
-          pz += w.nz * w.pen;
-          const imp = this.applyStaticImpact(w.nx, w.nz, hx * off - w.nx * carHalfW * 0.95, hz * off - w.nz * carHalfW * 0.95);
-          if (imp) {
-            this.dentPlayerCar(px - w.nx * carHalfW, pz - w.nz * carHalfW, w.nx, w.nz, imp.impact);
-            if (imp.impact > 4.2) {
-              this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
-              this.crash(Math.min(1.5, imp.impact / 34 + 0.28), px - w.nx * carHalfW, pz - w.nz * carHalfW);
-            } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
-              this.lastScrapeTime = now;
-              this.emitImpactSparks(px - w.nx * carHalfW, 0.75, pz - w.nz * carHalfW, 4);
-              this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
+      let curX = previousPx;
+      let curZ = previousPz;
+      for (let ws = 1; ws <= wallSteps; ws++) {
+        const wt = ws / wallSteps;
+        const stepX = THREE.MathUtils.lerp(previousPx, px, wt);
+        const stepZ = THREE.MathUtils.lerp(previousPz, pz, wt);
+        const stepH = previousHeading + headingDeltaWall * wt;
+        const shx = ws === wallSteps ? hx : -Math.sin(stepH);
+        const shz = ws === wallSteps ? hz : -Math.cos(stepH);
+        let pushedX = stepX;
+        let pushedZ = stepZ;
+        let hitAny = false;
+        for (let pass = 0; pass < 2; pass++) {
+          for (const off of offs) {
+            const w = this.city.wallHit(
+              pushedX + shx * off,
+              pushedZ + shz * off,
+              carHalfW * 0.96,
+              wallY,
+              curX + shx * off,
+              curZ + shz * off
+            );
+            if (!w) continue;
+            hitAny = true;
+            pushedX += w.nx * w.pen;
+            pushedZ += w.nz * w.pen;
+            const imp = this.applyStaticImpact(
+              w.nx,
+              w.nz,
+              shx * off - w.nx * carHalfW * 0.96,
+              shz * off - w.nz * carHalfW * 0.96
+            );
+            if (imp) {
+              this.dentPlayerCar(pushedX - w.nx * carHalfW, pushedZ - w.nz * carHalfW, w.nx, w.nz, imp.impact);
+              if (imp.impact > 4.2) {
+                this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
+                this.crash(Math.min(1.5, imp.impact / 34 + 0.28), pushedX - w.nx * carHalfW, pushedZ - w.nz * carHalfW);
+              } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
+                this.lastScrapeTime = now;
+                this.emitImpactSparks(pushedX - w.nx * carHalfW, 0.75, pushedZ - w.nz * carHalfW, 4);
+                this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
+              }
             }
           }
+        }
+        curX = pushedX;
+        curZ = pushedZ;
+        if (hitAny) {
+          px = pushedX;
+          pz = pushedZ;
+          break;
         }
       }
     }
@@ -4325,10 +4361,8 @@ export class FaresRacingEngine {
     }
     const rideBaseY = sampledRideY + this.roadCalib;
     this.prevRideBaseY = rideBaseY;
-    // Reject abrupt vertical sample changes caused by overlapping road triangles
-    // or mesh seams. The limit scales with travel speed so real road gradients
-    // remain smooth without allowing the chassis to pop up/down in one frame.
-    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.5 + 0.06, 0.1, 0.6);
+    // Allow smooth tracking over steep ramps, bridges & hills while rejecting sudden seam pops.
+    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.65 + 0.08, 0.14, 1.35);
     const prevGroundY = this.visualRideY;
     const prevAbsY = prevGroundY + this.airHeight;
     const stableRideTarget = THREE.MathUtils.clamp(
@@ -4336,27 +4370,27 @@ export class FaresRacingEngine {
       this.visualRideY - maxRideStep,
       this.visualRideY + maxRideStep
     );
-    // Fast tracking so the tyres sit on the drawn asphalt (slow smoothing made
-    // the car float above / sink below slopes).
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 42, dt);
+    // Fast tracking so tyres stay firmly planted on Hong Kong asphalt & slopes.
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 48, dt);
 
-    // Real vertical dynamics: gravity + ground contact. Crests launch the car,
-    // downhill drops follow gravity, landings compress the suspension.
-    const GRAV = this.thrown ? 11 : 15;
+    // Real Earth gravity (9.81 m/s²) + subtle high-speed aerodynamic downforce load:
+    // crests launch naturally, drops arc realistically, landings compress the suspension.
+    const aeroDownforceAccel = this.wasAirborne ? Math.min(1.4, (sv * sv) / 5200) : Math.min(2.8, (sv * sv) / 2800);
+    const GRAV = this.thrown ? 9.81 : 9.81 + aeroDownforceAccel;
     const gDt = Math.max(dt, 1e-3);
-    const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -9, 9);
-    this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 14, dt);
+    const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -22, 22);
+    this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 16, dt);
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * GRAV * dt * dt;
     if (!this.wasAirborne) {
-      if (sv > 10 && ballisticY > groundY + 0.22) {
+      if (sv > 8 && ballisticY > groundY + 0.18) {
         this.wasAirborne = true;
         this.airVelY -= GRAV * dt;
         this.airHeight = ballisticY - groundY;
       } else {
         this.airHeight = 0;
-        // suspension soaks up most of the upward kick when the road flattens
-        this.airVelY = this.groundVySmooth > 0 ? this.groundVySmooth * 0.45 : this.groundVySmooth;
+        // Suspension absorbs minor upward kicks when road flattens out.
+        this.airVelY = this.groundVySmooth > 0 ? this.groundVySmooth * 0.52 : this.groundVySmooth;
       }
     } else {
       const impactV = -(this.airVelY - GRAV * dt) + this.groundVySmooth;
@@ -4416,7 +4450,7 @@ export class FaresRacingEngine {
         }
       } else {
         this.airVelY -= GRAV * dt;
-        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(1.6, ballisticY - groundY);
+        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(8.0, ballisticY - groundY);
       }
     }
 

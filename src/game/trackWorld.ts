@@ -124,26 +124,84 @@ async function buildHongKongWorld(
   );
   root.add(city);
 
-  // Subtle dark harbor sea plane below the map so edges never reveal an empty void.
+  // Procedural Victoria Harbour water surface with layered ripples (zero external assets).
+  const hkHarborCanvas = document.createElement('canvas');
+  hkHarborCanvas.width = 512;
+  hkHarborCanvas.height = 512;
+  const hkHarborCtx = hkHarborCanvas.getContext('2d');
+  if (hkHarborCtx) {
+    hkHarborCtx.fillStyle = '#092434';
+    hkHarborCtx.fillRect(0, 0, 512, 512);
+    let hSeed = 19412;
+    for (let i = 0; i < 420; i++) {
+      hSeed = (hSeed * 1664525 + 1013904223) | 0;
+      const wx = (hSeed >>> 16) & 511;
+      hSeed = (hSeed * 1664525 + 1013904223) | 0;
+      const wy = (hSeed >>> 16) & 511;
+      hSeed = (hSeed * 1664525 + 1013904223) | 0;
+      const len = 28 + ((hSeed >>> 8) & 63);
+      const bright = (i & 3) === 0;
+      hkHarborCtx.fillStyle = bright ? 'rgba(130, 195, 225, 0.14)' : 'rgba(18, 72, 98, 0.28)';
+      hkHarborCtx.fillRect(wx, wy, len, 2 + (i & 1));
+    }
+  }
+  const hkHarborTex = new THREE.CanvasTexture(hkHarborCanvas);
+  hkHarborTex.colorSpace = THREE.SRGBColorSpace;
+  hkHarborTex.wrapS = THREE.RepeatWrapping;
+  hkHarborTex.wrapT = THREE.RepeatWrapping;
+  hkHarborTex.repeat.set(36, 36);
+
   const harborGeo = new THREE.PlaneGeometry(8000, 8000);
   harborGeo.rotateX(-Math.PI / 2);
   const harborMat = new THREE.MeshStandardMaterial({
-    color: 0x0b1f2e,
-    roughness: 0.35,
-    metalness: 0.35,
-    envMapIntensity: 1.0,
+    color: 0xffffff,
+    map: hkHarborTex,
+    roughness: 0.22,
+    metalness: 0.42,
+    envMapIntensity: 1.35,
   });
   const harborSkirt = new THREE.Mesh(harborGeo, harborMat);
   harborSkirt.position.set(0, -48, 0);
   harborSkirt.receiveShadow = true;
   root.add(harborSkirt);
 
+  // Crisp procedural red-and-white reflective chevron texture for untextured red barrier strips.
+  const hkChevronCanvas = document.createElement('canvas');
+  hkChevronCanvas.width = 256;
+  hkChevronCanvas.height = 64;
+  const hkChevCtx = hkChevronCanvas.getContext('2d');
+  if (hkChevCtx) {
+    hkChevCtx.fillStyle = '#c8102e';
+    hkChevCtx.fillRect(0, 0, 256, 64);
+    hkChevCtx.fillStyle = '#f4f6f9';
+    for (let x = -64; x < 320; x += 64) {
+      hkChevCtx.beginPath();
+      hkChevCtx.moveTo(x, 64);
+      hkChevCtx.lineTo(x + 28, 64);
+      hkChevCtx.lineTo(x + 56, 32);
+      hkChevCtx.lineTo(x + 28, 0);
+      hkChevCtx.lineTo(x, 0);
+      hkChevCtx.lineTo(x + 28, 32);
+      hkChevCtx.closePath();
+      hkChevCtx.fill();
+    }
+    hkChevCtx.fillStyle = 'rgba(15, 20, 28, 0.35)';
+    hkChevCtx.fillRect(0, 0, 256, 5);
+    hkChevCtx.fillRect(0, 59, 256, 5);
+  }
+  const hkChevronTex = new THREE.CanvasTexture(hkChevronCanvas);
+  hkChevronTex.colorSpace = THREE.SRGBColorSpace;
+  hkChevronTex.wrapS = THREE.RepeatWrapping;
+  hkChevronTex.wrapT = THREE.ClampToEdgeWrapping;
+  hkChevronTex.repeat.set(6, 1);
+
   scene.add(root);
   root.updateMatrixWorld(true);
 
   const sharedGeometries: THREE.BufferGeometry[] = [harborGeo];
   const sharedMaterials = new Set<THREE.Material>([harborMat]);
-  const diffuseTextures = new Set<THREE.Texture>();
+  const diffuseTextures = new Set<THREE.Texture>([hkHarborTex, hkChevronTex]);
+  const chevronMats: THREE.MeshStandardMaterial[] = [];
   const CELL_SIZE = 40;
   const surfaceGrid = new Map<string, THREE.Mesh[]>();
   const allBounds = new THREE.Box3();
@@ -154,6 +212,13 @@ async function buildHongKongWorld(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     if (mesh.geometry) sharedGeometries.push(mesh.geometry);
+    const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
+    const isBackdrop = /backdrop/i.test(nodeName);
+    const isChevronOrBarrier = /chevron|barrier|red.?strip|guardrail/i.test(nodeName);
+    const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street/i.test(nodeName);
+    const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isChevronOrBarrier;
+    const isGlass = /glass|window/i.test(nodeName);
+
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     mats.forEach((m) => {
       if (!m) return;
@@ -163,14 +228,36 @@ async function buildHongKongWorld(
         std.map.colorSpace = THREE.SRGBColorSpace;
         diffuseTextures.add(std.map);
       }
-      // Keep GLB double-sided roads/fences visible from every angle.
+      // Keep GLB double-sided roads/fences/barriers visible from every angle.
       std.side = THREE.DoubleSide;
-      if (std.roughness < 0.25) std.roughness = 0.45;
+      const isRedMat = Boolean(std.color && std.color.r > 0.58 && std.color.g < 0.3 && std.color.b < 0.3);
+      if (isChevronOrBarrier || (isRedMat && !isBackdrop)) {
+        if (!std.map) {
+          std.map = hkChevronTex;
+          std.color.setHex(0xffffff);
+        }
+        std.roughness = 0.3;
+        std.metalness = 0.12;
+        std.envMapIntensity = 1.25;
+        std.emissive.setHex(0xaa1124);
+        std.emissiveIntensity = 0.25;
+        std.needsUpdate = true;
+        if (!chevronMats.includes(std)) chevronMats.push(std);
+      } else if (isGlass) {
+        std.roughness = Math.min(std.roughness, 0.2);
+        std.metalness = Math.max(std.metalness, 0.55);
+        std.envMapIntensity = 1.55;
+      } else if (isBridgeOrRoad) {
+        std.roughness = Math.max(0.55, Math.min(0.92, std.roughness || 0.85));
+        std.envMapIntensity = 0.95;
+      } else if (std.roughness < 0.25) {
+        std.roughness = 0.42;
+        std.envMapIntensity = 1.05;
+      } else {
+        std.envMapIntensity = 1.0;
+      }
     });
 
-    const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
-    const isBackdrop = /backdrop/i.test(nodeName);
-    const isProp = /prop_/i.test(nodeName);
     tmpBox.setFromObject(mesh);
     if (tmpBox.isEmpty()) return;
     tmpBox.getSize(tmpSize);
@@ -181,14 +268,13 @@ async function buildHongKongWorld(
     mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp;
     mesh.frustumCulled = true;
 
-    // Index non-backdrop meshes by 40 m XZ grid cells for fast per-frame road raycasting.
-    if (!isBackdrop && !isProp) {
+    // Index drivable meshes (including bridges/ramps even if grouped under prop_*).
+    if (!isBackdrop && (!isProp || isBridgeOrRoad)) {
       const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
       const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
       const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
       const gz1 = Math.floor(tmpBox.max.z / CELL_SIZE);
-      // Skip absurdly wide meshes beyond the city span to avoid polluting every cell.
-      if ((gx1 - gx0) * (gz1 - gz0) <= 64) {
+      if ((gx1 - gx0 + 1) * (gz1 - gz0 + 1) <= 256) {
         for (let gx = gx0; gx <= gx1; gx++) {
           for (let gz = gz0; gz <= gz1; gz++) {
             const key = `${gx},${gz}`;
@@ -204,11 +290,29 @@ async function buildHongKongWorld(
     }
   });
 
-  // ---- Wall collision index: every near-vertical triangle becomes a 2D wall segment ----
+  // ---- Solid wall collision index: buildings, bridge piers/parapets, and red chevron strips ----
   const WALL_CELL = 8;
   const wallSegs: number[] = []; // ax, az, bx, bz, minY, maxY per segment
   const wallHash = new Map<number, number[]>();
   const wallKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  const pushWallSeg = (ax: number, az: number, bx: number, bz: number, minY: number, maxY: number) => {
+    const d = Math.hypot(bx - ax, bz - az);
+    if (d < 0.12 || d > 140) return;
+    const sid = wallSegs.length / 6;
+    wallSegs.push(ax, az, bx, bz, minY, maxY);
+    const c0x = Math.floor(Math.min(ax, bx) / WALL_CELL);
+    const c1x = Math.floor(Math.max(ax, bx) / WALL_CELL);
+    const c0z = Math.floor(Math.min(az, bz) / WALL_CELL);
+    const c1z = Math.floor(Math.max(az, bz) / WALL_CELL);
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cz = c0z; cz <= c1z; cz++) {
+        const key = wallKey(cx, cz);
+        let list = wallHash.get(key);
+        if (!list) { list = []; wallHash.set(key, list); }
+        list.push(sid);
+      }
+    }
+  };
   {
     const va = new THREE.Vector3();
     const vb = new THREE.Vector3();
@@ -220,7 +324,8 @@ async function buildHongKongWorld(
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
       const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
-      if (/backdrop|chevron/i.test(nodeName)) return;
+      // Only skip distant backdrop scenery; red chevron strips, barriers, bridges & buildings are ALL solid!
+      if (/backdrop/i.test(nodeName)) return;
       const pos = mesh.geometry.getAttribute('position');
       if (!pos) return;
       const index = mesh.geometry.getIndex();
@@ -239,32 +344,15 @@ async function buildHongKongWorld(
         nrm.crossVectors(e1, e2);
         const len = nrm.length();
         if (len < 1e-6) continue;
-        if (Math.abs(nrm.y / len) > 0.5) continue; // floor / roof / slope, not a wall
+        // Exclude flat road/roof/gentle ramp triangles; keep steep curbs, barriers, chevrons, bridge piers & building walls.
+        if (Math.abs(nrm.y / len) > 0.62) continue;
         const minY = Math.min(va.y, vb.y, vc.y);
         const maxY = Math.max(va.y, vb.y, vc.y);
-        if (maxY - minY < 0.3) continue;
-        // longest horizontal edge represents the wall piece
-        const dAB = Math.hypot(vb.x - va.x, vb.z - va.z);
-        const dBC = Math.hypot(vc.x - vb.x, vc.z - vb.z);
-        const dCA = Math.hypot(va.x - vc.x, va.z - vc.z);
-        let ax = va.x, az = va.z, bx = vb.x, bz = vb.z, d = dAB;
-        if (dBC > d) { ax = vb.x; az = vb.z; bx = vc.x; bz = vc.z; d = dBC; }
-        if (dCA > d) { ax = vc.x; az = vc.z; bx = va.x; bz = va.z; d = dCA; }
-        if (d < 0.15 || d > 120) continue;
-        const sid = wallSegs.length / 6;
-        wallSegs.push(ax, az, bx, bz, minY, maxY);
-        const c0x = Math.floor(Math.min(ax, bx) / WALL_CELL);
-        const c1x = Math.floor(Math.max(ax, bx) / WALL_CELL);
-        const c0z = Math.floor(Math.min(az, bz) / WALL_CELL);
-        const c1z = Math.floor(Math.max(az, bz) / WALL_CELL);
-        for (let cx = c0x; cx <= c1x; cx++) {
-          for (let cz = c0z; cz <= c1z; cz++) {
-            const key = wallKey(cx, cz);
-            let list = wallHash.get(key);
-            if (!list) { list = []; wallHash.set(key, list); }
-            list.push(sid);
-          }
-        }
+        if (maxY - minY < 0.16) continue;
+        // Index every horizontal edge with real span so corners, pillars & diagonal red strips have zero gaps.
+        pushWallSeg(va.x, va.z, vb.x, vb.z, minY, maxY);
+        pushWallSeg(vb.x, vb.z, vc.x, vc.z, minY, maxY);
+        pushWallSeg(vc.x, vc.z, va.x, va.z, minY, maxY);
       }
     });
   }
@@ -282,7 +370,8 @@ async function buildHongKongWorld(
         if (!list) continue;
         for (let k = 0; k < list.length; k++) {
           const o = list[k] * 6;
-          if (wallSegs[o + 5] < yBottom + 0.45 || wallSegs[o + 4] > yBottom + 1.5) continue;
+          // Widen vertical contact envelope so low red strips/curbs and tall bridge parapets never slip past.
+          if (wallSegs[o + 5] < yBottom + 0.18 || wallSegs[o + 4] > yBottom + 2.05) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;
@@ -293,7 +382,6 @@ async function buildHongKongWorld(
           const dist = Math.hypot(nx, nz);
           if (dist >= r) continue;
           if (dist < 1e-4) {
-            // centre on the wall: push back toward where the car came from
             nx = prevX - qx; nz = prevZ - qz;
             const dl = Math.hypot(nx, nz) || 1;
             nx /= dl; nz /= dl;
@@ -318,24 +406,25 @@ async function buildHongKongWorld(
   const sampleRoadY = (x: number, z: number, refY: number): number | null => {
     const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
     if (!bucket || bucket.length === 0) return null;
-    // Allow stepping up gently (~4.5m) or dropping smoothly (~18m) along hills/ramps.
-    rayOrigin.set(x, refY + 4.5, z);
+    // Allow stepping up gently (~3.4m) while dropping naturally along hills, bridges & ramps (~20m).
+    rayOrigin.set(x, refY + 3.4, z);
     raycaster.set(rayOrigin, rayDown);
     raycaster.near = 0;
-    raycaster.far = 22.5;
+    raycaster.far = 23.4;
     const hits = raycaster.intersectObjects(bucket, false);
     let bestY: number | null = null;
-    let bestDiff = Infinity;
+    let bestScore = Infinity;
     for (let i = 0; i < hits.length; i++) {
       const hit = hits[i];
       if (!hit.face) continue;
       normalMat.getNormalMatrix(hit.object.matrixWorld);
       hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
-      // Drivable surfaces (double-sided meshes may have upward or downward winding).
-      if (Math.abs(hitNormal.y) < 0.55) continue;
-      const diff = Math.abs(hit.point.y - refY);
-      if (diff < bestDiff) {
-        bestDiff = diff;
+      if (Math.abs(hitNormal.y) < 0.54) continue;
+      const dy = hit.point.y - refY;
+      // Slightly prefer surfaces at/below refY over overhead bridge undersides.
+      const score = dy > 1.8 ? Math.abs(dy) * 1.9 : Math.abs(dy);
+      if (score < bestScore) {
+        bestScore = score;
         bestY = hit.point.y;
       }
     }
@@ -373,7 +462,6 @@ async function buildHongKongWorld(
     getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY = 0) => {
       const y = sampleRoadY(x, z, referenceY);
       if (y !== null) return { distance: 0, y };
-      // If slightly off-cell or on a gap, keep the player near the reference level within bounds.
       if (
         x >= cityBounds.minX &&
         x <= cityBounds.maxX &&
@@ -398,13 +486,18 @@ async function buildHongKongWorld(
     hongKongAssetMissing: false,
     wallHit,
     setDrawDistance: () => {},
-    setDayNightState: (nightBlend = 0) => {
+    setDayNightState: (nightBlend = 0, goldenBlend = 0) => {
       const nb = Math.max(0, Math.min(1, nightBlend));
+      const gb = Math.max(0, Math.min(1, goldenBlend));
+      const glow = Math.max(nb, gb * 0.45);
       harborMat.color.setRGB(
-        0.043 * (1 - nb * 0.45),
-        0.122 * (1 - nb * 0.45),
-        0.18 * (1 - nb * 0.35)
+        1 - nb * 0.55,
+        1 - nb * 0.48,
+        1 - nb * 0.34
       );
+      for (let i = 0; i < chevronMats.length; i++) {
+        chevronMats[i].emissiveIntensity = 0.22 + glow * 1.15;
+      }
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
@@ -415,7 +508,10 @@ async function buildHongKongWorld(
         }
       });
     },
-    update: () => {},
+    update: (dt) => {
+      hkHarborTex.offset.x = (hkHarborTex.offset.x + dt * 0.018) % 1;
+      hkHarborTex.offset.y = (hkHarborTex.offset.y + dt * 0.011) % 1;
+    },
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
     dispose: () => {
@@ -427,6 +523,8 @@ async function buildHongKongWorld(
         }
         m.dispose();
       });
+      hkHarborTex.dispose();
+      hkChevronTex.dispose();
       diffuseTextures.clear();
       surfaceGrid.clear();
     },
@@ -906,7 +1004,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   });
   const barrierSpacing = 4;
   const barrierOffsetZ = roadHalfWidth + shoulderWidth + 0.42;
-  for (let section = 0; section < sectionCount; section++) {
+  for (let section = 0; !isHongKong && section < sectionCount; section++) {
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const sectionStart = roadStart + section * sectionLength;
     const actualLength = Math.min(sectionLength, roadEnd - sectionStart);
@@ -1140,6 +1238,29 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const buildingSpacingMin = isHongKong ? 185 : 260;
   const buildingSpacingMax = isHongKong ? 290 : 420;
   let buildingIndex = 0;
+  // Solid spatial collision map (80 m cells). Every barrier, building, bridge pier & gantry pillar registers here.
+  const guardrailSolids: Record<string, SolidBox[]> = {};
+  const addSolidBox = (box: SolidBox) => {
+    const c0x = Math.floor((box.x - box.hw) / 80);
+    const c1x = Math.floor((box.x + box.hw) / 80);
+    const c0z = Math.floor((box.z - box.hd) / 80);
+    const c1z = Math.floor((box.z + box.hd) / 80);
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cz = c0z; cz <= c1z; cz++) {
+        const key = `${cx},${cz}`;
+        let list = guardrailSolids[key];
+        if (!list) {
+          list = [];
+          guardrailSolids[key] = list;
+        }
+        list.push(box);
+      }
+    }
+  };
+  const placedBuildingBox = new THREE.Box3();
+  const placedBuildingSize = new THREE.Vector3();
+  const placedBuildingCenter = new THREE.Vector3();
+
   for (const side of solidBuildingTemplates.length ? [-1, 1] : []) {
     let buildingX = roadStart + 170 + (side === 1 ? 95 : 0);
     while (buildingX < roadEnd - 100) {
@@ -1157,7 +1278,6 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Do not cap scaling at 12: that cap left tiny source assets visibly tiny.
       const targetHeight = isHongKong ? 64 + ((buildingIndex % 4) * 9) : 42;
       const uniformScale = Math.max(0.25, Math.min(40, targetHeight / sourceHeight));
-      const variation = 1;
       copy.scale.setScalar(uniformScale);
       // GLB convention: front faces local -Z. Rotate the buildings on each roadside
       // so their front doors/windows face inward toward the road, not away from it.
@@ -1169,7 +1289,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const modelWidth = Math.max(1, dimensions?.x ?? 18);
       const rotatedDepth = Math.abs(Math.cos(inwardYaw)) * modelDepth + Math.abs(Math.sin(inwardYaw)) * modelWidth;
       const scaledHalfDepth = rotatedDepth * uniformScale * 0.5;
-      const lateralOffset = barrierOffsetZ + 8 + scaledHalfDepth;
+      const lateralOffset = barrierOffsetZ + (isHongKong ? 10 : 8) + scaledHalfDepth;
       // Ground-align the transformed model using its actual bounds. This prevents
       // source GLB pivots, unusual origins, and rotation from leaving buildings
       // hovering above the terrain or partially buried.
@@ -1179,6 +1299,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const groundCorrection = placedBounds.isEmpty() ? 0 : -placedBounds.min.y;
       copy.position.set(buildingX, groundCorrection, side * lateralOffset);
       copy.updateMatrixWorld(true);
+      // Register solid footprint for every building so cars can never pass through buildings.
+      placedBuildingBox.setFromObject(copy);
+      if (!placedBuildingBox.isEmpty()) {
+        placedBuildingBox.getSize(placedBuildingSize);
+        placedBuildingBox.getCenter(placedBuildingCenter);
+        addSolidBox({
+          x: placedBuildingCenter.x,
+          z: placedBuildingCenter.z,
+          hw: Math.max(1.5, placedBuildingSize.x * 0.48),
+          hd: Math.max(1.5, placedBuildingSize.z * 0.48),
+          h: Math.max(4, placedBuildingSize.y),
+        });
+      }
       copy.visible = Math.abs(buildingX - (roadStart + 65)) <= 8200;
       copy.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -1199,80 +1332,475 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   }
   onProgress?.(48, `اكتمل تجهيز المباني: ${buildingInstances.length} مبنى`);
 
-  // Load the Hong Kong city GLB as a distinct selectable map environment.
-  // Checks both assets/hongkong_city.glb and models/hongkong_city.glb and verifies
-  // the binary glTF magic header so an SPA HTML fallback never triggers a parse crash.
-  let hongKongCityRoot: THREE.Group | null = null;
+  // Realistic built-in Hong Kong expressway architecture:
+  // - Solid red-and-white reflective chevron barrier strips mounted on Jersey concrete bases
+  // - Painted red/white inner rumble kerb strips along both asphalt edges
+  // - Composite concrete box-girder overpasses/bridges with solid tapered piers & hazard chevron wraps
+  // - Steel truss gantries with procedural HK directional signage & solid pillars
+  // - Urban sidewalks, Victoria Harbour coastal seawall + animated wave water, Victoria Peak hillside
   const hongKongSharedGeometries: THREE.BufferGeometry[] = [];
   const hongKongSharedMaterials = new Set<THREE.Material>();
+  const hkManagedTextures: THREE.Texture[] = [];
   const neonMaterials: THREE.MeshStandardMaterial[] = [];
+  const hkChevronReflectiveMats: THREE.MeshStandardMaterial[] = [];
+  const hkBridgeLightMats: THREE.MeshStandardMaterial[] = [];
+  let hkWaterTex: THREE.CanvasTexture | null = null;
 
   if (isHongKong) {
-    const resolvedGlbUrl: string | null = null;
     if (!hongKongAssetMissing) {
-      onProgress?.(48, 'جاري تحميل مجسم مدينة هونج كونج...');
-    }
-
-    if (resolvedGlbUrl) {
-      try {
-        const cityGltf = await buildingLoader.loadAsync(resolvedGlbUrl);
-        hongKongCityRoot = cityGltf.scene;
-        hongKongCityRoot.name = 'HongKongCityEnvironment';
-        hongKongCityRoot.updateMatrixWorld(true);
-        const cityBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
-        if (!cityBounds.isEmpty()) {
-          const citySize = cityBounds.getSize(new THREE.Vector3());
-          const cityCenter = cityBounds.getCenter(new THREE.Vector3());
-          const maxHoriz = Math.max(1, citySize.x, citySize.z);
-          // Scale sensibly relative to the road corridor regardless of GLB export units.
-          const targetSpan = 900;
-          const cityScale = maxHoriz < 120 || maxHoriz > 2400
-            ? Math.max(0.25, Math.min(24, targetSpan / maxHoriz))
-            : 1;
-          hongKongCityRoot.scale.setScalar(cityScale);
-          hongKongCityRoot.updateMatrixWorld(true);
-          const scaledBounds = new THREE.Box3().setFromObject(hongKongCityRoot);
-          const scaledSize = scaledBounds.getSize(new THREE.Vector3());
-          const lateralClearance = barrierOffsetZ + 12 + scaledSize.z * 0.5;
-          hongKongCityRoot.position.set(
-            (roadStart + 520) - cityCenter.x * cityScale,
-            -scaledBounds.min.y,
-            lateralClearance - cityCenter.z * cityScale
-          );
-          hongKongCityRoot.traverse((object) => {
-            const mesh = object as THREE.Mesh;
-            if (mesh.isMesh) {
-              mesh.castShadow = true;
-              mesh.receiveShadow = true;
-              mesh.frustumCulled = true;
-              if (mesh.geometry) hongKongSharedGeometries.push(mesh.geometry);
-              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-              mats.forEach((m) => {
-                if (m) hongKongSharedMaterials.add(m);
-              });
-            }
-          });
-          root.add(hongKongCityRoot);
-        }
-        onProgress?.(49, 'تم تحميل مجسم هونج كونج...');
-      } catch (error) {
-        console.warn('Hong Kong city GLB failed to parse; using built-in skyline:', error);
-        hongKongAssetMissing = true;
-      }
-    } else if (!hongKongAssetMissing) {
       console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
       hongKongAssetMissing = true;
     }
 
-    // Add distinct Hong Kong neon avenue accents along the whole corridor (and taller skyline feel)
+    // 1. Procedural Red-and-White Reflective Chevron Barrier Strip texture
+    const chevCanvas = document.createElement('canvas');
+    chevCanvas.width = 512;
+    chevCanvas.height = 128;
+    const chevCtx = chevCanvas.getContext('2d');
+    if (chevCtx) {
+      chevCtx.fillStyle = '#c8102e';
+      chevCtx.fillRect(0, 0, 512, 128);
+      chevCtx.fillStyle = '#f8fafc';
+      for (let x = -128; x < 640; x += 96) {
+        chevCtx.beginPath();
+        chevCtx.moveTo(x, 128);
+        chevCtx.lineTo(x + 42, 128);
+        chevCtx.lineTo(x + 86, 64);
+        chevCtx.lineTo(x + 42, 0);
+        chevCtx.lineTo(x, 0);
+        chevCtx.lineTo(x + 44, 64);
+        chevCtx.closePath();
+        chevCtx.fill();
+      }
+      // Subtle steel frame edging & rivet seams for realism
+      chevCtx.fillStyle = 'rgba(18, 22, 28, 0.55)';
+      chevCtx.fillRect(0, 0, 512, 9);
+      chevCtx.fillRect(0, 119, 512, 9);
+      chevCtx.fillStyle = 'rgba(20, 24, 30, 0.25)';
+      for (let rx = 24; rx < 512; rx += 128) {
+        chevCtx.fillRect(rx, 0, 3, 128);
+      }
+    }
+    const chevTex = new THREE.CanvasTexture(chevCanvas);
+    chevTex.colorSpace = THREE.SRGBColorSpace;
+    chevTex.wrapS = THREE.RepeatWrapping;
+    chevTex.wrapT = THREE.ClampToEdgeWrapping;
+    chevTex.repeat.set(36, 1);
+    hkManagedTextures.push(chevTex);
+
+    const chevPierTex = chevTex.clone();
+    chevPierTex.colorSpace = THREE.SRGBColorSpace;
+    chevPierTex.repeat.set(2, 1);
+    chevPierTex.needsUpdate = true;
+    hkManagedTextures.push(chevPierTex);
+
+    const chevRumbleTex = chevTex.clone();
+    chevRumbleTex.colorSpace = THREE.SRGBColorSpace;
+    chevRumbleTex.repeat.set(240, 1);
+    chevRumbleTex.needsUpdate = true;
+    hkManagedTextures.push(chevRumbleTex);
+
+    // 2. Procedural poured architectural concrete texture for bridges, Jersey bases & sidewalks
+    const concCanvas = document.createElement('canvas');
+    concCanvas.width = 512;
+    concCanvas.height = 512;
+    const concCtx = concCanvas.getContext('2d');
+    if (concCtx) {
+      concCtx.fillStyle = '#8b9094';
+      concCtx.fillRect(0, 0, 512, 512);
+      let cSeed = 77315;
+      for (let i = 0; i < 18000; i++) {
+        cSeed = (cSeed * 1664525 + 1013904223) | 0;
+        const cx = (cSeed >>> 16) & 511;
+        cSeed = (cSeed * 1664525 + 1013904223) | 0;
+        const cy = (cSeed >>> 16) & 511;
+        const v = 112 + (cSeed & 47);
+        concCtx.fillStyle = `rgba(${v},${v + 2},${v + 4},0.16)`;
+        concCtx.fillRect(cx, cy, 2, 2);
+      }
+      // Formwork panel seams & vertical rain weathering
+      concCtx.fillStyle = 'rgba(42, 46, 50, 0.22)';
+      for (let sx = 0; sx < 512; sx += 128) concCtx.fillRect(sx, 0, 3, 512);
+      for (let sy = 0; sy < 512; sy += 128) concCtx.fillRect(0, sy, 512, 3);
+      for (let st = 0; st < 28; st++) {
+        const sx = (st * 73) % 512;
+        const g = concCtx.createLinearGradient(sx, 0, sx, 220);
+        g.addColorStop(0, 'rgba(34, 38, 42, 0.2)');
+        g.addColorStop(1, 'rgba(34, 38, 42, 0)');
+        concCtx.fillStyle = g;
+        concCtx.fillRect(sx, 0, 6 + (st % 5) * 3, 220);
+      }
+    }
+    const concreteTex = new THREE.CanvasTexture(concCanvas);
+    concreteTex.colorSpace = THREE.SRGBColorSpace;
+    concreteTex.wrapS = THREE.RepeatWrapping;
+    concreteTex.wrapT = THREE.RepeatWrapping;
+    concreteTex.repeat.set(6, 2);
+    hkManagedTextures.push(concreteTex);
+
+    // 3. Procedural Hong Kong Expressway green overhead sign texture
+    const hkSignCanvas = document.createElement('canvas');
+    hkSignCanvas.width = 512;
+    hkSignCanvas.height = 160;
+    const hsCtx = hkSignCanvas.getContext('2d');
+    if (hsCtx) {
+      hsCtx.fillStyle = '#065f46';
+      hsCtx.fillRect(0, 0, 512, 160);
+      hsCtx.strokeStyle = '#f8fafc';
+      hsCtx.lineWidth = 8;
+      hsCtx.strokeRect(10, 10, 492, 140);
+      hsCtx.fillStyle = '#f8fafc';
+      hsCtx.font = 'bold 42px sans-serif';
+      hsCtx.textAlign = 'center';
+      hsCtx.fillText('CENTRAL  中環  ·  VICTORIA', 256, 68);
+      hsCtx.font = 'bold 28px sans-serif';
+      hsCtx.fillStyle = '#fde047';
+      hsCtx.fillText('EXPRESSWAY  ↑  TSIM SHA TSUI  ↑', 256, 118);
+    }
+    const hkSignTex = new THREE.CanvasTexture(hkSignCanvas);
+    hkSignTex.colorSpace = THREE.SRGBColorSpace;
+    hkManagedTextures.push(hkSignTex);
+
+    // 4. Procedural Victoria Harbour coastal water texture
+    const wCanvas = document.createElement('canvas');
+    wCanvas.width = 512;
+    wCanvas.height = 512;
+    const wCtx = wCanvas.getContext('2d');
+    if (wCtx) {
+      wCtx.fillStyle = '#082a3b';
+      wCtx.fillRect(0, 0, 512, 512);
+      let ws = 51093;
+      for (let i = 0; i < 480; i++) {
+        ws = (ws * 1664525 + 1013904223) | 0;
+        const wx = (ws >>> 16) & 511;
+        ws = (ws * 1664525 + 1013904223) | 0;
+        const wy = (ws >>> 16) & 511;
+        ws = (ws * 1664525 + 1013904223) | 0;
+        const wl = 24 + ((ws >>> 8) & 72);
+        wCtx.fillStyle = (i & 3) === 0 ? 'rgba(135, 206, 235, 0.16)' : 'rgba(12, 74, 102, 0.30)';
+        wCtx.fillRect(wx, wy, wl, 2 + (i & 1));
+      }
+    }
+    hkWaterTex = new THREE.CanvasTexture(wCanvas);
+    hkWaterTex.colorSpace = THREE.SRGBColorSpace;
+    hkWaterTex.wrapS = THREE.RepeatWrapping;
+    hkWaterTex.wrapT = THREE.RepeatWrapping;
+    hkWaterTex.repeat.set(80, 12);
+    hkManagedTextures.push(hkWaterTex);
+
+    // Upgrade Hong Kong asphalt tone to realistic deep urban tarmac
+    asphaltMaterial.color.setRGB(0.84, 0.86, 0.88);
+    groundMaterial.color.setHex(0x4a5054);
+
+    // Shared PBR materials
+    const jerseyMat = new THREE.MeshStandardMaterial({
+      color: 0xbac0c5,
+      map: concreteTex,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.75,
+    });
+    const chevBarrierMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: chevTex,
+      roughness: 0.28,
+      metalness: 0.12,
+      emissive: 0xb91c1c,
+      emissiveIntensity: 0.24,
+      envMapIntensity: 1.25,
+    });
+    const chevPierMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: chevPierTex,
+      roughness: 0.28,
+      metalness: 0.12,
+      emissive: 0xb91c1c,
+      emissiveIntensity: 0.24,
+      envMapIntensity: 1.2,
+    });
+    const chevRumbleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: chevRumbleTex,
+      roughness: 0.76,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const chevCapMat = new THREE.MeshStandardMaterial({
+      color: 0xd9dee3,
+      roughness: 0.34,
+      metalness: 0.82,
+      envMapIntensity: 1.15,
+    });
+    const rubyReflectorMat = new THREE.MeshStandardMaterial({
+      color: 0xff2233,
+      emissive: 0xff1122,
+      emissiveIntensity: 0.75,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    const bridgeConcMat = new THREE.MeshStandardMaterial({
+      color: 0xc2c6ca,
+      map: concreteTex,
+      roughness: 0.84,
+      metalness: 0.06,
+      envMapIntensity: 0.85,
+    });
+    const bridgeSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.38,
+      metalness: 0.8,
+      envMapIntensity: 1.15,
+    });
+    const bridgeSoffitLightMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3d6,
+      emissive: 0xffd27a,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.1,
+    });
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      color: 0x8f9498,
+      map: concreteTex,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+    const hkWaterMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hkWaterTex,
+      roughness: 0.18,
+      metalness: 0.45,
+      envMapIntensity: 1.4,
+    });
+    const peakMat = new THREE.MeshStandardMaterial({
+      color: 0x1b3b2c,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    const hkSignMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hkSignTex,
+      emissive: 0x064e3b,
+      emissiveIntensity: 0.32,
+      roughness: 0.35,
+      metalness: 0.12,
+    });
+
+    hkChevronReflectiveMats.push(chevBarrierMat, chevPierMat, rubyReflectorMat);
+    hkBridgeLightMats.push(bridgeSoffitLightMat);
+    for (const m of [
+      jerseyMat, chevBarrierMat, chevPierMat, chevRumbleMat, chevCapMat, rubyReflectorMat,
+      bridgeConcMat, bridgeSteelMat, bridgeSoffitLightMat, sidewalkMat, hkWaterMat, peakMat, hkSignMat,
+    ]) {
+      hongKongSharedMaterials.add(m);
+    }
+
+    // Sloped New Jersey concrete barrier profile extruded along X (per 2 km road section)
+    const jerseyShape = new THREE.Shape();
+    jerseyShape.moveTo(-0.46, 0);
+    jerseyShape.lineTo(0.46, 0);
+    jerseyShape.lineTo(0.32, 0.38);
+    jerseyShape.lineTo(0.18, 1.12);
+    jerseyShape.lineTo(-0.18, 1.12);
+    jerseyShape.lineTo(-0.32, 0.38);
+    jerseyShape.closePath();
+
+    // Per-section continuous red-and-white chevron barrier strips, Jersey bases, sidewalks, rumble kerbs, harbor & Victoria Peak
+    const hkBarrierZ = barrierOffsetZ - 0.18;
+    const chevStripGeo = new THREE.BoxGeometry(sectionLength, 0.62, 0.16);
+    const chevCapGeo = new THREE.BoxGeometry(sectionLength, 0.09, 0.46);
+    const rumbleGeo = new THREE.PlaneGeometry(sectionLength, 0.72);
+    rumbleGeo.rotateX(-Math.PI / 2);
+    const sidewalkGeo = new THREE.BoxGeometry(sectionLength, 0.28, 18);
+    const seawallGeo = new THREE.BoxGeometry(sectionLength, 3.8, 2.2);
+    const harborGeo = new THREE.PlaneGeometry(sectionLength + 20, 420);
+    harborGeo.rotateX(-Math.PI / 2);
+    const peakGeo = new THREE.PlaneGeometry(sectionLength + 20, 260, 12, 4);
+    peakGeo.rotateX(-Math.PI / 2);
+    const pPos = peakGeo.getAttribute('position');
+    for (let i = 0; i < pPos.count; i++) {
+      const lx = pPos.getX(i);
+      const lz = pPos.getZ(i); // -130 (near road) .. +130 (far mountain peak)
+      const backFrac = Math.max(0, (lz + 130) / 260);
+      const ridge = 18 + Math.sin(lx * 0.0085) * 14 + Math.cos(lx * 0.021) * 8;
+      pPos.setY(i, backFrac * backFrac * 86 + backFrac * ridge);
+    }
+    peakGeo.computeVertexNormals();
+    const reflGeo = new THREE.BoxGeometry(0.18, 0.14, 0.06);
+    const reflSpacing = 24;
+    const jerseyGeo = new THREE.ExtrudeGeometry(jerseyShape, { depth: sectionLength, bevelEnabled: false, steps: 1 });
+    jerseyGeo.translate(0, 0, -sectionLength / 2);
+    jerseyGeo.rotateY(Math.PI / 2);
+    hongKongSharedGeometries.push(
+      chevStripGeo, chevCapGeo, rumbleGeo, sidewalkGeo, seawallGeo, harborGeo, peakGeo, reflGeo, jerseyGeo
+    );
+
+    for (let section = 0; section < sectionCount; section++) {
+      const centerX = roadStart + section * sectionLength + sectionLength / 2;
+      const secEntry = getSectionGroup(section, centerX);
+      const secGroup = secEntry.group;
+
+      for (const side of [-1, 1]) {
+        const z = side * hkBarrierZ;
+        // Sloped concrete Jersey base
+        const jersey = new THREE.Mesh(jerseyGeo, jerseyMat);
+        jersey.position.set(centerX, 0, z);
+        jersey.receiveShadow = true;
+        secGroup.add(jersey);
+
+        // Bold high-visibility red-and-white reflective chevron barrier strip (solid!)
+        const strip = new THREE.Mesh(chevStripGeo, chevBarrierMat);
+        strip.position.set(centerX, 1.38, z - side * 0.15);
+        strip.receiveShadow = true;
+        secGroup.add(strip);
+
+        // Brushed galvanized steel top rail cap
+        const cap = new THREE.Mesh(chevCapGeo, chevCapMat);
+        cap.position.set(centerX, 1.72, z);
+        secGroup.add(cap);
+
+        // Painted red-and-white edge rumble kerb strip
+        const rumble = new THREE.Mesh(rumbleGeo, chevRumbleMat);
+        rumble.position.set(centerX, 0.048, side * (roadHalfWidth - 0.36));
+        secGroup.add(rumble);
+
+        // Concrete urban sidewalk plaza under the skyscrapers
+        const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+        sidewalk.position.set(centerX, 0.14, side * (barrierOffsetZ + 9.4));
+        sidewalk.receiveShadow = true;
+        secGroup.add(sidewalk);
+      }
+
+      // Instanced ruby-red night retro-reflectors along both red chevron barrier strips
+      const reflPerSide = Math.floor(sectionLength / reflSpacing);
+      const reflInst = new THREE.InstancedMesh(reflGeo, rubyReflectorMat, reflPerSide * 2);
+      const rDummy = new THREE.Object3D();
+      let ri = 0;
+      for (let rx = 12; rx < sectionLength; rx += reflSpacing) {
+        for (const side of [-1, 1]) {
+          rDummy.position.set(rx - sectionLength / 2, 1.38, side * (hkBarrierZ - 0.25));
+          rDummy.updateMatrix();
+          reflInst.setMatrixAt(ri++, rDummy.matrix);
+        }
+      }
+      reflInst.count = ri;
+      reflInst.position.x = centerX;
+      reflInst.computeBoundingSphere();
+      reflInst.frustumCulled = true;
+      secGroup.add(reflInst);
+      secEntry.micro.push(reflInst);
+
+      // Victoria Harbour waterfront (side = -1) with seawall & animated shimmering water
+      const seawall = new THREE.Mesh(seawallGeo, jerseyMat);
+      seawall.position.set(centerX, -1.6, -(barrierOffsetZ + 52));
+      secGroup.add(seawall);
+      const harborWater = new THREE.Mesh(harborGeo, hkWaterMat);
+      harborWater.position.set(centerX, -2.1, -(barrierOffsetZ + 262));
+      secGroup.add(harborWater);
+
+      // Victoria Peak lush coastal mountain ridge rising behind the skyscrapers (side = +1)
+      const peak = new THREE.Mesh(peakGeo, peakMat);
+      peak.position.set(centerX, -1.0, barrierOffsetZ + 225);
+      secGroup.add(peak);
+    }
+
+    // 5. Realistic Elevated Hong Kong Overpasses / Bridges (with solid concrete piers & chevron wraps!)
+    const bridgeDeckGeo = new THREE.BoxGeometry(14.8, 1.45, 96);
+    const bridgeFasciaGeo = new THREE.BoxGeometry(15.2, 0.36, 96.4);
+    const bridgeParapetGeo = new THREE.BoxGeometry(0.45, 1.35, 96);
+    const bridgeChevGeo = new THREE.BoxGeometry(0.55, 0.72, 96);
+    const bridgePierGeo = new THREE.CylinderGeometry(1.15, 1.42, 9.2, 12);
+    const bridgePlinthGeo = new THREE.CylinderGeometry(1.65, 1.9, 0.65, 8);
+    const bridgeWrapGeo = new THREE.CylinderGeometry(1.48, 1.56, 1.65, 12);
+    const bridgeCapBeamGeo = new THREE.BoxGeometry(13.6, 1.15, 3.6);
+    const bridgeLightGeo = new THREE.BoxGeometry(0.9, 0.14, 7.2);
+    const bridgeAbutGeo = new THREE.BoxGeometry(15.2, 9.6, 8.0);
+    hongKongSharedGeometries.push(
+      bridgeDeckGeo, bridgeFasciaGeo, bridgeParapetGeo, bridgeChevGeo,
+      bridgePierGeo, bridgePlinthGeo, bridgeWrapGeo, bridgeCapBeamGeo, bridgeLightGeo, bridgeAbutGeo
+    );
+
+    const bridgePierZ = barrierOffsetZ + 3.8;
+    const bridgeAbutZ = barrierOffsetZ + 45.0;
+    for (let bx = roadStart + 260; bx < roadEnd - 240; bx += 960) {
+      const bGrp = new THREE.Group();
+      const deck = new THREE.Mesh(bridgeDeckGeo, bridgeConcMat);
+      deck.position.set(bx, 9.8, 0);
+      deck.receiveShadow = true;
+      bGrp.add(deck);
+
+      const fascia = new THREE.Mesh(bridgeFasciaGeo, bridgeSteelMat);
+      fascia.position.set(bx, 9.15, 0);
+      bGrp.add(fascia);
+
+      // Overhead red-and-white chevron parapet strips along both sides of the bridge
+      for (const edge of [-1, 1]) {
+        const parapet = new THREE.Mesh(bridgeParapetGeo, bridgeConcMat);
+        parapet.position.set(bx, 11.15, 0);
+        parapet.position.x = bx + edge * 7.15;
+        bGrp.add(parapet);
+
+        const chev = new THREE.Mesh(bridgeChevGeo, chevBarrierMat);
+        chev.position.set(bx + edge * 7.25, 11.35, 0);
+        bGrp.add(chev);
+      }
+
+      // Recessed warm underpass soffit lights beneath the bridge deck
+      for (const lz of [-10, 0, 10]) {
+        const lgt = new THREE.Mesh(bridgeLightGeo, bridgeSoffitLightMat);
+        lgt.position.set(bx, 8.98, lz);
+        bGrp.add(lgt);
+      }
+
+      // Twin heavy tapered concrete piers + plinth bases + red/white hazard chevron wraps (ALL SOLID!)
+      for (const side of [-1, 1]) {
+        const pz = side * bridgePierZ;
+        const capBeam = new THREE.Mesh(bridgeCapBeamGeo, bridgeConcMat);
+        capBeam.position.set(bx, 8.65, pz);
+        bGrp.add(capBeam);
+
+        for (const pxOff of [-4.2, 4.2]) {
+          const pierX = bx + pxOff;
+          const pier = new THREE.Mesh(bridgePierGeo, bridgeConcMat);
+          pier.position.set(pierX, 4.6, pz);
+          pier.receiveShadow = true;
+          bGrp.add(pier);
+
+          const plinth = new THREE.Mesh(bridgePlinthGeo, jerseyMat);
+          plinth.position.set(pierX, 0.32, pz);
+          bGrp.add(plinth);
+
+          const wrap = new THREE.Mesh(bridgeWrapGeo, chevPierMat);
+          wrap.position.set(pierX, 1.38, pz);
+          bGrp.add(wrap);
+
+          addSolidBox({ x: pierX, z: pz, hw: 1.72, hd: 1.72, h: 10.5 });
+        }
+
+        // Solid concrete outer bridge abutments
+        const abut = new THREE.Mesh(bridgeAbutGeo, bridgeConcMat);
+        abut.position.set(bx, 4.8, side * bridgeAbutZ);
+        bGrp.add(abut);
+        addSolidBox({ x: bx, z: side * bridgeAbutZ, hw: 7.7, hd: 4.1, h: 10.5 });
+      }
+
+      bGrp.visible = Math.abs(bx - (roadStart + 65)) <= 8200;
+      root.add(bGrp);
+      buildingInstances.push({ x: bx, group: bGrp });
+    }
+
+    // 6. Upgraded Hong Kong Steel Truss Highway Gantries with green directional signs & neon blades
     const neonPalette = [0x00f0ff, 0xff2f92, 0xffb300, 0x38bdf8];
     const signGeo = new THREE.BoxGeometry(0.45, 7.5, 2.6);
     const frameGeo = new THREE.BoxGeometry(0.6, 8.2, 3.0);
-    const gantryGeo = new THREE.BoxGeometry(1.1, 1.1, roadHalfWidth * 2 + shoulderWidth * 2 + 2.4);
-    const pillarGeo = new THREE.BoxGeometry(1.1, 13.5, 1.1);
+    const gantryGeo = new THREE.BoxGeometry(1.1, 1.15, roadHalfWidth * 2 + shoulderWidth * 2 + 2.8);
+    const pillarGeo = new THREE.BoxGeometry(1.15, 13.5, 1.15);
+    const hkDirBoardGeo = new THREE.BoxGeometry(0.45, 2.85, 12.8);
+    const stripGeo = new THREE.BoxGeometry(0.35, 0.35, roadHalfWidth * 2 - 4);
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x16202e, roughness: 0.45, metalness: 0.72 });
-    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1a2636, roughness: 0.38, metalness: 0.78 });
-    hongKongSharedGeometries.push(signGeo, frameGeo, gantryGeo, pillarGeo);
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1e2b3c, roughness: 0.38, metalness: 0.8 });
+    hongKongSharedGeometries.push(signGeo, frameGeo, gantryGeo, pillarGeo, hkDirBoardGeo, stripGeo);
     hongKongSharedMaterials.add(frameMat);
     hongKongSharedMaterials.add(gantryMat);
 
@@ -1295,10 +1823,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       cross.position.set(gx, 13.2, 0);
       gantryGroup.add(cross);
 
+      const dirBoard = new THREE.Mesh(hkDirBoardGeo, hkSignMat);
+      dirBoard.position.set(gx - 0.78, 13.35, 0);
+      gantryGroup.add(dirBoard);
+
       for (const side of [-1, 1]) {
+        const gpz = side * (barrierOffsetZ + 0.9);
         const pillar = new THREE.Mesh(pillarGeo, gantryMat);
-        pillar.position.set(gx, 6.75, side * (barrierOffsetZ + 0.9));
+        pillar.position.set(gx, 6.75, gpz);
         gantryGroup.add(pillar);
+        addSolidBox({ x: gx, z: gpz, hw: 0.75, hd: 0.75, h: 13.5 });
 
         const signMat = signMeshesByColor[Math.abs(Math.floor(gx / 720) + (side > 0 ? 1 : 0)) % signMeshesByColor.length];
         const frame = new THREE.Mesh(frameGeo, frameMat);
@@ -1311,10 +1845,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
 
       const neonStripMat = signMeshesByColor[Math.abs(Math.floor(gx / 720)) % signMeshesByColor.length];
-      const stripGeo = new THREE.BoxGeometry(0.35, 0.35, roadHalfWidth * 2 - 4);
-      hongKongSharedGeometries.push(stripGeo);
       const strip = new THREE.Mesh(stripGeo, neonStripMat);
-      strip.position.set(gx - 0.55, 13.2, 0);
+      strip.position.set(gx - 0.55, 11.78, 0);
       gantryGroup.add(strip);
 
       gantryGroup.visible = Math.abs(gx - (roadStart + 65)) <= 8200;
@@ -1327,18 +1859,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let activeBuildingDrawRadius = 8200;
   scene.add(root);
 
-  // Solid guardrails: one thin 80 m collision slab per spatial cell on both sides (the engine's 80 m solid grid),
-  // so cars slide along / bounce off the rail instead of driving through it.
-  const guardrailSolids: Record<string, SolidBox[]> = {};
+  // Continuous solid guardrails / red-white chevron Jersey barriers along both sides of the 80 km expressway.
+  // Hong Kong uses taller, thicker solid barriers (h = 2.5 m, hd = 0.65 m) aligned flush with the red chevron strips.
   for (let cx = Math.floor(roadStart / 80); cx <= Math.floor(roadEnd / 80); cx++) {
     const x0 = Math.max(roadStart, cx * 80);
     const x1 = Math.min(roadEnd, cx * 80 + 80);
     if (x1 <= x0) continue;
     for (const side of [-1, 1]) {
-      const z = side * barrierOffsetZ;
-      const key = `${cx},${Math.floor(z / 80)}`;
-      if (!guardrailSolids[key]) guardrailSolids[key] = [];
-      guardrailSolids[key].push({ x: (x0 + x1) / 2, z, hw: (x1 - x0) / 2 + 0.1, hd: 0.25, h: 0.96 });
+      const z = side * (isHongKong ? barrierOffsetZ - 0.18 : barrierOffsetZ);
+      addSolidBox({
+        x: (x0 + x1) / 2,
+        z,
+        hw: (x1 - x0) / 2 + 0.15,
+        hd: isHongKong ? 0.65 : 0.25,
+        h: isHongKong ? 2.5 : 0.96,
+      });
     }
   }
 
@@ -1402,22 +1937,33 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       neonMaterials.forEach((mat) => {
         mat.emissiveIntensity = 1.2 + lampOn * 3.8;
       });
+      hkChevronReflectiveMats.forEach((mat) => {
+        mat.emissiveIntensity = 0.2 + lampOn * 1.45;
+      });
+      hkBridgeLightMats.forEach((mat) => {
+        mat.emissiveIntensity = 0.35 + lampOn * 4.2;
+      });
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
-      for (const tex of [asphaltTexture, asphaltNormalMap, asphaltRoughnessMap, poleTexture]) {
+      for (const tex of [asphaltTexture, asphaltNormalMap, asphaltRoughnessMap, poleTexture, ...hkManagedTextures]) {
         if (tex.anisotropy !== a) {
           tex.anisotropy = a;
           tex.needsUpdate = true;
         }
       }
     },
-    update: (_dt, _now, _reflectionStrength, px, _pz, wetness = 0) => {
+    update: (dt, _now, _reflectionStrength, px, _pz, wetness = 0) => {
+      if (hkWaterTex) {
+        hkWaterTex.offset.x = (hkWaterTex.offset.x + dt * 0.022) % 1;
+        hkWaterTex.offset.y = (hkWaterTex.offset.y + dt * 0.01) % 1;
+      }
       const w = Math.max(0, Math.min(1, wetness));
       if (Math.abs(w - lastAppliedWetness) > 0.02) {
         lastAppliedWetness = w;
-        const shade = 1.0 - w * 0.3;
-        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.02);
+        const base = isHongKong ? 0.86 : 1.0;
+        const shade = base - w * 0.3;
+        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.025);
         asphaltMaterial.roughness = 0.92 - w * 0.62;
         asphaltMaterial.clearcoat = w > 0.04 ? w * 0.92 : 0;
         asphaltMaterial.clearcoatRoughness = 0.72 - w * 0.64;
@@ -1500,6 +2046,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         }
         material.dispose();
       });
+      hkManagedTextures.forEach((tex) => tex.dispose());
     },
   };
 }
