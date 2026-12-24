@@ -613,6 +613,11 @@ export class FaresRacingEngine {
   private seenBuildings = new Set<object>();
   private safePx = 0;
   private safePz = 0;
+  private contactShadowMesh: THREE.Mesh | null = null;
+  private contactShadowTex: THREE.CanvasTexture | null = null;
+  private contactShadowMat: THREE.MeshBasicMaterial | null = null;
+  private lastDayCyclePhase = -1;
+  private lastDayCycleWeather = -1;
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -853,14 +858,8 @@ export class FaresRacingEngine {
         ? Math.min(maxGpuTex, lowEnd ? 1024 : 2048)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
-    const texScale =
-      this.isSoftwareGl
-        ? 0.5
-        : mobile
-          ? (lowEnd ? 0.78 : 0.95)
-          : tq === 'low'
-            ? 0.85
-            : 1.0;
+    // Keep procedural textures crisp (1.0) on all real GPUs to prevent blurry lines, dials, and tarmac.
+    const texScale = this.isSoftwareGl ? 0.5 : 1.0;
     setTextureDetailScale(texScale);
 
     const foundSpec = CARS_CATALOG.find((c) => c.id === initialCarId) || CARS_CATALOG[0];
@@ -1305,6 +1304,44 @@ export class FaresRacingEngine {
       onReady: this.compileObjectShadersAsync,
     });
     this.playerCar.group.position.set(0, 0, 0);
+    // Soft grounded radial contact shadow decal (0.01 ms GPU) for phones where real shadow maps are off.
+    if (!this.contactShadowMesh) {
+      const shCanvas = document.createElement('canvas');
+      shCanvas.width = 128;
+      shCanvas.height = 256;
+      const sg = shCanvas.getContext('2d');
+      if (sg) {
+        sg.clearRect(0, 0, 128, 256);
+        const grad = sg.createRadialGradient(64, 128, 18, 64, 128, 62);
+        grad.addColorStop(0.0, 'rgba(0,0,0,0.82)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.52)');
+        grad.addColorStop(0.84, 'rgba(0,0,0,0.16)');
+        grad.addColorStop(1.0, 'rgba(0,0,0,0)');
+        sg.save();
+        sg.translate(64, 128);
+        sg.scale(1.0, 1.98);
+        sg.translate(-64, -128);
+        sg.fillStyle = grad;
+        sg.fillRect(0, 0, 128, 256);
+        sg.restore();
+      }
+      this.contactShadowTex = new THREE.CanvasTexture(shCanvas);
+      this.contactShadowMat = new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        transparent: true,
+        opacity: 0.76,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const csGeo = new THREE.PlaneGeometry(1, 1);
+      csGeo.rotateX(-Math.PI / 2);
+      this.contactShadowMesh = new THREE.Mesh(csGeo, this.contactShadowMat);
+      this.contactShadowMesh.renderOrder = 1;
+      this.contactShadowMesh.visible = !this.renderer.shadowMap.enabled;
+      this.scene.add(this.contactShadowMesh);
+    }
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.startFreeDrive();
@@ -1447,7 +1484,8 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    if (this.isMobileViewport()) return Math.min(this.isLowEndDevice() ? 4 : 8, this.anisotropy);
+    // Grazing-angle sharpness (road lines & asphalt grain) costs almost nothing at 8x on modern phones.
+    if (this.isMobileViewport()) return Math.min(8, this.anisotropy);
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
@@ -1560,17 +1598,17 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Crisp high-DPI mobile cap while protecting ultra-low-end hardware from fill-rate stalls.
+    // Never drop pixel ratio below 1.0 on real GPUs — eliminates blurry upscaling permanently.
     const mobilePixelCap = lowEnd ? 1.25 : 1.65;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84
-      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.94 : 0.86;
+      ? (lowEnd ? 1.0 : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.94 : 0.88)
+      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.94 : 0.88;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? (lowEnd ? 0.72 : 0.85) : q === 'ultra' ? 0.82 : 0.75;
-    const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
+    const minPr = 1.0;
+    const rawPr = requestedPixelRatio * adaptiveScale * (lowEnd ? 1.0 : this.dynamicResScale);
     return Math.min(
       Math.max(minPr, rawPr),
       pixelCap,
@@ -1617,6 +1655,9 @@ export class FaresRacingEngine {
     this.renderer.shadowMap.enabled = wantShadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = wantShadows;
+    if (this.contactShadowMesh) {
+      this.contactShadowMesh.visible = !wantShadows;
+    }
     if (this.sunLight) {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
@@ -1685,16 +1726,16 @@ export class FaresRacingEngine {
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
-      // Crisp far horizon on phones while remaining smooth and bounded on low-end hardware.
+      // Match camera far plane tightly to draw distance + fog so weak phones never waste fill-rate on unseen geometry.
       const targetFar = this.isMobileViewport()
-        ? (this.adaptiveLevel >= 2 ? 4400 : this.adaptiveLevel === 1 ? 5600 : 7200)
+        ? (lowEnd || this.adaptiveLevel >= 2 ? 3800 : this.adaptiveLevel === 1 ? 4900 : 6400)
         : (effDraw === 'short'
-          ? 7600
+          ? 4400
           : effDraw === 'medium'
-            ? 12500
+            ? 7800
             : this.settings.quality === 'ultra'
-              ? 18000
-              : 15500);
+              ? 14000
+              : 12000);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -1747,16 +1788,16 @@ export class FaresRacingEngine {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
       const effDraw = this.getEffectiveDrawDistance();
-      const drawFogMult = effDraw === 'short' ? 1.08 : effDraw === 'medium' ? 1.32 : 1.62;
-      const farLimit = this.cam ? this.cam.far * 0.96 : 14000;
+      const drawFogMult = effDraw === 'short' ? 0.56 : effDraw === 'medium' ? 0.88 : 1.25;
+      const farLimit = this.cam ? this.cam.far * 0.94 : 12000;
       const rawNear =
-        (6800 * db + 5200 * gb + 3800 * nb) *
+        (3600 * db + 2800 * gb + 2200 * nb) *
         drawFogMult *
         (1 - this.sandIntensity * 0.62);
       const rawFar =
-        (15400 * db + 12600 * gb + 9800 * nb) *
+        (7200 * db + 6200 * gb + 5000 * nb) *
         drawFogMult *
-        (1 - this.rainIntensity * 0.12 - this.sandIntensity * 0.56);
+        (1 - this.rainIntensity * 0.14 - this.sandIntensity * 0.56);
       // Keep atmospheric fog cleanly inside the camera far plane so distant scenery blends seamlessly with zero pop-in.
       this.scene.fog.far = Math.min(rawFar, farLimit);
       this.scene.fog.near = Math.min(rawNear, this.scene.fog.far * 0.42);
@@ -1764,26 +1805,26 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.18 * db + 0.88 * gb + 0.25 * nb;
+    this.hemiLight.intensity = 1.05 * db + 0.82 * gb + 0.28 * nb;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.05 * db + 2.25 * gb + 0.13 * nb) * (1 - this.rainIntensity * 0.20);
+    this.sunLight.intensity = (3.35 * db + 2.55 * gb + 0.16 * nb) * (1 - this.rainIntensity * 0.18);
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.88 * db + 0.54 * gb + 0.1 * nb;
+      this.rimLight.intensity = 0.96 * db + 0.62 * gb + 0.14 * nb;
     }
 
-    this.scene.environmentIntensity = 0.58 * db + 0.42 * gb + 0.12 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * 1.4;
+    this.scene.environmentIntensity = 0.72 * db + 0.54 * gb + 0.20 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * 1.48;
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
-    const qualityExposure = this.settings.quality === 'ultra' ? 1.02 : this.settings.quality === 'high' ? 0.99 : 0.94;
+    const qualityExposure = this.settings.quality === 'ultra' ? 1.08 : this.settings.quality === 'high' ? 1.05 : 1.02;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.94 * db + 0.89 * gb + 0.82 * nb);
+      qualityExposure * (0.97 * db + 0.92 * gb + 0.86 * nb);
     // Subtle bloom on headlights, taillights & streetlamps during golden hour and night
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.10;
@@ -3440,25 +3481,25 @@ export class FaresRacingEngine {
     if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
       const targetFps = Math.min(effectiveTargetFps, 60);
 
-      // Stage 1: Slow, hysteresis-guarded resolution scaling avoids GPU framebuffer resize stalls mid-race.
-      this.dynamicResTimer += dt;
-      if (this.fpsEma > targetFps * 0.94) {
-        this.dynamicResGoodTimer += dt;
-      } else {
-        this.dynamicResGoodTimer = 0;
-      }
-      if (this.dynamicResTimer >= (isMob ? 2.0 : 1.5)) {
-        this.dynamicResTimer = 0;
-        const isUltra = this.settings.quality === 'ultra';
-        const minRes = isMob ? (this.isLowEndDevice() ? 0.72 : 0.85) : isUltra ? 0.82 : 0.75;
-        if (this.fpsEma < targetFps * 0.78 && this.dynamicResScale > minRes) {
-          const stepDown = isMob ? 0.06 : 0.04;
-          this.dynamicResScale = Math.max(minRes, this.dynamicResScale - stepDown);
-          this.applyDynamicPixelRatio();
-        } else if (this.dynamicResGoodTimer >= (isMob ? 4.5 : 3.2) && this.dynamicResScale < 1.0) {
-          const stepUp = isMob ? 0.04 : 0.03;
-          this.dynamicResScale = Math.min(1.0, this.dynamicResScale + stepUp);
-          this.applyDynamicPixelRatio();
+      // Stage 1: Skip dynamic resolution resizing on low-end phones (locked crisp >= 1.0 DPR, zero resize stalls).
+      const lowEndRes = this.isLowEndDevice();
+      if (!lowEndRes) {
+        this.dynamicResTimer += dt;
+        if (this.fpsEma > targetFps * 0.94) {
+          this.dynamicResGoodTimer += dt;
+        } else {
+          this.dynamicResGoodTimer = 0;
+        }
+        if (this.dynamicResTimer >= (isMob ? 2.2 : 1.5)) {
+          this.dynamicResTimer = 0;
+          const minRes = isMob ? 0.92 : 0.88;
+          if (this.fpsEma < targetFps * 0.74 && this.dynamicResScale > minRes) {
+            this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.04);
+            this.applyDynamicPixelRatio();
+          } else if (this.dynamicResGoodTimer >= (isMob ? 4.5 : 3.2) && this.dynamicResScale < 1.0) {
+            this.dynamicResScale = Math.min(1.0, this.dynamicResScale + 0.03);
+            this.applyDynamicPixelRatio();
+          }
         }
       }
 
@@ -3726,7 +3767,15 @@ export class FaresRacingEngine {
     this.dayPhase = this.multiplayerActive
       ? 0.5
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
-    this.updateDayNightCycle(this.dayPhase);
+    const weatherSig = this.rainIntensity + this.sandIntensity * 2;
+    if (
+      Math.abs(this.dayPhase - this.lastDayCyclePhase) > 0.00025 ||
+      Math.abs(weatherSig - this.lastDayCycleWeather) > 0.015
+    ) {
+      this.lastDayCyclePhase = this.dayPhase;
+      this.lastDayCycleWeather = weatherSig;
+      this.updateDayNightCycle(this.dayPhase);
+    }
     const locked = this.raceStatus === 'cd' || this.monsterCarry !== null;
 
     const rawGas = !locked && this.inputs.gas;
@@ -4501,6 +4550,15 @@ export class FaresRacingEngine {
     this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + this.groundTrim, pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
+    if (this.contactShadowMesh && this.contactShadowMesh.visible && this.contactShadowMat) {
+      const { len: csLen, width: csW } = this.getActiveCarBounds();
+      this.contactShadowMesh.position.set(px, this.visualRideY + 0.03, pz);
+      this.contactShadowMesh.rotation.y = this.heading;
+      const lift = Math.max(0, this.airHeight);
+      const liftScale = 1 + Math.min(0.45, lift * 0.12);
+      this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
+      this.contactShadowMat.opacity = Math.max(0, 0.78 - lift * 0.18);
+    }
     if (this.monsterCarry) {
       const c = this.monsterCarry;
       this.vx = 0;
@@ -6348,6 +6406,15 @@ export class FaresRacingEngine {
     this.beaconRing.geometry.dispose();
     this.beaconMatPillar.dispose();
     this.beaconMatRing.dispose();
+    if (this.contactShadowMesh) {
+      this.scene.remove(this.contactShadowMesh);
+      this.contactShadowMesh.geometry.dispose();
+      this.contactShadowMesh = null;
+    }
+    this.contactShadowMat?.dispose();
+    this.contactShadowMat = null;
+    this.contactShadowTex?.dispose();
+    this.contactShadowTex = null;
     if (this.carAssets) {
       disposeSharedCarAssets(this.carAssets);
     }

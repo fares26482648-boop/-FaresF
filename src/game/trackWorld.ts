@@ -519,21 +519,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       asphaltHeightData[y * aSize + x] = Math.max(40, Math.min(220, 100 + v * 2));
     }
 
-    // Polished tire-track wear lanes: slightly darker & smoother so sunlight glances off realistically
+    // Polished tire-track wear lanes: richer tonal & roughness separation for simulator tarmac realism
     for (const laneZ of [250, 355, 670, 775]) {
-      const grad = asphaltCtx.createLinearGradient(0, laneZ - 26, 0, laneZ + 26);
-      grad.addColorStop(0, 'rgba(14,16,19,0)');
-      grad.addColorStop(0.5, 'rgba(14,16,19,0.22)');
-      grad.addColorStop(1, 'rgba(14,16,19,0)');
+      const grad = asphaltCtx.createLinearGradient(0, laneZ - 28, 0, laneZ + 28);
+      grad.addColorStop(0, 'rgba(10,12,15,0)');
+      grad.addColorStop(0.5, 'rgba(10,12,15,0.32)');
+      grad.addColorStop(1, 'rgba(10,12,15,0)');
       asphaltCtx.fillStyle = grad;
-      asphaltCtx.fillRect(0, laneZ - 26, aSize, 52);
+      asphaltCtx.fillRect(0, laneZ - 28, aSize, 56);
 
-      const rGrad = asphaltRoughCtx.createLinearGradient(0, laneZ - 26, 0, laneZ + 26);
-      rGrad.addColorStop(0, 'rgba(170,170,170,0)');
-      rGrad.addColorStop(0.5, 'rgba(115,115,115,0.68)');
-      rGrad.addColorStop(1, 'rgba(170,170,170,0)');
+      const rGrad = asphaltRoughCtx.createLinearGradient(0, laneZ - 28, 0, laneZ + 28);
+      rGrad.addColorStop(0, 'rgba(182,182,182,0)');
+      rGrad.addColorStop(0.5, 'rgba(98,98,98,0.78)');
+      rGrad.addColorStop(1, 'rgba(182,182,182,0)');
       asphaltRoughCtx.fillStyle = rGrad;
-      asphaltRoughCtx.fillRect(0, laneZ - 26, aSize, 52);
+      asphaltRoughCtx.fillRect(0, laneZ - 28, aSize, 56);
     }
   }
 
@@ -591,18 +591,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const markingMaterial = new THREE.MeshBasicMaterial({ color: 0xf4f0df });
   const yellowMaterial = new THREE.MeshBasicMaterial({ color: 0xe6bd28 });
 
-  const sectionGroups: { x: number; group: THREE.Group }[] = [];
-  const getSectionGroup = (sectionIdx: number, centerX: number): THREE.Group => {
+  const sectionGroups: { x: number; group: THREE.Group; micro: THREE.Object3D[] }[] = [];
+  const getSectionGroup = (sectionIdx: number, centerX: number): { group: THREE.Group; micro: THREE.Object3D[] } => {
     let entry = sectionGroups[sectionIdx];
     if (!entry) {
       const group = new THREE.Group();
       group.name = `RoadSection_${sectionIdx}`;
-      group.visible = Math.abs(centerX - (roadStart + 65)) <= 8200 + sectionLength;
+      group.visible = Math.abs(centerX - (roadStart + 65)) <= 3600 + sectionLength;
       root.add(group);
-      entry = { x: centerX, group };
+      entry = { x: centerX, group, micro: [] };
       sectionGroups[sectionIdx] = entry;
     }
-    return entry.group;
+    return entry;
   };
 
   const addPlaneSection = (
@@ -626,7 +626,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   for (let section = 0; section < sectionCount; section++) {
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const actualLength = Math.min(sectionLength, roadEnd - (roadStart + section * sectionLength));
-    const secGroup = getSectionGroup(section, centerX);
+    const secGroup = getSectionGroup(section, centerX).group;
     // Split distant ground into smaller local meshes too, but keep it visually seamless.
     const groundGeometry = new THREE.PlaneGeometry(actualLength + 20, 900);
     addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 0, groundGeometries, true, secGroup);
@@ -863,7 +863,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     lampInstances.count = instance;
     lensInstances.count = instance;
     lampPoolInstances.count = instance;
-    const secGroup = getSectionGroup(section, centerX);
+    const secEntry = getSectionGroup(section, centerX);
+    const secGroup = secEntry.group;
     for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, doorInstances, lampInstances, lensInstances, lampPoolInstances]) {
       instanced.computeBoundingSphere();
       // Only cars cast shadows in the tight player shadow frustum; poles/bolts/additive pools skip the shadow pass.
@@ -873,6 +874,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       instanced.position.x = centerX;
       secGroup.add(instanced);
     }
+    secEntry.micro.push(collarInstances, boltInstances, doorInstances);
   }
 
 
@@ -943,7 +945,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     railInstances.count = railIndex;
     postInstances.count = postIndex;
     reflectorInstances.count = reflectorIndex;
-    const secGroup = getSectionGroup(section, centerX);
+    const secEntry = getSectionGroup(section, centerX);
+    const secGroup = secEntry.group;
     for (const instanced of [railInstances, postInstances, reflectorInstances]) {
       instanced.computeBoundingSphere();
       instanced.castShadow = false;
@@ -952,6 +955,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       instanced.position.x = centerX;
       secGroup.add(instanced);
     }
+    secEntry.micro.push(reflectorInstances);
   }
 
   // Subtle start/finish marking, localized around the start line.
@@ -1372,15 +1376,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     setDrawDistance: (distance) => {
       const drawRadius = typeof distance === 'number'
         ? Math.max(1800, distance)
-        : distance === 'short' ? 6800 : distance === 'medium' ? 11200 : 15600;
+        : distance === 'short' ? 3600 : distance === 'medium' ? 6800 : 11500;
       const sectionCutoff = drawRadius + sectionLength;
       for (let i = 0; i < sectionGroups.length; i++) {
         const s = sectionGroups[i];
-        if (s) s.group.visible = Math.abs(s.x - lastBuildingPlayerX) <= sectionCutoff;
+        if (!s) continue;
+        const d = Math.abs(s.x - lastBuildingPlayerX);
+        s.group.visible = d <= sectionCutoff;
+        const showMicro = d <= 2200;
+        for (let m = 0; m < s.micro.length; m++) s.micro[m].visible = showMicro;
       }
       for (let i = 0; i < buildingInstances.length; i++) {
         const b = buildingInstances[i];
-        b.group.visible = Math.abs(b.x - lastBuildingPlayerX) <= drawRadius + 600;
+        b.group.visible = Math.abs(b.x - lastBuildingPlayerX) <= drawRadius + 400;
       }
       activeBuildingDrawRadius = drawRadius;
     },
@@ -1415,15 +1423,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         asphaltMaterial.clearcoatRoughness = 0.72 - w * 0.64;
         asphaltMaterial.envMapIntensity = 0.85 + w * 0.85;
       }
-      // Recompute section & building visibility only after meaningful movement.
+      // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
         lastBuildingPlayerX = px;
         const sectionCutoff = activeBuildingDrawRadius + sectionLength;
         for (let i = 0; i < sectionGroups.length; i++) {
           const s = sectionGroups[i];
-          if (s) s.group.visible = Math.abs(s.x - px) <= sectionCutoff;
+          if (!s) continue;
+          const d = Math.abs(s.x - px);
+          s.group.visible = d <= sectionCutoff;
+          if (s.group.visible) {
+            const showMicro = d <= 2200;
+            for (let m = 0; m < s.micro.length; m++) s.micro[m].visible = showMicro;
+          }
         }
-        const bCutoff = activeBuildingDrawRadius + 600;
+        const bCutoff = activeBuildingDrawRadius + 400;
         for (let i = 0; i < buildingInstances.length; i++) {
           const b = buildingInstances[i];
           b.group.visible = Math.abs(b.x - px) <= bCutoff;
