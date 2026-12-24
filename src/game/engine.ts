@@ -5848,7 +5848,8 @@ export class FaresRacingEngine {
         (isPortrait ? 0.30 : 0) +
         lenExtra * 0.28 +
         tallExtra * 0.62;
-      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin);
+      // Pulled back ~14% so the whole car (bumper to tyres) stays in frame with the road ahead.
+      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.14;
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
