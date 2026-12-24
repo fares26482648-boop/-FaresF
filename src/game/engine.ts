@@ -1552,15 +1552,15 @@ export class FaresRacingEngine {
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
     // Aggressive mobile fill-rate cap: lower pixel workload on weak GPUs while CSS canvas size stays unchanged.
-    const mobilePixelCap = 0.82;
+    const mobilePixelCap = 0.95;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale = mobileViewport
-      ? this.adaptiveLevel === 0 ? 0.82 : this.adaptiveLevel === 1 ? 0.66 : 0.52
+      ? this.adaptiveLevel === 0 ? 0.95 : this.adaptiveLevel === 1 ? 0.84 : 0.74
       : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.93 : 0.85;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.48 : q === 'ultra' ? 0.78 : 0.7;
+    const minPr = mobileViewport ? 0.72 : q === 'ultra' ? 0.78 : 0.7;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
