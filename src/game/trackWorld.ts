@@ -296,20 +296,31 @@ async function buildHongKongWorld(
   const wallHash = new Map<number, number[]>();
   const wallKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
   const pushWallSeg = (ax: number, az: number, bx: number, bz: number, minY: number, maxY: number) => {
-    const d = Math.hypot(bx - ax, bz - az);
-    if (d < 0.12 || d > 140) return;
-    const sid = wallSegs.length / 6;
-    wallSegs.push(ax, az, bx, bz, minY, maxY);
-    const c0x = Math.floor(Math.min(ax, bx) / WALL_CELL);
-    const c1x = Math.floor(Math.max(ax, bx) / WALL_CELL);
-    const c0z = Math.floor(Math.min(az, bz) / WALL_CELL);
-    const c1z = Math.floor(Math.max(az, bz) / WALL_CELL);
-    for (let cx = c0x; cx <= c1x; cx++) {
-      for (let cz = c0z; cz <= c1z; cz++) {
-        const key = wallKey(cx, cz);
-        let list = wallHash.get(key);
-        if (!list) { list = []; wallHash.set(key, list); }
-        list.push(sid);
+    const dx = bx - ax;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.12 || d > 2000) return;
+    // Long facade/bridge-side edges used to be dropped outright (>140m), creating
+    // large collision holes. Split them into short, spatially-indexed segments.
+    const pieces = Math.max(1, Math.ceil(d / 8));
+    for (let part = 0; part < pieces; part++) {
+      const t0 = part / pieces;
+      const t1 = (part + 1) / pieces;
+      const sx = ax + dx * t0, sz = az + dz * t0;
+      const ex = ax + dx * t1, ez = az + dz * t1;
+      const sid = wallSegs.length / 6;
+      wallSegs.push(sx, sz, ex, ez, minY, maxY);
+      const c0x = Math.floor(Math.min(sx, ex) / WALL_CELL);
+      const c1x = Math.floor(Math.max(sx, ex) / WALL_CELL);
+      const c0z = Math.floor(Math.min(sz, ez) / WALL_CELL);
+      const c1z = Math.floor(Math.max(sz, ez) / WALL_CELL);
+      for (let cx = c0x; cx <= c1x; cx++) {
+        for (let cz = c0z; cz <= c1z; cz++) {
+          const key = wallKey(cx, cz);
+          let list = wallHash.get(key);
+          if (!list) { list = []; wallHash.set(key, list); }
+          list.push(sid);
+        }
       }
     }
   };
@@ -371,7 +382,7 @@ async function buildHongKongWorld(
         for (let k = 0; k < list.length; k++) {
           const o = list[k] * 6;
           // Widen vertical contact envelope so low red strips/curbs and tall bridge parapets never slip past.
-          if (wallSegs[o + 5] < yBottom + 0.18 || wallSegs[o + 4] > yBottom + 2.05) continue;
+          // Slightly tolerant vertical band prevents suspension/road-height offsets from opening collision gaps.\n          if (wallSegs[o + 5] < yBottom - 0.15 || wallSegs[o + 4] > yBottom + 2.8) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;
@@ -383,7 +394,14 @@ async function buildHongKongWorld(
           if (dist >= r) continue;
           if (dist < 1e-4) {
             nx = prevX - qx; nz = prevZ - qz;
-            const dl = Math.hypot(nx, nz) || 1;
+            let dl = Math.hypot(nx, nz);
+            if (dl < 1e-4) {
+              // If both positions land exactly on the edge, use its perpendicular;
+              // orient it against the vehicle's movement to push out deterministically.
+              nx = -dz; nz = dx;
+              dl = Math.hypot(nx, nz) || 1;
+              if ((x - prevX) * nx + (z - prevZ) * nz > 0) { nx = -nx; nz = -nz; }
+            }
             nx /= dl; nz /= dl;
           } else {
             nx /= dist; nz /= dist;
