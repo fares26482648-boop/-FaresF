@@ -3850,35 +3850,49 @@ export class FaresRacingEngine {
       }
     }
 
-    // RPM power-band curve & brief mechanical gear-shift torque cut
+    // Realistic 6-speed gear ratio torque multiplication & class-authentic RPM power curves
     this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
     const rpmFrac = THREE.MathUtils.clamp((this.rpm - 900) / Math.max(1200, effSpec.redlineRpm - 900), 0, 1);
+    const gearBand = (maxMs / 6) * 0.96;
+    const estGearIdx = this.vf < -0.5 ? 0 : Math.min(5, Math.floor(Math.max(this.vf, 0) / Math.max(1, gearBand)));
+    const gearTorqueMults = [1.26, 1.12, 1.03, 0.96, 0.91, 0.87];
+    const activeGearTorque = effSpec.engineType === 'ev_metro' ? 1.08 : gearTorqueMults[estGearIdx];
     const torqueBand =
       effSpec.engineType === 'ev_metro'
-        ? 1.12
+        ? 1.14 - 0.1 * Math.pow(rpmFrac, 2)
         : effSpec.engineType === 'diesel_turbo'
-        ? 0.98 + 0.14 * Math.sin(rpmFrac * Math.PI * 0.85)
+        ? 1.02 + 0.18 * Math.sin(Math.min(1, rpmFrac * 1.25) * Math.PI * 0.78)
+        : effSpec.engineType === 'v12' || effSpec.engineType === 'v10' || effSpec.engineType === 'flat6'
+        ? 0.86 + 0.28 * Math.pow(rpmFrac, 0.65)
+        : effSpec.engineType === 'v8_sc'
+        ? 1.0 + 0.16 * Math.sin(rpmFrac * Math.PI * 0.88)
         : effSpec.engineType === 'tuktuk_2s'
         ? 0.92 + 0.14 * Math.sin(rpmFrac * Math.PI)
-        : 0.9 + 0.18 * Math.sin(rpmFrac * Math.PI * 0.92);
-    const shiftCutMult = effSpec.engineType !== 'ev_metro' && this.shiftCutTimer > 0 ? 0.22 : 1.0;
+        : 0.9 + 0.22 * Math.sin(rpmFrac * Math.PI * 0.94);
+    const shiftCutMult = effSpec.engineType !== 'ev_metro' && this.shiftCutTimer > 0 ? 0.18 : 1.0;
 
-    // Longitudinal acceleration, Cruise Control speed lock & progressive ABS braking
+    // Longitudinal acceleration, launch traction physics, Cruise Control & progressive ABS braking
     if (gas) {
       this.reverseHoldTimer = 0;
       if (!isAirborneNow) {
         if (this.vf < -0.5) {
           a = effSpec.braking * 0.96;
         } else {
-          const launchBoost = 1 + 0.14 * Math.exp(-sv / 18);
-          const nitroBoost = 1.38 + nitroStage * 0.08;
+          // Traction-limited standing launch: RWD/high-power cars hook up progressively on wet/sand
+          const surfaceTraction = onSandInit
+            ? (effSpec.isBedouin4x4 ? 0.94 : 0.76)
+            : 1 - wetness * (effSpec.isBedouin4x4 ? 0.05 : 0.14);
+          const launchBoost = 1 + 0.16 * Math.exp(-sv / 15);
+          const nitroBoost = 1.4 + nitroStage * 0.08;
           const speedBoostAccel = speedBoost ? 3 : 1;
           const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost * speedBoostAccel;
           a =
             accelBase *
             torqueBand *
+            activeGearTorque *
+            surfaceTraction *
             shiftCutMult *
-            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.25));
+            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.35));
         }
       }
     } else if (cruiseEngaged && !isAirborneNow) {
@@ -3959,36 +3973,39 @@ export class FaresRacingEngine {
       const sDownforce = 1.0 + Math.min(0.56, (sSpeed * sSpeed) / 7200);
 
       // Dynamic longitudinal weight transfer (braking loads front nose, throttle squats rear axle)
-      const frontLoad = THREE.MathUtils.clamp(0.51 - this.prevAccel * 0.0165, 0.22, 0.8);
+      const frontLoad = THREE.MathUtils.clamp(0.51 - this.prevAccel * 0.019, 0.2, 0.82);
       const rearLoad = 1.0 - frontLoad;
+      // Lateral G-force load transfer: high cornering G shifts weight to outside tires, rewarding smooth lines
+      const latAccelG = Math.abs(this.vf * this.yawRate) / 9.81;
+      const latLoadLoss = Math.min(0.16, latAccelG * (isAwd4x4 ? 0.055 : isRwdSport ? 0.042 : 0.05));
       // Tire load sensitivity: softer heavy vehicles (Jeep/SUV) roll more & reward smooth inputs
-      const loadSensitivity = isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0;
+      const loadSensitivity = (isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0) * (1 - latLoadLoss * 0.45);
 
       // Real Pacejka Magic Formula inspired lateral slip curve (peak grip around ~11–13° slip angle)
       const slipAngle = Math.atan2(vl, Math.max(2.0, sSpeed));
       const absSlip = Math.min(1.35, Math.abs(slipAngle));
-      const pB = isRwdSport ? 8.4 : isAwd4x4 ? 7.2 : 7.8;
+      const pB = isRwdSport ? 8.6 : isAwd4x4 ? 7.2 : 7.9;
       const pC = 1.48;
-      const pE = isRwdSport ? 0.36 : 0.42;
+      const pE = isRwdSport ? 0.34 : 0.42;
       const bx = pB * absSlip;
       const pacejkaRaw = Math.sin(pC * Math.atan(bx - pE * (bx - Math.atan(bx))));
       const pacejkaGrip =
-        absSlip < 0.04 ? 1.0 : THREE.MathUtils.clamp(0.66 + 0.56 * Math.abs(pacejkaRaw), 0.58, 1.24);
+        absSlip < 0.04 ? 1.0 : THREE.MathUtils.clamp(0.68 + 0.56 * Math.abs(pacejkaRaw), 0.58, 1.25);
 
       // Speed-sensitive steering rack (agile low-speed turn-in, ultra-planted 250+ km/h highway feel)
-      const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 66 : 56), 1.34));
+      const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 68 : 57), 1.32));
       const counterSteerBonus =
-        this.steer * vl < -0.35 ? 1 + Math.min(0.76, Math.abs(vl) * 0.056) : 1.0;
+        this.steer * vl < -0.32 ? 1 + Math.min(0.84, Math.abs(vl) * 0.062) : 1.0;
 
       // Combined-slip traction circle: heavy braking/throttle dynamically trades lateral for longitudinal bite
       const longLoadRatio = THREE.MathUtils.clamp(Math.abs(this.prevAccel) / 26, 0, 1);
-      const trailBrakeRotate = brk && sSpeed > 8 && Math.abs(this.steer) > 0.18 ? (isFwdCar ? 1.08 : 1.18) : 1.0;
+      const trailBrakeRotate = brk && sSpeed > 7 && Math.abs(this.steer) > 0.16 ? (isFwdCar ? 1.1 : 1.22) : 1.0;
 
       // Authentic drivetrain torque balance (AWD pulls straight out of corners, RWD kicks tail on throttle)
       const drivetrainOversteer =
-        gas && sSpeed > 6 && sSpeed < 52 && Math.abs(this.steer) > 0.38
+        gas && sSpeed > 5 && sSpeed < 54 && Math.abs(this.steer) > 0.34
           ? isRwdSport
-            ? 1.0 + 0.19 * (driftFactor - 0.85) * (1.0 - longLoadRatio * 0.2)
+            ? 1.0 + 0.22 * (driftFactor - 0.85) * (1.0 - longLoadRatio * 0.18)
             : isAwd4x4
             ? 1.0 + 0.06 * (driftFactor - 0.85)
             : 0.96
@@ -3996,72 +4013,85 @@ export class FaresRacingEngine {
 
       // Caster self-aligning torque gently stabilizes slides when steering is released
       const driftStabilize =
-        !isAirborneNow && !hb && Math.abs(vl) > 1.1 && Math.abs(this.steer) < 0.12
-          ? -Math.sign(vl) * Math.min(0.42, Math.abs(vl) * 0.045)
+        !isAirborneNow && !hb && Math.abs(vl) > 0.9 && Math.abs(this.steer) < 0.12
+          ? -Math.sign(vl) * Math.min(0.48, Math.abs(vl) * 0.052)
           : 0;
 
       const airSteerMult = isAirborneNow ? 0.08 : 1.0;
       const targetYawRate =
         (this.steer *
-          (isRwdSport ? 2.02 : isAwd4x4 ? 1.76 : 1.88) *
+          (isRwdSport ? 2.06 : isAwd4x4 ? 1.78 : 1.9) *
           gripFactor *
           loadSensitivity *
-          (0.82 + frontLoad * 0.4) *
+          (0.8 + frontLoad * 0.42) *
           speedSteerAuthority *
           counterSteerBonus *
           drivetrainOversteer *
           trailBrakeRotate *
-          Math.min(1, sSpeed / 2.0) *
-          (hb ? 1.68 * driftFactor : 1) *
+          Math.min(1, sSpeed / 1.9) *
+          (hb ? 1.72 * driftFactor : 1) *
           (this.vf < -0.2 ? -1 : 1) +
           driftStabilize) *
         airSteerMult;
 
-      // Crisp yaw inertia damping tuned per chassis weight
-      const yawDamp = isAirborneNow ? 2.5 : isAwd4x4 ? 15.0 : isRwdSport ? 18.0 : 16.5;
+      // Crisp yaw inertia damping tuned per chassis weight & mass
+      const massRatio = THREE.MathUtils.clamp((effSpec.massKg - 900) / 2600, 0, 1);
+      const yawDamp = isAirborneNow ? 2.4 : (isAwd4x4 ? 14.5 : isRwdSport ? 18.8 : 16.5) - massRatio * 1.8;
       this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, yawDamp, subDt);
 
       // Lateral friction envelope with smooth drift breakaway & instant grip recovery
       if (!isAirborneNow) {
-        const corneringLoad = Math.abs(this.steer) * sSpeed * 0.032;
+        const corneringLoad = Math.abs(this.steer) * sSpeed * 0.03;
         const throttleSlip =
-          gas && sSpeed < 34 && Math.abs(this.steer) > 0.48 && !hb
+          gas && sSpeed < 36 && Math.abs(this.steer) > 0.44 && !hb
             ? isRwdSport
-              ? 0.88
+              ? 0.85
               : isAwd4x4
               ? 0.98
-              : 0.93
+              : 0.92
             : 1.0;
-        const combinedSlipMult = Math.max(0.74, 1.0 - longLoadRatio * (isAwd4x4 ? 0.12 : 0.2));
+        const combinedSlipMult = Math.max(0.72, 1.0 - longLoadRatio * (isAwd4x4 ? 0.11 : 0.21) - latLoadLoss * 0.35);
         const baseGrip = hb
-          ? (1.76 / driftFactor) * (1 - wetness * 0.16)
+          ? (1.72 / driftFactor) * (1 - wetness * 0.16)
           : Math.max(
-              4.2,
-              15.8 *
+              4.4,
+              16.2 *
                 gripFactor *
                 sDownforce *
                 throttleSlip *
                 combinedSlipMult *
                 pacejkaGrip *
-                (0.8 + rearLoad * 0.36) -
-                Math.min(3.1, corneringLoad)
+                (0.78 + rearLoad * 0.38) -
+                Math.min(3.0, corneringLoad)
             );
-        const recoveryBoost = Math.abs(this.steer) < 0.22 || this.steer * vl < 0 ? 2.35 : 1.12;
+        const recoveryBoost = Math.abs(this.steer) < 0.22 || this.steer * vl < 0 ? 2.45 : 1.15;
         vl *= Math.exp(-baseGrip * recoveryBoost * subDt);
       }
 
-      // Aerodynamic drag + rolling resistance + engine braking + cornering scrub + handbrake lock
-      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.38 + Math.abs(this.yawRate) * sSpeed * 0.04;
-      const engineBrake = !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2 ? 0.56 + Math.min(0.72, sSpeed / 52) : 0;
+      // Class-tuned aerodynamic drag + rolling resistance + gear-dependent engine braking + cornering scrub
+      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.36 + Math.abs(this.yawRate) * sSpeed * 0.038;
+      const gearBrakeMult = 1.38 - estGearIdx * 0.1;
+      const engineBrake =
+        !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2
+          ? (0.52 + Math.min(0.84, sSpeed / 46)) * gearBrakeMult
+          : 0;
+      const aeroDragC =
+        effSpec.engineType === 'v12' || effSpec.engineType === 'v10' || effSpec.engineType === 'v8_fp'
+          ? 0.00086
+          : effSpec.engineType === 'diesel_turbo' || effSpec.wheelCount === 3
+          ? 0.00142
+          : isAwd4x4
+          ? 0.00126
+          : 0.00102;
       const rollDrag = isAirborneNow
         ? 0.12
         : onSandInit
-        ? (isAwd4x4 ? 0.96 : 2.15)
-        : 0.92 + wetness * 0.16 + engineBrake;
-      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.18 : 1.0;
+        ? (isAwd4x4 ? 0.94 : 2.1)
+        : 0.88 + wetness * 0.15 + engineBrake;
+      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.2 : 1.0;
       let stepA =
         a * awdDriveBonus -
-        Math.sign(this.vf) * (rollDrag + 0.00108 * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.6 : 0));
+        Math.sign(this.vf) * (rollDrag + aeroDragC * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.8 : 0));
 
       // Gravity along terrain slopes
       if (!isAirborneNow) {
@@ -4568,25 +4598,33 @@ export class FaresRacingEngine {
     const revRockRoll =
       !isEv && sv < 2.5 && gas ? Math.sin(now * 24) * 0.007 + 0.014 : 0;
 
-    // 2nd-order damped harmonic springs for realistic body squat, brake dive, corner roll & bump settle
+    // 2nd-order critically-damped harmonic springs driven by TRUE longitudinal & lateral G-forces!
+    const longG = a / 9.81;
+    const latG = (this.vf * this.yawRate) / 9.81;
     const targetPitch =
       this.airHeight > 0.14
-        ? THREE.MathUtils.clamp(-this.airVelY * 0.02, -0.085, 0.085)
-        : THREE.MathUtils.clamp((a * 0.0029 + this.shiftKick * 0.024) * pitchScale, -0.078, 0.078);
-    const latForce = this.steer * Math.min(1, sv / 20) * 0.052 + vl * 0.0036;
+        ? THREE.MathUtils.clamp(-this.airVelY * 0.02, -0.088, 0.088)
+        : THREE.MathUtils.clamp((longG * 0.036 + this.shiftKick * 0.028) * pitchScale, -0.086, 0.086);
+    const latForce = latG * 0.044 + vl * 0.0042 + this.steer * Math.min(1, sv / 24) * 0.014;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
-        : THREE.MathUtils.clamp(-latForce * rollScale + revRockRoll, -0.092, 0.092);
+        : THREE.MathUtils.clamp(-latForce * rollScale + revRockRoll, -0.105, 0.105);
 
-    this.pitchVel += ((targetPitch - this.pitch) * 56 * stiffScale - this.pitchVel * 12.2) * dt;
+    const kPitch = 62 * stiffScale;
+    const cPitch = 2 * 0.8 * Math.sqrt(kPitch);
+    this.pitchVel += ((targetPitch - this.pitch) * kPitch - this.pitchVel * cPitch) * dt;
     this.pitch += this.pitchVel * dt;
 
-    this.rollVel += ((targetRoll - this.roll) * 60 * stiffScale - this.rollVel * 12.8) * dt;
+    const kRoll = 66 * stiffScale;
+    const cRoll = 2 * 0.82 * Math.sqrt(kRoll);
+    this.rollVel += ((targetRoll - this.roll) * kRoll - this.rollVel * cRoll) * dt;
     this.roll += this.rollVel * dt;
 
     this.landKick *= Math.exp(-dt * 4);
-    this.heaveVel += (-this.heave * 124 * stiffScale - this.heaveVel * 11.0) * dt;
+    const kHeave = 132 * stiffScale;
+    const cHeave = 2 * 0.72 * Math.sqrt(kHeave);
+    this.heaveVel += (-this.heave * kHeave - this.heaveVel * cHeave) * dt;
     this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.24, 0.16);
 
     const centerSurface = this.airHeight > 0.08 ? 0 : this.roadSurfaceAt(px, pz, this.visualRideY);
