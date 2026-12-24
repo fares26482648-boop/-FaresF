@@ -12,50 +12,55 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
       void main() {
         vec3 d = normalize(vDir);
         // Simulator-grade HDR daylight sky + crisp warm horizon + automotive studio contrast
-        vec3 zenith = vec3(0.08, 0.28, 0.88);
-        vec3 midSky = vec3(0.28, 0.56, 0.96);
-        vec3 horizon = vec3(0.84, 0.88, 0.95);
+        vec3 zenith = vec3(0.06, 0.25, 0.86);
+        vec3 midSky = vec3(0.24, 0.54, 0.98);
+        vec3 horizon = vec3(0.88, 0.91, 0.97);
         float up = max(d.y, 0.0);
-        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.24, up));
-        sky = mix(sky, zenith, smoothstep(0.20, 0.86, up));
+        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.22, up));
+        sky = mix(sky, zenith, smoothstep(0.18, 0.84, up));
 
         // Ground asphalt bounce so lower doors & curves reflect rich road tone with natural depth
-        vec3 gHorizon = vec3(0.56, 0.52, 0.45);
-        vec3 gNadir = vec3(0.09, 0.095, 0.11);
-        vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.52));
+        vec3 gHorizon = vec3(0.58, 0.53, 0.46);
+        vec3 gNadir = vec3(0.07, 0.08, 0.10);
+        vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.5));
         vec3 c = d.y >= 0.0 ? sky : ground;
 
         // Crisp high-contrast cloud reflection ribbons gliding across hood, roof & fenders
-        float band1 = smoothstep(0.42, 0.92, sin(d.x * 6.5 + d.z * 2.8) * sin(d.z * 8.2 - d.x * 2.1));
-        float band2 = smoothstep(0.52, 0.95, cos(d.x * 11.0 - d.z * 5.0));
-        float cloudMask = smoothstep(0.05, 0.26, d.y) * smoothstep(0.84, 0.34, d.y);
-        c += vec3(0.56, 0.60, 0.68) * band1 * cloudMask;
-        c += vec3(0.32, 0.36, 0.44) * band2 * smoothstep(0.12, 0.40, d.y) * smoothstep(0.80, 0.46, d.y);
+        float band1 = smoothstep(0.38, 0.90, sin(d.x * 6.8 + d.z * 2.9) * sin(d.z * 8.4 - d.x * 2.3));
+        float band2 = smoothstep(0.48, 0.94, cos(d.x * 11.4 - d.z * 5.2));
+        float cloudMask = smoothstep(0.04, 0.24, d.y) * smoothstep(0.86, 0.30, d.y);
+        c += vec3(0.66, 0.70, 0.78) * band1 * cloudMask;
+        c += vec3(0.38, 0.42, 0.50) * band2 * smoothstep(0.10, 0.38, d.y) * smoothstep(0.82, 0.44, d.y);
 
-        // Crisp dark automotive horizon break line so clearcoat & chrome show sharp curvature
-        float horizonBreak = exp(-abs(d.y + 0.022) * 30.0);
-        c = mix(c, vec3(0.18, 0.20, 0.24), horizonBreak * 0.42);
+        // Razor-sharp automotive horizon break line so clearcoat & chrome show sculpted bodywork creases
+        float horizonBreak = exp(-abs(d.y + 0.02) * 38.0);
+        c = mix(c, vec3(0.11, 0.13, 0.17), horizonBreak * 0.58);
+        float chromeRim = exp(-abs(d.y - 0.014) * 52.0);
+        c += vec3(0.95, 0.92, 0.86) * chromeRim * 0.52;
 
         // Dual HDR directional specular lobes: crisp warm sun + cool sky fill
         float sunDot = max(dot(d, normalize(vec3(0.48, 0.62, 0.36))), 0.0);
-        c += vec3(4.6, 4.1, 3.3) * pow(sunDot, 520.0) + vec3(0.82, 0.70, 0.52) * pow(sunDot, 24.0);
+        c += vec3(5.8, 5.1, 4.1) * pow(sunDot, 560.0) + vec3(0.95, 0.80, 0.58) * pow(sunDot, 22.0);
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
-        c += vec3(0.72, 0.92, 1.32) * pow(fillDot, 14.0);
+        c += vec3(0.84, 1.04, 1.48) * pow(fillDot, 13.0);
 
-        // Distant skyline silhouette along the horizon for authentic moving bodywork reflections
+        // Distant skyline silhouette + subtle glass window glints along the horizon for moving reflections
         float skyAng = atan(d.z, d.x);
-        float skyCell = floor(skyAng * 14.0);
+        float skyCell = floor(skyAng * 16.0);
         float skyHash = fract(sin(skyCell * 91.7) * 43758.5453);
-        float skyH = 0.032 + 0.085 * skyHash * skyHash;
+        float skyH = 0.028 + 0.095 * skyHash * skyHash;
         float inSkyline = step(0.0, d.y) * step(d.y, skyH);
-        vec3 skylineCol = mix(vec3(0.14, 0.16, 0.20), vec3(0.32, 0.34, 0.40), fract(skyHash * 7.0));
+        vec3 skylineCol = mix(vec3(0.11, 0.13, 0.18), vec3(0.30, 0.34, 0.42), fract(skyHash * 7.0));
+        float winGlint = step(0.72, fract(skyAng * 88.0)) * step(0.55, fract(d.y * 140.0)) * inSkyline;
+        skylineCol += vec3(1.15, 0.96, 0.68) * winGlint * 0.42;
         c = mix(c, skylineCol, inSkyline * 0.92);
 
-        // Elongated overhead softbox reflection strips for razor-sharp GT/Forza highlight lines
-        float strip1 = smoothstep(0.048, 0.018, abs(d.x - 0.19)) * smoothstep(0.46, 0.64, d.y) * smoothstep(0.99, 0.88, d.y);
-        float strip2 = smoothstep(0.048, 0.018, abs(d.x + 0.37)) * smoothstep(0.46, 0.64, d.y) * smoothstep(0.99, 0.88, d.y);
-        float sideRim = smoothstep(0.035, 0.012, abs(d.y - 0.22)) * (0.45 + 0.55 * abs(d.z));
-        c += vec3(3.1, 3.2, 3.4) * strip1 + vec3(2.2, 2.35, 2.6) * strip2 + vec3(0.95, 1.0, 1.1) * sideRim;
+        // Elongated overhead softbox reflection strips for razor-sharp showroom highlight lines
+        float strip1 = smoothstep(0.044, 0.014, abs(d.x - 0.18)) * smoothstep(0.42, 0.62, d.y) * smoothstep(0.99, 0.86, d.y);
+        float strip2 = smoothstep(0.044, 0.014, abs(d.x + 0.36)) * smoothstep(0.42, 0.62, d.y) * smoothstep(0.99, 0.86, d.y);
+        float strip3 = smoothstep(0.028, 0.008, abs(d.z - 0.46)) * smoothstep(0.22, 0.45, d.y) * smoothstep(0.78, 0.56, d.y);
+        float sideRim = smoothstep(0.032, 0.010, abs(d.y - 0.21)) * (0.48 + 0.52 * abs(d.z));
+        c += vec3(3.6, 3.7, 3.9) * strip1 + vec3(2.6, 2.75, 3.0) * strip2 + vec3(1.85, 1.95, 2.15) * strip3 + vec3(1.1, 1.15, 1.25) * sideRim;
 
         gl_FragColor = vec4(c, 1.0);
       }`,
