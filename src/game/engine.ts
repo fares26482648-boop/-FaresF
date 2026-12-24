@@ -2169,10 +2169,7 @@ export class FaresRacingEngine {
         this.audio.setMuted(false);
       }
     }
-    this.audio.setRadioStation(station);
-    if (!silent) {
-      this.say(station === 1 ? '🎶 ويجز — الحظ' : 'إيقاف الراديو', 2400);
-    }
+    this.audio.setRadioStation(station, silent);
   }
 
   public honkHorn() {

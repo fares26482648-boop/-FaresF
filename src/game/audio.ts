@@ -709,23 +709,24 @@ export class RacingAudioEngine {
   private heliLfo: OscillatorNode | null = null;
   private heliLfoGain: GainNode | null = null;
 
-  // In-car radio: exclusively plays the built-in Wegz — El Haz track
+  // In-car radio: exclusively plays the built-in Wegz — El Haz track via Web Audio API first (same unlocked ctx as engine)
   public radioStation: 0 | 1 = 0;
   public onRadioStatus?: (msg: string) => void;
   private builtInTrackEl: HTMLAudioElement | null = null;
   private builtInTrackUrlUsed = '';
   private builtInBlobUrl: string | null = null;
   private builtInArrayBuf: ArrayBuffer | null = null;
-  private builtInFetchPromise: Promise<string | null> | null = null;
+  private builtInStrippedBuf: ArrayBuffer | null = null;
+  private builtInFetchPromise: Promise<ArrayBuffer | null> | null = null;
   private builtInWebBuffer: AudioBuffer | null = null;
   private builtInWebSource: AudioBufferSourceNode | null = null;
   private builtInWebGain: GainNode | null = null;
   private builtInWebStartTime = 0;
   private builtInWebPauseOffset = 0;
-  private builtInUseWebAudio = false;
-  private builtInVolume = 0.86;
+  private builtInUseHtmlFallback = false;
+  private builtInVolume = 0.95;
   private radioPlayToken = 0;
-  private radioBlobFallbackTried = false;
+  private radioLastError = '';
 
   private engineType: EngineType = 'i6_tt';
   private lastEngineUpdateMs = 0;
@@ -790,11 +791,11 @@ export class RacingAudioEngine {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().then(() => {
           if (this.radioStation === 1 && !this.muted && !this.isBuiltInPlaying()) {
-            this.playBuiltInTrack();
+            this.playBuiltInTrack(true);
           }
         }).catch(() => {});
       } else if (this.radioStation === 1 && !this.muted && !this.isBuiltInPlaying()) {
-        this.playBuiltInTrack();
+        this.playBuiltInTrack(true);
       }
       this.warmBuiltInTrack();
       return;
@@ -959,7 +960,7 @@ export class RacingAudioEngine {
       // Warm & resume built-in radio track when enabled
       this.warmBuiltInTrack();
       if (this.radioStation === 1 && !this.muted) {
-        this.playBuiltInTrack();
+        this.playBuiltInTrack(true);
       }
 
       this.subOsc.start();
@@ -1299,7 +1300,7 @@ export class RacingAudioEngine {
       .resume()
       .then(() => {
         if (this.radioStation === 1 && !this.muted) {
-          this.playBuiltInTrack();
+          this.playBuiltInTrack(true);
         }
       })
       .catch(() => {});
@@ -1308,12 +1309,14 @@ export class RacingAudioEngine {
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
+      this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, this.ctx.currentTime, 0.04);
     }
     if (this.builtInTrackEl) {
       this.builtInTrackEl.volume = muted ? 0 : this.builtInVolume;
     }
     if (this.builtInWebGain && this.ctx) {
+      this.builtInWebGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.builtInWebGain.gain.setTargetAtTime(muted ? 0 : this.builtInVolume, this.ctx.currentTime, 0.04);
     }
   }
@@ -2415,35 +2418,87 @@ export class RacingAudioEngine {
     return rel;
   }
 
-  private isBuiltInPlaying(): boolean {
-    if (this.builtInWebSource) return true;
-    return !!(this.builtInTrackEl && !this.builtInTrackEl.paused && !this.builtInTrackEl.ended);
+  /** Strips leading ID3v2 tag (e.g. embedded PNG cover art) so strict mobile MP3 decoders start at raw MPEG frames. */
+  private stripId3v2(buf: ArrayBuffer): ArrayBuffer {
+    if (buf.byteLength <= 10) return buf;
+    const bytes = new Uint8Array(buf);
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+      const size =
+        ((bytes[6] & 0x7f) << 21) |
+        ((bytes[7] & 0x7f) << 14) |
+        ((bytes[8] & 0x7f) << 7) |
+        (bytes[9] & 0x7f);
+      const footer = (bytes[5] & 0x10) !== 0 ? 10 : 0;
+      const offset = 10 + size + footer;
+      if (offset > 10 && offset < buf.byteLength - 4096) {
+        return buf.slice(offset);
+      }
+    }
+    return buf;
   }
 
-  private fetchBuiltInTrack(): Promise<string | null> {
-    if (this.builtInBlobUrl) return Promise.resolve(this.builtInBlobUrl);
+  private isBuiltInPlaying(): boolean {
+    if (this.builtInWebSource) return true;
+    return !!(this.builtInTrackEl && !this.builtInTrackEl.paused && !this.builtInTrackEl.ended && this.builtInTrackEl.currentTime > 0);
+  }
+
+  private fetchBuiltInTrack(): Promise<ArrayBuffer | null> {
+    if (this.builtInArrayBuf) return Promise.resolve(this.builtInArrayBuf);
     if (this.builtInFetchPromise) return this.builtInFetchPromise;
     if (typeof fetch === 'undefined') return Promise.resolve(null);
     const url = this.getBuiltInTrackUrl();
     this.builtInFetchPromise = (async () => {
       try {
-        let res = await fetch(url, { credentials: 'include' });
-        if (!res.ok) {
-          res = await fetch(url, { credentials: 'same-origin' });
+        this.radioLastError = '';
+        let res: Response | null = null;
+        try {
+          res = await fetch(url, { credentials: 'include' });
+        } catch {
+          res = null;
         }
-        if (!res.ok) return null;
+        if (!res || !res.ok) {
+          try {
+            res = await fetch(url, { credentials: 'same-origin' });
+          } catch {
+            res = null;
+          }
+        }
+        if (!res || !res.ok) {
+          try {
+            res = await fetch(url);
+          } catch {
+            res = null;
+          }
+        }
+        if (!res) {
+          this.radioLastError = 'تعذر الاتصال بملف الأغنية';
+          return null;
+        }
+        if (!res.ok) {
+          this.radioLastError = `تعذر تحميل الأغنية (${res.status})`;
+          return null;
+        }
         const ctype = (res.headers.get('content-type') || '').toLowerCase();
-        if (ctype.includes('text/html')) return null;
+        if (ctype.includes('text/html')) {
+          this.radioLastError = 'ملف الأغنية غير متاح في هذا الرابط';
+          return null;
+        }
         const buf = await res.arrayBuffer();
-        if (buf.byteLength < 16384) return null;
+        if (buf.byteLength < 16384) {
+          this.radioLastError = 'ملف الأغنية غير مكتمل';
+          return null;
+        }
         this.builtInArrayBuf = buf;
-        const blob = new Blob([buf], { type: 'audio/mpeg' });
+        this.builtInStrippedBuf = this.stripId3v2(buf);
+        const blob = new Blob([this.builtInStrippedBuf], { type: 'audio/mpeg' });
+        if (this.builtInBlobUrl) URL.revokeObjectURL(this.builtInBlobUrl);
         this.builtInBlobUrl = URL.createObjectURL(blob);
-        return this.builtInBlobUrl;
+        return this.builtInArrayBuf;
       } catch {
+        this.radioLastError = 'حدث خطأ أثناء تحميل الأغنية';
         return null;
       } finally {
-        if (!this.builtInBlobUrl) {
+        if (!this.builtInArrayBuf) {
           this.builtInFetchPromise = null;
         }
       }
@@ -2452,7 +2507,7 @@ export class RacingAudioEngine {
   }
 
   private warmBuiltInTrack() {
-    if (typeof window === 'undefined' || this.builtInBlobUrl || this.builtInFetchPromise) return;
+    if (typeof window === 'undefined' || this.builtInArrayBuf || this.builtInFetchPromise) return;
     void this.fetchBuiltInTrack();
   }
 
@@ -2468,40 +2523,8 @@ export class RacingAudioEngine {
     if (typeof document !== 'undefined' && document.body && !el.parentNode) {
       document.body.appendChild(el);
     }
-    el.addEventListener('error', () => {
-      if (this.radioStation !== 1) return;
-      const token = this.radioPlayToken;
-      void this.recoverBuiltInPlayback(token);
-    });
     this.builtInTrackEl = el;
     return el;
-  }
-
-  private async recoverBuiltInPlayback(token: number) {
-    if (token !== this.radioPlayToken || this.radioStation !== 1 || this.builtInUseWebAudio) return;
-    if (!this.radioBlobFallbackTried) {
-      this.radioBlobFallbackTried = true;
-      const blobUrl = await this.fetchBuiltInTrack();
-      if (token !== this.radioPlayToken || this.radioStation !== 1) return;
-      if (blobUrl) {
-        const el = this.ensureBuiltInAudioEl();
-        if (el && this.builtInTrackUrlUsed !== blobUrl) {
-          el.src = blobUrl;
-          this.builtInTrackUrlUsed = blobUrl;
-          el.volume = this.muted ? 0 : this.builtInVolume;
-          el.load();
-          try {
-            await el.play();
-            return;
-          } catch (err) {
-            const name = (err as { name?: string } | null)?.name;
-            if (name === 'NotAllowedError') return;
-          }
-        }
-      }
-    }
-    this.builtInUseWebAudio = true;
-    await this.playBuiltInViaWebAudio(token);
   }
 
   private stopBuiltInWebSource(saveOffset: boolean) {
@@ -2524,8 +2547,41 @@ export class RacingAudioEngine {
     }
   }
 
-  private async playBuiltInViaWebAudio(token: number) {
-    if (!this.ctx || !this.masterGain) return;
+  private async playBuiltInViaHtmlFallback(token: number, silent = false) {
+    const el = this.ensureBuiltInAudioEl();
+    if (!el) {
+      if (!silent) this.onRadioStatus?.(this.radioLastError || 'تعذر تشغيل أغنية ويجز — الحظ');
+      return;
+    }
+    if (!this.builtInBlobUrl) {
+      await this.fetchBuiltInTrack();
+      if (token !== this.radioPlayToken || this.radioStation !== 1) return;
+    }
+    const targetUrl = this.builtInBlobUrl || this.getBuiltInTrackUrl();
+    if (this.builtInTrackUrlUsed !== targetUrl) {
+      el.src = targetUrl;
+      this.builtInTrackUrlUsed = targetUrl;
+      el.load();
+    }
+    el.volume = this.muted ? 0 : this.builtInVolume;
+    try {
+      await el.play();
+      if (!silent) this.onRadioStatus?.('🎶 ويجز — الحظ');
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name;
+      if (name === 'NotAllowedError') {
+        if (!silent) this.onRadioStatus?.('اضغط مرة أخرى لتشغيل الأغنية');
+        return;
+      }
+      if (!silent) this.onRadioStatus?.(this.radioLastError || 'تعذر تشغيل أغنية ويجز — الحظ');
+    }
+  }
+
+  private async playBuiltInViaWebAudio(token: number, silent = false) {
+    if (!this.ctx || !this.masterGain) {
+      await this.playBuiltInViaHtmlFallback(token, silent);
+      return;
+    }
     if (!this.builtInWebGain) {
       this.builtInWebGain = this.ctx.createGain();
       this.builtInWebGain.gain.value = this.muted ? 0 : this.builtInVolume;
@@ -2535,38 +2591,67 @@ export class RacingAudioEngine {
       try {
         await this.ctx.resume();
       } catch {
-        // ignore
+        // continue trying
       }
     }
     if (!this.builtInWebBuffer) {
       if (!this.builtInArrayBuf) {
+        if (!silent) this.onRadioStatus?.('⏳ جاري تحميل أغنية ويجز — الحظ...');
         await this.fetchBuiltInTrack();
       }
       if (token !== this.radioPlayToken || this.radioStation !== 1) return;
       if (!this.builtInArrayBuf) {
-        this.onRadioStatus?.('تعذر تحميل أغنية ويجز — الحظ');
+        if (!silent) this.onRadioStatus?.(this.radioLastError || 'تعذر تحميل أغنية ويجز — الحظ');
         return;
       }
-      try {
-        // Clone buffer because decodeAudioData detaches the passed ArrayBuffer
-        this.builtInWebBuffer = await this.ctx.decodeAudioData(this.builtInArrayBuf.slice(0));
-      } catch {
-        this.onRadioStatus?.('تعذر تشغيل أغنية ويجز — الحظ على هذا الجهاز');
+      let decoded: AudioBuffer | null = null;
+      if (this.builtInStrippedBuf) {
+        try {
+          decoded = await this.ctx.decodeAudioData(this.builtInStrippedBuf.slice(0));
+        } catch {
+          decoded = null;
+        }
+      }
+      if (!decoded) {
+        try {
+          decoded = await this.ctx.decodeAudioData(this.builtInArrayBuf.slice(0));
+        } catch {
+          decoded = null;
+        }
+      }
+      if (token !== this.radioPlayToken || this.radioStation !== 1) return;
+      if (!decoded) {
+        this.builtInUseHtmlFallback = true;
+        await this.playBuiltInViaHtmlFallback(token, silent);
         return;
       }
+      this.builtInWebBuffer = decoded;
     }
     if (token !== this.radioPlayToken || this.radioStation !== 1 || !this.builtInWebBuffer) return;
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // ignore
+      }
+    }
     this.stopBuiltInWebSource(false);
     this.builtInTrackEl?.pause();
     const src = this.ctx.createBufferSource();
     src.buffer = this.builtInWebBuffer;
     src.loop = true;
     src.connect(this.builtInWebGain);
+    this.builtInWebGain.gain.cancelScheduledValues(this.ctx.currentTime);
     this.builtInWebGain.gain.setValueAtTime(this.muted ? 0 : this.builtInVolume, this.ctx.currentTime);
+    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.78, this.ctx.currentTime);
     const offset = this.builtInWebPauseOffset % this.builtInWebBuffer.duration;
     this.builtInWebStartTime = this.ctx.currentTime;
     src.start(0, offset);
     this.builtInWebSource = src;
+    if (!silent) {
+      this.onRadioStatus?.('🎶 ويجز — الحظ');
+    }
   }
 
   private pauseBuiltInTrack() {
@@ -2577,50 +2662,22 @@ export class RacingAudioEngine {
     this.stopBuiltInWebSource(true);
   }
 
-  private playBuiltInTrack() {
+  private playBuiltInTrack(silent = false) {
     const token = ++this.radioPlayToken;
-    if (this.builtInUseWebAudio) {
-      void this.playBuiltInViaWebAudio(token);
+    if (this.builtInUseHtmlFallback) {
+      void this.playBuiltInViaHtmlFallback(token, silent);
       return;
     }
-    const el = this.ensureBuiltInAudioEl();
-    if (!el) {
-      this.builtInUseWebAudio = true;
-      void this.playBuiltInViaWebAudio(token);
-      return;
-    }
-    const targetUrl = this.builtInBlobUrl || this.getBuiltInTrackUrl();
-    if (this.builtInTrackUrlUsed !== targetUrl) {
-      el.src = targetUrl;
-      this.builtInTrackUrlUsed = targetUrl;
-    }
-    el.volume = this.muted ? 0 : this.builtInVolume;
-    this.stopBuiltInWebSource(true);
-    // Fire play() synchronously inside the user gesture stack so mobile browsers allow playback
-    if (el.paused) {
-      const p = el.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch((err: { name?: string } | null) => {
-          if (token !== this.radioPlayToken || this.radioStation !== 1) return;
-          if (err?.name === 'NotAllowedError') {
-            // Browser blocked autoplay before gesture; next tap/key resumes automatically via init()
-            return;
-          }
-          void this.recoverBuiltInPlayback(token);
-        });
-      }
-    }
-    // Warm Blob cache in background for instant offline-safe retries / zero iframe cookie issues
-    this.warmBuiltInTrack();
+    void this.playBuiltInViaWebAudio(token, silent);
   }
 
-  setRadioStation(station: 0 | 1) {
+  setRadioStation(station: 0 | 1, silent = false) {
     this.radioStation = station;
     if (station === 1) {
-      this.radioBlobFallbackTried = false;
-      this.playBuiltInTrack();
+      this.playBuiltInTrack(silent);
     } else {
       this.pauseBuiltInTrack();
+      if (!silent) this.onRadioStatus?.('إيقاف الراديو');
     }
   }
 
@@ -2639,6 +2696,7 @@ export class RacingAudioEngine {
       this.builtInBlobUrl = null;
     }
     this.builtInArrayBuf = null;
+    this.builtInStrippedBuf = null;
     this.builtInWebBuffer = null;
     this.builtInFetchPromise = null;
     try {
