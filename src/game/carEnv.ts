@@ -10,10 +10,12 @@ import * as THREE from 'three';
 interface CarEnvCache {
   mats: THREE.MeshStandardMaterial[];
   age: number;
+  lastEnv: THREE.Texture | null;
+  lastLevel: number;
 }
 
 const caches = new WeakMap<THREE.Object3D, CarEnvCache>();
-const REFRESH_EVERY = 40;
+const REFRESH_EVERY = 300;
 
 function collect(root: THREE.Object3D): THREE.MeshStandardMaterial[] {
   const seen = new Set<THREE.MeshStandardMaterial>();
@@ -32,10 +34,15 @@ export function syncCarEnvironment(root: THREE.Object3D | null | undefined, env:
   if (!root) return;
   let cache = caches.get(root);
   if (!cache || cache.age >= REFRESH_EVERY) {
-    cache = { mats: collect(root), age: 0 };
+    cache = { mats: collect(root), age: 0, lastEnv: null, lastLevel: -1 };
     caches.set(root, cache);
   }
   cache.age++;
+  if (cache.age > 1 && cache.lastEnv === env && Math.abs(cache.lastLevel - level) < 0.004) {
+    return;
+  }
+  cache.lastEnv = env;
+  cache.lastLevel = level;
   for (const mat of cache.mats) {
     if (mat.envMap !== env) {
       mat.envMap = env;

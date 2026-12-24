@@ -48,7 +48,7 @@ function resolveAssetBase(folder: 'assets' | 'models'): URL {
 async function buildHongKongWorld(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
-): Promise<TrackWorld> {
+): Promise<TrackWorld | null> {
   onProgress?.(20, 'جاري تحميل خريطة هونج كونج الأصلية...');
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
@@ -98,10 +98,17 @@ async function buildHongKongWorld(
     }
   }
   if (!buffer) {
-    throw new Error('ملف خريطة هونج كونج assets/hongkong_city.glb غير موجود أو تالف.');
+    return null;
   }
 
-  const gltf = await loader.parseAsync(buffer, '');
+  let gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
+  try {
+    gltf = await loader.parseAsync(buffer, '');
+  } catch (err) {
+    console.warn('Hong Kong city GLB failed to parse; using built-in skyline:', err);
+    hongKongGlbBufferCache = null;
+    return null;
+  }
 
   onProgress?.(78, 'جاري تجهيز مسارات وطرق هونج كونج...');
   const root = new THREE.Group();
@@ -427,10 +434,14 @@ async function buildHongKongWorld(
 }
 
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
+  let hongKongAssetMissing = false;
   if (mapId === 'hongkong') {
-    return buildHongKongWorld(scene, onProgress);
+    const hkWorld = await buildHongKongWorld(scene, onProgress);
+    if (hkWorld) return hkWorld;
+    console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
+    hongKongAssetMissing = true;
   }
-  const isHongKong = false;
+  const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();
   root.name = 'GeneratedStraightRaceRoad';
 
@@ -580,6 +591,20 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const markingMaterial = new THREE.MeshBasicMaterial({ color: 0xf4f0df });
   const yellowMaterial = new THREE.MeshBasicMaterial({ color: 0xe6bd28 });
 
+  const sectionGroups: { x: number; group: THREE.Group }[] = [];
+  const getSectionGroup = (sectionIdx: number, centerX: number): THREE.Group => {
+    let entry = sectionGroups[sectionIdx];
+    if (!entry) {
+      const group = new THREE.Group();
+      group.name = `RoadSection_${sectionIdx}`;
+      group.visible = Math.abs(centerX - (roadStart + 65)) <= 8200 + sectionLength;
+      root.add(group);
+      entry = { x: centerX, group };
+      sectionGroups[sectionIdx] = entry;
+    }
+    return entry.group;
+  };
+
   const addPlaneSection = (
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
@@ -588,40 +613,42 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     z: number,
     collection: THREE.BufferGeometry[],
     receiveShadow = false,
+    parent: THREE.Object3D = root,
   ) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);
     mesh.receiveShadow = receiveShadow;
-    root.add(mesh);
+    parent.add(mesh);
     collection.push(geometry);
   };
 
   for (let section = 0; section < sectionCount; section++) {
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const actualLength = Math.min(sectionLength, roadEnd - (roadStart + section * sectionLength));
+    const secGroup = getSectionGroup(section, centerX);
     // Split distant ground into smaller local meshes too, but keep it visually seamless.
     const groundGeometry = new THREE.PlaneGeometry(actualLength + 20, 900);
-    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 0, groundGeometries, true);
+    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 0, groundGeometries, true, secGroup);
 
     const asphaltGeometry = new THREE.PlaneGeometry(actualLength, roadHalfWidth * 2);
-    addPlaneSection(asphaltGeometry, asphaltMaterial, centerX, 0.012, 0, roadGeometries, true);
+    addPlaneSection(asphaltGeometry, asphaltMaterial, centerX, 0.012, 0, roadGeometries, true, secGroup);
 
     for (const side of [-1, 1]) {
       const shoulderGeometry = new THREE.PlaneGeometry(actualLength, shoulderWidth);
       addPlaneSection(
         shoulderGeometry, shoulderMaterial, centerX, 0.002,
-        side * (roadHalfWidth + shoulderWidth / 2), roadGeometries, true
+        side * (roadHalfWidth + shoulderWidth / 2), roadGeometries, true, secGroup
       );
     }
 
     // Per-section solid edge lines and double yellow center marking use bounded local geometry.
     for (const edgeZ of [-roadHalfWidth + 1.1, roadHalfWidth - 1.1]) {
       const edgeGeometry = new THREE.PlaneGeometry(actualLength, 0.32);
-      addPlaneSection(edgeGeometry, markingMaterial, centerX, 0.045, edgeZ, markingGeometries);
+      addPlaneSection(edgeGeometry, markingMaterial, centerX, 0.045, edgeZ, markingGeometries, false, secGroup);
     }
     const centerLineGeometry = new THREE.PlaneGeometry(actualLength, 0.22);
-    addPlaneSection(centerLineGeometry, yellowMaterial, centerX, 0.045, 0, markingGeometries);
+    addPlaneSection(centerLineGeometry, yellowMaterial, centerX, 0.045, 0, markingGeometries, false, secGroup);
 
     // Batch dashes within each section so no vertex uses the full ±40 km world coordinate.
     const localDashPositions: number[] = [];
@@ -648,7 +675,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     dashGeometry.computeVertexNormals();
     const dashMesh = new THREE.Mesh(dashGeometry, markingMaterial);
     dashMesh.position.set(centerX, 0, 0);
-    root.add(dashMesh);
+    secGroup.add(dashMesh);
     markingGeometries.push(dashGeometry);
   }
 
@@ -836,13 +863,15 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     lampInstances.count = instance;
     lensInstances.count = instance;
     lampPoolInstances.count = instance;
+    const secGroup = getSectionGroup(section, centerX);
     for (const instanced of [poleInstances, baseInstances, collarInstances, boltInstances, armInstances, doorInstances, lampInstances, lensInstances, lampPoolInstances]) {
       instanced.computeBoundingSphere();
-      instanced.castShadow = true;
-      instanced.receiveShadow = true;
+      // Only cars cast shadows in the tight player shadow frustum; poles/bolts/additive pools skip the shadow pass.
+      instanced.castShadow = false;
+      instanced.receiveShadow = instanced === poleInstances || instanced === baseInstances || instanced === armInstances;
       instanced.frustumCulled = true;
       instanced.position.x = centerX;
-      root.add(instanced);
+      secGroup.add(instanced);
     }
   }
 
@@ -914,13 +943,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     railInstances.count = railIndex;
     postInstances.count = postIndex;
     reflectorInstances.count = reflectorIndex;
+    const secGroup = getSectionGroup(section, centerX);
     for (const instanced of [railInstances, postInstances, reflectorInstances]) {
       instanced.computeBoundingSphere();
-      instanced.castShadow = true;
-      instanced.receiveShadow = true;
+      instanced.castShadow = false;
+      instanced.receiveShadow = instanced !== reflectorInstances;
       instanced.frustumCulled = true;
       instanced.position.x = centerX;
-      root.add(instanced);
+      secGroup.add(instanced);
     }
   }
 
@@ -1043,7 +1073,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         merged.computeBoundingSphere();
         buildingSharedGeometries.push(merged);
         const mesh = new THREE.Mesh(merged, material);
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         mesh.frustumCulled = true;
         mergedRoot.add(mesh);
@@ -1053,7 +1083,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           geometry.computeBoundingSphere();
           buildingSharedGeometries.push(geometry);
           const mesh = new THREE.Mesh(geometry, material);
-          mesh.castShadow = true;
+          mesh.castShadow = false;
           mesh.receiveShadow = true;
           mesh.frustumCulled = true;
           mergedRoot.add(mesh);
@@ -1149,7 +1179,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       copy.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.castShadow = true;
+          mesh.castShadow = false;
           mesh.receiveShadow = true;
         }
       });
@@ -1169,32 +1199,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   // Checks both assets/hongkong_city.glb and models/hongkong_city.glb and verifies
   // the binary glTF magic header so an SPA HTML fallback never triggers a parse crash.
   let hongKongCityRoot: THREE.Group | null = null;
-  let hongKongAssetMissing = false;
   const hongKongSharedGeometries: THREE.BufferGeometry[] = [];
   const hongKongSharedMaterials = new Set<THREE.Material>();
   const neonMaterials: THREE.MeshStandardMaterial[] = [];
 
   if (isHongKong) {
-    onProgress?.(48, 'جاري تحميل مجسم مدينة هونج كونج...');
-    const candidates = [
-      new URL('hongkong_city.glb', assetBase).href,
-      new URL('hongkong_city.glb', modelsBase).href,
-    ];
-    let resolvedGlbUrl: string | null = null;
-    for (const url of candidates) {
-      try {
-        const probe = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-3' } });
-        if (!probe.ok) continue;
-        const buf = await probe.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        // Binary glTF starts with ASCII "glTF" (0x67 0x6C 0x54 0x46).
-        if (bytes.length >= 4 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
-          resolvedGlbUrl = url;
-          break;
-        }
-      } catch {
-        // Ignore network/range probe failure and try next candidate.
-      }
+    const resolvedGlbUrl: string | null = null;
+    if (!hongKongAssetMissing) {
+      onProgress?.(48, 'جاري تحميل مجسم مدينة هونج كونج...');
     }
 
     if (resolvedGlbUrl) {
@@ -1243,7 +1255,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         console.warn('Hong Kong city GLB failed to parse; using built-in skyline:', error);
         hongKongAssetMissing = true;
       }
-    } else {
+    } else if (!hongKongAssetMissing) {
       console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
       hongKongAssetMissing = true;
     }
@@ -1337,7 +1349,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   return {
     mapId,
-    nameAr: 'طريق سباق مستقيم',
+    nameAr: isHongKong ? 'هونج كونج' : 'طريق سباق مستقيم',
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
     getRenderedRoadY: () => 0,
@@ -1360,10 +1372,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     setDrawDistance: (distance) => {
       const drawRadius = typeof distance === 'number'
         ? Math.max(1800, distance)
-        : distance === 'short' ? 8200 : distance === 'medium' ? 12800 : 16800;
-      buildingInstances.forEach(({ x, group }) => {
-        group.visible = Math.abs(x - lastBuildingPlayerX) <= drawRadius + 600;
-      });
+        : distance === 'short' ? 6800 : distance === 'medium' ? 11200 : 15600;
+      const sectionCutoff = drawRadius + sectionLength;
+      for (let i = 0; i < sectionGroups.length; i++) {
+        const s = sectionGroups[i];
+        if (s) s.group.visible = Math.abs(s.x - lastBuildingPlayerX) <= sectionCutoff;
+      }
+      for (let i = 0; i < buildingInstances.length; i++) {
+        const b = buildingInstances[i];
+        b.group.visible = Math.abs(b.x - lastBuildingPlayerX) <= drawRadius + 600;
+      }
       activeBuildingDrawRadius = drawRadius;
     },
     setDayNightState: (nightBlend = 0, goldenBlend = 0) => {
@@ -1388,22 +1406,28 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     },
     update: (_dt, _now, _reflectionStrength, px, _pz, wetness = 0) => {
       const w = Math.max(0, Math.min(1, wetness));
-      if (Math.abs(w - lastAppliedWetness) > 0.01) {
+      if (Math.abs(w - lastAppliedWetness) > 0.02) {
         lastAppliedWetness = w;
         const shade = 1.0 - w * 0.3;
         asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.02);
         asphaltMaterial.roughness = 0.92 - w * 0.62;
-        asphaltMaterial.clearcoat = 0.08 + w * 0.86;
+        asphaltMaterial.clearcoat = w > 0.04 ? w * 0.92 : 0;
         asphaltMaterial.clearcoatRoughness = 0.72 - w * 0.64;
         asphaltMaterial.envMapIntensity = 0.85 + w * 0.85;
       }
-      // Recompute building visibility only after meaningful movement; checking every
-      // roadside clone on every rendered frame wastes CPU on mobile devices.
+      // Recompute section & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
         lastBuildingPlayerX = px;
-        buildingInstances.forEach(({ x, group }) => {
-          group.visible = Math.abs(x - px) <= activeBuildingDrawRadius + 600;
-        });
+        const sectionCutoff = activeBuildingDrawRadius + sectionLength;
+        for (let i = 0; i < sectionGroups.length; i++) {
+          const s = sectionGroups[i];
+          if (s) s.group.visible = Math.abs(s.x - px) <= sectionCutoff;
+        }
+        const bCutoff = activeBuildingDrawRadius + 600;
+        for (let i = 0; i < buildingInstances.length; i++) {
+          const b = buildingInstances[i];
+          b.group.visible = Math.abs(b.x - px) <= bCutoff;
+        }
       }
     },
     prewarm: () => {},
