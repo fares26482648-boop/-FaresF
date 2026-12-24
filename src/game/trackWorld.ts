@@ -214,9 +214,10 @@ async function buildHongKongWorld(
     if (mesh.geometry) sharedGeometries.push(mesh.geometry);
     const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
     const isBackdrop = /backdrop/i.test(nodeName);
-    const isChevronOrBarrier = /chevron|barrier|red.?strip|guardrail/i.test(nodeName);
-    const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street/i.test(nodeName);
-    const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isChevronOrBarrier;
+    const isChevronOrStrip = /chevron|red.?strip|warning.?strip|road.?mark|decal/i.test(nodeName);
+    const isBarrier = /barrier|guardrail/i.test(nodeName) && !isChevronOrStrip;
+    const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i.test(nodeName);
+    const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isBarrier && !isChevronOrStrip;
     const isGlass = /glass|window/i.test(nodeName);
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -230,8 +231,7 @@ async function buildHongKongWorld(
       }
       // Keep GLB double-sided roads/fences/barriers visible from every angle.
       std.side = THREE.DoubleSide;
-      const isRedMat = Boolean(std.color && std.color.r > 0.58 && std.color.g < 0.3 && std.color.b < 0.3);
-      if (isChevronOrBarrier || (isRedMat && !isBackdrop)) {
+      if (isChevronOrStrip || isBarrier) {
         if (!std.map) {
           std.map = hkChevronTex;
           std.color.setHex(0xffffff);
@@ -265,16 +265,16 @@ async function buildHongKongWorld(
 
     const isFlatRoad = tmpSize.y < 14 && (tmpSize.x * tmpSize.z) > 250;
     mesh.receiveShadow = true;
-    mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp;
+    mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp && !isChevronOrStrip;
     mesh.frustumCulled = true;
 
-    // Index drivable meshes (including bridges/ramps even if grouped under prop_*).
-    if (!isBackdrop && (!isProp || isBridgeOrRoad)) {
+    // Index all drivable road/bridge/ramp meshes (skip decorative chevron strips & backdrop).
+    if (!isBackdrop && !isChevronOrStrip && (!isProp || isBridgeOrRoad)) {
       const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
       const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
       const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
       const gz1 = Math.floor(tmpBox.max.z / CELL_SIZE);
-      if ((gx1 - gx0 + 1) * (gz1 - gz0 + 1) <= 256) {
+      if ((gx1 - gx0 + 1) * (gz1 - gz0 + 1) <= 1024) {
         for (let gx = gx0; gx <= gx1; gx++) {
           for (let gz = gz0; gz <= gz1; gz++) {
             const key = `${gx},${gz}`;
@@ -335,8 +335,9 @@ async function buildHongKongWorld(
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
       const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
-      // Only skip distant backdrop scenery; red chevron strips, barriers, bridges & buildings are ALL solid!
-      if (/backdrop/i.test(nodeName)) return;
+      // Skip distant backdrop AND decorative red chevron/boundary strips so they never cause false stops inside the road!
+      // Buildings, bridge piers, concrete walls, parapets & tunnel walls remain 100% solid.
+      if (/backdrop|chevron|red.?strip|warning.?strip|road.?mark|decal/i.test(nodeName)) return;
       const pos = mesh.geometry.getAttribute('position');
       if (!pos) return;
       const index = mesh.geometry.getIndex();
@@ -355,12 +356,12 @@ async function buildHongKongWorld(
         nrm.crossVectors(e1, e2);
         const len = nrm.length();
         if (len < 1e-6) continue;
-        // Exclude flat road/roof/gentle ramp triangles; keep steep curbs, barriers, chevrons, bridge piers & building walls.
-        if (Math.abs(nrm.y / len) > 0.62) continue;
+        // Exclude flat road/roof/gentle ramp triangles; keep building walls, bridge piers, abutments & parapets.
+        if (Math.abs(nrm.y / len) > 0.58) continue;
         const minY = Math.min(va.y, vb.y, vc.y);
         const maxY = Math.max(va.y, vb.y, vc.y);
-        if (maxY - minY < 0.16) continue;
-        // Index every horizontal edge with real span so corners, pillars & diagonal red strips have zero gaps.
+        if (maxY - minY < 0.25) continue;
+        // Index every horizontal edge with real span so corners & pillars have zero gaps.
         pushWallSeg(va.x, va.z, vb.x, vb.z, minY, maxY);
         pushWallSeg(vb.x, vb.z, vc.x, vc.z, minY, maxY);
         pushWallSeg(vc.x, vc.z, va.x, va.z, minY, maxY);
@@ -381,8 +382,9 @@ async function buildHongKongWorld(
         if (!list) continue;
         for (let k = 0; k < list.length; k++) {
           const o = list[k] * 6;
-          // Widen vertical contact envelope so low red strips/curbs and tall bridge parapets never slip past.
-          // Slightly tolerant vertical band prevents suspension/road-height offsets from opening collision gaps.\n          if (wallSegs[o + 5] < yBottom - 0.15 || wallSegs[o + 4] > yBottom + 2.8) continue;
+          // Proper vertical separation: prevents cars under a bridge from colliding with upper parapets,
+          // and cars on a bridge deck from colliding with lower-road walls beneath them.
+          if (wallSegs[o + 5] < yBottom + 0.16 || wallSegs[o + 4] > yBottom + 2.1) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;
@@ -396,8 +398,6 @@ async function buildHongKongWorld(
             nx = prevX - qx; nz = prevZ - qz;
             let dl = Math.hypot(nx, nz);
             if (dl < 1e-4) {
-              // If both positions land exactly on the edge, use its perpendicular;
-              // orient it against the vehicle's movement to push out deterministically.
               nx = -dz; nz = dx;
               dl = Math.hypot(nx, nz) || 1;
               if ((x - prevX) * nx + (z - prevZ) * nz > 0) { nx = -nx; nz = -nz; }
@@ -424,29 +424,35 @@ async function buildHongKongWorld(
   const sampleRoadY = (x: number, z: number, refY: number): number | null => {
     const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
     if (!bucket || bucket.length === 0) return null;
-    // Allow stepping up gently (~3.4m) while dropping naturally along hills, bridges & ramps (~20m).
-    rayOrigin.set(x, refY + 3.4, z);
+    // Allow stepping up gently (~2.6m) for ramps while dropping smoothly along hills/bridges (~22m).
+    rayOrigin.set(x, refY + 2.6, z);
     raycaster.set(rayOrigin, rayDown);
     raycaster.near = 0;
-    raycaster.far = 23.4;
+    raycaster.far = 24.6;
     const hits = raycaster.intersectObjects(bucket, false);
-    let bestY: number | null = null;
-    let bestScore = Infinity;
+    let bestUpY: number | null = null;
+    let bestUpScore = Infinity;
+    let bestAnyY: number | null = null;
+    let bestAnyScore = Infinity;
     for (let i = 0; i < hits.length; i++) {
       const hit = hits[i];
       if (!hit.face) continue;
       normalMat.getNormalMatrix(hit.object.matrixWorld);
       hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
-      if (Math.abs(hitNormal.y) < 0.54) continue;
+      if (Math.abs(hitNormal.y) < 0.52) continue;
       const dy = hit.point.y - refY;
-      // Slightly prefer surfaces at/below refY over overhead bridge undersides.
-      const score = dy > 1.8 ? Math.abs(dy) * 1.9 : Math.abs(dy);
-      if (score < bestScore) {
-        bestScore = score;
-        bestY = hit.point.y;
+      // Strongly prefer the current deck over overhead bridge ceilings/decks above the car.
+      const score = dy > 1.6 ? Math.abs(dy) * 3.0 : Math.abs(dy);
+      if (hitNormal.y > 0.52 && score < bestUpScore) {
+        bestUpScore = score;
+        bestUpY = hit.point.y;
+      }
+      if (score < bestAnyScore) {
+        bestAnyScore = score;
+        bestAnyY = hit.point.y;
       }
     }
-    return bestY;
+    return bestUpY !== null ? bestUpY : bestAnyY;
   };
 
   // Refine every waypoint's exact elevation against the actual Hong Kong GLB asphalt.
@@ -743,9 +749,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const centerX = roadStart + section * sectionLength + sectionLength / 2;
     const actualLength = Math.min(sectionLength, roadEnd - (roadStart + section * sectionLength));
     const secGroup = getSectionGroup(section, centerX).group;
-    // Split distant ground into smaller local meshes too, but keep it visually seamless.
-    const groundGeometry = new THREE.PlaneGeometry(actualLength + 20, 900);
-    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 0, groundGeometries, true, secGroup);
+    // On Hong Kong keep ground only on the urban land side so Victoria Harbour water is never buried under dirt.
+    const groundGeometry = isHongKong
+      ? new THREE.PlaneGeometry(actualLength + 20, 526)
+      : new THREE.PlaneGeometry(actualLength + 20, 900);
+    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, isHongKong ? 187.3 : 0, groundGeometries, true, secGroup);
 
     const asphaltGeometry = new THREE.PlaneGeometry(actualLength, roadHalfWidth * 2);
     addPlaneSection(asphaltGeometry, asphaltMaterial, centerX, 0.012, 0, roadGeometries, true, secGroup);
@@ -1285,39 +1293,40 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const templateIndex = buildingIndex % solidBuildingTemplates.length;
       const template = solidBuildingTemplates[templateIndex];
       if (!template) break;
-      const copy = template.clone(true);
-      const file = template.name.replace('NormalizedRoadsideBuilding_', '') || 'building';
-      copy.name = 'RoadsideBuilding_' + file + '_' + buildingIndex;
       const dimensions = template.userData.buildingSize as { x: number; y: number; z: number } | undefined;
-      // Scale models to a consistent plausible urban range instead of letting source
-      // GLB units create tiny, floating, or oversized buildings.
       const sourceHeight = Math.max(1, dimensions?.y ?? 20);
-      // Bring every accepted building to the same tall city-block height.
-      // Do not cap scaling at 12: that cap left tiny source assets visibly tiny.
       const targetHeight = isHongKong ? 64 + ((buildingIndex % 4) * 9) : 42;
       const uniformScale = Math.max(0.25, Math.min(40, targetHeight / sourceHeight));
-      copy.scale.setScalar(uniformScale);
-      // GLB convention: front faces local -Z. Rotate the buildings on each roadside
-      // so their front doors/windows face inward toward the road, not away from it.
-      // Keep them upright: only yaw is applied, never pitch or roll.
       const inwardYaw = side === -1 ? Math.PI : 0;
-      copy.rotation.set(0, inwardYaw, 0);
-      // Keep the whole footprint outside the guardrail and shoulder.
       const modelDepth = Math.max(1, dimensions?.z ?? 18);
       const modelWidth = Math.max(1, dimensions?.x ?? 18);
       const rotatedDepth = Math.abs(Math.cos(inwardYaw)) * modelDepth + Math.abs(Math.sin(inwardYaw)) * modelWidth;
+      const rotatedWidth = Math.abs(Math.sin(inwardYaw)) * modelDepth + Math.abs(Math.cos(inwardYaw)) * modelWidth;
       const scaledHalfDepth = rotatedDepth * uniformScale * 0.5;
+      const scaledHalfWidth = rotatedWidth * uniformScale * 0.5;
+      // Never place buildings across Hong Kong overpass decks/abutments (bridges stand every 960 m from roadStart + 260).
+      if (isHongKong) {
+        const rel = ((buildingX - (roadStart + 260)) % 960 + 960) % 960;
+        const nearBridge = Math.min(rel, 960 - rel) < 12 + scaledHalfWidth;
+        if (nearBridge) {
+          buildingX += Math.max(56, scaledHalfWidth + 16);
+          continue;
+        }
+      }
+      const copy = template.clone(true);
+      const file = template.name.replace('NormalizedRoadsideBuilding_', '') || 'building';
+      copy.name = 'RoadsideBuilding_' + file + '_' + buildingIndex;
+      copy.scale.setScalar(uniformScale);
+      copy.rotation.set(0, inwardYaw, 0);
       const lateralOffset = barrierOffsetZ + (isHongKong ? 10 : 8) + scaledHalfDepth;
-      // Ground-align the transformed model using its actual bounds. This prevents
-      // source GLB pivots, unusual origins, and rotation from leaving buildings
-      // hovering above the terrain or partially buried.
+      // Seat buildings flush on the urban sidewalk top (y = 0.28 m in Hong Kong) so lobbies are never buried.
       copy.position.set(0, 0, 0);
       copy.updateMatrixWorld(true);
       const placedBounds = new THREE.Box3().setFromObject(copy);
-      const groundCorrection = placedBounds.isEmpty() ? 0 : -placedBounds.min.y;
+      const groundCorrection = (placedBounds.isEmpty() ? 0 : -placedBounds.min.y) + (isHongKong ? 0.28 : 0);
       copy.position.set(buildingX, groundCorrection, side * lateralOffset);
       copy.updateMatrixWorld(true);
-      // Register solid footprint for every building so cars can never pass through buildings.
+      // Register exact solid footprint for every building so cars can never pass through buildings.
       placedBuildingBox.setFromObject(copy);
       if (!placedBuildingBox.isEmpty()) {
         placedBuildingBox.getSize(placedBuildingSize);
@@ -1325,8 +1334,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         addSolidBox({
           x: placedBuildingCenter.x,
           z: placedBuildingCenter.z,
-          hw: Math.max(1.5, placedBuildingSize.x * 0.48),
-          hd: Math.max(1.5, placedBuildingSize.z * 0.48),
+          hw: Math.max(1.5, placedBuildingSize.x * 0.49),
+          hd: Math.max(1.5, placedBuildingSize.z * 0.49),
           h: Math.max(4, placedBuildingSize.y),
         });
       }
@@ -1630,7 +1639,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const chevCapGeo = new THREE.BoxGeometry(sectionLength, 0.09, 0.46);
     const rumbleGeo = new THREE.PlaneGeometry(sectionLength, 0.72);
     rumbleGeo.rotateX(-Math.PI / 2);
-    const sidewalkGeo = new THREE.BoxGeometry(sectionLength, 0.28, 18);
+    const sidewalkGeo = new THREE.BoxGeometry(sectionLength, 0.28, 28);
     const seawallGeo = new THREE.BoxGeometry(sectionLength, 3.8, 2.2);
     const harborGeo = new THREE.PlaneGeometry(sectionLength + 20, 420);
     harborGeo.rotateX(-Math.PI / 2);
@@ -1667,9 +1676,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         jersey.receiveShadow = true;
         secGroup.add(jersey);
 
-        // Bold high-visibility red-and-white reflective chevron barrier strip (solid!)
+        // Bold high-visibility red-and-white reflective chevron barrier strip mounted along the outer barrier wall
         const strip = new THREE.Mesh(chevStripGeo, chevBarrierMat);
-        strip.position.set(centerX, 1.38, z - side * 0.15);
+        strip.position.set(centerX, 1.38, z - side * 0.14);
         strip.receiveShadow = true;
         secGroup.add(strip);
 
@@ -1683,9 +1692,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         rumble.position.set(centerX, 0.048, side * (roadHalfWidth - 0.36));
         secGroup.add(rumble);
 
-        // Concrete urban sidewalk plaza under the skyscrapers
+        // Concrete urban sidewalk plaza extending cleanly underneath the skyscrapers
         const sidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
-        sidewalk.position.set(centerX, 0.14, side * (barrierOffsetZ + 9.4));
+        sidewalk.position.set(centerX, 0.14, side * (barrierOffsetZ + 14.2));
         sidewalk.receiveShadow = true;
         secGroup.add(sidewalk);
       }
@@ -1697,7 +1706,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       let ri = 0;
       for (let rx = 12; rx < sectionLength; rx += reflSpacing) {
         for (const side of [-1, 1]) {
-          rDummy.position.set(rx - sectionLength / 2, 1.38, side * (hkBarrierZ - 0.25));
+          rDummy.position.set(rx - sectionLength / 2, 1.38, side * (hkBarrierZ - 0.23));
           rDummy.updateMatrix();
           reflInst.setMatrixAt(ri++, rDummy.matrix);
         }
@@ -1709,12 +1718,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       secGroup.add(reflInst);
       secEntry.micro.push(reflInst);
 
-      // Victoria Harbour waterfront (side = -1) with seawall & animated shimmering water
+      // Victoria Harbour waterfront (side = -1): seawall at z=-75.4, visible animated water at y=-0.45!
       const seawall = new THREE.Mesh(seawallGeo, jerseyMat);
       seawall.position.set(centerX, -1.6, -(barrierOffsetZ + 52));
       secGroup.add(seawall);
       const harborWater = new THREE.Mesh(harborGeo, hkWaterMat);
-      harborWater.position.set(centerX, -2.1, -(barrierOffsetZ + 262));
+      harborWater.position.set(centerX, -0.45, -(barrierOffsetZ + 262));
       secGroup.add(harborWater);
 
       // Victoria Peak lush coastal mountain ridge rising behind the skyscrapers (side = +1)
@@ -1723,17 +1732,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       secGroup.add(peak);
     }
 
-    // 5. Realistic Elevated Hong Kong Overpasses / Bridges (with solid concrete piers & chevron wraps!)
-    const bridgeDeckGeo = new THREE.BoxGeometry(14.8, 1.45, 96);
-    const bridgeFasciaGeo = new THREE.BoxGeometry(15.2, 0.36, 96.4);
-    const bridgeParapetGeo = new THREE.BoxGeometry(0.45, 1.35, 96);
-    const bridgeChevGeo = new THREE.BoxGeometry(0.55, 0.72, 96);
+    // 5. Realistic Elevated Hong Kong Overpasses / Bridges (continuous 136 m span seated flush into abutments at ±68.42 m!)
+    const bridgeDeckGeo = new THREE.BoxGeometry(14.8, 1.45, 136);
+    const bridgeFasciaGeo = new THREE.BoxGeometry(15.2, 0.36, 136.4);
+    const bridgeParapetGeo = new THREE.BoxGeometry(0.45, 1.35, 136);
+    const bridgeChevGeo = new THREE.BoxGeometry(0.55, 0.72, 136);
     const bridgePierGeo = new THREE.CylinderGeometry(1.15, 1.42, 9.2, 12);
     const bridgePlinthGeo = new THREE.CylinderGeometry(1.65, 1.9, 0.65, 8);
     const bridgeWrapGeo = new THREE.CylinderGeometry(1.48, 1.56, 1.65, 12);
     const bridgeCapBeamGeo = new THREE.BoxGeometry(13.6, 1.15, 3.6);
     const bridgeLightGeo = new THREE.BoxGeometry(0.9, 0.14, 7.2);
-    const bridgeAbutGeo = new THREE.BoxGeometry(15.2, 9.6, 8.0);
+    const bridgeAbutGeo = new THREE.BoxGeometry(15.2, 10.6, 8.0);
     hongKongSharedGeometries.push(
       bridgeDeckGeo, bridgeFasciaGeo, bridgeParapetGeo, bridgeChevGeo,
       bridgePierGeo, bridgePlinthGeo, bridgeWrapGeo, bridgeCapBeamGeo, bridgeLightGeo, bridgeAbutGeo
@@ -1755,8 +1764,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Overhead red-and-white chevron parapet strips along both sides of the bridge
       for (const edge of [-1, 1]) {
         const parapet = new THREE.Mesh(bridgeParapetGeo, bridgeConcMat);
-        parapet.position.set(bx, 11.15, 0);
-        parapet.position.x = bx + edge * 7.15;
+        parapet.position.set(bx + edge * 7.15, 11.15, 0);
         bGrp.add(parapet);
 
         const chev = new THREE.Mesh(bridgeChevGeo, chevBarrierMat);
@@ -1877,20 +1885,20 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let activeBuildingDrawRadius = 8200;
   scene.add(root);
 
-  // Continuous solid guardrails / red-white chevron Jersey barriers along both sides of the 80 km expressway.
-  // Hong Kong uses taller, thicker solid barriers (h = 2.5 m, hd = 0.65 m) aligned flush with the red chevron strips.
+  // Logical outer road-edge containment matched EXACTLY to the concrete barrier face (no false inner lip stopping cars inside the road).
+  // Hong Kong keeps the decorative red chevron strip clear of the driving lane while sealing the world at the outer barrier wall.
   for (let cx = Math.floor(roadStart / 80); cx <= Math.floor(roadEnd / 80); cx++) {
     const x0 = Math.max(roadStart, cx * 80);
     const x1 = Math.min(roadEnd, cx * 80 + 80);
     if (x1 <= x0) continue;
     for (const side of [-1, 1]) {
-      const z = side * (isHongKong ? barrierOffsetZ - 0.18 : barrierOffsetZ);
+      const z = side * (isHongKong ? barrierOffsetZ + 0.08 : barrierOffsetZ);
       addSolidBox({
         x: (x0 + x1) / 2,
         z,
-        hw: (x1 - x0) / 2 + 0.15,
-        hd: isHongKong ? 0.65 : 0.25,
-        h: isHongKong ? 2.5 : 0.96,
+        hw: (x1 - x0) / 2 + 0.05,
+        hd: isHongKong ? 0.34 : 0.25,
+        h: isHongKong ? 2.4 : 0.96,
       });
     }
   }

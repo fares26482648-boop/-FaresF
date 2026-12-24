@@ -4132,6 +4132,16 @@ export class FaresRacingEngine {
         for (const building of cellBuildings) corridorBuildings.add(building);
       }
     }
+    let bestImpact = 0;
+    let bestImpactX = px;
+    let bestImpactZ = pz;
+    let bestImpactNx = 0;
+    let bestImpactNz = 1;
+    let bestScrapeSlide = 0;
+    let bestScrapeX = px;
+    let bestScrapeZ = pz;
+    const carBottomY = this.visualRideY + this.airHeight;
+
     for (const b of corridorBuildings) {
       if (this.seenBuildings.has(b)) continue;
       this.seenBuildings.add(b);
@@ -4143,7 +4153,6 @@ export class FaresRacingEngine {
           ) {
             continue;
           }
-          const carBottomY = this.playerCar.group.position.y;
           if (
             b.minY !== undefined &&
             b.maxY !== undefined &&
@@ -4204,23 +4213,27 @@ export class FaresRacingEngine {
             if (imp) {
               const contactX = px + contact.rx;
               const contactZ = pz + contact.rz;
-              this.dentPlayerCar(contactX, contactZ, hit.nx, hit.nz, imp.impact);
-              if (imp.impact > 4.2) {
-                this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
-                this.crash(Math.min(1.5, imp.impact / 34 + 0.28), contactX, contactZ);
-              } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
-                this.lastScrapeTime = now;
-                this.emitImpactSparks(contactX, 0.75, contactZ, 4);
-                this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
+              if (imp.impact > bestImpact) {
+                bestImpact = imp.impact;
+                bestImpactX = contactX;
+                bestImpactZ = contactZ;
+                bestImpactNx = hit.nx;
+                bestImpactNz = hit.nz;
+              }
+              const absSlide = Math.abs(imp.slide);
+              if (absSlide > bestScrapeSlide) {
+                bestScrapeSlide = absSlide;
+                bestScrapeX = contactX;
+                bestScrapeZ = contactZ;
               }
             }
           }
         }
 
-    // Map walls (buildings, bridge piers, fences, red chevron barrier strips) from world geometry:
-    // swept substeps prevent high-speed tunneling through thin barriers or corners.
+    // Solid map walls (buildings, bridge piers, concrete parapets & barriers) from world geometry:
+    // swept substeps prevent high-speed tunneling through thin walls or corners.
     if (this.city.wallHit) {
-      const wallY = this.visualRideY + this.airHeight;
+      const wallY = carBottomY;
       const hx = -Math.sin(this.heading);
       const hz = -Math.cos(this.heading);
       const headingDeltaWall = wrapAngle(this.heading - previousHeading);
@@ -4260,14 +4273,20 @@ export class FaresRacingEngine {
               shz * off - w.nz * carHalfW * 0.96
             );
             if (imp) {
-              this.dentPlayerCar(pushedX - w.nx * carHalfW, pushedZ - w.nz * carHalfW, w.nx, w.nz, imp.impact);
-              if (imp.impact > 4.2) {
-                this.heaveVel -= Math.min(1.6, imp.impact * 0.06);
-                this.crash(Math.min(1.5, imp.impact / 34 + 0.28), pushedX - w.nx * carHalfW, pushedZ - w.nz * carHalfW);
-              } else if (Math.abs(imp.slide) > 7 && now - this.lastScrapeTime > 0.09) {
-                this.lastScrapeTime = now;
-                this.emitImpactSparks(pushedX - w.nx * carHalfW, 0.75, pushedZ - w.nz * carHalfW, 4);
-                this.audio.playScrape(Math.min(1.1, Math.abs(imp.slide) / 26));
+              const contactX = pushedX - w.nx * carHalfW;
+              const contactZ = pushedZ - w.nz * carHalfW;
+              if (imp.impact > bestImpact) {
+                bestImpact = imp.impact;
+                bestImpactX = contactX;
+                bestImpactZ = contactZ;
+                bestImpactNx = w.nx;
+                bestImpactNz = w.nz;
+              }
+              const absSlide = Math.abs(imp.slide);
+              if (absSlide > bestScrapeSlide) {
+                bestScrapeSlide = absSlide;
+                bestScrapeX = contactX;
+                bestScrapeZ = contactZ;
               }
             }
           }
@@ -4279,6 +4298,18 @@ export class FaresRacingEngine {
           pz = pushedZ;
           break;
         }
+      }
+    }
+
+    if (bestImpact > 0) {
+      this.dentPlayerCar(bestImpactX, bestImpactZ, bestImpactNx, bestImpactNz, bestImpact);
+      if (bestImpact > 4.2) {
+        this.heaveVel -= Math.min(1.6, bestImpact * 0.06);
+        this.crash(Math.min(1.5, bestImpact / 34 + 0.28), bestImpactX, bestImpactZ);
+      } else if (bestScrapeSlide > 7 && now - this.lastScrapeTime > 0.09) {
+        this.lastScrapeTime = now;
+        this.emitImpactSparks(bestScrapeX, carBottomY + 0.75, bestScrapeZ, 4);
+        this.audio.playScrape(Math.min(1.1, bestScrapeSlide / 26));
       }
     }
 
