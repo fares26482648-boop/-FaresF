@@ -1,0 +1,7 @@
+ENGINE READY
+SETUP orbit {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 10s
+CAPTURED orbit 60 frames in 396s speed 0 -> 0
+SETUP highway {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED highway 78 frames in 328s speed 57 -> 69.5
+SETUP tuktuk {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED tuktuk 30 frames in 112s speed 15.6 -> 18.3
