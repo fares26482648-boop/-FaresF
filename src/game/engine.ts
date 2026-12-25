@@ -174,6 +174,107 @@ function buildCarWithoutSceneLighting(
 const DAY_CYCLE_SECONDS = 720;
 const DAY_CYCLE_START_PHASE = 0.32;
 
+interface GearboxProfile {
+  ratios: readonly number[];
+  shiftCutSec: number;
+  rotatingInertia: readonly number[];
+  cda: number;
+}
+
+const SPORT_6SPD_RATIOS = [3.56, 2.28, 1.58, 1.20, 0.96, 0.80] as const;
+const SPORT_6SPD_INERTIA = [0.24, 0.14, 0.09, 0.06, 0.04, 0.03] as const;
+const HEAVY_5SPD_RATIOS = [3.92, 2.38, 1.54, 1.12, 0.88] as const;
+const HEAVY_5SPD_INERTIA = [0.28, 0.16, 0.10, 0.06, 0.04] as const;
+const TUKTUK_4SPD_RATIOS = [3.45, 2.15, 1.42, 1.00] as const;
+const TUKTUK_4SPD_INERTIA = [0.22, 0.12, 0.07, 0.04] as const;
+const EV_1SPD_RATIOS = [1.00] as const;
+const EV_1SPD_INERTIA = [0.05] as const;
+
+function getGearboxProfile(spec: CarSpec): GearboxProfile {
+  if (spec.engineType === 'ev_metro') {
+    return { ratios: EV_1SPD_RATIOS, shiftCutSec: 0, rotatingInertia: EV_1SPD_INERTIA, cda: 5.4 };
+  }
+  if (spec.wheelCount === 3 || spec.engineType === 'tuktuk_2s') {
+    return { ratios: TUKTUK_4SPD_RATIOS, shiftCutSec: 0.14, rotatingInertia: TUKTUK_4SPD_INERTIA, cda: 0.92 };
+  }
+  if (spec.engineType === 'diesel_turbo') {
+    const isHeavyBox = spec.massKg >= 3200;
+    return {
+      ratios: HEAVY_5SPD_RATIOS,
+      shiftCutSec: isHeavyBox ? 0.165 : 0.135,
+      rotatingInertia: HEAVY_5SPD_INERTIA,
+      cda: isHeavyBox ? 2.25 : 1.65,
+    };
+  }
+  const isDct =
+    spec.engineType === 'v12' ||
+    spec.engineType === 'v10' ||
+    spec.engineType === 'v8_fp' ||
+    spec.engineType === 'flat6' ||
+    spec.engineType === 'v6_tt';
+  const cda = spec.isBedouin4x4
+    ? 1.18
+    : spec.engineType === 'v8_fp' || spec.engineType === 'v12' || spec.engineType === 'v10'
+      ? 0.64
+      : spec.engineType === 'v6_tt' && spec.massKg < 1400
+        ? 0.62
+        : spec.engineType === 'v8_sc'
+          ? 0.76
+          : 0.68;
+  return {
+    ratios: SPORT_6SPD_RATIOS,
+    shiftCutSec: isDct ? 0.068 : 0.108,
+    rotatingInertia: SPORT_6SPD_INERTIA,
+    cda,
+  };
+}
+
+/**
+ * Physically distinct normalized torque curve per engine architecture (rpmFrac in 0..1).
+ * Peak sits around ~1.22–1.30 so every engine feels genuinely alive across its RPM band.
+ */
+function sampleTorqueCurve(engineType: CarSpec['engineType'], rpmFrac: number): number {
+  const r = Math.max(0, Math.min(1, rpmFrac));
+  switch (engineType) {
+    case 'ev_metro':
+      // Instant electric motor torque off 0 RPM, tapering naturally above 50% speed from back-EMF
+      return 1.24 - 0.56 * Math.pow(Math.max(0, r - 0.18), 1.65);
+    case 'diesel_turbo': {
+      // Heavy low-end turbo-diesel surge peaking near ~34% RPM, breathing out early near redline
+      const lowBuild = Math.min(1, r / 0.28);
+      const peakShape = Math.exp(-Math.pow((r - 0.36) / 0.42, 2));
+      return 0.52 + 0.24 * lowBuild + 0.54 * peakShape;
+    }
+    case 'v8_sc': {
+      // Broad muscular V8 torque from low-mid RPM peaking hard around ~56% RPM
+      const wave = Math.exp(-Math.pow((r - 0.56) / 0.52, 2));
+      return 0.74 + 0.50 * wave;
+    }
+    case 'v12':
+    case 'v10':
+    case 'v8_fp':
+    case 'flat6': {
+      // High-revving race/exotic curve: softer low-end, explosive top-end surge peaking ~80% RPM
+      const build = Math.pow(r, 0.85);
+      const scream = Math.exp(-Math.pow((r - 0.80) / 0.38, 2));
+      return 0.62 + 0.26 * build + 0.44 * scream;
+    }
+    case 'v6_tt':
+    case 'i6_tt': {
+      // Turbo spool lag below 25% RPM, crisp mid-band boost plateau 42–78%, gentle redline taper
+      const spool = Math.min(1, Math.max(0, (r - 0.10) / 0.30));
+      const plateau = Math.exp(-Math.pow((r - 0.60) / 0.46, 2));
+      return 0.62 + 0.18 * spool + 0.44 * plateau;
+    }
+    case 'tuktuk_2s':
+    default: {
+      // Small nimble engine peaking around ~56% RPM and tapering sharply near top RPM
+      const bell = Math.exp(-Math.pow((r - 0.56) / 0.36, 2));
+      return 0.66 + 0.52 * bell;
+    }
+  }
+}
+
 const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
@@ -604,6 +705,7 @@ export class FaresRacingEngine {
   private wheelAngles = [0, 0, 0, 0, 0, 0, 0, 0];
   private tireTemp = 0.25;
   private throttleSmooth = 0;
+  private brakePedal = 0;
   private currentGearNum = 1;
   private camSlopePitch = 0;
   private rearBumpTimer = 0;
@@ -2154,6 +2256,7 @@ export class FaresRacingEngine {
     this.wheelAngles.fill(0);
     this.tireTemp = 0.25;
     this.throttleSmooth = 0;
+    this.brakePedal = 0;
     this.currentGearNum = 1;
     this.camSlopePitch = 0;
     this.rearBumpTimer = 0;
@@ -4177,42 +4280,51 @@ export class FaresRacingEngine {
       }
     }
 
-    // Realistic 6-speed gear ratio torque multiplication with hysteresis & slope-aware shift scheduling
+    // Realistic multi-speed gearbox driven by shared gear ratios, final drive & slope-aware shift logic
     this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
-    const rpmFrac = THREE.MathUtils.clamp((this.rpm - 900) / Math.max(1200, effSpec.redlineRpm - 900), 0, 1);
+    const gearbox = getGearboxProfile(effSpec);
+    const gearCount = gearbox.ratios.length;
+    const topRatio = gearbox.ratios[gearCount - 1];
     const sinSlopePitch = Math.sin(this.dunePitch);
     const sinSlopeRoll = Math.sin(this.duneRoll);
-    const gearBand = (maxMs / 6) * 0.96;
-    if (this.vf >= -0.5) {
-      // Climbing a steep hill holds lower gears longer for torque; descending off-throttle downshifts for engine braking
-      const uphillHold = Math.max(0, sinSlopePitch) * 0.55;
-      const downhillHold = !gas && sinSlopePitch < -0.04 ? Math.min(0.45, -sinSlopePitch * 2.1) : 0;
-      const shiftUpFrac = 1.04 + uphillHold * 0.35;
-      const shiftDownFrac = 0.78 + Math.max(uphillHold, downhillHold) * 0.38;
-      if (this.currentGearNum < 6 && this.vf > (this.currentGearNum - 1 + shiftUpFrac) * gearBand) {
+    if (gearCount === 1 || this.vf < -0.5) {
+      this.currentGearNum = 1;
+    } else {
+      this.currentGearNum = Math.min(gearCount, Math.max(1, this.currentGearNum));
+      const curIdx = this.currentGearNum - 1;
+      const curRedlineMs = vm * (topRatio / gearbox.ratios[curIdx]);
+      // Climbing holds gears longer for torque; descending off-throttle downshifts early for engine braking
+      const uphillHold = Math.max(0, sinSlopePitch) * 0.16;
+      const downhillHold = !gas && sinSlopePitch < -0.04 ? Math.min(0.14, -sinSlopePitch * 0.65) : 0;
+      const upshiftTrigger = curRedlineMs * Math.min(1.01, (gas ? 0.94 : 0.72) + uphillHold);
+      // Kickdown / downshift checks what RPM the lower gear would land at
+      const lowerRedlineMs = curIdx > 0 ? vm * (topRatio / gearbox.ratios[curIdx - 1]) : 0;
+      const downshiftTrigger = lowerRedlineMs * (gas ? 0.62 + uphillHold * 0.55 : 0.46 + Math.max(uphillHold, downhillHold) * 0.65);
+      if (this.currentGearNum < gearCount && this.vf > upshiftTrigger) {
         this.currentGearNum++;
-      } else if (this.currentGearNum > 1 && this.vf < (this.currentGearNum - 2 + shiftDownFrac) * gearBand) {
+        if (gas && gearbox.shiftCutSec > 0) this.shiftCutTimer = gearbox.shiftCutSec;
+      } else if (this.currentGearNum > 1 && this.vf < downshiftTrigger) {
         this.currentGearNum--;
       }
-    } else {
-      this.currentGearNum = 1;
     }
-    const estGearIdx = this.vf < -0.5 ? 0 : Math.min(5, Math.max(0, this.currentGearNum - 1));
-    const gearTorqueMults = [1.30, 1.14, 1.04, 0.96, 0.91, 0.87];
-    const activeGearTorque = effSpec.engineType === 'ev_metro' ? 1.08 : gearTorqueMults[estGearIdx];
-    const torqueBand =
-      effSpec.engineType === 'ev_metro'
-        ? 1.14 - 0.1 * Math.pow(rpmFrac, 2)
-        : effSpec.engineType === 'diesel_turbo'
-        ? 1.04 + 0.20 * Math.sin(Math.min(1, rpmFrac * 1.25) * Math.PI * 0.78)
-        : effSpec.engineType === 'v12' || effSpec.engineType === 'v10' || effSpec.engineType === 'flat6'
-        ? 0.86 + 0.28 * Math.pow(rpmFrac, 0.65)
-        : effSpec.engineType === 'v8_sc'
-        ? 1.0 + 0.16 * Math.sin(rpmFrac * Math.PI * 0.88)
-        : effSpec.engineType === 'tuktuk_2s'
-        ? 0.92 + 0.14 * Math.sin(rpmFrac * Math.PI)
-        : 0.9 + 0.22 * Math.sin(rpmFrac * Math.PI * 0.94);
-    const shiftCutMult = effSpec.engineType !== 'ev_metro' && this.shiftCutTimer > 0 ? 0.18 : 1.0;
+    const estGearIdx = this.vf < -0.5 ? 0 : Math.min(gearCount - 1, Math.max(0, this.currentGearNum - 1));
+    const activeGearRatio = gearbox.ratios[estGearIdx];
+    const activeGearRedlineMs = Math.max(4, vm * (topRatio / activeGearRatio));
+    const rpmFrac = THREE.MathUtils.clamp((this.rpm - 900) / Math.max(1200, effSpec.redlineRpm - 900), 0, 1);
+    // Real torque multiplication scaled gently from gear ratio so 1st pulls strong and top gears stretch against wind drag
+    const gearRatioTorque = gearCount === 1 ? 1.08 : Math.min(1.52, Math.max(0.76, Math.pow(activeGearRatio / topRatio, 0.34)));
+    // Rotating flywheel/wheel inertia slows acceleration more noticeably in lower gears
+    const rotInertiaFactor = 1.0 + gearbox.rotatingInertia[estGearIdx];
+    // Real power-to-weight thrust modulation (hp / metric ton) so light supercars leap & heavy buses build momentum realistically
+    const hpPerTon = effSpec.horsepower / Math.max(0.30, effSpec.massKg / 1000);
+    const powerWeightMult = THREE.MathUtils.clamp(Math.pow(hpPerTon / 195, 0.22), 0.72, 1.32);
+    const torqueBand = sampleTorqueCurve(effSpec.engineType, rpmFrac);
+    // Soft electronic rev-limiter cut prevents unrealistic over-revving at redline
+    const revLimiterCut =
+      !nt && !speedBoost && !paidBoost && this.currentGearNum === gearCount && rpmFrac > 0.96
+        ? Math.max(0.15, 1.0 - ((rpmFrac - 0.96) / 0.05) * 0.85)
+        : 1.0;
+    const shiftCutMult = gearbox.shiftCutSec > 0 && this.shiftCutTimer > 0 ? 0.14 : 1.0;
 
     const isAwd4x4 = Boolean(effSpec.isBedouin4x4);
     const isFwdCar = effSpec.brand === 'Renault' || effSpec.id.includes('megane');
@@ -4235,57 +4347,77 @@ export class FaresRacingEngine {
       gas ? (effSpec.engineType === 'ev_metro' ? 28 : 16.5) : 13.5,
       dt
     );
+    // Progressive brake pedal actuator: light tap gives gentle modulation; sustained hold or panic engages full ABS force
+    if (brk && this.vf > 0.65) {
+      const panicBoost = hb || sv > 42 ? 1.8 : 1.0;
+      const rampTarget = 1.0;
+      if (this.brakePedal < 0.42) {
+        this.brakePedal = 0.42;
+      } else {
+        this.brakePedal = Math.min(rampTarget, this.brakePedal + dt * 3.4 * panicBoost);
+      }
+    } else {
+      this.brakePedal = Math.max(0, this.brakePedal - dt * 18.0);
+    }
+    // Weight impact on stopping distance: heavier vehicles carry far more kinetic momentum under braking
+    const massBrakeScale = THREE.MathUtils.clamp(Math.pow(1550 / Math.max(320, effSpec.massKg), 0.16), 0.72, 1.12);
     // High-speed wet aquaplaning factor (smoothly softens grip above ~105 km/h on soaked roads)
     const aquaplaneLoss =
       wetness > 0.12 && sv > 28
         ? Math.min(isAwd4x4 ? 0.11 : 0.22, ((sv - 28) / 48) * wetness * (isAwd4x4 ? 0.12 : 0.24))
         : 0;
 
-    // Longitudinal acceleration, launch traction physics, Cruise Control & progressive ABS braking
+    // Longitudinal acceleration driven by Torque Curve, Gear Ratios, Power-to-Weight, Rev Limiter & Surface Traction
     if (gas || (this.throttleSmooth > 0.04 && !brk && this.vf >= 0)) {
       if (gas) this.reverseHoldTimer = 0;
       if (!isAirborneNow) {
         if (gas && this.vf < -0.5) {
-          a = effSpec.braking * (0.94 + Math.max(0, -sinSlopePitch) * 0.22);
+          a = effSpec.braking * massBrakeScale * (0.94 + Math.max(0, -sinSlopePitch) * 0.22);
         } else {
           const surfaceTraction = onSandInit
             ? (isAwd4x4 ? 0.96 : 0.75)
             : 1 - wetness * (isAwd4x4 ? 0.05 : 0.14) - aquaplaneLoss * 0.5;
-          const launchBoost = 1 + 0.22 * Math.exp(-sv / 13.5);
+          const launchBoost = 1 + 0.18 * Math.exp(-sv / 12.5);
           const nitroBoost = 1.44 + nitroStage * 0.08;
           const speedBoostAccel = speedBoost ? 3 : 1;
-          const accelBase = nt ? effSpec.accelRate * nitroBoost : effSpec.accelRate * launchBoost * speedBoostAccel;
+          const accelBase = nt
+            ? effSpec.accelRate * nitroBoost * powerWeightMult
+            : effSpec.accelRate * launchBoost * speedBoostAccel * powerWeightMult;
           // Authentic uphill/downhill axle-load traction:
-          // Climbing shifts mass REARWARD (AWD/RWD dig in; FWD unloads front tires on steep inclines).
           const gradeTraction = isAwd4x4
             ? 1 + THREE.MathUtils.clamp(sinSlopePitch * 0.12, -0.05, 0.10)
             : isFwdCar
             ? 1 - THREE.MathUtils.clamp(sinSlopePitch * 0.30, -0.10, 0.17)
             : 1 + THREE.MathUtils.clamp(sinSlopePitch * 0.22, -0.10, 0.15);
           const throttleMult = nt ? 1.0 : this.throttleSmooth;
+          // Speed envelope tapers smoothly into aerodynamic drag equilibrium (no unrealistic infinite pull)
+          const topSpeedTaper = Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / Math.max(1, vm * 1.02), 3.1));
           a =
-            accelBase *
-            throttleMult *
-            torqueBand *
-            activeGearTorque *
-            surfaceTraction *
-            tireHeatGrip *
-            Math.min(1.22, 0.72 + normalLoadMult * 0.28) *
-            gradeTraction *
-            shiftCutMult *
-            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.35));
+            (accelBase *
+              throttleMult *
+              torqueBand *
+              gearRatioTorque *
+              surfaceTraction *
+              tireHeatGrip *
+              Math.min(1.22, 0.72 + normalLoadMult * 0.28) *
+              gradeTraction *
+              shiftCutMult *
+              revLimiterCut *
+              topSpeedTaper) /
+            rotInertiaFactor;
         }
       }
     } else if (cruiseEngaged && !isAirborneNow) {
       this.reverseHoldTimer = 0;
       const speedErr = this.cruiseTargetMs - this.vf;
       if (speedErr > -0.4) {
-        // Compensate gently for gravity so cruise control actually climbs hills and modulates on descents
         const gradeFeedFwd = THREE.MathUtils.clamp(sinSlopePitch * 9.81, -4.5, 9.5);
         const cruiseThrottle = THREE.MathUtils.clamp(0.18 + speedErr * 0.26 + gradeFeedFwd * 0.06, 0, 0.96);
-        a = effSpec.accelRate * cruiseThrottle * Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.25));
+        a =
+          (effSpec.accelRate * powerWeightMult * cruiseThrottle * torqueBand *
+            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.6))) /
+          rotInertiaFactor;
       } else if (sinSlopePitch < -0.03 && speedErr < -0.8) {
-        // Gentle downhill speed trimming
         a = Math.max(-5.5, speedErr * 1.45);
       }
     }
@@ -4293,14 +4425,16 @@ export class FaresRacingEngine {
       if (this.vf > 0.65) {
         this.reverseHoldTimer = 0;
         if (!isAirborneNow) {
-          // Progressive ABS threshold braking aided by aerodynamic downforce, tire heat & downhill front load
+          // Progressive pedal modulation -> full ABS threshold braking scaled by vehicle mass, aero & slope load
           const absMod = 1 - Math.abs(this.steer) * 0.11;
           const wetBrakeMult = 1 - wetness * (isAwd4x4 ? 0.07 : 0.15);
           const sandBrakeMult = onSandInit ? (isAwd4x4 ? 0.94 : 0.84) : 1.0;
-          // Steeper descents load front brakes heavily (less rear help)
           const slopeBrakeMod = 1 - THREE.MathUtils.clamp(-sinSlopePitch * 0.22, -0.06, 0.12);
+          const pedalForce = Math.max(0.42, this.brakePedal);
           a =
             -effSpec.braking *
+            massBrakeScale *
+            pedalForce *
             (0.88 + 0.24 * Math.min(1, sv / 22)) *
             (1 + (normalLoadMult - 1) * 0.46) *
             absMod *
@@ -4310,14 +4444,14 @@ export class FaresRacingEngine {
             slopeBrakeMod;
         }
       } else if (!isAirborneNow && this.vf > -0.25 && !gas) {
-        // Smooth hold before engaging Reverse gear (hill-hold brake prevents sudden rollback on climbs)
+        // Smooth hill-hold before engaging Reverse gear (prevents sudden rollback on climbs)
         this.vf = 0;
         this.reverseHoldTimer += dt;
         if (this.reverseHoldTimer >= 0.22) {
-          a = -8.8;
+          a = -8.2 * Math.max(0.68, massBrakeScale);
         }
       } else if (!isAirborneNow) {
-        a = -8.8;
+        a = -8.2 * Math.max(0.68, massBrakeScale);
       }
     } else if (!driveThrottle) {
       this.reverseHoldTimer = 0;
@@ -4467,31 +4601,34 @@ export class FaresRacingEngine {
         vl *= Math.exp(-baseGrip * recoveryBoost * subDt);
       }
 
-      // Class-tuned aerodynamic drag + rolling resistance + gear-dependent engine braking + cornering scrub
-      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.36 + Math.abs(this.yawRate) * sSpeed * 0.038;
-      const gearBrakeMult = 1.54 - estGearIdx * 0.14;
+      // Physical aerodynamic drag (0.5 * rho * CdA * v^2 / m) + rolling resistance (Crr * g * cos(slope))
+      // + gear-coupled engine braking + cornering tire scrub
+      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.38 + Math.abs(this.yawRate) * sSpeed * 0.042;
+      const gearBrakeMult = 0.85 + (activeGearRatio / topRatio) * 0.32;
       const downhillHoldExtra = sinSlopePitch < -0.04 ? 1.28 : 1.0;
       const engineBrake =
         !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2
-          ? (0.58 + Math.min(0.95, sSpeed / 44)) * gearBrakeMult * downhillHoldExtra
+          ? (0.52 + Math.min(1.05, sSpeed / 40)) * gearBrakeMult * downhillHoldExtra
           : 0;
-      const aeroDragC =
-        effSpec.engineType === 'v12' || effSpec.engineType === 'v10' || effSpec.engineType === 'v8_fp'
-          ? 0.00086
-          : effSpec.engineType === 'diesel_turbo' || effSpec.wheelCount === 3
-          ? 0.00142
-          : isAwd4x4
-          ? 0.00126
-          : 0.00102;
-      const rollDrag = isAirborneNow
-        ? 0.12
+      // Real physics drag deceleration in m/s²: air density 1.225 kg/m³
+      const aeroDecel = (0.5 * 1.225 * gearbox.cda * this.vf * this.vf) / Math.max(320, effSpec.massKg);
+      const crrSurface = isAirborneNow
+        ? 0.0
         : onSandInit
-        ? (isAwd4x4 ? 0.94 : 2.15)
-        : 0.88 + wetness * 0.16 + engineBrake;
-      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.2 : 1.0;
+        ? (isAwd4x4 ? 0.068 : 0.115)
+        : 0.015 + wetness * 0.008;
+      const rollResist = isAirborneNow
+        ? 0.08
+        : crrSurface * 9.81 * Math.max(0.75, Math.cos(this.dunePitch)) + 0.36 + engineBrake;
+      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.18 : 1.0;
       let stepA =
         a * awdDriveBonus -
-        Math.sign(this.vf) * (rollDrag + aeroDragC * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 6.0 : 0));
+        Math.sign(this.vf) * (rollResist + aeroDecel + cornerScrub + (hb && !isAirborneNow ? 6.2 : 0));
+
+      // Prevent unrealistic runaway acceleration past physical top speed (even downhill) unless boosting
+      if (!nt && !speedBoost && !paidBoost && this.vf > vm) {
+        stepA -= Math.min(18.0, (this.vf - vm) * 4.8);
+      }
 
       // Gravity along longitudinal slopes and banked/cambered cross-slopes (true 9.81 m/s² vector projection)
       if (!isAirborneNow) {
@@ -6697,24 +6834,23 @@ export class FaresRacingEngine {
     this.playerCar.group.position.x = px;
     this.playerCar.group.position.z = pz;
 
-    // Gears, RPM (driven by hysteresis gearbox + wheelspin + slope load!), Exhaust Backfire & Audio
-    const band = (maxMs / 6) * 0.96;
+    // Gears & RPM coupled directly to actual gear ratios & wheel speed (authentic RPM drop on every upshift!)
     const gear: string | number = this.vf < -0.5 ? 'R' : this.currentGearNum;
     const redline = effSpec.redlineRpm;
-    const effectiveRpmSpeed = Math.max(Math.abs(this.vf), maxDrivenWheelSpeed * 0.88);
-    const gearRatio =
+    const effectiveRpmSpeed = Math.max(Math.abs(this.vf), maxDrivenWheelSpeed * 0.86);
+    const wheelRpmNorm =
       gear === 'R'
-        ? Math.min(1, -this.vf / 15)
-        : gear === 6
-        ? THREE.MathUtils.clamp((effectiveRpmSpeed - 5 * band) / Math.max(4, vm - 5 * band), 0, 1)
-        : THREE.MathUtils.clamp((effectiveRpmSpeed - ((gear as number) - 1) * band) / band, 0, 1.04);
+        ? Math.min(0.85, Math.abs(this.vf) / 14)
+        : THREE.MathUtils.clamp(effectiveRpmSpeed / activeGearRedlineMs, 0, 1.02);
     this.downshiftBlip = Math.max(0, this.downshiftBlip - dt * 3.2);
-    const uphillRpmLoad = Math.max(0, sinSlopePitch) * 520;
+    const uphillRpmLoad = Math.max(0, sinSlopePitch) * 460;
+    const revIdle = effSpec.engineType === 'ev_metro' ? 0 : 880;
+    const revSlipAdd = gas ? (effSpec.engineType === 'ev_metro' ? 220 : 340 + uphillRpmLoad) : 0;
     const targetRpm = Math.min(
-      redline * 1.03,
-      900 + gearRatio * (redline - 1150) + (driveThrottle ? 380 + uphillRpmLoad : 0) + this.downshiftBlip * 1180
+      redline * 1.02,
+      revIdle + wheelRpmNorm * (redline - revIdle - 120) + revSlipAdd + this.downshiftBlip * 1150
     );
-    this.rpm = THREE.MathUtils.damp(this.rpm, targetRpm, 11.5, dt);
+    this.rpm = THREE.MathUtils.damp(this.rpm, targetRpm, gas ? 14.0 : 10.5, dt);
 
     // Exhaust backfire pop, turbo blow-off & downshift rev-match crackle
     const upshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear > this.prevGear && gas;
