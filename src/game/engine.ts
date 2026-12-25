@@ -4445,7 +4445,7 @@ export class FaresRacingEngine {
     const sampledRideY = this.roadElevationAt(px, pz, this.visualRideY);
     // ~12 Hz: compare the sampled height with the road mesh that is really
     // drawn and keep the difference as a calibration, so the tyres touch it.
-    this.roadCalibFrame = (this.roadCalibFrame + 1) % 5;
+    this.roadCalibFrame = (this.roadCalibFrame + 1) % 3;
     if (this.roadCalibFrame === 0 && this.city) {
       const drawnY = this.city.getRenderedRoadY(px, pz, sampledRideY);
       if (drawnY !== null && Math.abs(drawnY - sampledRideY) < 2) {
@@ -4707,7 +4707,7 @@ export class FaresRacingEngine {
     // the road under each wheel, and trim the car so the gap is zero.
     this.groundTrimTimer -= dt;
     if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
-      this.groundTrimTimer = 0.35;
+      this.groundTrimTimer = 0.10;
       let gapSum = 0;
       let gapN = 0;
       const steepTilt = Math.abs(this.dunePitch) > 0.08 || Math.abs(this.duneRoll) > 0.08;
@@ -4741,8 +4741,8 @@ export class FaresRacingEngine {
       if (gapN > 0) {
         const gap = gapSum / gapN;
         if (Math.abs(gap) < 0.45) {
-          const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.35, 0.35);
-          this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 12, 0.35);
+          const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.55, 0.55);
+          this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 14, dt);
         }
       }
     }
@@ -4850,7 +4850,7 @@ export class FaresRacingEngine {
       } else {
         const cornerSurface = this.roadSurfaceAt(wx, wz, centerSurface);
         const cornerHeightDelta = Number.isFinite(cornerSurface - centerSurface)
-          ? THREE.MathUtils.clamp(cornerSurface - centerSurface, -0.12, 0.12)
+          ? THREE.MathUtils.clamp(cornerSurface - centerSurface, -0.32, 0.32)
           : 0;
         curbDelta = cornerHeightDelta;
       }
@@ -4886,8 +4886,8 @@ export class FaresRacingEngine {
       const suspensionRest = fit - this.bodyShiftAt(this.playerCar, w);
       w.suspPivot.position.y = THREE.MathUtils.clamp(
         nextSusp + suspensionRest,
-        suspensionRest - 0.095,
-        suspensionRest + 0.072 + this.landKick * 0.065
+        suspensionRest - 0.24,
+        suspensionRest + 0.22 + this.landKick * 0.065
       );
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 - (this.airHeight * 0.96) / CAR_SCALE;
