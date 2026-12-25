@@ -340,13 +340,13 @@ const SKY_DOME_FRAG = `
 
     // Smoothly cross-faded Sun / Moon Disc + Atmospheric Corona
     vec3 sunSky = sky;
-    if (uMoonMode < 0.999) {
+    if (uMoonMode < 0.999 && y > -0.04) {
       float sunDisc = smoothstep(0.99925, 0.99972, sunDot);
       float corona = pow(sunDot, 12.0) * 0.32 + pow(sunDot, 72.0) * 0.65;
       sunSky = sky + (uSunCore * sunDisc * 2.4 + uSunGlow * corona * 0.62) * smoothstep(-0.03, 0.08, y);
     }
     vec3 moonSky = sky;
-    if (uMoonMode > 0.001) {
+    if (uMoonMode > 0.001 && y > -0.04) {
       float moonDisc = smoothstep(0.99915, 0.99965, sunDot);
       float moonHalo = pow(sunDot, 22.0) * 0.34 + pow(sunDot, 160.0) * 0.55;
       float crater = 0.86 + 0.14 * noise2(dir.zy * 280.0);

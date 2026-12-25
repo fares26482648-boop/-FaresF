@@ -11,6 +11,8 @@ export class SkidMarkSystem {
   private sandTex: THREE.CanvasTexture;
   private idx = 0;
   private sandIdx = 0;
+  private activeMarks = 0;
+  private activeSandMarks = 0;
   private dummy = new THREE.Object3D();
   private zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   private lastPos: ({ x: number; z: number } | null)[] = [null, null];
@@ -32,6 +34,8 @@ export class SkidMarkSystem {
     });
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX_MARKS);
     this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
 
     this.sandTex = createSandTrackTexture(anisotropy);
     const sandGeo = new THREE.PlaneGeometry(0.42, 1.0);
@@ -50,6 +54,8 @@ export class SkidMarkSystem {
     });
     this.sandMesh = new THREE.InstancedMesh(sandGeo, sandMat, MAX_SAND_MARKS);
     this.sandMesh.frustumCulled = false;
+    this.sandMesh.count = 0;
+    this.sandMesh.visible = false;
 
     for (let i = 0; i < MAX_MARKS; i++) {
       this.mesh.setMatrixAt(i, this.zeroMatrix);
@@ -89,9 +95,16 @@ export class SkidMarkSystem {
     this.dummy.scale.set(0.85 + intensity * 0.35, 1, dist + 0.14);
     this.dummy.updateMatrix();
 
-    this.mesh.setMatrixAt(this.idx, this.dummy.matrix);
+    const slot = this.idx;
+    this.mesh.setMatrixAt(slot, this.dummy.matrix);
+    this.mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
     this.mesh.instanceMatrix.needsUpdate = true;
-    this.idx = (this.idx + 1) % MAX_MARKS;
+    if (this.activeMarks < MAX_MARKS) {
+      this.activeMarks++;
+      this.mesh.count = this.activeMarks;
+      if (!this.mesh.visible) this.mesh.visible = true;
+    }
+    this.idx = (slot + 1) % MAX_MARKS;
     prev.x = x;
     prev.z = z;
   }
@@ -135,9 +148,16 @@ export class SkidMarkSystem {
     this.dummy.scale.set(0.95 + intensity * 0.35, 1, dist + 0.18);
     this.dummy.updateMatrix();
 
-    this.sandMesh.setMatrixAt(this.sandIdx, this.dummy.matrix);
+    const slot = this.sandIdx;
+    this.sandMesh.setMatrixAt(slot, this.dummy.matrix);
+    this.sandMesh.instanceMatrix.addUpdateRange(slot * 16, 16);
     this.sandMesh.instanceMatrix.needsUpdate = true;
-    this.sandIdx = (this.sandIdx + 1) % MAX_SAND_MARKS;
+    if (this.activeSandMarks < MAX_SAND_MARKS) {
+      this.activeSandMarks++;
+      this.sandMesh.count = this.activeSandMarks;
+      if (!this.sandMesh.visible) this.sandMesh.visible = true;
+    }
+    this.sandIdx = (slot + 1) % MAX_SAND_MARKS;
     prev.x = x;
     prev.y = y;
     prev.z = z;
@@ -152,14 +172,26 @@ export class SkidMarkSystem {
   }
 
   clearAll() {
-    for (let i = 0; i < MAX_MARKS; i++) {
-      this.mesh.setMatrixAt(i, this.zeroMatrix);
+    this.idx = 0;
+    this.sandIdx = 0;
+    if (this.activeMarks > 0) {
+      for (let i = 0; i < this.activeMarks; i++) {
+        this.mesh.setMatrixAt(i, this.zeroMatrix);
+      }
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.activeMarks = 0;
+      this.mesh.count = 0;
+      this.mesh.visible = false;
     }
-    for (let i = 0; i < MAX_SAND_MARKS; i++) {
-      this.sandMesh.setMatrixAt(i, this.zeroMatrix);
+    if (this.activeSandMarks > 0) {
+      for (let i = 0; i < this.activeSandMarks; i++) {
+        this.sandMesh.setMatrixAt(i, this.zeroMatrix);
+      }
+      this.sandMesh.instanceMatrix.needsUpdate = true;
+      this.activeSandMarks = 0;
+      this.sandMesh.count = 0;
+      this.sandMesh.visible = false;
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.sandMesh.instanceMatrix.needsUpdate = true;
     this.lastPos = [null, null];
     this.sandLastPos = [null, null, null, null];
   }

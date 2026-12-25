@@ -899,6 +899,7 @@ export function buildDetailedCar(
   disposables.push(model);
 
   let currentWetness = 0;
+  let currentBeamAmount = -1;
   let currentDust = 0;
 
   return {
@@ -931,6 +932,8 @@ export function buildDetailedCar(
     },
     setNightBeamIntensity: (factor: number) => {
       const amount = THREE.MathUtils.clamp(factor, 0, 1);
+      if (Math.abs(amount - currentBeamAmount) < 0.005) return;
+      currentBeamAmount = amount;
       for (const spot of headSpots) {
         spot.intensity = amount * 3200;
         spot.visible = amount > 0.02;

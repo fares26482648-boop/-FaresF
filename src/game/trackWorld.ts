@@ -540,6 +540,8 @@ async function buildHongKongWorld(
         maxZ: allBounds.max.z,
       };
 
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => { obj.matrixAutoUpdate = false; });
   onProgress?.(98, 'اكتمل تجهيز خريطة هونج كونج!');
 
   return {
@@ -2264,6 +2266,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let lastBuildingPlayerX = roadStart + 65;
   let activeBuildingDrawRadius = 8200;
   scene.add(root);
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => { obj.matrixAutoUpdate = false; });
 
   // Logical outer road-edge containment matched EXACTLY to the concrete barrier face (no false inner lip stopping cars inside the road).
   // Hong Kong aligns the solid wall to the exact Jersey concrete base (hkBarrierZ = barrierOffsetZ - 0.18, hd = 0.46)

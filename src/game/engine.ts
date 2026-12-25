@@ -1051,6 +1051,7 @@ export class FaresRacingEngine {
       this.sandClumpMesh.setMatrixAt(i, this.sandClumpDummy.matrix);
     }
     this.sandClumpMesh.instanceMatrix.needsUpdate = true;
+    this.sandClumpMesh.visible = false;
     this.scene.add(this.sandClumpMesh);
 
     // 3D Police Chase Helicopter (spawns overhead at Wanted Level >= 2)
@@ -2948,6 +2949,7 @@ export class FaresRacingEngine {
     power: number
   ) {
     if (!this.sandClumpMesh) return;
+    if (count > 0) this.sandClumpMesh.visible = true;
     for (let k = 0; k < count; k++) {
       const idx = this.sandClumpCursor;
       this.sandClumpCursor = (this.sandClumpCursor + 1) % this.sandClumpCount;
@@ -3511,56 +3513,10 @@ export class FaresRacingEngine {
 
     // Bot-race rivals are fully disabled; do not spawn or build AI opponent cars.
 
-    // Dynamic Resolution + Adaptive Graphics Monitor (prevents stuttering & quality thrashing)
+    // Dynamic Resolution + FPS monitor (keeps crisp full quality locked with zero mid-race resize stalls or downgrades)
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
     this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.1 : 0.08);
-    if (this.settings.adaptiveQuality && !this.isSoftwareGl) {
-      const targetFps = Math.min(effectiveTargetFps, 60);
-
-      // Stage 1: Skip dynamic resolution resizing on low-end phones (locked crisp >= 1.0 DPR, zero resize stalls).
-      const lowEndRes = this.isLowEndDevice();
-      if (!lowEndRes) {
-        this.dynamicResTimer += dt;
-        if (this.fpsEma > targetFps * 0.94) {
-          this.dynamicResGoodTimer += dt;
-        } else {
-          this.dynamicResGoodTimer = 0;
-        }
-        if (this.dynamicResTimer >= (isMob ? 2.2 : 1.5)) {
-          this.dynamicResTimer = 0;
-          const minRes = isMob ? 0.92 : 0.88;
-          if (this.fpsEma < targetFps * 0.74 && this.dynamicResScale > minRes) {
-            this.dynamicResScale = Math.max(minRes, this.dynamicResScale - 0.04);
-            this.applyDynamicPixelRatio();
-          } else if (this.dynamicResGoodTimer >= (isMob ? 4.5 : 3.2) && this.dynamicResScale < 1.0) {
-            this.dynamicResScale = Math.min(1.0, this.dynamicResScale + 0.03);
-            this.applyDynamicPixelRatio();
-          }
-        }
-      }
-
-      // Stage 2: Only step down draw distance/shadows if frame rate stays genuinely low after resolution scaling.
-      this.adaptiveCheckTimer += dt;
-      if (this.fpsEma > targetFps * 0.92) {
-        this.adaptiveGoodTimer += dt;
-      } else {
-        this.adaptiveGoodTimer = 0;
-      }
-      if (this.adaptiveCheckTimer >= (isMob ? 2.6 : 2.2)) {
-        this.adaptiveCheckTimer = 0;
-        const dropThreshold = isMob ? 0.72 : 0.74;
-        if (this.fpsEma < targetFps * dropThreshold && this.adaptiveLevel < 2) {
-          this.adaptiveLevel = (this.adaptiveLevel + 1) as 0 | 1 | 2;
-          this.qualityDrops++;
-          this.applyRuntimeQualityState();
-          this.adaptiveGoodTimer = 0;
-        } else if (this.adaptiveGoodTimer >= (isMob ? 8 : 6.5) && this.adaptiveLevel > 0) {
-          this.adaptiveLevel = (this.adaptiveLevel - 1) as 0 | 1 | 2;
-          this.applyRuntimeQualityState();
-          this.adaptiveGoodTimer = 0;
-        }
-      }
-    } else if (this.adaptiveLevel !== 0 || this.dynamicResScale < 0.99) {
+    if (this.adaptiveLevel !== 0 || this.dynamicResScale < 0.99) {
       this.adaptiveLevel = 0;
       this.dynamicResScale = 1.0;
       this.applyRuntimeQualityState();
@@ -5281,7 +5237,7 @@ export class FaresRacingEngine {
     }
 
     // Update 3D Ballistic Desert Sand Clumps & Rooster-Tail Spray
-    if (this.sandClumpMesh) {
+    if (this.sandClumpMesh && this.sandClumpMesh.visible) {
       let anySandAlive = false;
       const drag = Math.exp(-dt * 1.8);
       for (let i = 0; i < this.sandClumpCount; i++) {
@@ -5318,6 +5274,8 @@ export class FaresRacingEngine {
       }
       if (anySandAlive) {
         this.sandClumpMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        this.sandClumpMesh.visible = false;
       }
     }
 
