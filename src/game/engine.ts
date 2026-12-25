@@ -713,6 +713,10 @@ export class FaresRacingEngine {
   private contactShadowMat: THREE.MeshBasicMaterial | null = null;
   private lastDayCyclePhase = -1;
   private lastDayCycleWeather = -1;
+  private adaptiveSlowSec = 0;
+  private adaptiveFastSec = 0;
+  private adaptiveCooldownSec = 0;
+  private lastShadowUpdateFrame = -1;
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
@@ -1675,7 +1679,8 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      const targetSamples = q === 'ultra' && maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0;
+      // 2x MSAA cuts HalfFloat bandwidth ~2x vs 4x while keeping razor-sharp car & pole edges
+      const targetSamples = q === 'ultra' && maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1741,17 +1746,16 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Razor-sharp native-grade resolution on phones while capping wasteful 3x+ fill-rate.
-    const mobilePixelCap = lowEnd ? 1.65 : 2.0;
+    // Crisp Retina-grade cap on phones while eliminating wasteful 2.0x–3.0x overdraw spikes
+    const mobilePixelCap = lowEnd ? 1.35 : 1.75;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
-    const adaptiveScale = mobileViewport
-      ? 1.0
-      : this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.94 : 0.88;
+    const adaptiveScale =
+      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
     const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
     const minPr = 1.0;
-    const rawPr = requestedPixelRatio * adaptiveScale * (mobileViewport || lowEnd ? 1.0 : this.dynamicResScale);
+    const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
       pixelCap,
@@ -1808,14 +1812,13 @@ export class FaresRacingEngine {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
         const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
+        // Tight-frustum 2048 on desktop High/Ultra delivers crisp car shadows at 4x lower fill-rate than 4096
         const targetMapSize =
-          !mobileViewport && q === 'ultra' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
-            ? 4096
-            : !mobileViewport && (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
-              ? 2048
-              : 1024;
-        // Tighter frustum gives ultra-crisp car grounding shadows on both mobile and desktop at minimal GPU cost
-        const ortho = mobileViewport ? 18 : q === 'ultra' && targetMapSize >= 4096 ? 20 : q === 'ultra' && targetMapSize >= 2048 ? 22 : targetMapSize >= 2048 ? 25 : 24;
+          !mobileViewport && (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
+            ? 2048
+            : 1024;
+        // Extra-tight mobile frustum (±16) gives ultra-sharp car grounding shadows on phones at 1024 resolution
+        const ortho = mobileViewport ? 16 : q === 'ultra' && targetMapSize >= 2048 ? 20 : targetMapSize >= 2048 ? 24 : 24;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 780) {
           sc.left = -ortho;
@@ -1876,7 +1879,7 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Match camera far plane tightly to draw distance + fog so phones never waste fill-rate on unseen geometry.
       const targetFar = this.isMobileViewport()
-        ? (lowEnd || this.adaptiveLevel >= 2 ? 3200 : this.adaptiveLevel === 1 ? 3900 : 4500)
+        ? (lowEnd || this.adaptiveLevel >= 2 ? 2900 : this.adaptiveLevel === 1 ? 3400 : 3900)
         : (effDraw === 'short'
           ? 4400
           : effDraw === 'medium'
@@ -1998,18 +2001,19 @@ export class FaresRacingEngine {
       }
     }
 
+    const isMobEnv = this.isMobileViewport();
     this.scene.environmentIntensity = 0.98 * db + 0.90 * gb + 0.62 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * (1.68 + nb * 0.42 + gb * 0.18);
+    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.82 : 1.70) + nb * 0.44 + gb * 0.20);
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
-    const mobileExpBoost = this.isMobileViewport() ? 1.05 : 1.0;
+    const mobileExpBoost = isMobEnv ? 1.09 : 1.0;
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.14 : this.settings.quality === 'high' ? 1.12 : 1.09) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (1.01 * db + 1.03 * gb + 1.01 * nb);
+      qualityExposure * (1.02 * db + 1.04 * gb + 1.02 * nb);
     // Photographic bloom on headlights, taillights, streetlamps, chrome sun-glints, rain & Hong Kong harbour neon
     if (this.bloomPass) {
       const base = this.settings.lightingQuality === 'ultra' ? 0.30 : 0.20;
@@ -2410,7 +2414,8 @@ export class FaresRacingEngine {
     const isStaticView =
       this.photoMode ||
       (this.showroomMode && (!this.roomShowcaseActive || this.remoteRacers.size === 0));
-    this.renderer.shadowMap.autoUpdate = this.renderer.shadowMap.enabled && !isStaticView;
+    // On phones, refresh shadow maps manually every 2nd frame for 2x lower shadow GPU cost with crisp grounding
+    this.renderer.shadowMap.autoUpdate = this.renderer.shadowMap.enabled && !isStaticView && !this.isMobileViewport();
   }
 
   public setShowroomMode(active: boolean) {
@@ -3697,7 +3702,7 @@ export class FaresRacingEngine {
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    if (this.composer) {
+    if (this.useComposer && this.composer) {
       const pr = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
@@ -3762,10 +3767,10 @@ export class FaresRacingEngine {
     this.city?.resetSampleCache?.();
 
     const rawDt = Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001);
-    const clampedDt = Math.min(rawDt, 0.045);
+    const clampedDt = Math.min(rawDt, 0.036);
     // Responsive smoothing filters jitter while keeping steering and motion crisp.
-    this.smoothDt += (clampedDt - this.smoothDt) * 0.55;
-    const dt = Math.min(this.smoothDt, 0.045);
+    this.smoothDt += (clampedDt - this.smoothDt) * 0.52;
+    const dt = Math.min(this.smoothDt, 0.036);
     this.lastFrameMs = nowMs;
     this.elapsedSec += dt;
     this.frameCounter++;
@@ -3773,10 +3778,53 @@ export class FaresRacingEngine {
 
     // Bot-race rivals are fully disabled; do not spawn or build AI opponent cars.
 
-    // Dynamic Resolution + FPS monitor (keeps crisp full quality locked with zero mid-race resize stalls or downgrades)
+    // Zero-stutter hysteresis FPS monitor: smoothly balances resolution only on sustained drops
+    // with a 6 s cooldown so there is never mid-race resize thrash or visual pop.
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
-    this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.1 : 0.08);
-    if (this.adaptiveLevel !== 0 || this.dynamicResScale < 0.99) {
+    this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.08 : 0.06);
+    if (this.adaptiveCooldownSec > 0) this.adaptiveCooldownSec -= dt;
+    if (!this.isSoftwareGl && this.settings.adaptiveQuality && this.elapsedSec > 4.0 && !this.showroomMode && !this.photoMode) {
+      const targetMin = effectiveTargetFps === 30 ? 25 : 42;
+      const targetHigh = effectiveTargetFps === 30 ? 29 : 56;
+      if (this.fpsEma < targetMin) {
+        this.adaptiveSlowSec += dt;
+        this.adaptiveFastSec = 0;
+        if (this.adaptiveSlowSec >= 2.2 && this.adaptiveCooldownSec <= 0) {
+          this.adaptiveSlowSec = 0;
+          this.adaptiveCooldownSec = 6.0;
+          if (this.dynamicResScale > 0.87) {
+            this.dynamicResScale = 0.86;
+            this.applyDynamicPixelRatio();
+          } else if (this.dynamicResScale > 0.75) {
+            this.dynamicResScale = 0.74;
+            this.applyDynamicPixelRatio();
+          } else if (this.adaptiveLevel < 1) {
+            this.adaptiveLevel = 1;
+            this.applyRuntimeQualityState();
+          }
+        }
+      } else if (this.fpsEma > targetHigh) {
+        this.adaptiveFastSec += dt;
+        this.adaptiveSlowSec = 0;
+        if (this.adaptiveFastSec >= 5.5 && this.adaptiveCooldownSec <= 0) {
+          this.adaptiveFastSec = 0;
+          this.adaptiveCooldownSec = 6.0;
+          if (this.adaptiveLevel > 0) {
+            this.adaptiveLevel = 0;
+            this.applyRuntimeQualityState();
+          } else if (this.dynamicResScale < 0.85) {
+            this.dynamicResScale = 0.86;
+            this.applyDynamicPixelRatio();
+          } else if (this.dynamicResScale < 0.99) {
+            this.dynamicResScale = 1.0;
+            this.applyDynamicPixelRatio();
+          }
+        }
+      } else {
+        this.adaptiveSlowSec = Math.max(0, this.adaptiveSlowSec - dt * 0.5);
+        this.adaptiveFastSec = Math.max(0, this.adaptiveFastSec - dt * 0.5);
+      }
+    } else if (!this.settings.adaptiveQuality && (this.adaptiveLevel !== 0 || this.dynamicResScale < 0.99)) {
       this.adaptiveLevel = 0;
       this.dynamicResScale = 1.0;
       this.applyRuntimeQualityState();
@@ -4025,7 +4073,7 @@ export class FaresRacingEngine {
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
     const weatherSig = this.rainIntensity + this.sandIntensity * 2 + this.lightningFlash * 3;
     if (
-      Math.abs(this.dayPhase - this.lastDayCyclePhase) > 0.00025 ||
+      Math.abs(this.dayPhase - this.lastDayCyclePhase) > (isMob ? 0.0005 : 0.00025) ||
       Math.abs(weatherSig - this.lastDayCycleWeather) > 0.015
     ) {
       this.lastDayCyclePhase = this.dayPhase;
@@ -5204,7 +5252,7 @@ export class FaresRacingEngine {
     // Skip entirely on steep tilts where trim updates are suppressed to avoid wasted GLB vertex scans.
     this.groundTrimTimer -= dt;
     if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
-      this.groundTrimTimer = this.isMobileViewport() ? 0.18 : 0.10;
+      this.groundTrimTimer = this.isMobileViewport() ? 0.32 : 0.18;
       const steepTilt = Math.abs(this.dunePitch) > 0.08 || Math.abs(this.duneRoll) > 0.08;
       if (!steepTilt) {
         let gapSum = 0;
@@ -7159,7 +7207,18 @@ export class FaresRacingEngine {
     this.skySystem.update(now, this.cam.position);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
 
-    // Desktop uses single-pass Clarity + Filmic Color Grading; mobile/software GL stays direct MSAA
+    // Refresh mobile shadow map every 2nd frame for crisp real-time car shadows at half GPU cost
+    if (
+      this.renderer.shadowMap.enabled &&
+      !this.renderer.shadowMap.autoUpdate &&
+      isMob &&
+      this.frameCounter - this.lastShadowUpdateFrame >= 2
+    ) {
+      this.lastShadowUpdateFrame = this.frameCounter;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Desktop uses single-pass Clarity + Filmic Color Grading; mobile uses zero-blit hardware MSAA with rich PBR & exposure
     this.renderSceneFrame();
 
     const perfNow = performance.now();

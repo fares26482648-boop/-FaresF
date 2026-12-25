@@ -61,11 +61,9 @@ canvas {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== Sleek Glass HUD Surfaces ===== */
+/* ===== Sleek Glass HUD Surfaces (zero compositor blur over WebGL) ===== */
 .hud-surface {
-  background: linear-gradient(155deg, rgba(7, 17, 30, 0.88), rgba(11, 26, 44, 0.82));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: linear-gradient(155deg, rgba(7, 17, 30, 0.92), rgba(11, 26, 44, 0.88));
   border: 1px solid rgba(102, 218, 255, 0.28);
   box-shadow:
     0 8px 24px rgba(0, 0, 0, 0.45),
@@ -73,9 +71,7 @@ canvas {
 }
 
 .hud-surface-subtle {
-  background: rgba(7, 16, 28, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(7, 16, 28, 0.90);
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
@@ -484,8 +480,7 @@ button.hud-surface:active {
 .card-pop { animation: card-pop 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 .hud-surface {
-  backdrop-filter: blur(14px) saturate(1.25);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  border-color: rgba(102, 218, 255, 0.34);
 }
 
 .fs-scroll { scrollbar-width: thin; scrollbar-color: rgba(125, 211, 252, 0.4) transparent; }

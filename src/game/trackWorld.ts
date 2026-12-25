@@ -68,7 +68,7 @@ function attachAsphaltRealismShader(
     uWet: { value: 0 },
     uTime: { value: 0 },
   };
-  mat.customProgramCacheKey = () => `asphalt-realism-v1-${isHighway ? 'hw' : 'hk'}`;
+  mat.customProgramCacheKey = () => `asphalt-realism-v2-${isHighway ? 'hw' : 'hk'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = uniforms.uWet;
     shader.uniforms.uTime = uniforms.uTime;
@@ -98,7 +98,9 @@ uniform float uTime;
 varying vec3 vAsphWorldPos;
 
 float asphHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  p = fract(p * vec2(0.1031, 0.1030));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x);
 }
 
 float asphNoise(vec2 p) {
@@ -115,49 +117,41 @@ float asphNoise(vec2 p) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+// Compute macro weathering, tire tracks, and puddles ONCE and reuse in roughnessmap_fragment
 float asphMacro = asphNoise(vAsphWorldPos.xz * 0.021);
 float asphMed = asphNoise(vAsphWorldPos.xz * 0.088 + vec2(13.7, 5.3));
-float asphFine = asphNoise(vAsphWorldPos.xz * 0.46 - vec2(4.1, 9.2));
-float asphWeather = (asphMacro - 0.5) * 0.16 + (asphMed - 0.5) * 0.09 + (asphFine - 0.5) * 0.05;
+float asphFine = asphHash(floor(vAsphWorldPos.xz * 2.2));
+float asphWeather = (asphMacro - 0.5) * 0.16 + (asphMed - 0.5) * 0.09 + (asphFine - 0.5) * 0.035;
 float asphTrackWear = 0.0;
 ${isHighway ? `
 float laneBand = abs(sin(vAsphWorldPos.z * 0.72));
 float wheelRut = pow(max(0.0, cos((abs(vAsphWorldPos.z) - 2.6) * 1.15)), 4.0) * (1.0 - smoothstep(10.0, 15.5, abs(vAsphWorldPos.z)));
-float lonStreak = 0.72 + 0.28 * asphNoise(vec2(vAsphWorldPos.x * 0.015, vAsphWorldPos.z * 0.45));
-asphTrackWear = clamp((laneBand * 0.35 + wheelRut * 0.65) * lonStreak, 0.0, 1.0);
+asphTrackWear = clamp((laneBand * 0.35 + wheelRut * 0.65) * (0.76 + 0.24 * asphMacro), 0.0, 1.0);
 ` : ''}
-float puddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + asphMed * 0.38;
-float puddleActive = smoothstep(0.06, 0.38, uWet);
-float puddleThresh = 0.60 - uWet * 0.32;
-float asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.12, puddleField) * puddleActive;
-float asphDampBorder = smoothstep(puddleThresh - 0.10, puddleThresh + 0.04, puddleField) * puddleActive;
-float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
-float rippleGlint = (0.5 + 0.5 * rippleWave) * asphPuddleMask;
+float asphPuddleMask = 0.0;
+float asphDampBorder = 0.0;
+if (uWet > 0.04) {
+  float puddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + asphMed * 0.38;
+  float puddleActive = smoothstep(0.06, 0.38, uWet);
+  float puddleThresh = 0.60 - uWet * 0.32;
+  asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.12, puddleField) * puddleActive;
+  asphDampBorder = smoothstep(puddleThresh - 0.10, puddleThresh + 0.04, puddleField) * puddleActive;
+  float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
+  diffuseColor.rgb += vec3(0.014, 0.018, 0.024) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
+}
 diffuseColor.rgb *= clamp(1.0 + asphWeather - asphTrackWear * 0.09, 0.78, 1.18);
 diffuseColor.rgb *= mix(1.0, 0.76, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
-diffuseColor.rgb *= mix(1.0, 0.80, asphPuddleMask);
-diffuseColor.rgb += vec3(0.014, 0.018, 0.024) * rippleGlint * uWet;`
+diffuseColor.rgb *= mix(1.0, 0.80, asphPuddleMask);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-float rMacro = asphNoise(vAsphWorldPos.xz * 0.021);
-float rMed = asphNoise(vAsphWorldPos.xz * 0.088 + vec2(13.7, 5.3));
-float rWeather = (rMacro - 0.5) * 0.10 + (rMed - 0.5) * 0.06;
-float rTrackWear = 0.0;
-${isHighway ? `
-float rLaneBand = abs(sin(vAsphWorldPos.z * 0.72));
-float rWheelRut = pow(max(0.0, cos((abs(vAsphWorldPos.z) - 2.6) * 1.15)), 4.0) * (1.0 - smoothstep(10.0, 15.5, abs(vAsphWorldPos.z)));
-rTrackWear = clamp((rLaneBand * 0.35 + rWheelRut * 0.65), 0.0, 1.0);
-` : ''}
-float rPuddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + rMed * 0.38;
-float rPuddleActive = smoothstep(0.06, 0.38, uWet);
-float rPuddleThresh = 0.60 - uWet * 0.32;
-float rPuddleMask = smoothstep(rPuddleThresh, rPuddleThresh + 0.12, rPuddleField) * rPuddleActive;
-float rDampBorder = smoothstep(rPuddleThresh - 0.10, rPuddleThresh + 0.04, rPuddleField) * rPuddleActive;
-roughnessFactor = clamp(roughnessFactor + rWeather - rTrackWear * 0.14 * (1.0 - uWet * 0.6), 0.04, 0.98);
-roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, rDampBorder * 0.65);
-roughnessFactor = mix(roughnessFactor, 0.035, rPuddleMask);`
+float rWeather = (asphMacro - 0.5) * 0.10 + (asphMed - 0.5) * 0.06;
+roughnessFactor = clamp(roughnessFactor + rWeather - asphTrackWear * 0.14 * (1.0 - uWet * 0.6), 0.04, 0.98);
+if (uWet > 0.04) {
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, asphDampBorder * 0.65);
+  roughnessFactor = mix(roughnessFactor, 0.035, asphPuddleMask);
+}`
       );
   };
   mat.needsUpdate = true;
