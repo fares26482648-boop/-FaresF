@@ -6,6 +6,8 @@ import {
   Compass,
   Copy,
   Crown,
+  Download,
+  Film,
   Flame,
   MapPin,
   Music,
@@ -282,6 +284,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [customRechargeAmount, setCustomRechargeAmount] = useState('1000');
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [adModalOpen, setAdModalOpen] = useState(false);
 
   const dragRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -729,19 +732,22 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
             {/* Bottom-center: quick actions */}
             <div
               data-lobby-interactive
-              className="pointer-events-auto absolute bottom-0 left-1/2 -translate-x-[20%] flex items-stretch gap-1.5"
+              className="pointer-events-auto absolute bottom-0 left-1/2 -translate-x-[30%] sm:-translate-x-[25%] flex items-stretch gap-1.5"
               dir="rtl"
             >
               {[
-                { label: 'القيادة الحرة', icon: <Play className="w-4 h-4 fill-white text-white" />, onClick: onEnterGame },
-                { label: 'تخصيص السيارة', icon: <Wrench className="w-4 h-4 text-white" />, onClick: onOpenGarage },
-                { label: 'ترقية الأداء', icon: <Flame className="w-4 h-4 text-orange-300" />, onClick: onOpenGarage },
+                { label: 'القيادة الحرة', icon: <Play className="w-4 h-4 fill-white text-white" />, onClick: onEnterGame, accent: false },
+                { label: 'تخصيص السيارة', icon: <Wrench className="w-4 h-4 text-white" />, onClick: onOpenGarage, accent: false },
+                { label: 'ترقية الأداء', icon: <Flame className="w-4 h-4 text-orange-300" />, onClick: onOpenGarage, accent: false },
+                { label: 'شاهد الإعلان', icon: <Film className="w-4 h-4 text-yellow-300" />, onClick: () => setAdModalOpen(true), accent: true },
               ].map((q) => (
                 <button
                   key={q.label}
                   type="button"
                   onClick={q.onClick}
-                  className="hud-surface w-[74px] sm:w-24 rounded-xl px-1 py-1.5 flex flex-col items-center gap-0.5 text-[10px] font-extrabold text-white cursor-pointer"
+                  className={`hud-surface w-[70px] sm:w-24 rounded-xl px-1 py-1.5 flex flex-col items-center gap-0.5 text-[10px] font-extrabold text-white cursor-pointer ${
+                    q.accent ? 'ring-1 ring-yellow-300/70' : ''
+                  }`}
                 >
                   {q.icon}
                   <span className="leading-tight text-center">{q.label}</span>
@@ -2228,6 +2234,88 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
             <div className="mt-4 rounded-xl bg-white/10 p-2 text-center text-[10px] font-bold text-emerald-200">الدفع يتم بالتواصل مع مسؤول الشحن عبر واتساب، ولا يوجد دفع تلقائي داخل اللعبة.</div>
           </section>
         </FullScreenShell>
+      )}
+
+      {adModalOpen && (
+        <div
+          data-lobby-interactive
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#02070f]/90 backdrop-blur-md p-3 sm:p-6 pointer-events-auto"
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-label="الإعلان السينمائي الرسمي"
+          onClick={() => setAdModalOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setAdModalOpen(false);
+          }}
+          tabIndex={-1}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl border border-sky-400/40 bg-[#071322] p-3 sm:p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Film className="w-5 h-5 text-yellow-300 shrink-0" />
+                <div>
+                  <h2 className="text-sm sm:text-lg font-black text-white leading-tight">
+                    الإعلان السينمائي الرسمي — 22 ثانية
+                  </h2>
+                  <p className="text-[11px] text-sky-200/80">
+                    FARES RACING • هونج كونج • الوحش العملاق • أهرامات الجيزة
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdModalOpen(false)}
+                aria-label="إغلاق الإعلان"
+                className="w-9 h-9 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-sky-400/30 bg-black shadow-inner">
+              <video
+                src="./assets/fares_racing_ad_22s.mp4"
+                poster="./assets/fares_racing_poster.jpg"
+                controls
+                autoPlay
+                playsInline
+                className="h-full w-full object-contain bg-black"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="./assets/fares_racing_ad_22s.mp4"
+                  download="FaresRacing_Ad_22s.mp4"
+                  className="inline-flex items-center gap-2 rounded-xl border-2 border-yellow-200 px-4 py-2 text-xs sm:text-sm font-black text-slate-950 shadow-lg cursor-pointer"
+                  style={{ background: 'linear-gradient(180deg, #ffd84a, #ff9f1a)' }}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>تحميل الفيديو (MP4)</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdModalOpen(false);
+                    onEnterGame();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl border border-sky-300/60 bg-sky-500/20 hover:bg-sky-500/30 px-4 py-2 text-xs sm:text-sm font-black text-sky-100 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>ابدأ السباق الآن</span>
+                </button>
+              </div>
+              <span className="text-[11px] font-bold text-slate-300">
+                جودة HD 1280×720 • 7.4 ميجا
+              </span>
+            </div>
+          </div>
+        </div>
       )}
       </div>
     </div>
