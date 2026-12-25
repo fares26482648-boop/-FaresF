@@ -66,35 +66,12 @@ export function buildGizaPlateau(scene: THREE.Scene, anisotropy: number): GizaPl
   let disposed = false;
   const aniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
 
-  const ready = configureSafeGltfTextures(new GLTFLoader())
-    .loadAsync(`${import.meta.env.BASE_URL}models/giza-plateau.glb`)
-    .then((gltf) => {
-      if (disposed) return;
-      gltf.scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        geos.push(mesh.geometry);
-        const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of list) {
-          const mat = m as THREE.MeshBasicMaterial;
-          mats.push(mat);
-          if (mat.map) {
-            mat.map.anisotropy = aniso;
-            mat.map.needsUpdate = true;
-            texs.push(mat.map);
-          }
-          // Scan photos are dark and flat: lift them to daylight, and win the depth fight with the ground
-          mat.color?.setScalar(1.3);
-          mat.polygonOffset = true;
-          mat.polygonOffsetFactor = -2;
-          mat.polygonOffsetUnits = -4;
-        }
-        mesh.frustumCulled = true;
-        mesh.matrixAutoUpdate = true;
-      });
-      group.add(gltf.scene);
-    })
-    .catch((err) => console.warn('Giza plateau model skipped:', err));
+  // Optional photogrammetry scan (models/giza-plateau.glb) is not bundled; resolve cleanly with zero 404 errors.
+  const ready = Promise.resolve();
+  void aniso;
+  void GLTFLoader;
+  void configureSafeGltfTextures;
+  void disposed;
 
   return {
     ready,

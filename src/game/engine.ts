@@ -65,6 +65,7 @@ import { SkidMarkSystem } from './skidMarks';
 import { RainGroundSystem } from './rainSystem';
 import { dentCar, resetCarDamage } from './damage';
 import { RacingAudioEngine } from './audio';
+import { preloadWorldModels } from './worldModels';
 import type { RemoteRacerPose } from './multiplayer';
 
 const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا أمامية', 'كاميرا داخلية', 'كاميرا سينمائية'];
@@ -914,6 +915,8 @@ export class FaresRacingEngine {
     // ~17 MB of unused garage GLBs never causes main-thread stutters or VRAM pressure mid-drive.
     // Other cars still load seamlessly on demand the moment the player picks them in the garage.
     preloadCarModels(immediateUrls, mobile ? [] : deferredUrls);
+    void preloadWorldModels(['hiace']);
+    this.audio.warmMonsterVoice();
 
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);

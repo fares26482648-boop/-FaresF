@@ -16,11 +16,8 @@ export const MODEL_EXTENT: Record<ModelName, [number, number, number]> = {
   'traffic-light': [0.35, 1, 0.35],
 };
 
-const MODEL_PATHS: Record<ModelName, string> = {
+const MODEL_PATHS: Partial<Record<ModelName, string>> = {
   hiace: 'models/hiace.glb',
-  'street-light-pole': 'assets/street_light_pole__low_poly__game_ready__free.glb',
-  'street-light-cctv': 'assets/lamppost_with_cctv_cameras.glb',
-  'traffic-light': 'assets/worned_out_traffic_light.glb',
 };
 
 /** Pole-base position (unscaled model XZ). Models listed here stand on this point instead of being centred. */
@@ -120,9 +117,13 @@ function getWorldLoader(): GLTFLoader {
 }
 
 export function loadModel(name: ModelName): Promise<GLTF> {
+  const path = MODEL_PATHS[name];
+  if (!path) {
+    return Promise.reject(new Error(`Procedural-only model: ${name}`));
+  }
   let p = cache.get(name);
   if (!p) {
-    const url = `${import.meta.env.BASE_URL}${MODEL_PATHS[name]}`;
+    const url = `${import.meta.env.BASE_URL}${path}`;
     p = getWorldLoader().loadAsync(url).then((gltf) => {
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -258,6 +259,11 @@ export function updateModelSpots(
     }
     if (spot.loaded) {
       if (!spot.holder.visible) spot.holder.visible = true;
+      continue;
+    }
+    if (!MODEL_PATHS[spot.name]) {
+      spot.loaded = true;
+      spot.holder.visible = true;
       continue;
     }
     if (spot.loading) continue;

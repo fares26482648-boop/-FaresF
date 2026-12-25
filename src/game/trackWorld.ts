@@ -51,6 +51,20 @@ function resolveAssetBase(folder: 'assets' | 'models'): URL {
 }
 
 async function buildHongKongWorld(
+  _scene: THREE.Scene,
+  _onProgress?: (pct: number, stageAr: string) => void
+): Promise<TrackWorld | null> {
+  // Optional external hongkong_city.glb is not bundled; use the complete built-in Hong Kong skyline
+  // directly so zero 404 network errors occur on launch.
+  if (hongKongGlbBufferCache) {
+    // Keep reference valid if ever cached externally
+    return null;
+  }
+  return null;
+}
+
+// Keep unused legacy helper code tree-shakeable if needed
+async function _unusedLegacyHongKongLoader(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
 ): Promise<TrackWorld | null> {
@@ -734,8 +748,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   if (mapId === 'hongkong') {
     const hkWorld = await buildHongKongWorld(scene, onProgress);
     if (hkWorld) return hkWorld;
-    console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
-    hongKongAssetMissing = true;
+    // Complete built-in Hong Kong expressway & glass skyscraper skyline active with zero missing-asset errors.
+    hongKongAssetMissing = false;
   }
   const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();
@@ -1465,35 +1479,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     z: 0,
   }));
 
-  // Roadside architecture: load every actual building GLB from /assets, normalize its pivot
-  // to the ground and reuse optimized shared geometry for dense city blocks along the full road.
+  // Roadside architecture: load only verified bundled GLBs from /models so zero 404 requests fire.
+  // Hong Kong uses its dedicated high-contrast procedural glass skyscraper skyline below.
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
   const buildingLoader = configureSafeGltfTextures(new GLTFLoader());
-  const buildingFiles = isHongKong
-    ? [
-        'futuristic_building.glb',
-        'chicago_buildings.glb',
-        'realistic_chicago_buildings (1).glb',
-        'realistic_building.glb',
-        'building_apartment_13.glb',
-        'brooklyn_street_row_buildings_low_poly.glb',
-      ]
-    : [
-        'brooklyn_street_building_low_poly.glb',
-        'brooklyn_street_row_buildings_low_poly.glb',
-        'building_apartment_13.glb',
-        'chicago_buildings.glb',
-        'futuristic_building.glb',
-        'half_life_2_buildings__props_buildings.glb',
-        'panelka.glb',
-        'realistic_building.glb',
-        'realistic_chicago_buildings (1).glb',
-      ];
-  const buildingByteWeights = isHongKong
-    ? [9085076, 2650312, 2090572, 1638768, 1086200, 7767092]
-    : [517800, 7767092, 1086200, 2650312, 9085076, 4555372, 1618928, 1638768, 2090572];
-  const buildingByteTotal = buildingByteWeights.reduce((sum, value) => sum + value, 0);
+  const buildingFiles: string[] = isHongKong ? [] : ['brick-building.glb'];
+  const buildingByteWeights: number[] = isHongKong ? [] : [865000];
+  const buildingByteTotal = Math.max(1, buildingByteWeights.reduce((sum, value) => sum + value, 0));
   const buildingBytesLoaded = buildingFiles.map(() => 0);
   const buildingTemplates: THREE.Group[] = [];
   const buildingSharedGeometries: THREE.BufferGeometry[] = [];
@@ -1503,18 +1496,16 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     ? document.baseURI
     : (typeof window !== 'undefined' ? window.location.href : 'http://localhost/');
   const basePrefix = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
-  const assetBase = new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}assets/`, baseHref);
   const modelsBase = new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}models/`, baseHref);
   const reportBuildingDownload = () => {
+    if (buildingFiles.length === 0) return;
     const fraction = buildingBytesLoaded.reduce((sum, value) => sum + value, 0) / buildingByteTotal;
     onProgress?.(42 + Math.min(1, fraction) * 4, `جاري تحميل مباني المدينة... ${Math.round(Math.min(1, fraction) * 100)}%`);
   };
 
-  // Download all building assets in parallel; each failed model is skipped safely,
-  // so an unavailable file never prevents the racing world from starting.
   const buildingResults = await Promise.all(buildingFiles.map(async (file, index) => {
     try {
-      const gltf = await buildingLoader.loadAsync(new URL(file, assetBase).href, (event) => {
+      const gltf = await buildingLoader.loadAsync(new URL(file, modelsBase).href, (event) => {
         if (event.total > 0) {
           buildingBytesLoaded[index] = buildingByteWeights[index] * Math.min(1, event.loaded / event.total);
           reportBuildingDownload();
@@ -1810,10 +1801,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let hkBeaconTimer = 0;
 
   if (isHongKong) {
-    if (!hongKongAssetMissing) {
-      console.warn('Hong Kong city asset (assets/hongkong_city.glb) not found; using built-in skyline.');
-      hongKongAssetMissing = true;
-    }
+    hongKongAssetMissing = false;
 
     // 1. Procedural Red-and-White Reflective Chevron Barrier Strip texture
     const chevCanvas = document.createElement('canvas');
@@ -2569,6 +2557,175 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       gantryGroup.visible = Math.abs(gx - (roadStart + 65)) <= 8200;
       root.add(gantryGroup);
       buildingInstances.push({ x: gx, group: gantryGroup });
+    }
+
+    // 6b. Built-in Hong Kong Victoria Harbour glass skyscraper skyline (InstancedMesh, zero external GLB errors)
+    const hkWinCanvas = document.createElement('canvas');
+    hkWinCanvas.width = 256;
+    hkWinCanvas.height = 512;
+    const hkWinCtx = hkWinCanvas.getContext('2d');
+    const hkWinEmCanvas = document.createElement('canvas');
+    hkWinEmCanvas.width = 256;
+    hkWinEmCanvas.height = 512;
+    const hkWinEmCtx = hkWinEmCanvas.getContext('2d');
+    if (hkWinCtx && hkWinEmCtx) {
+      hkWinCtx.fillStyle = '#1b2838';
+      hkWinCtx.fillRect(0, 0, 256, 512);
+      hkWinEmCtx.fillStyle = '#000000';
+      hkWinEmCtx.fillRect(0, 0, 256, 512);
+      let ws = 77321;
+      const wr = () => {
+        ws = (ws * 1664525 + 1013904223) | 0;
+        return (ws >>> 0) / 4294967296;
+      };
+      for (let row = 0; row < 32; row++) {
+        const y = row * 16 + 3;
+        const floorLit = wr() > 0.28;
+        for (let col = 0; col < 12; col++) {
+          const x = col * 21 + 3;
+          const v = wr();
+          // Structural curtain-wall glass pane
+          hkWinCtx.fillStyle = v > 0.65 ? '#35506d' : v > 0.35 ? '#263c54' : '#1e3045';
+          hkWinCtx.fillRect(x, y, 15, 10);
+          // Warm interior office glow or cool LED floor lights
+          if (floorLit && v > 0.36) {
+            const c = v > 0.86 ? '#ffd89a' : v > 0.66 ? '#9de2ff' : '#d6e9ff';
+            hkWinEmCtx.fillStyle = c;
+            hkWinEmCtx.fillRect(x + 1, y + 1, 13, 8);
+          }
+        }
+        // Subtle horizontal spandrel mullion beam
+        hkWinCtx.fillStyle = '#0e1722';
+        hkWinCtx.fillRect(0, row * 16, 256, 2);
+      }
+    }
+    const hkTowerDiffuseTex = new THREE.CanvasTexture(hkWinCanvas);
+    hkTowerDiffuseTex.colorSpace = THREE.SRGBColorSpace;
+    hkTowerDiffuseTex.wrapS = THREE.RepeatWrapping;
+    hkTowerDiffuseTex.wrapT = THREE.RepeatWrapping;
+    hkTowerDiffuseTex.anisotropy = initialBuildingAniso;
+    const hkTowerEmissiveTex = new THREE.CanvasTexture(hkWinEmCanvas);
+    hkTowerEmissiveTex.colorSpace = THREE.SRGBColorSpace;
+    hkTowerEmissiveTex.wrapS = THREE.RepeatWrapping;
+    hkTowerEmissiveTex.wrapT = THREE.RepeatWrapping;
+    hkTowerEmissiveTex.anisotropy = initialBuildingAniso;
+    hkManagedTextures.push(hkTowerDiffuseTex, hkTowerEmissiveTex);
+
+    const hkTowerMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: hkTowerDiffuseTex,
+      emissive: 0xdff2ff,
+      emissiveMap: hkTowerEmissiveTex,
+      emissiveIntensity: 0.72,
+      roughness: 0.24,
+      metalness: 0.62,
+    });
+    const hkTowerCapMat = new THREE.MeshStandardMaterial({
+      color: 0x182332,
+      roughness: 0.35,
+      metalness: 0.78,
+    });
+    const hkCrownNeonMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      toneMapped: false,
+    });
+    hongKongSharedMaterials.add(hkTowerMat);
+    hongKongSharedMaterials.add(hkTowerCapMat);
+    hongKongSharedMaterials.add(hkCrownNeonMat);
+
+    const towerBodyGeo = new THREE.BoxGeometry(1, 1, 1);
+    towerBodyGeo.translate(0, 0.5, 0);
+    const towerCrownGeo = new THREE.BoxGeometry(0.76, 1, 0.76);
+    towerCrownGeo.translate(0, 0.5, 0);
+    const towerNeonGeo = new THREE.BoxGeometry(1.01, 1, 1.01);
+    towerNeonGeo.translate(0, 0.5, 0);
+    hongKongSharedGeometries.push(towerBodyGeo, towerCrownGeo, towerNeonGeo);
+
+    const tDummy = new THREE.Object3D();
+    const tColor = new THREE.Color();
+    const nColor = new THREE.Color();
+    const facadePalette = [0x9ebcd8, 0xb8d4ee, 0x8ea6be, 0xc7d6e6, 0x7b9ab8, 0xa8c2dc];
+    const crownNeonPalette = [0x00f0ff, 0xff2f92, 0xffc83d, 0x38bdf8, 0x67e8f9];
+
+    let hkSkySeed = 514229;
+    const hkSkyRand = () => {
+      hkSkySeed = (hkSkySeed * 1664525 + 1013904223) | 0;
+      return (hkSkySeed >>> 0) / 4294967296;
+    };
+
+    const towersPerSec = isCoarsePhone ? 24 : 34;
+    for (let si = 0; si < sectionCount; si++) {
+      const sEntry = sectionGroups[si];
+      if (!sEntry) continue;
+      const sx0 = roadStart + si * sectionLength;
+      const secBodies = new THREE.InstancedMesh(towerBodyGeo, hkTowerMat, towersPerSec);
+      const secCrowns = new THREE.InstancedMesh(towerCrownGeo, hkTowerCapMat, towersPerSec);
+      const secNeons = new THREE.InstancedMesh(towerNeonGeo, hkCrownNeonMat, towersPerSec);
+      let placed = 0;
+      for (let ti = 0; ti < towersPerSec; ti++) {
+        const isFrontRow = ti < Math.floor(towersPerSec * 0.55);
+        const slotCount = isFrontRow ? Math.floor(towersPerSec * 0.55) : towersPerSec - Math.floor(towersPerSec * 0.55);
+        const slotIdx = isFrontRow ? ti : ti - Math.floor(towersPerSec * 0.55);
+        const tx = sx0 + ((slotIdx + 0.25 + hkSkyRand() * 0.5) / slotCount) * sectionLength;
+        // Skip overpasses (every 960 m starting at roadStart + 260) so no tower clips a bridge deck/abutment.
+        const relBridge = ((tx - (roadStart + 260)) % 960 + 960) % 960;
+        const w = isFrontRow ? 26 + hkSkyRand() * 22 : 34 + hkSkyRand() * 32;
+        const d = isFrontRow ? 24 + hkSkyRand() * 18 : 30 + hkSkyRand() * 26;
+        if (Math.min(relBridge, 960 - relBridge) < 22 + w * 0.5) continue;
+
+        const h = isFrontRow ? 46 + hkSkyRand() * 72 : 98 + hkSkyRand() * 112;
+        const tz = barrierOffsetZ + (isFrontRow ? 14 + d * 0.5 + hkSkyRand() * 10 : 62 + d * 0.5 + hkSkyRand() * 28);
+        const baseY = 0.28;
+
+        tDummy.position.set(tx, baseY, tz);
+        tDummy.rotation.set(0, 0, 0);
+        tDummy.scale.set(w, h, d);
+        tDummy.updateMatrix();
+        secBodies.setMatrixAt(placed, tDummy.matrix);
+        tColor.setHex(facadePalette[Math.floor(hkSkyRand() * facadePalette.length)]);
+        secBodies.setColorAt(placed, tColor);
+
+        const crownH = 5 + hkSkyRand() * 14;
+        tDummy.position.set(tx, baseY + h, tz);
+        tDummy.scale.set(w * 0.85, crownH, d * 0.85);
+        tDummy.updateMatrix();
+        secCrowns.setMatrixAt(placed, tDummy.matrix);
+
+        tDummy.position.set(tx, baseY + h - 2.2, tz);
+        tDummy.scale.set(w * 1.01, 1.35, d * 1.01);
+        tDummy.updateMatrix();
+        secNeons.setMatrixAt(placed, tDummy.matrix);
+        nColor.setHex(crownNeonPalette[Math.floor(hkSkyRand() * crownNeonPalette.length)]);
+        secNeons.setColorAt(placed, nColor);
+
+        if (isFrontRow) {
+          addSolidBox({
+            x: tx,
+            z: tz,
+            hw: w * 0.5,
+            hd: d * 0.5,
+            h: h + crownH,
+            minY: 0,
+            maxY: baseY + h + crownH,
+          });
+        }
+        if (h >= 78 && placed % 2 === 0) {
+          hkBeaconPositions.push(new THREE.Vector3(tx, baseY + h + crownH + 1.0, tz));
+        }
+        placed++;
+      }
+      secBodies.count = placed;
+      secCrowns.count = placed;
+      secNeons.count = placed;
+      secBodies.instanceMatrix.needsUpdate = true;
+      secCrowns.instanceMatrix.needsUpdate = true;
+      secNeons.instanceMatrix.needsUpdate = true;
+      if (secBodies.instanceColor) secBodies.instanceColor.needsUpdate = true;
+      if (secNeons.instanceColor) secNeons.instanceColor.needsUpdate = true;
+      secBodies.computeBoundingSphere();
+      secCrowns.computeBoundingSphere();
+      secNeons.computeBoundingSphere();
+      sEntry.group.add(secBodies, secCrowns, secNeons);
     }
 
     // 7. Rooftop red aviation warning beacons across tall Hong Kong skyscrapers (single InstancedMesh for zero draw overhead)

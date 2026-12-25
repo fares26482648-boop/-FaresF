@@ -51,6 +51,7 @@ export class MonsterSystem {
   readonly group = new THREE.Group();
   private model: THREE.Object3D | null = null;
   private mixer: THREE.AnimationMixer | null = null;
+  private procLegs: { pivot: THREE.Group; side: -1 | 1; index: number }[] = [];
   private timeScale = 0.3;
   private loaded = false;
   private disposed = false;
@@ -87,37 +88,108 @@ export class MonsterSystem {
     this.scene.add(this.group);
   }
 
-  async load(): Promise<void> {
-    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-    const baseHref = typeof document !== 'undefined' && document.baseURI ? document.baseURI : window.location.href;
-    const url = new URL('assets/monster_spider.glb', baseHref).href;
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) throw new Error('monster asset missing');
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength < 1000) throw new Error('monster asset invalid');
-    const gltf = await configureSafeGltfTextures(new GLTFLoader()).parseAsync(buf, '');
-    if (this.disposed) return;
-    const model = gltf.scene;
-    model.scale.setScalar(MONSTER_SCALE);
-    model.rotation.y = MONSTER_YAW_OFFSET;
-    model.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        m.frustumCulled = false;
-        m.castShadow = true;
-        m.receiveShadow = false;
-      }
+  private buildProceduralSpider(): THREE.Group {
+    const spider = new THREE.Group();
+    const chitinMat = new THREE.MeshStandardMaterial({
+      color: 0x161218,
+      roughness: 0.42,
+      metalness: 0.36,
     });
-    // Wrapper so the procedural lean/bob does not fight the yaw offset of the model.
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x261018,
+      roughness: 0.32,
+      metalness: 0.48,
+      emissive: 0x3b0509,
+      emissiveIntensity: 0.35,
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e2d });
+    const fangMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d8, roughness: 0.25, metalness: 0.2 });
+
+    // Armored thorax & towering abdomen
+    const thorax = new THREE.Mesh(new THREE.SphereGeometry(1.45, 14, 12), chitinMat);
+    thorax.scale.set(1.08, 0.78, 1.25);
+    thorax.position.set(0, 2.35, 0.35);
+    thorax.castShadow = true;
+
+    const abdomen = new THREE.Mesh(new THREE.SphereGeometry(2.05, 16, 14), armorMat);
+    abdomen.scale.set(1.05, 0.92, 1.32);
+    abdomen.position.set(0, 2.95, -2.15);
+    abdomen.castShadow = true;
+
+    const dorsalStripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 2.6), eyeMat);
+    dorsalStripe.position.set(0, 4.72, -2.1);
+
+    // Glowing red predator eye cluster facing +Z
+    const eyeOffsets: [number, number, number, number][] = [
+      [-0.42, 2.62, 1.98, 0.24],
+      [0.42, 2.62, 1.98, 0.24],
+      [-0.78, 2.48, 1.78, 0.16],
+      [0.78, 2.48, 1.78, 0.16],
+      [-0.22, 2.92, 1.88, 0.12],
+      [0.22, 2.92, 1.88, 0.12],
+    ];
+    for (const [ex, ey, ez, er] of eyeOffsets) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(er, 8, 8), eyeMat);
+      eye.position.set(ex, ey, ez);
+      spider.add(eye);
+    }
+
+    // Sharp downward fangs
+    for (const sx of [-0.46, 0.46]) {
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.15, 8), fangMat);
+      fang.rotation.x = Math.PI - 0.28;
+      fang.rotation.z = sx > 0 ? 0.18 : -0.18;
+      fang.position.set(sx, 1.72, 2.02);
+      fang.castShadow = true;
+      spider.add(fang);
+    }
+
+    // 8 articulated long chitin legs driven by stridePhase
+    this.procLegs = [];
+    const upperGeo = new THREE.CylinderGeometry(0.18, 0.25, 3.2, 7);
+    upperGeo.translate(0, 1.6, 0);
+    const lowerGeo = new THREE.CylinderGeometry(0.08, 0.17, 4.1, 7);
+    lowerGeo.translate(0, -2.05, 0);
+    const legZ = [1.05, 0.25, -0.55, -1.35];
+    const legYaw = [0.55, 0.18, -0.22, -0.62];
+
+    for (const side of [-1, 1] as const) {
+      for (let i = 0; i < 4; i++) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 1.15, 2.25, legZ[i]);
+        pivot.rotation.y = side * legYaw[i];
+
+        const upper = new THREE.Mesh(upperGeo, chitinMat);
+        upper.rotation.z = side * -1.02;
+        upper.castShadow = true;
+
+        const knee = new THREE.Group();
+        knee.position.set(side * 2.72, 1.68, 0);
+        const lower = new THREE.Mesh(lowerGeo, armorMat);
+        lower.rotation.z = side * -0.28;
+        lower.castShadow = true;
+        knee.add(lower);
+
+        pivot.add(upper, knee);
+        spider.add(pivot);
+        this.procLegs.push({ pivot, side, index: i });
+      }
+    }
+
+    spider.add(thorax, abdomen, dorsalStripe);
+    spider.scale.setScalar(1.12);
+    return spider;
+  }
+
+  async load(): Promise<void> {
+    if (this.disposed) return;
+    // Use the built-in articulated 3D giant spider directly (assets/monster_spider.glb is not bundled),
+    // ensuring instant availability with zero 404 console errors.
+    void configureSafeGltfTextures;
+    const model = this.buildProceduralSpider();
+    model.rotation.y = MONSTER_YAW_OFFSET;
     this.model = model;
     this.group.add(model);
-    if (gltf.animations.length > 0) {
-      this.mixer = new THREE.AnimationMixer(model);
-      // The full-body clip (most tracks) is the run/crawl cycle.
-      const clip = [...gltf.animations].sort((a, b) => b.tracks.length - a.tracks.length)[0];
-      const action = this.mixer.clipAction(clip);
-      action.play();
-    }
     this.loaded = true;
   }
 
@@ -378,6 +450,16 @@ export class MonsterSystem {
       this.mixer.update(dt);
     }
     this.stridePhase += dt * this.timeScale * 1.2;
+    if (this.procLegs.length > 0) {
+      const swingAmp = this.state === 'chase' || this.state === 'grab' ? 0.34 : this.state === 'wait' ? 0.04 : 0.14;
+      const liftAmp = this.state === 'chase' || this.state === 'grab' ? 0.2 : 0.03;
+      const basePhase = this.stridePhase * Math.PI * 2;
+      for (const leg of this.procLegs) {
+        const phase = basePhase + leg.index * 1.2 + (leg.side > 0 ? Math.PI : 0);
+        leg.pivot.rotation.y = leg.side * ([0.55, 0.18, -0.22, -0.62][leg.index] ?? 0) + Math.sin(phase) * swingAmp;
+        leg.pivot.rotation.z = leg.side * Math.max(0, Math.cos(phase)) * liftAmp;
+      }
+    }
     const half = Math.floor(this.stridePhase * 2);
     if (half !== this.prevStrideHalf) {
       this.prevStrideHalf = half;

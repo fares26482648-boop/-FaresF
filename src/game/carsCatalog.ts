@@ -420,7 +420,7 @@ export const CARS_CATALOG: CarSpec[] = [
     targetLengthM: 2.95,
     wheelCount: 3,
     preserveOriginalMaterials: true,
-    modelUrl: 'cars/auto_rickshawtuk-tuk_model_lookdepth..glb',
+    modelUrl: 'cars/low_poly_autorickshaw_aka_tuktuk.glb',
   },
   {
     id: 'jeep_gladiator_2020',
@@ -532,7 +532,7 @@ export const CARS_CATALOG: CarSpec[] = [
     wheelRadius: 0.34,
     targetLengthM: 14.2,
     wheelCount: 6,
-    modelUrl: 'cars/brisbane_metro_lhd_-_hess_lightram_25_bus.glb',
+    // Use the detailed native articulated bus body. The referenced GLB is not present in public/cars.
     preserveOriginalMaterials: true,
   },
   {
