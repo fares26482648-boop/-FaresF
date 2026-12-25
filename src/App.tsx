@@ -99,7 +99,7 @@ import {
   type RoomPlayerDoc,
 } from './game/multiplayer';
 import { formatEgp, parseRoomDistanceKm, withRoomDistance } from './game/racesAndMissions';
-import { DEFAULT_RACE_MAP_ID, isRaceMapId, type RaceMapId } from './game/raceMaps';
+import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './game/raceMaps';
 import { RacesAndMissionsModal } from './components/RacesAndMissionsModal';
 import { MainLobby, type LobbyTab } from './components/MainLobby';
 import { AdminPanelModal } from './components/AdminPanelModal';

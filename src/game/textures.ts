@@ -3436,29 +3436,49 @@ export function createThatchRoofMaterial(anisotropy: number): THREE.MeshStandard
 
 export function createSkidMarkTexture(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
-    128,
-    128,
+    256,
+    256,
     (g, w, h) => {
       g.clearRect(0, 0, w, h);
-      // Feathered tire rubber outer blocks + 3 circumferential tread ribs
+      // Realistic 4-groove performance radial tire tread contact patch (neutral white alpha mask tinted by rubber heat/wetness!)
       const horizFade = g.createLinearGradient(0, 0, w, 0);
-      horizFade.addColorStop(0.0, 'rgba(10,12,15,0)');
-      horizFade.addColorStop(0.14, 'rgba(10,12,15,0.78)');
-      horizFade.addColorStop(0.32, 'rgba(10,12,15,0.22)');
-      horizFade.addColorStop(0.42, 'rgba(10,12,15,0.82)');
-      horizFade.addColorStop(0.58, 'rgba(10,12,15,0.82)');
-      horizFade.addColorStop(0.68, 'rgba(10,12,15,0.22)');
-      horizFade.addColorStop(0.86, 'rgba(10,12,15,0.78)');
-      horizFade.addColorStop(1.0, 'rgba(10,12,15,0)');
+      horizFade.addColorStop(0.0, 'rgba(255,255,255,0)');
+      horizFade.addColorStop(0.09, 'rgba(255,255,255,0.88)');
+      horizFade.addColorStop(0.22, 'rgba(255,255,255,0.84)');
+      horizFade.addColorStop(0.26, 'rgba(255,255,255,0.12)');
+      horizFade.addColorStop(0.30, 'rgba(255,255,255,0.86)');
+      horizFade.addColorStop(0.42, 'rgba(255,255,255,0.86)');
+      horizFade.addColorStop(0.45, 'rgba(255,255,255,0.10)');
+      horizFade.addColorStop(0.55, 'rgba(255,255,255,0.10)');
+      horizFade.addColorStop(0.58, 'rgba(255,255,255,0.86)');
+      horizFade.addColorStop(0.70, 'rgba(255,255,255,0.86)');
+      horizFade.addColorStop(0.74, 'rgba(255,255,255,0.12)');
+      horizFade.addColorStop(0.78, 'rgba(255,255,255,0.84)');
+      horizFade.addColorStop(0.91, 'rgba(255,255,255,0.88)');
+      horizFade.addColorStop(1.0, 'rgba(255,255,255,0)');
       g.fillStyle = horizFade;
       g.fillRect(0, 0, w, h);
+
+      // Subtle lateral tread scrub striations mimicking hot vulcanized rubber tearing against asphalt aggregate
+      let seed = 419;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      g.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 42; i++) {
+        const y = rand() * h;
+        const a = 0.08 + rand() * 0.2;
+        g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`;
+        g.fillRect(rand() * w * 0.2, y, w * (0.6 + rand() * 0.3), 1.5 + rand() * 2.5);
+      }
 
       // Soft top/bottom end feathering so segments blend invisibly
       g.globalCompositeOperation = 'destination-in';
       const vertFade = g.createLinearGradient(0, 0, 0, h);
       vertFade.addColorStop(0.0, 'rgba(255,255,255,0)');
-      vertFade.addColorStop(0.12, 'rgba(255,255,255,1)');
-      vertFade.addColorStop(0.88, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(0.11, 'rgba(255,255,255,1)');
+      vertFade.addColorStop(0.89, 'rgba(255,255,255,1)');
       vertFade.addColorStop(1.0, 'rgba(255,255,255,0)');
       g.fillStyle = vertFade;
       g.fillRect(0, 0, w, h);

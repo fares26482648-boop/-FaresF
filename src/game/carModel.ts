@@ -1452,24 +1452,24 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(2.7, 2.7),
+        normalScale: new THREE.Vector2(3.1, 3.1),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.91,
-        metalness: 0.0,
-        envMapIntensity: 0.32,
+        roughness: 0.88,
+        metalness: 0.02,
+        envMapIntensity: 0.44,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
     tireMat = new THREE.MeshStandardMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(2.7, 2.7),
+      normalScale: new THREE.Vector2(3.1, 3.1),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
-      roughness: 0.94,
-      metalness: 0.0,
-      envMapIntensity: 0.34,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.44,
     });
     disposableMats.push(tireMat);
     tireMaterials.push(tireMat);
@@ -1487,13 +1487,13 @@ function buildHighDetailWheelUpgrade(
         new THREE.MeshStandardMaterial({
           map: assets.sidewallTex,
           normalMap: assets.tireGrainNormal,
-          normalScale: new THREE.Vector2(0.82, 0.82),
+          normalScale: new THREE.Vector2(1.05, 1.05),
           transparent: false,
           depthWrite: true,
           alphaTest: 0.12,
-          roughness: 0.92,
-          metalness: 0.0,
-          envMapIntensity: 0.34,
+          roughness: 0.86,
+          metalness: 0.02,
+          envMapIntensity: 0.46,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -1504,13 +1504,13 @@ function buildHighDetailWheelUpgrade(
       swMat = new THREE.MeshStandardMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(0.82, 0.82),
+        normalScale: new THREE.Vector2(1.05, 1.05),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.92,
-        metalness: 0.0,
-        envMapIntensity: 0.36,
+        roughness: 0.86,
+        metalness: 0.02,
+        envMapIntensity: 0.46,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -1575,11 +1575,11 @@ function buildHighDetailWheelUpgrade(
             new THREE.MeshStandardMaterial({
               map: assets.rotorTex,
               normalMap: assets.rotorNormal,
-              normalScale: new THREE.Vector2(1.4, 1.4),
+              normalScale: new THREE.Vector2(1.65, 1.65),
               color: 0xffffff,
               metalness: 0.97,
-              roughness: 0.12,
-              envMapIntensity: 1.65,
+              roughness: 0.14,
+              envMapIntensity: 1.72,
             })
           );
     wheel.spinGroup.add(new THREE.Mesh(geos.rotorGeo, rotorMat));

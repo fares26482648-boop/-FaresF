@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { createSandTrackTexture, createSkidMarkTexture } from './textures';
 
-const MAX_MARKS = 720;
-const MAX_SAND_MARKS = 1400;
+const MAX_MARKS = 1200;
+const MAX_SAND_MARKS = 1600;
 
 export class SkidMarkSystem {
   private mesh: THREE.InstancedMesh;
+  private mat: THREE.MeshStandardMaterial;
   private sandMesh: THREE.InstancedMesh;
   private skidTex: THREE.CanvasTexture;
   private sandTex: THREE.CanvasTexture;
@@ -13,6 +14,8 @@ export class SkidMarkSystem {
   private sandIdx = 0;
   private activeMarks = 0;
   private activeSandMarks = 0;
+  private wetness = 0;
+  private tmpColor = new THREE.Color();
   private dummy = new THREE.Object3D();
   private zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   private lastPos: ({ x: number; y: number; z: number } | null)[] = [null, null, null, null];
@@ -20,19 +23,22 @@ export class SkidMarkSystem {
 
   constructor(scene: THREE.Scene, anisotropy = 4) {
     this.skidTex = createSkidMarkTexture(anisotropy);
-    const geo = new THREE.PlaneGeometry(0.28, 1.0);
+    const geo = new THREE.PlaneGeometry(0.3, 1.0);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
+    this.mat = new THREE.MeshStandardMaterial({
       map: this.skidTex,
       color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.06,
+      envMapIntensity: 0.65,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.86,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
     });
-    this.mesh = new THREE.InstancedMesh(geo, mat, MAX_MARKS);
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX_MARKS);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.visible = false;
@@ -46,7 +52,7 @@ export class SkidMarkSystem {
       roughness: 0.94,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.84,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -57,15 +63,29 @@ export class SkidMarkSystem {
     this.sandMesh.count = 0;
     this.sandMesh.visible = false;
 
+    this.tmpColor.setRGB(0.14, 0.14, 0.16);
     for (let i = 0; i < MAX_MARKS; i++) {
       this.mesh.setMatrixAt(i, this.zeroMatrix);
+      this.mesh.setColorAt(i, this.tmpColor);
     }
     for (let i = 0; i < MAX_SAND_MARKS; i++) {
       this.sandMesh.setMatrixAt(i, this.zeroMatrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.sandMesh.instanceMatrix.needsUpdate = true;
     scene.add(this.mesh, this.sandMesh);
+  }
+
+  /** Sync road wetness so tire marks glisten realistically under headlights and neon in rain. */
+  setWetness(wetness: number) {
+    const w = Math.max(0, Math.min(1, wetness));
+    if (Math.abs(w - this.wetness) < 0.02) return;
+    this.wetness = w;
+    this.mat.roughness = 0.78 - w * 0.56;
+    this.mat.metalness = 0.06 + w * 0.18;
+    this.mat.envMapIntensity = 0.65 + w * 0.95;
+    this.mat.opacity = 0.86 - w * 0.12;
   }
 
   emit(
@@ -76,7 +96,8 @@ export class SkidMarkSystem {
     intensity: number,
     y = 0.095,
     _pitch = 0,
-    roll = 0
+    roll = 0,
+    tireHeat = 0.35
   ) {
     const prev = this.lastPos[wheelIdx];
     if (!prev) {
@@ -87,7 +108,7 @@ export class SkidMarkSystem {
     const dx = x - prev.x;
     const dz = z - prev.z;
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.32) return;
+    if (dist < 0.28) return;
     if (dist > 6) {
       prev.x = x;
       prev.y = y;
@@ -104,16 +125,23 @@ export class SkidMarkSystem {
     const segAngle = angle || heading;
     const segRoll = Math.cos(segAngle - heading) * roll * 0.9;
 
+    const inten = Math.max(0, Math.min(1, intensity));
+    const heat = Math.max(0, Math.min(1, tireHeat));
     this.dummy.position.set(midX, midY, midZ);
     this.dummy.rotation.order = 'YXZ';
     this.dummy.rotation.set(segPitch, segAngle, segRoll);
-    this.dummy.scale.set(0.84 + intensity * 0.42, 1, segLen + 0.14);
+    this.dummy.scale.set(0.82 + inten * 0.44, 1, segLen + 0.16);
     this.dummy.updateMatrix();
+
+    // Rubber darkness shifts from light dusty scrub -> deep burnt carbon black under heavy slip/heat
+    const shade = Math.max(0.035, 0.28 - inten * 0.16 - heat * 0.075 - this.wetness * 0.05);
+    this.tmpColor.setRGB(shade, shade * 0.98, shade + this.wetness * 0.025);
 
     const slot = this.idx;
     this.mesh.setMatrixAt(slot, this.dummy.matrix);
-    this.mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
+    this.mesh.setColorAt(slot, this.tmpColor);
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     if (this.activeMarks < MAX_MARKS) {
       this.activeMarks++;
       this.mesh.count = this.activeMarks;
@@ -166,7 +194,6 @@ export class SkidMarkSystem {
 
     const slot = this.sandIdx;
     this.sandMesh.setMatrixAt(slot, this.dummy.matrix);
-    this.sandMesh.instanceMatrix.addUpdateRange(slot * 16, 16);
     this.sandMesh.instanceMatrix.needsUpdate = true;
     if (this.activeSandMarks < MAX_SAND_MARKS) {
       this.activeSandMarks++;
@@ -214,7 +241,7 @@ export class SkidMarkSystem {
 
   dispose() {
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    this.mat.dispose();
     this.skidTex.dispose();
     this.sandMesh.geometry.dispose();
     (this.sandMesh.material as THREE.Material).dispose();

@@ -5172,7 +5172,8 @@ export class FaresRacingEngine {
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 + curbDelta * 0.65 - (this.airHeight * 0.96) / CAR_SCALE;
         w.contactPatch.visible = this.airHeight < 1.8;
-        const loadPatchScale = THREE.MathUtils.clamp(1 + Math.max(0, nextSusp) * 2.2, 0.9, 1.24);
+        const cornerSquash = isLoadedOuter ? Math.abs(this.roll) * 0.65 : 0;
+        const loadPatchScale = THREE.MathUtils.clamp(1 + Math.max(0, nextSusp) * 2.2 + cornerSquash, 0.9, 1.28);
         w.contactPatch.scale.set(loadPatchScale, 1, loadPatchScale);
       }
     }
@@ -5317,23 +5318,45 @@ export class FaresRacingEngine {
     const hwRear = this.playerSpec.width * 0.56 * CAR_SCALE;
     const rearDist = this.playerSpec.wheelBaseRear * LONG_STRETCH * CAR_SCALE;
     const frontDist = this.playerSpec.wheelBaseFront * LONG_STRETCH * CAR_SCALE;
-    const lx = px - rx * hwRear - fx * rearDist;
-    const lz = pz - rz * hwRear - fz * rearDist;
-    const rxp = px + rx * hwRear - fx * rearDist;
-    const rzp = pz + rz * hwRear - fz * rearDist;
-    const flx = px - rx * hwRear + fx * frontDist;
-    const flz = pz - rz * hwRear + fz * frontDist;
-    const frx = px + rx * hwRear + fx * frontDist;
-    const frz = pz + rz * hwRear + fz * frontDist;
+    // Sample actual 3D wheel contact centers so staggered supercars & narrow-front vehicles leave dead-center tracks
+    const wheelWorldPos = (isFront: boolean, side: -1 | 1, fbX: number, fbZ: number) => {
+      for (let i = 0; i < pWheels.length; i++) {
+        const w = pWheels[i];
+        if (w.isFront === isFront && w.side === side) {
+          return {
+            x: px + (w.xLocal * cosH + w.zLocal * sinH) * CAR_SCALE,
+            z: pz + (-w.xLocal * sinH + w.zLocal * cosH) * CAR_SCALE,
+          };
+        }
+      }
+      return { x: fbX, z: fbZ };
+    };
+    const rlPos = wheelWorldPos(false, -1, px - rx * hwRear - fx * rearDist, pz - rz * hwRear - fz * rearDist);
+    const rrPos = wheelWorldPos(false, 1, px + rx * hwRear - fx * rearDist, pz + rz * hwRear - fz * rearDist);
+    const flPos = wheelWorldPos(true, -1, px - rx * hwRear + fx * frontDist, pz - rz * hwRear + fz * frontDist);
+    const frPos = wheelWorldPos(true, 1, px + rx * hwRear + fx * frontDist, pz + rz * hwRear + fz * frontDist);
+    const lx = rlPos.x;
+    const lz = rlPos.z;
+    const rxp = rrPos.x;
+    const rzp = rrPos.z;
+    const flx = flPos.x;
+    const flz = flPos.z;
+    const frx = frPos.x;
+    const frz = frPos.z;
 
-    // 3D Carved Tire Tracks directly on desert dunes & sand terrain
+    // 3D Carved Tire Tracks directly on desert dunes & sand terrain (4-wheel on AWD/braking/turns)
     if (onSand && sv > 0.6) {
       const groundH = (_tx: number, _tz: number) => 0;
       const trackInten = Math.min(1, 0.35 + slipSpeed * 0.08);
       this.skidMarks.emitSand(0, lx, groundH(lx, lz), lz, this.duneRoll, this.heading, trackInten);
       this.skidMarks.emitSand(1, rxp, groundH(rxp, rzp), rzp, this.duneRoll, this.heading, trackInten);
-      this.skidMarks.resetSandTrail(2);
-      this.skidMarks.resetSandTrail(3);
+      if (isAwd4x4 || brk || Math.abs(this.steer) > 0.22) {
+        this.skidMarks.emitSand(2, flx, groundH(flx, flz), flz, this.duneRoll, this.heading, trackInten * 0.85);
+        this.skidMarks.emitSand(3, frx, groundH(frx, frz), frz, this.duneRoll, this.heading, trackInten * 0.85);
+      } else {
+        this.skidMarks.resetSandTrail(2);
+        this.skidMarks.resetSandTrail(3);
+      }
     } else {
       this.skidMarks.resetSandTrail(0);
       this.skidMarks.resetSandTrail(1);
@@ -5353,16 +5376,16 @@ export class FaresRacingEngine {
         const frontDistY = frontDist * sinSlopePitch;
         const rightRollY = hwRear * sinSlopeRoll;
         if (!isFwdCar || hb || isDrifting) {
-          this.skidMarks.emit(0, lx, lz, this.heading, inten, skidBaseY + rearDistY - rightRollY, this.dunePitch, this.duneRoll);
-          this.skidMarks.emit(1, rxp, rzp, this.heading, inten, skidBaseY + rearDistY + rightRollY, this.dunePitch, this.duneRoll);
+          this.skidMarks.emit(0, lx, lz, this.heading, inten, skidBaseY + rearDistY - rightRollY, this.dunePitch, this.duneRoll, this.tireTemp);
+          this.skidMarks.emit(1, rxp, rzp, this.heading, inten, skidBaseY + rearDistY + rightRollY, this.dunePitch, this.duneRoll, this.tireTemp);
         } else {
           this.skidMarks.resetTrail(0);
           this.skidMarks.resetTrail(1);
         }
         if (isHardBraking || isFrontLockup || (isAwd4x4 && isDrifting) || (isFwdCar && isLaunchSlip && launchSlipIntensity > 0.32)) {
           const frontInten = isHardBraking || isFrontLockup ? Math.min(1, inten * 0.92) : Math.min(0.85, inten * 0.72);
-          this.skidMarks.emit(2, flx, flz, this.heading, frontInten, skidBaseY + frontDistY - rightRollY, this.dunePitch, this.duneRoll);
-          this.skidMarks.emit(3, frx, frz, this.heading, frontInten, skidBaseY + frontDistY + rightRollY, this.dunePitch, this.duneRoll);
+          this.skidMarks.emit(2, flx, flz, this.heading, frontInten, skidBaseY + frontDistY - rightRollY, this.dunePitch, this.duneRoll, this.tireTemp);
+          this.skidMarks.emit(3, frx, frz, this.heading, frontInten, skidBaseY + frontDistY + rightRollY, this.dunePitch, this.duneRoll, this.tireTemp);
         } else {
           this.skidMarks.resetTrail(2);
           this.skidMarks.resetTrail(3);
@@ -6469,6 +6492,7 @@ export class FaresRacingEngine {
     if (this.cityMaintenanceTimer >= 0.1) {
       this.cityMaintenanceTimer %= 0.1;
       this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+      this.skidMarks.setWetness(this.roadWetness);
     }
     this.updateMonster(dt, px, pz);
     this.coins ||= createCoinTrail(this.scene);
