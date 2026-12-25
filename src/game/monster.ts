@@ -66,6 +66,7 @@ export class MonsterSystem {
   private stridePhase = 0;
   private prevStrideHalf = 0;
   private graceT = 0;
+  private tauntCooldown = 0;
   private bobT = 0;
   // Smoothed body motion (visual only)
   private leanPitch = 0;
@@ -134,6 +135,7 @@ export class MonsterSystem {
     this.stateT = 0;
     this.waitT = 7;
     this.graceT = 0;
+    this.tauntCooldown = 0;
     this.group.visible = this.loaded;
     this.applyTransform();
   }
@@ -179,7 +181,8 @@ export class MonsterSystem {
         if (this.waitT <= 0) {
           this.state = 'chase';
           this.stateT = 0;
-          this.hooks.roar(0.7);
+          this.tauntCooldown = 6;
+          this.hooks.roar(0.8);
         }
         break;
       }
@@ -207,6 +210,11 @@ export class MonsterSystem {
         vMax *= 1 - Math.min(0.45, Math.abs(diff) * 0.35);
         // Final lunge when close and lined up.
         if (dist < 22 && Math.abs(diff) < 0.35) vMax = Math.max(vMax, pSpeed * 1.25 + 8);
+        this.tauntCooldown = Math.max(0, this.tauntCooldown - dt);
+        if (dist < 95 && this.tauntCooldown <= 0) {
+          this.tauntCooldown = dist < 38 ? 7.5 : 10.5;
+          this.hooks.roar(dist < 38 ? 1.05 : 0.9);
+        }
         const accel = this.speed < vMax ? 13 : 26;
         this.speed += THREE.MathUtils.clamp(vMax - this.speed, -accel * dt, accel * dt);
         this.x += Math.sin(this.yaw) * this.speed * dt;
@@ -214,6 +222,7 @@ export class MonsterSystem {
         if (dist < 7.5 && playerY < 3 && this.graceT <= 0) {
           this.state = 'grab';
           this.stateT = 0;
+          this.tauntCooldown = 7.5;
           this.car = { x: px, y: playerY, z: pz, yaw: playerYaw, pitch: 0, roll: 0 };
           this.carV = { x: pvx * 0.7, y: 0, z: pvz * 0.7, yaw: 0, pitch: 0, roll: 0 };
           this.carStartVel = { x: pvx, z: pvz };
@@ -331,6 +340,7 @@ export class MonsterSystem {
           };
           this.state = 'recover';
           this.stateT = 0;
+          this.tauntCooldown = 7.5;
           this.hooks.roar(1.1);
         }
         break;

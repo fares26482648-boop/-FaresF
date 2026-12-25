@@ -1866,6 +1866,8 @@ export class RacingAudioEngine {
   private monsterVoiceRaw: ArrayBuffer | null = null;
   private monsterVoicePromise: Promise<void> | null = null;
   private monsterVoiceSource: AudioBufferSourceNode | null = null;
+  private monsterVoiceEl: HTMLAudioElement | null = null;
+  private monsterDuckTimer: number | null = null;
   private monsterVoiceLastMs = 0;
   private monsterSpeakingFallback = false;
   private readonly monsterPhraseText = 'هَرْكَبَكْ يَا مُسَابِق';
@@ -1874,9 +1876,15 @@ export class RacingAudioEngine {
     const rawBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
     const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
     const rel = `${base}assets/monster_harkabak.mp3`;
-    if (typeof window !== 'undefined' && window.location?.href) {
+    const baseHref =
+      typeof document !== 'undefined' && document.baseURI
+        ? document.baseURI
+        : typeof window !== 'undefined' && window.location?.href
+          ? window.location.href
+          : '';
+    if (baseHref) {
       try {
-        return new URL(rel, window.location.href).href;
+        return new URL('assets/monster_harkabak.mp3', baseHref).href;
       } catch {
         return rel;
       }
@@ -1884,20 +1892,65 @@ export class RacingAudioEngine {
     return rel;
   }
 
+  private duckRadioForMonsterVoice(active: boolean, restoreDelayMs = 2800): void {
+    if (this.monsterDuckTimer !== null) {
+      window.clearTimeout(this.monsterDuckTimer);
+      this.monsterDuckTimer = null;
+    }
+    if (this.muted) return;
+    const targetVol = active ? this.builtInVolume * 0.26 : this.builtInVolume;
+    if (this.builtInWebGain && this.ctx) {
+      this.builtInWebGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.builtInWebGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, active ? 0.06 : 0.28);
+    }
+    if (this.builtInTrackEl) {
+      this.builtInTrackEl.volume = targetVol;
+    }
+    if (active && typeof window !== 'undefined') {
+      this.monsterDuckTimer = window.setTimeout(() => {
+        this.monsterDuckTimer = null;
+        this.duckRadioForMonsterVoice(false);
+      }, restoreDelayMs);
+    }
+  }
+
   private async decodeMonsterVoiceRaw(): Promise<AudioBuffer | null> {
     if (this.monsterVoiceBuffer) return this.monsterVoiceBuffer;
     if (!this.ctx || !this.monsterVoiceRaw) return null;
     try {
-      const decoded = await this.ctx.decodeAudioData(this.monsterVoiceRaw.slice(0));
+      const stripped = this.stripId3v2(this.monsterVoiceRaw.slice(0));
+      const decoded = await this.ctx.decodeAudioData(stripped);
       this.monsterVoiceBuffer = decoded;
       return decoded;
     } catch {
-      return null;
+      try {
+        const decoded = await this.ctx.decodeAudioData(this.monsterVoiceRaw.slice(0));
+        this.monsterVoiceBuffer = decoded;
+        return decoded;
+      } catch {
+        return null;
+      }
     }
+  }
+
+  private ensureMonsterVoiceEl(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.monsterVoiceEl) {
+      try {
+        const el = new Audio(this.getMonsterVoiceUrl());
+        el.preload = 'auto';
+        el.volume = 1;
+        this.monsterVoiceEl = el;
+      } catch {
+        return null;
+      }
+    }
+    return this.monsterVoiceEl;
   }
 
   /** Preload the sculpted Arabic monster voice clip ("هركبك يا مسابق") so it fires with zero latency. */
   warmMonsterVoice(): void {
+    this.ensureMonsterVoiceEl();
     if (this.monsterVoiceBuffer || this.monsterVoicePromise || typeof fetch === 'undefined') return;
     const url = this.getMonsterVoiceUrl();
     this.monsterVoicePromise = (async () => {
@@ -1907,7 +1960,7 @@ export class RacingAudioEngine {
         this.monsterVoiceRaw = await res.arrayBuffer();
         await this.decodeMonsterVoiceRaw();
       } catch {
-        // Fallback to Web Speech API if fetch is unavailable.
+        // Fallback to HTML5 Audio / Web Speech API if fetch is unavailable.
       } finally {
         this.monsterVoicePromise = null;
       }
@@ -1924,6 +1977,14 @@ export class RacingAudioEngine {
       }
       this.monsterVoiceSource = null;
     }
+    if (this.monsterVoiceEl) {
+      try {
+        this.monsterVoiceEl.pause();
+        this.monsterVoiceEl.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
     if (
       this.monsterSpeakingFallback &&
       typeof window !== 'undefined' &&
@@ -1935,6 +1996,32 @@ export class RacingAudioEngine {
         // ignore
       }
       this.monsterSpeakingFallback = false;
+    }
+    this.duckRadioForMonsterVoice(false);
+  }
+
+  private playMonsterHtmlFallback(power: number): boolean {
+    if (this.muted) return false;
+    const el = this.ensureMonsterVoiceEl();
+    if (!el) return false;
+    try {
+      el.pause();
+      el.currentTime = 0;
+      el.playbackRate = Math.max(0.92, Math.min(1.03, 0.99 - (power - 0.85) * 0.08));
+      el.volume = 1;
+      el.onended = () => {
+        this.duckRadioForMonsterVoice(false);
+      };
+      this.duckRadioForMonsterVoice(true, 2900);
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          this.speakMonsterFallback(power);
+        });
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1952,17 +2039,21 @@ export class RacingAudioEngine {
       utter.lang = arVoice?.lang || 'ar-EG';
       utter.pitch = 0.25;
       utter.rate = 0.85;
-      utter.volume = Math.min(1, 0.82 + power * 0.16);
+      utter.volume = Math.min(1, 0.88 + power * 0.12);
       utter.onend = () => {
         this.monsterSpeakingFallback = false;
+        this.duckRadioForMonsterVoice(false);
       };
       utter.onerror = () => {
         this.monsterSpeakingFallback = false;
+        this.duckRadioForMonsterVoice(false);
       };
       this.monsterSpeakingFallback = true;
+      this.duckRadioForMonsterVoice(true, 3200);
       synth.speak(utter);
     } catch {
       this.monsterSpeakingFallback = false;
+      this.duckRadioForMonsterVoice(false);
     }
   }
 
@@ -1971,26 +2062,33 @@ export class RacingAudioEngine {
     this.stopMonsterVoice();
     try {
       const ctx = this.ctx;
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       // Subtle pitch variation per encounter while preserving crisp Arabic intelligibility.
       src.playbackRate.value = Math.max(0.92, Math.min(1.03, 0.99 - (power - 0.85) * 0.08));
 
       const gain = ctx.createGain();
-      gain.gain.value = Math.min(1.38, 0.98 + power * 0.26);
+      gain.gain.value = Math.min(1.78, 1.38 + power * 0.28);
 
       // Connect directly to masterGain so the compressor never ducks the spoken words.
       src.connect(gain);
       gain.connect(this.masterGain);
+      this.duckRadioForMonsterVoice(true, Math.ceil((buf.duration / src.playbackRate.value) * 1000) + 350);
       src.onended = () => {
         if (this.monsterVoiceSource === src) {
           this.monsterVoiceSource = null;
+          this.duckRadioForMonsterVoice(false);
         }
       };
       this.monsterVoiceSource = src;
-      src.start(ctx.currentTime + 0.02);
+      src.start(ctx.currentTime + 0.01);
     } catch {
-      this.speakMonsterFallback(power);
+      if (!this.playMonsterHtmlFallback(power)) {
+        this.speakMonsterFallback(power);
+      }
     }
   }
 
@@ -1999,7 +2097,7 @@ export class RacingAudioEngine {
     if (nowMs - this.monsterVoiceLastMs < 1400) return;
     this.monsterVoiceLastMs = nowMs;
 
-    if (this.monsterVoiceBuffer) {
+    if (this.monsterVoiceBuffer && this.ctx) {
       this.startMonsterBufferSource(this.monsterVoiceBuffer, power);
       return;
     }
@@ -2007,14 +2105,16 @@ export class RacingAudioEngine {
       void this.decodeMonsterVoiceRaw().then((buf) => {
         if (buf && !this.muted) {
           this.startMonsterBufferSource(buf, power);
-        } else {
+        } else if (!this.playMonsterHtmlFallback(power)) {
           this.speakMonsterFallback(power);
         }
       });
       return;
     }
     this.warmMonsterVoice();
-    this.speakMonsterFallback(power);
+    if (!this.playMonsterHtmlFallback(power)) {
+      this.speakMonsterFallback(power);
+    }
   }
 
   /** Continuous low growl that gets louder as the monster gets closer (0..1). */
@@ -2859,6 +2959,15 @@ export class RacingAudioEngine {
 
   dispose() {
     this.stopMonsterAudio();
+    if (this.monsterDuckTimer !== null) {
+      window.clearTimeout(this.monsterDuckTimer);
+      this.monsterDuckTimer = null;
+    }
+    if (this.monsterVoiceEl) {
+      this.monsterVoiceEl.pause();
+      this.monsterVoiceEl.removeAttribute('src');
+      this.monsterVoiceEl = null;
+    }
     this.monsterVoiceBuffer = null;
     this.monsterVoiceRaw = null;
     this.pauseBuiltInTrack();
