@@ -155,11 +155,12 @@ function buildCarWithoutSceneLighting(
   assets: Parameters<typeof buildDetailedCar>[1],
   opts: Parameters<typeof buildDetailedCar>[2] = {}
 ): BuiltCar {
-  const car = buildDetailedCar(spec, assets, {
+  let car: BuiltCar | undefined;
+  car = buildDetailedCar(spec, assets, {
     ...opts,
     onReady: (group) => {
       group.traverse((object) => object.layers.set(1));
-      cacheCarDimensions(car);
+      if (car) cacheCarDimensions(car);
       opts.onReady?.(group);
     },
   });
