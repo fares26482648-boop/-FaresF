@@ -961,7 +961,7 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
         side: hub.x < 0 ? -1 : 1,
         isFront: hub.z < 0,
         hub,
-        actualRadius: Math.max(0.26, wSize.z * 0.5),
+        actualRadius: Math.max(0.26, Math.max(wSize.y, wSize.z) * 0.5),
         wheelWidth: Math.max(0.2, wSize.x),
         parts: [wNode],
         caliperParts: [],
@@ -1300,12 +1300,61 @@ function getCachedWheelUpgradeGeos(
   }
   tireGeo.computeBoundingSphere();
 
+  // Contoured curved sidewall overlay matching the exact outer tireProfile bulge (+0.0045 outward)
+  // so lettering/ribs never clip or Z-fight into the rubber and never float from front/rear angles.
   const swSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   const swParts: THREE.BufferGeometry[] = [];
+  const swRadii: [number, number][] = [
+    [rimR * 1.015, halfW * 0.98],
+    [rimProtectorR, halfW * 1.03],
+    [THREE.MathUtils.lerp(rimR, R, 0.28), bulgeW * 0.995],
+    [THREE.MathUtils.lerp(rimR, R, 0.52), bulgeW],
+    [THREE.MathUtils.lerp(rimR, R, 0.72), halfW * 1.012],
+    [R * 0.935, treadHalf * 1.09],
+  ];
+  const swSegs = 72;
+  const swTexOuterR = R * 0.955;
+  const swClearance = Math.max(0.0045, W * 0.015);
   for (const s of swSides) {
-    const rg = new THREE.RingGeometry(rimR * 1.01, R * 0.96, 72);
-    rg.rotateY(s * (Math.PI / 2));
-    rg.translate(s * (halfW * 1.012), 0, 0);
+    const rings = swRadii.length;
+    const cols = swSegs + 1;
+    const posArr = new Float32Array(rings * cols * 3);
+    const uvArr = new Float32Array(rings * cols * 2);
+    const idxArr: number[] = [];
+    for (let ri = 0; ri < rings; ri++) {
+      const [rad, absX] = swRadii[ri];
+      const xPos = s * (absX + swClearance);
+      for (let si = 0; si <= swSegs; si++) {
+        const ang = (si / swSegs) * Math.PI * 2;
+        const py = Math.sin(ang) * rad;
+        const pz = Math.cos(ang) * rad;
+        const vi = ri * cols + si;
+        posArr[vi * 3] = xPos;
+        posArr[vi * 3 + 1] = py;
+        posArr[vi * 3 + 2] = pz;
+        // Flip U by side so sidewall lettering reads left-to-right (never mirrored) on both sides
+        uvArr[vi * 2] = 0.5 - s * (pz / swTexOuterR) * 0.5;
+        uvArr[vi * 2 + 1] = 0.5 + (py / swTexOuterR) * 0.5;
+      }
+    }
+    for (let ri = 0; ri < rings - 1; ri++) {
+      for (let si = 0; si < swSegs; si++) {
+        const a = ri * cols + si;
+        const b = (ri + 1) * cols + si;
+        const c = (ri + 1) * cols + (si + 1);
+        const d = ri * cols + (si + 1);
+        if (s > 0) {
+          idxArr.push(a, d, b, b, d, c);
+        } else {
+          idxArr.push(a, b, d, b, c, d);
+        }
+      }
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    rg.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    rg.setIndex(idxArr);
+    rg.computeVertexNormals();
     swParts.push(rg);
   }
   const sidewallGeo = mergeNormalizedParts(swParts);
@@ -1325,12 +1374,23 @@ function getCachedWheelUpgradeGeos(
     rimParts.push(lipGeo);
   }
 
-  const drumGeo = new THREE.CylinderGeometry(rimR * 0.95, rimR * 0.95, W * 0.56, 56);
-  drumGeo.rotateZ(Math.PI / 2);
-  if (!singleCenterFront) drumGeo.translate(-side * (halfW * 0.12), 0, 0);
-  hubParts.push(drumGeo);
-
   const faceX = side * (halfW * (isCommercial ? 0.48 : 0.62));
+  const rotorR = rimR * 0.78;
+  const rotorX = singleCenterFront ? 0 : faceX - side * 0.045;
+
+  // Keep backing hub/shield cleanly recessed behind the brake rotor so drilled rotors & calipers stay visible on sport rims
+  if (isCommercial) {
+    const drumGeo = new THREE.CylinderGeometry(rimR * 0.88, rimR * 0.88, W * 0.34, 48);
+    drumGeo.rotateZ(Math.PI / 2);
+    if (!singleCenterFront) drumGeo.translate(faceX - side * (halfW * 0.44), 0, 0);
+    hubParts.push(drumGeo);
+  } else {
+    const shieldGeo = new THREE.CylinderGeometry(rotorR * 0.96, rotorR * 0.96, 0.018, 40);
+    shieldGeo.rotateZ(Math.PI / 2);
+    shieldGeo.translate(singleCenterFront ? 0 : rotorX - side * 0.032, 0, 0);
+    hubParts.push(shieldGeo);
+  }
+
   if (isCommercial) {
     const dishGeo = new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.52, halfW * 0.44, 40);
     dishGeo.rotateZ(side * (Math.PI / 2));
@@ -1381,16 +1441,15 @@ function getCachedWheelUpgradeGeos(
     }
   }
 
-  const rotorR = rimR * 0.78;
   const rotorGeo = new THREE.CylinderGeometry(rotorR, rotorR, 0.024, 48);
   rotorGeo.rotateZ(Math.PI / 2);
-  rotorGeo.translate(singleCenterFront ? 0 : faceX - side * 0.045, 0, 0);
+  rotorGeo.translate(rotorX, 0, 0);
   rotorGeo.computeBoundingSphere();
 
   // Raised machined brake hat ring + chamfered outer barrel lip + rim valve stem accent
   const brakeHatGeo = new THREE.CylinderGeometry(rimR * 0.34, rimR * 0.36, 0.038, 28);
   brakeHatGeo.rotateZ(Math.PI / 2);
-  brakeHatGeo.translate(singleCenterFront ? 0 : faceX - side * 0.032, 0, 0);
+  brakeHatGeo.translate(singleCenterFront ? 0 : rotorX + side * 0.012, 0, 0);
   hubParts.push(brakeHatGeo);
 
   const hubCollarGeo = new THREE.TorusGeometry(rimR * 0.23, 0.011, 8, 24);
@@ -1410,25 +1469,28 @@ function getCachedWheelUpgradeGeos(
     rimParts.push(valveGeo);
   }
 
-  // Sculpted multi-piston 6-pot brake caliper (outer bridge + stepped piston housing + pad plate)
-  const calX = singleCenterFront ? 0.02 : faceX - side * 0.036;
+  // Sculpted multi-piston 6-pot brake caliper centered cleanly over the rotor disc
+  const calX = rotorX;
   const calY = rotorR * 0.32;
   const calZ = isFront ? rotorR * 0.56 : -rotorR * 0.56;
-  const calRotX = isFront ? -0.46 : 0.46;
+  const calRadLen = Math.hypot(calY, calZ) || 1;
+  const calNy = calY / calRadLen;
+  const calNz = calZ / calRadLen;
+  const calRotX = (isFront ? -1 : 1) * Math.atan2(0.32, 0.56);
   const calParts: THREE.BufferGeometry[] = [];
-  const calMain = new THREE.BoxGeometry(0.056, rotorR * 0.58, rotorR * 0.30);
+  const calMain = new THREE.BoxGeometry(0.052, rotorR * 0.56, rotorR * 0.26);
   calMain.rotateX(calRotX);
   calMain.translate(calX, calY, calZ);
   calParts.push(calMain);
   for (const pOff of [-rotorR * 0.16, 0, rotorR * 0.16]) {
-    const pistonBoss = new THREE.CylinderGeometry(0.018, 0.018, 0.068, 10);
+    const pistonBoss = new THREE.CylinderGeometry(0.017, 0.017, 0.062, 10);
     pistonBoss.rotateZ(Math.PI / 2);
-    pistonBoss.translate(calX + side * 0.008, calY + pOff * Math.cos(calRotX), calZ + pOff * Math.sin(calRotX));
+    pistonBoss.translate(calX + side * 0.005, calY + pOff * Math.cos(calRotX), calZ + pOff * Math.sin(calRotX));
     calParts.push(pistonBoss);
   }
-  const calBridge = new THREE.BoxGeometry(0.062, rotorR * 0.64, rotorR * 0.12);
+  const calBridge = new THREE.BoxGeometry(0.058, rotorR * 0.62, rotorR * 0.11);
   calBridge.rotateX(calRotX);
-  calBridge.translate(calX, calY + Math.cos(calRotX) * 0.01, calZ + (isFront ? 1 : -1) * rotorR * 0.11);
+  calBridge.translate(calX, calY + calNy * rotorR * 0.09, calZ + calNz * rotorR * 0.09);
   calParts.push(calBridge);
   const calGeo = mergeNormalizedParts(calParts);
   calGeo.computeBoundingSphere();
@@ -4667,7 +4729,7 @@ function buildProceduralFallbackCar(
         clearcoat: 1.0,
       })
     );
-    const caliperGeo = trackG(new THREE.BoxGeometry(wWidth * 0.34, wRadius * 0.38, wRadius * 0.24));
+    const caliperGeo = trackG(new THREE.BoxGeometry(wWidth * 0.22, wRadius * 0.34, wRadius * 0.20));
 
     for (const w of wheels) {
       w.actualRadius = wRadius;
@@ -4698,7 +4760,8 @@ function buildProceduralFallbackCar(
 
       if (!lightweight) {
         const caliper = new THREE.Mesh(caliperGeo, caliperMat);
-        caliper.position.set(w.side * (wWidth * 0.14), wRadius * 0.14, w.isFront ? wRadius * 0.28 : -wRadius * 0.28);
+        const calX = isThreeWheeler && w.isFront ? 0 : w.side * (wWidth * 0.06);
+        caliper.position.set(calX, wRadius * 0.18, w.isFront ? wRadius * 0.34 : -wRadius * 0.34);
         w.suspPivot.add(caliper);
       }
     }
@@ -5156,43 +5219,41 @@ export function attachCarModel(
           }
         }
 
-        // Compute exact root-local bottom Y of every wheel's rendered rubber tread so zero tires sink or float
+        // Compute exact root-local bottom Y of every wheel's rendered rubber tread from real vertices
+        // (avoids sqrt(2) AABB-corner inflation on pre-rotated GLB wheel meshes)
         const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
         const relMat = new THREE.Matrix4();
-        const cornerV = new THREE.Vector3();
+        const vertV = new THREE.Vector3();
         let liftSum = 0;
         let liftCount = 0;
         for (const w of wheels) {
+          const savedSuspX = w.suspPivot.position.x;
           const savedSuspY = w.suspPivot.position.y;
+          const savedSuspRz = w.suspPivot.rotation.z;
           const savedSpinRx = w.spinGroup.rotation.x;
           const savedSteerRy = w.steerPivot.rotation.y;
+          w.suspPivot.position.x = 0;
           w.suspPivot.position.y = 0;
+          w.suspPivot.rotation.z = 0;
           w.spinGroup.rotation.x = 0;
           w.steerPivot.rotation.y = 0;
           w.steerPivot.updateMatrixWorld(true);
           let minY = Infinity;
           w.spinGroup.traverse((child) => {
             const m = child as THREE.Mesh;
-            if (!m.isMesh || !m.visible || m === w.blurDisc || !m.geometry) return;
-            if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-            const bb = m.geometry.boundingBox;
-            if (!bb) return;
+            if (!m.isMesh || !m.visible || m === w.blurDisc || m === w.contactPatch || !m.geometry) return;
+            const posAttr = m.geometry.getAttribute('position');
+            if (!posAttr || posAttr.count === 0) return;
             relMat.multiplyMatrices(rootInv, m.matrixWorld);
-            for (let ix = 0; ix < 2; ix++) {
-              for (let iy = 0; iy < 2; iy++) {
-                for (let iz = 0; iz < 2; iz++) {
-                  cornerV.set(
-                    ix === 0 ? bb.min.x : bb.max.x,
-                    iy === 0 ? bb.min.y : bb.max.y,
-                    iz === 0 ? bb.min.z : bb.max.z
-                  );
-                  cornerV.applyMatrix4(relMat);
-                  if (cornerV.y < minY) minY = cornerV.y;
-                }
-              }
+            const stride = Math.max(1, Math.floor(posAttr.count / 2400));
+            for (let vi = 0; vi < posAttr.count; vi += stride) {
+              vertV.fromBufferAttribute(posAttr, vi).applyMatrix4(relMat);
+              if (vertV.y < minY) minY = vertV.y;
             }
           });
+          w.suspPivot.position.x = savedSuspX;
           w.suspPivot.position.y = savedSuspY;
+          w.suspPivot.rotation.z = savedSuspRz;
           w.spinGroup.rotation.x = savedSpinRx;
           w.steerPivot.rotation.y = savedSteerRy;
           if (Number.isFinite(minY)) {

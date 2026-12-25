@@ -5193,10 +5193,31 @@ export class FaresRacingEngine {
           let cached = this.wheelRadiusCache.get(w.spinGroup);
           w.spinGroup.getWorldPosition(this.trimVec);
           if (!cached || cached.childCount !== childCount) {
+            // Measure radius strictly with rotation zeroed so spinning/steered wheels never inflate AABB by sqrt(2)
+            const savedRx = w.spinGroup.rotation.x;
+            const savedRy = w.steerPivot.rotation.y;
+            const savedRz = w.suspPivot.rotation.z;
+            w.spinGroup.rotation.x = 0;
+            w.steerPivot.rotation.y = 0;
+            w.suspPivot.rotation.z = 0;
+            w.steerPivot.updateMatrixWorld(true);
+            w.spinGroup.getWorldPosition(this.trimVec);
             this.trimBox.makeEmpty();
-            this.trimBox.setFromObject(w.spinGroup, true);
+            w.spinGroup.traverse((child) => {
+              const m = child as THREE.Mesh;
+              if (!m.isMesh || !m.visible || m === w.blurDisc || m === w.contactPatch || !m.geometry) return;
+              this.trimBox.expandByObject(m, true);
+            });
+            w.spinGroup.rotation.x = savedRx;
+            w.steerPivot.rotation.y = savedRy;
+            w.suspPivot.rotation.z = savedRz;
+            w.steerPivot.updateMatrixWorld(true);
+            w.spinGroup.getWorldPosition(this.trimVec);
             if (this.trimBox.isEmpty()) continue;
-            const radius = Math.max(0.05, this.trimVec.y - this.trimBox.min.y);
+            const measured = Math.max(0.05, this.trimVec.y - this.trimBox.min.y);
+            const fallbackR = (w.actualRadius || this.playerSpec.wheelRadius || 0.34) * CAR_SCALE;
+            // Clamp against pathological GLB bounds (e.g. rotated node corners)
+            const radius = Math.min(measured, fallbackR * 1.18);
             cached = { childCount, radius };
             this.wheelRadiusCache.set(w.spinGroup, cached);
           }
@@ -5342,21 +5363,26 @@ export class FaresRacingEngine {
       w.blurMat.opacity = 0;
 
       // Ackermann front wheel steering (inner wheel cuts sharper) + dynamic load camber & rear stability toe-in
-      const isLoadedOuter = w.side * this.roll < 0;
+      const isCenterFront = w.isFront && (isThreeWheel || Math.abs(w.xLocal) < 0.08);
+      const isLoadedOuter = !isCenterFront && w.side * this.roll < 0;
       const cornerLoadNorm = THREE.MathUtils.clamp(Math.abs(latG) / 1.15, 0, 1);
       const brakeLoadNorm = w.isFront ? THREE.MathUtils.clamp(-this.prevAccel / 18, 0, 1) : THREE.MathUtils.clamp(this.prevAccel / 18, 0, 1);
-      const cornerCamber = -this.roll * (isLoadedOuter ? 0.56 : 0.28) - w.side * (brakeLoadNorm * 0.018 + cornerLoadNorm * (isLoadedOuter ? 0.026 : 0.008));
+      const cornerCamber = isCenterFront
+        ? -this.roll * 0.22
+        : -this.roll * (isLoadedOuter ? 0.56 : 0.28) - w.side * (brakeLoadNorm * 0.018 + cornerLoadNorm * (isLoadedOuter ? 0.026 : 0.008));
       // Subtle real elastic tire sidewall lateral flex under cornering G-force (outside rubber bites outward)
       const tireFlexX = this.airHeight <= 0.08
-        ? THREE.MathUtils.clamp((latG * 0.014 + vl * 0.0012) * (isLoadedOuter ? 1.2 : 0.72), -0.022, 0.022)
+        ? isCenterFront
+          ? THREE.MathUtils.clamp(latG * 0.006, -0.01, 0.01)
+          : THREE.MathUtils.clamp((latG * 0.014 + vl * 0.0012) * (isLoadedOuter ? 1.2 : 0.72), -0.022, 0.022)
         : 0;
       w.suspPivot.position.x = THREE.MathUtils.damp(w.suspPivot.position.x, tireFlexX, 22, dt);
       if (w.isFront) {
         const isInner = w.side * this.steer > 0;
-        const ackermann = Math.abs(this.steer) > 0.02 ? (isInner ? 1.16 : 0.84) : 1.0;
+        const ackermann = !isCenterFront && Math.abs(this.steer) > 0.02 ? (isInner ? 1.16 : 0.84) : 1.0;
         const steerAng = -this.steer * 0.50 * ackermann;
         w.steerPivot.rotation.y = steerAng;
-        w.suspPivot.rotation.z = w.side * 0.018 + steerAng * 0.068 + cornerCamber;
+        w.suspPivot.rotation.z = (isCenterFront ? 0 : w.side * 0.018) + steerAng * 0.068 + cornerCamber;
       } else {
         w.steerPivot.rotation.y = gas ? w.side * Math.min(0.022, sv * 0.00032) : 0;
         w.suspPivot.rotation.z = w.side * 0.022 + cornerCamber * 0.85;
@@ -5411,12 +5437,16 @@ export class FaresRacingEngine {
         axleLandKick * 0.105 +
         aeroWheelSquat;
 
-      // Anti-roll bar coupling: find matching opposite wheel on same axle
+      // Anti-roll bar coupling: find matching opposite wheel on the SAME axle (handles 6-wheel buses accurately)
       let oppOffset = targetSusp;
+      let bestDz = Infinity;
       for (let oi = 0; oi < pWheels.length; oi++) {
         if (oi !== idx && pWheels[oi].isFront === w.isFront && pWheels[oi].side === -w.side) {
-          oppOffset = this.suspOffsets[oi] ?? targetSusp;
-          break;
+          const dz = Math.abs(pWheels[oi].zLocal - w.zLocal);
+          if (dz < bestDz && dz < 0.8) {
+            bestDz = dz;
+            oppOffset = this.suspOffsets[oi] ?? targetSusp;
+          }
         }
       }
 
@@ -5445,7 +5475,9 @@ export class FaresRacingEngine {
         // Anisotropic contact-patch squash: loaded outside tires flatten wider in corners,
         // braking/squat lengthen the patch, and hill crests shrink/lighten it under low gravity.
         const gravityPatch = THREE.MathUtils.clamp(0.76 + this.wheelLoadScale * 0.24, 0.72, 1.24);
-        const cornerWiden = (isLoadedOuter ? cornerLoadNorm * 0.24 : -cornerLoadNorm * 0.10) + Math.abs(this.roll) * 0.45;
+        const cornerWiden = isCenterFront
+          ? Math.abs(this.roll) * 0.25
+          : (isLoadedOuter ? cornerLoadNorm * 0.24 : -cornerLoadNorm * 0.10) + Math.abs(this.roll) * 0.45;
         const patchScaleX = THREE.MathUtils.clamp((1 + Math.max(0, nextSusp) * 2.1 + cornerWiden) * gravityPatch, 0.78, 1.38);
         const patchScaleZ = THREE.MathUtils.clamp((1 + Math.max(0, nextSusp) * 2.3 + brakeLoadNorm * 0.22) * gravityPatch, 0.78, 1.38);
         w.contactPatch.scale.set(patchScaleX, 1, patchScaleZ);
@@ -6202,12 +6234,13 @@ export class FaresRacingEngine {
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - (r.v * dt) / Math.max(0.14, effRwr)) % (Math.PI * 2);
           w.blurDisc.visible = false;
           w.blurMat.opacity = 0;
-          const rCamber = -r.roll * 0.32;
+          const isRCenterFront = w.isFront && (r.spec.wheelCount === 3 || Math.abs(w.xLocal) < 0.08);
+          const rCamber = -r.roll * (isRCenterFront ? 0.18 : 0.32);
           if (w.isFront) {
             const isInner = w.side * -r.steer > 0;
-            const ackermann = Math.abs(r.steer) > 0.02 ? (isInner ? 1.14 : 0.86) : 1.0;
+            const ackermann = !isRCenterFront && Math.abs(r.steer) > 0.02 ? (isInner ? 1.14 : 0.86) : 1.0;
             w.steerPivot.rotation.y = r.steer * ackermann;
-            w.suspPivot.rotation.z = w.side * 0.015 + w.steerPivot.rotation.y * 0.048 + rCamber;
+            w.suspPivot.rotation.z = (isRCenterFront ? 0 : w.side * 0.015) + w.steerPivot.rotation.y * 0.048 + rCamber;
           } else {
             w.suspPivot.rotation.z = w.side * 0.016 + rCamber * 0.75;
           }
