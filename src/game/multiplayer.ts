@@ -67,6 +67,7 @@ export interface OnlinePresenceDoc {
   roomCode: string;
   online: boolean;
   lastSeenMs: number;
+  updatedAtMs?: number;
 }
 
 export interface RaceInviteDoc {
@@ -177,7 +178,46 @@ export function decodeRoomPlayerPose(p: RoomPlayerDoc): RemoteRacerPose {
 }
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ONLINE_STALE_MS = 540_000;
+export const ONLINE_STALE_MS = 95_000;
+
+export function getPresenceSeenMs(p: Partial<OnlinePresenceDoc>): number {
+  const srv = Number(p.updatedAtMs || 0);
+  const cli = Number(p.lastSeenMs || 0);
+  if (Number.isFinite(srv) && srv > 0) return srv;
+  return Number.isFinite(cli) && cli > 0 ? cli : 0;
+}
+
+export function isPresenceFresh(p: Partial<OnlinePresenceDoc>, nowMs: number = Date.now()): boolean {
+  if (!p.online) return false;
+  const seen = getPresenceSeenMs(p);
+  if (seen <= 0) return true;
+  const age = nowMs - seen;
+  // Negative age indicates minor client clock skew — treat player as actively online.
+  if (age < 0) return true;
+  return age <= ONLINE_STALE_MS;
+}
+
+function parsePresenceDoc(id: string, raw: Record<string, unknown>): OnlinePresenceDoc {
+  const ts = raw.updatedAt as { toMillis?: () => number } | undefined;
+  const updatedAtMs = typeof ts?.toMillis === 'function' ? ts.toMillis() : undefined;
+  const statusRaw = String(raw.status || 'lobby');
+  const status: PresenceStatus =
+    statusRaw === 'in_room' || statusRaw === 'racing' || statusRaw === 'driving'
+      ? statusRaw
+      : 'lobby';
+  return {
+    uid: String(raw.uid || id),
+    displayName: clampName(String(raw.displayName || 'متسابق')),
+    photoURL: clampPhotoUrl(typeof raw.photoURL === 'string' ? raw.photoURL : ''),
+    carId: clampCarId(String(raw.carId || 'chevrolet_camaro_1le')),
+    colorHex: clampColor(String(raw.colorHex || '#e61414')),
+    status,
+    roomCode: typeof raw.roomCode === 'string' && raw.roomCode ? normalizeRoomCode(raw.roomCode) : '',
+    online: Boolean(raw.online),
+    lastSeenMs: Number.isFinite(Number(raw.lastSeenMs)) ? Number(raw.lastSeenMs) : 0,
+    updatedAtMs,
+  };
+}
 
 function clampName(raw: string | null | undefined, fallback = 'متسابق'): string {
   const cleaned = (raw || '').trim().slice(0, 48);
@@ -592,20 +632,39 @@ export async function setOfflinePresence(uid: string): Promise<void> {
   }
 }
 
+export async function fetchOnlinePlayersOnce(): Promise<OnlinePresenceDoc[]> {
+  const path = 'presence';
+  try {
+    const q = query(collection(db, path), where('online', '==', true), limit(50));
+    const snap = await getDocs(q);
+    const now = Date.now();
+    return snap.docs
+      .map((d) => parsePresenceDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((p) => isPresenceFresh(p, now))
+      .sort((a, b) => getPresenceSeenMs(b) - getPresenceSeenMs(a));
+  } catch {
+    return [];
+  }
+}
+
 export function subscribeOnlinePlayers(
   onUpdate: (players: OnlinePresenceDoc[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = 'presence';
-  const q = query(collection(db, path), where('online', '==', true), limit(20));
+  const q = query(collection(db, path), where('online', '==', true), limit(50));
   return onSnapshot(
     q,
     (snap) => {
+      // Never wipe the online list on a transient empty offline cache miss.
+      if (snap.docs.length === 0 && snap.metadata.fromCache) {
+        return;
+      }
       const now = Date.now();
       const players = snap.docs
-        .map((d) => d.data() as OnlinePresenceDoc)
-        .filter((p) => p.online && now - Number(p.lastSeenMs || 0) <= ONLINE_STALE_MS)
-        .sort((a, b) => Number(b.lastSeenMs || 0) - Number(a.lastSeenMs || 0));
+        .map((d) => parsePresenceDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((p) => isPresenceFresh(p, now))
+        .sort((a, b) => getPresenceSeenMs(b) - getPresenceSeenMs(a));
       onUpdate(players);
     },
     (error) => {

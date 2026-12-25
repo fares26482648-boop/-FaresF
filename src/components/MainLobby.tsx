@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Car,
@@ -43,11 +43,22 @@ import {
 import type { BetCurrency } from '../game/multiplayer';
 import { RACE_MAPS, type RaceMapId } from '../game/raceMaps';
 import {
+  getPresenceSeenMs,
+  isPresenceFresh,
   normalizeRoomCode,
   type OnlinePresenceDoc,
   type RaceRoomDoc,
   type RoomPlayerDoc,
 } from '../game/multiplayer';
+
+function formatAgoAr(seenMs: number, nowMs: number): string {
+  if (!seenMs || seenMs <= 0) return 'الآن';
+  const diffSec = Math.max(0, Math.floor((nowMs - seenMs) / 1000));
+  if (diffSec < 12) return 'الآن';
+  if (diffSec < 60) return `منذ ${diffSec}ث`;
+  const min = Math.floor(diffSec / 60);
+  return `منذ ${min}د`;
+}
 
 export type LobbyTab = 'home' | 'cars' | 'friends';
 
@@ -269,8 +280,22 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [currencyShopMessage, setCurrencyShopMessage] = useState('');
   const [customRechargeAmount, setCustomRechargeAmount] = useState('1000');
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   const dragRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Local 10s ticker re-evaluates online player freshness & relative times with zero Firestore reads.
+  useEffect(() => {
+    if (!open) return;
+    setNowTick(Date.now());
+    const iv = window.setInterval(() => setNowTick(Date.now()), 10_000);
+    return () => window.clearInterval(iv);
+  }, [open, tab]);
+
+  useEffect(() => {
+    setLeaveConfirmOpen(false);
+  }, [activeRoom?.code, activeRoom?.status]);
 
   const previewSpec = useMemo(
     () => CARS_CATALOG.find((c) => c.id === previewCarId) || CARS_CATALOG[0],
@@ -285,8 +310,16 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   }, [carFilter, ownedCarIds]);
 
   const otherOnlinePlayers = useMemo(
-    () => onlinePlayers.filter((p) => p.uid !== playerId),
-    [onlinePlayers, playerId]
+    () =>
+      onlinePlayers
+        .filter((p) => p.uid !== playerId && isPresenceFresh(p, nowTick))
+        .sort((a, b) => getPresenceSeenMs(b) - getPresenceSeenMs(a)),
+    [onlinePlayers, playerId, nowTick]
+  );
+
+  const onlineUidSet = useMemo(
+    () => new Set(onlinePlayers.filter((p) => isPresenceFresh(p, nowTick)).map((p) => p.uid)),
+    [onlinePlayers, nowTick]
   );
 
   const filteredOpenRooms = useMemo(() => {
@@ -493,15 +526,52 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
           </div>
           <button
             type="button"
-            onClick={onEnterGame}
-            className="px-2.5 sm:px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => {
+              if (activeRoom) {
+                onTabChange('friends');
+              } else {
+                onEnterGame();
+              }
+            }}
+            className={`px-2.5 sm:px-4 py-1.5 rounded-lg font-extrabold text-[11px] sm:text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeRoom
+                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+            }`}
           >
             <Play className="w-3.5 h-3.5 fill-slate-950" />
-            <span className="sm:hidden">دخول</span>
-            <span className="hidden sm:inline">دخول اللعبة</span>
+            {activeRoom ? (
+              <span className="font-telemetry" dir="ltr">الغرفة {activeRoom.code}</span>
+            ) : (
+              <>
+                <span className="sm:hidden">دخول</span>
+                <span className="hidden sm:inline">دخول اللعبة</span>
+              </>
+            )}
           </button>
         </div>
       </header>
+
+      {/* Persistent Return-to-Room Bar if player browses other tabs while seated in a room */}
+      {activeRoom && tab !== 'friends' && (
+        <div
+          data-lobby-interactive
+          className="px-3 py-1.5 bg-amber-500/95 text-slate-950 flex items-center justify-between gap-2 text-[11px] font-black border-b border-amber-200 shrink-0"
+          dir="rtl"
+        >
+          <span className="truncate flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-700 animate-pulse shrink-0" />
+            <span>أنت داخل غرفة <span className="font-telemetry" dir="ltr">{activeRoom.code}</span> ({roomPlayers.length}/{activeRoom.maxPlayers})</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onTabChange('friends')}
+            className="px-2.5 py-1 rounded-lg bg-slate-950 text-amber-200 text-[10px] font-black whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            العودة للغرفة
+          </button>
+        </div>
+      )}
 
       {/* Main Content Area per Tab */}
       <div className="ui-compact flex-1 min-h-0 flex items-end md:items-stretch justify-between p-2 sm:p-4 overflow-hidden">
@@ -909,12 +979,16 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       presenceError
                         ? 'bg-rose-400'
                         : presenceSynced
-                          ? 'bg-emerald-400'
+                          ? 'bg-emerald-400 animate-pulse'
                           : 'bg-amber-400'
                     }`}
                   />
                   <span>
-                    {presenceError ? 'تحديث' : presenceSynced ? 'متصل' : 'اتصال...'}
+                    {presenceError
+                      ? 'تحديث'
+                      : presenceSynced
+                        ? `مباشر · ${otherOnlinePlayers.length + 1}`
+                        : 'اتصال...'}
                   </span>
                 </button>
               </div>
@@ -1148,7 +1222,15 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         const isPlayerHost = p.uid === effectiveHostUid;
                         const isMe = p.uid === playerId;
                         const rimLabel = p.rimFinish === 'gold' ? 'جنط ذهبي' : p.rimFinish === 'black' ? 'جنط أسود' : 'جنط فضي';
-                        const isFresh = !p.lastSeenMs || Date.now() - p.lastSeenMs < 120_000;
+                        const isLiveOnline = isMe || onlineUidSet.has(p.uid);
+                        const isFresh = isLiveOnline || !p.lastSeenMs || nowTick - p.lastSeenMs < 100_000;
+                        const statusTxt = isMe
+                          ? 'متصل الآن'
+                          : isFresh
+                            ? p.lastSeenMs
+                              ? `متصل · ${formatAgoAr(p.lastSeenMs, nowTick)}`
+                              : 'متصل الآن'
+                            : 'بانتظار إشارة';
                         return (
                           <div
                             key={p.uid}
@@ -1175,7 +1257,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                   )}
                                 </div>
                                 <div className="text-[9px] text-slate-300 truncate flex items-center gap-1.5">
-                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isFresh ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isFresh ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                                  <span className={isFresh ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold'}>{statusTxt}</span>
+                                  <span>·</span>
                                   <span>{car?.arLabel || p.carId}</span>
                                   <span>·</span>
                                   <span>{rimLabel}</span>
@@ -1322,20 +1406,48 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        disabled={roomBusy || !canLeaveSafely}
-                        onClick={onLeaveRoom}
-                        className={`w-full py-2 rounded-xl border text-[11px] font-bold ${
-                          roomBusy || !canLeaveSafely
-                            ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
-                            : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/40 text-rose-200 cursor-pointer'
-                        }`}
-                      >
-                        {activeRoom.status === 'racing'
-                          ? 'السباق جارٍ حالياً'
-                          : 'مغادرة الغرفة واسترداد الرهان'}
-                      </button>
+                      {!leaveConfirmOpen ? (
+                        <button
+                          type="button"
+                          disabled={roomBusy || !canLeaveSafely}
+                          onClick={() => setLeaveConfirmOpen(true)}
+                          className={`w-full py-2 rounded-xl border text-[11px] font-bold ${
+                            roomBusy || !canLeaveSafely
+                              ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                              : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/40 text-rose-200 cursor-pointer'
+                          }`}
+                        >
+                          {activeRoom.status === 'racing'
+                            ? 'السباق جارٍ حالياً — لا يمكن المغادرة'
+                            : 'مغادرة الغرفة واسترداد الرهان'}
+                        </button>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/50 space-y-2">
+                          <div className="text-[11px] font-black text-rose-100 text-center">
+                            هل أنت متأكد من مغادرة الغرفة؟
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setLeaveConfirmOpen(false)}
+                              className="py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                            >
+                              البقاء بالغرفة
+                            </button>
+                            <button
+                              type="button"
+                              disabled={roomBusy}
+                              onClick={() => {
+                                setLeaveConfirmOpen(false);
+                                onLeaveRoom();
+                              }}
+                              className="py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+                            >
+                              تأكيد المغادرة
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1442,6 +1554,90 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     {/* SUB-TAB 1: OPEN ROOMS + JOIN BY CODE */}
                     {roomsSubTab === 'rooms' && (
                       <div className="space-y-3">
+                        {/* Live Online Now Strip — shows immediately who is online without switching tabs */}
+                        <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-200">
+                              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                              <span>المتصلون الآن ({otherOnlinePlayers.length})</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setRoomsSubTab('players')}
+                              className="text-[10px] font-bold text-emerald-300 hover:text-white cursor-pointer"
+                            >
+                              عرض الكل
+                            </button>
+                          </div>
+                          {otherOnlinePlayers.length === 0 ? (
+                            <p className="text-[10px] text-slate-300">
+                              {presenceError
+                                ? 'تعذر تحديث قائمة المتصلين حالياً — اضغط تحديث بالأعلى.'
+                                : presenceSynced
+                                  ? 'أنت متصل الآن ✓ — أي لاعب يفتح اللعبة سيظهر هنا في ساعتها.'
+                                  : 'جاري الاتصال بقائمة المتصلين...'}
+                            </p>
+                          ) : (
+                            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                              {otherOnlinePlayers.map((op) => {
+                                const inRoom = Boolean(op.roomCode && op.status === 'in_room');
+                                const opStatus =
+                                  inRoom
+                                    ? `غرفة ${op.roomCode}`
+                                    : op.status === 'racing'
+                                      ? 'في سباق'
+                                      : op.status === 'driving'
+                                        ? 'بالساحة'
+                                        : 'متاح';
+                                const ago = formatAgoAr(getPresenceSeenMs(op), nowTick);
+                                const canChallenge =
+                                  !roomBusy &&
+                                  (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount;
+                                return (
+                                  <div
+                                    key={op.uid}
+                                    className="shrink-0 w-[132px] p-2 rounded-xl bg-black/35 border border-white/12 flex flex-col gap-1.5"
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="relative w-6 h-6 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-100 text-[10px] font-black flex items-center justify-center shrink-0">
+                                        {op.displayName.slice(0, 1)}
+                                        <span className="absolute -bottom-0.5 -left-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#07121f]" />
+                                      </span>
+                                      <div className="min-w-0 leading-tight">
+                                        <div className="text-[10px] font-extrabold text-white truncate">{op.displayName}</div>
+                                        <div className="text-[8px] font-bold text-emerald-300 truncate">{opStatus} · {ago}</div>
+                                      </div>
+                                    </div>
+                                    {inRoom ? (
+                                      <button
+                                        type="button"
+                                        disabled={roomBusy}
+                                        onClick={() => onJoinRoom(op.roomCode)}
+                                        className="w-full py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[9px] font-black cursor-pointer"
+                                      >
+                                        انضم له
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={!canChallenge}
+                                        onClick={() => onChallengePlayer(op, selectedTrackId, betAmount, selectedBetCurrency)}
+                                        className={`w-full py-1 rounded-md text-[9px] font-black ${
+                                          canChallenge
+                                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                                            : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                                        }`}
+                                      >
+                                        تحدي
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
                         {/* Quick Join by Code */}
                         <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1.5">
                           <div className="flex items-center justify-between">
@@ -1794,12 +1990,15 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                               const opCar = CARS_CATALOG.find((c) => c.id === op.carId);
                               const statusLabel =
                                 op.status === 'in_room'
-                                  ? 'في غرفة'
+                                  ? op.roomCode
+                                    ? `في غرفة ${op.roomCode}`
+                                    : 'في غرفة'
                                   : op.status === 'racing'
                                     ? 'في سباق'
                                     : op.status === 'driving'
                                       ? 'بالساحة'
-                                      : 'باللوبي';
+                                      : 'متاح باللوبي';
+                              const ago = formatAgoAr(getPresenceSeenMs(op), nowTick);
                               const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
                               const canChallenge = !roomBusy && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount;
                               return (
@@ -1808,8 +2007,9 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                   className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <div className="w-7 h-7 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-black flex items-center justify-center shrink-0">
+                                    <div className="relative w-7 h-7 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-black flex items-center justify-center shrink-0">
                                       {op.displayName.slice(0, 1)}
+                                      <span className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#07121f]" />
                                     </div>
                                     <div className="min-w-0">
                                       <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1.5">
@@ -1819,8 +2019,12 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                                           style={{ backgroundColor: op.colorHex }}
                                         />
                                       </div>
-                                      <div className="text-[9px] text-slate-300 truncate">
-                                        {statusLabel} · {opCar?.arLabel || op.carId}
+                                      <div className="text-[9px] text-slate-300 truncate flex items-center gap-1">
+                                        <span className="text-emerald-300 font-bold">{ago}</span>
+                                        <span>·</span>
+                                        <span>{statusLabel}</span>
+                                        <span>·</span>
+                                        <span>{opCar?.arLabel || op.carId}</span>
                                       </div>
                                     </div>
                                   </div>

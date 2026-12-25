@@ -67,6 +67,7 @@ import {
   createBettingRoom,
   decodeRoomPlayerPose,
   dismissRaceInvite,
+  fetchOnlinePlayersOnce,
   fetchOpenRoomsOnce,
   finishMultiplayerRaceAndClaim,
   cleanupFinishedRoom,
@@ -608,8 +609,16 @@ export default function App() {
   const [roomError, setRoomError] = useState('');
   const [roomNotice, setRoomNotice] = useState('');
   const [mpRaceActive, setMpRaceActive] = useState(false);
+  const [roomExitConfirmOpen, setRoomExitConfirmOpen] = useState(false);
   const roomRestoreAttemptedRef = useRef(false);
   const roomNullConfirmingRef = useRef<string | null>(null);
+  const roomNullConfirmCountRef = useRef(0);
+  const roomJoinedAtRef = useRef(0);
+  const activeRoomCodeRef = useRef<string | null>(null);
+  activeRoomCodeRef.current = activeRoomCode;
+  const mpRaceActiveRef = useRef(false);
+  mpRaceActiveRef.current = mpRaceActive;
+  const backGuardPushedRef = useRef(false);
   const [mpResult, setMpResult] = useState<{
     won: boolean;
     winnerName: string;
@@ -930,29 +939,34 @@ export default function App() {
       return;
     }
     triggerPresenceBeat();
+    const fastPresence = screen === 'lobby' && (lobbyTab === 'friends' || Boolean(activeRoomCode));
+    const beatMs = presenceError ? 20_000 : fastPresence ? 25_000 : 60_000;
     const iv = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') triggerPresenceBeat();
-    }, presenceError ? 60_000 : 240_000);
+    }, beatMs);
     const onResume = () => {
       if (document.visibilityState !== 'hidden') {
         triggerPresenceBeat();
       }
     };
     const onBye = () => {
+      // Only remove presence marker — never delete or exit the player's room!
       void setOfflinePresence(playerId);
     };
     window.addEventListener('focus', onResume);
     window.addEventListener('online', onResume);
+    window.addEventListener('pageshow', onResume);
     document.addEventListener('visibilitychange', onResume);
     window.addEventListener('pagehide', onBye);
     return () => {
       window.clearInterval(iv);
       window.removeEventListener('focus', onResume);
       window.removeEventListener('online', onResume);
+      window.removeEventListener('pageshow', onResume);
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('pagehide', onBye);
     };
-  }, [playerId, racerName, accountBanned, lobbyTab, presenceError, triggerPresenceBeat]);
+  }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode, presenceError, triggerPresenceBeat]);
 
   // Subscribe to all real online players & incoming race challenges
   useEffect(() => {
@@ -961,9 +975,9 @@ export default function App() {
       setIncomingInvites([]);
       return;
     }
-    // The online-players list is only needed on the lobby "friends" tab; every other
-    // screen skips it so each heartbeat from anyone else does not cost this client a read.
-    const needsPresenceList = screen === 'lobby' && lobbyTab === 'friends' && !activeRoomCode;
+    // Keep online presence LIVE throughout the lobby — including INSIDE waiting rooms —
+    // so the player count badge and invite list update instantaneously in real time.
+    const needsPresenceList = screen === 'lobby';
     const unsubPresence = !needsPresenceList ? () => undefined : subscribeOnlinePlayers(
       (list) => {
         setOnlinePlayers(list);
@@ -984,7 +998,48 @@ export default function App() {
       unsubPresence();
       unsubInvites();
     };
-  }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
+  }, [playerId, racerName, accountBanned, screen]);
+
+  // Guard against accidental tab close, swipe-refresh, or Android/browser Back exit while in a room
+  useEffect(() => {
+    if (!activeRoomCode) {
+      backGuardPushedRef.current = false;
+      setRoomExitConfirmOpen(false);
+      return;
+    }
+    try {
+      if (!backGuardPushedRef.current) {
+        window.history.pushState({ frRoomLock: activeRoomCode }, '');
+        backGuardPushedRef.current = true;
+      }
+    } catch {
+      // History API may be restricted in sandboxed frames
+    }
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!activeRoomCodeRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    const onPopState = () => {
+      if (!activeRoomCodeRef.current) return;
+      try {
+        window.history.pushState({ frRoomLock: activeRoomCodeRef.current }, '');
+      } catch {
+        // ignore
+      }
+      setRoomNotice(
+        mpRaceActiveRef.current
+          ? 'أنت داخل سباق مباشر — أكمل السباق أو استخدم زر الخروج للتأكيد.'
+          : 'أنت داخل غرفة — استخدم زر مغادرة الغرفة إذا أردت الخروج.'
+      );
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [activeRoomCode]);
 
   // Persist activeRoomCode so accidental mobile reloads or tab switches never kick the player out of their room
   useEffect(() => {
@@ -1027,6 +1082,8 @@ export default function App() {
         }
         return;
       }
+      roomJoinedAtRef.current = Date.now();
+      roomNullConfirmCountRef.current = 0;
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       mySlotIndexRef.current = player.slotIndex;
@@ -1083,26 +1140,66 @@ export default function App() {
       (room) => {
         if (!alive) return;
         if (!room) {
-          // Verify directly with the Firestore server before ever kicking the player out!
+          // Never auto-kick the player while they are actively racing!
+          if (mpRaceActiveRef.current) {
+            setRoomError('انقطع الاتصال ببيانات الغرفة مؤقتاً — أكمل السباق وسيتم المزامنة تلقائياً.');
+            return;
+          }
+          // Verify directly with the Firestore server twice before ever closing a room locally.
           if (roomNullConfirmingRef.current === activeRoomCode) return;
           roomNullConfirmingRef.current = activeRoomCode;
+          const justJoined = Date.now() - roomJoinedAtRef.current < 8_000;
           void verifyRoomAndPlayerOnServer(activeRoomCode, playerId).then((check) => {
-            roomNullConfirmingRef.current = null;
-            if (!alive) return;
+            if (!alive) {
+              roomNullConfirmingRef.current = null;
+              return;
+            }
             if (check.networkError) {
+              roomNullConfirmingRef.current = null;
               setRoomError('انقطع الاتصال مؤقتاً — جاري الحفاظ على مكانك في الغرفة وإعادة الاتصال...');
               return;
             }
             if (check.room) {
+              roomNullConfirmingRef.current = null;
+              roomNullConfirmCountRef.current = 0;
               setActiveRoom(check.room);
               setRoomError('');
               return;
             }
+            if (justJoined || roomNullConfirmCountRef.current < 1) {
+              roomNullConfirmCountRef.current += 1;
+              setRoomError('جاري التأكد من حالة الغرفة مع السيرفر...');
+              window.setTimeout(() => {
+                if (roomNullConfirmingRef.current === activeRoomCode) {
+                  roomNullConfirmingRef.current = null;
+                }
+                if (!alive || activeRoomCodeRef.current !== activeRoomCode || mpRaceActiveRef.current) return;
+                void verifyRoomAndPlayerOnServer(activeRoomCode, playerId).then((recheck) => {
+                  if (!alive || activeRoomCodeRef.current !== activeRoomCode) return;
+                  if (recheck.networkError) {
+                    setRoomError('انقطع الاتصال مؤقتاً — تم الحفاظ على مكانك في الغرفة.');
+                    return;
+                  }
+                  if (recheck.room) {
+                    roomNullConfirmCountRef.current = 0;
+                    setActiveRoom(recheck.room);
+                    setRoomError('');
+                    return;
+                  }
+                  if (!mpRaceActiveRef.current && Date.now() - roomJoinedAtRef.current >= 8_000) {
+                    releaseRoomLocally('تم إغلاق الغرفة من السيرفر.');
+                  }
+                });
+              }, 1200);
+              return;
+            }
+            roomNullConfirmingRef.current = null;
             releaseRoomLocally('تم إغلاق الغرفة أو انتهاء السباق.');
           });
           return;
         }
         roomNullConfirmingRef.current = null;
+        roomNullConfirmCountRef.current = 0;
         setActiveRoom(room);
         setRoomError('');
       },
@@ -1340,11 +1437,13 @@ export default function App() {
             multiplayerEngine.stopMultiplayerRace();
             setMpRaceActive(false);
             setScreen('lobby');
+            setLobbyTab('friends');
           });
       } else {
         setRoomError('محرك اللعبة غير جاهز بعد.');
         setMpRaceActive(false);
         setScreen('lobby');
+        setLobbyTab('friends');
       }
 
     }
@@ -2175,6 +2274,12 @@ export default function App() {
   };
 
   const handleEnterGameFromLobby = async () => {
+    // Never abandon an active multiplayer room into solo free drive!
+    if (activeRoomCode) {
+      setLobbyTab('friends');
+      setRoomNotice('أنت داخل غرفة حالياً — يمكنك بدء السباق أو مغادرة الغرفة أولاً للدخول الفردي.');
+      return;
+    }
     const engine = engineRef.current;
     if (!engine) {
       setMapSelectionError('محرك اللعبة غير جاهز بعد.');
@@ -2198,6 +2303,7 @@ export default function App() {
   };
 
   const handleReturnToLobby = () => {
+    setRoomExitConfirmOpen(false);
     if (mpRaceActive) {
       engineRef.current?.stopMultiplayerRace();
       setMpRaceActive(false);
@@ -2212,6 +2318,7 @@ export default function App() {
     setRoomPlayers([]);
     mpStartedCodeRef.current = null;
     mpFinishedCodeRef.current = null;
+    roomNullConfirmCountRef.current = 0;
     setPreviewCarId(selectedCarId);
     setPreviewColor(selectedColor);
     setScreen('lobby');
@@ -2356,9 +2463,15 @@ export default function App() {
 
   const handleRefreshRooms = async () => {
     setRoomError('');
-    const rooms = await fetchOpenRoomsOnce();
-    if (rooms.length > 0) setOpenRooms(rooms);
-    else setOpenRooms([]);
+    const [rooms, online] = await Promise.all([
+      fetchOpenRoomsOnce(),
+      fetchOnlinePlayersOnce(),
+    ]);
+    setOpenRooms(rooms);
+    if (online.length > 0 || !presenceError) {
+      setOnlinePlayers(online);
+      setPresenceSynced(true);
+    }
     void handleRetryOnlineSync();
   };
 
@@ -2393,6 +2506,8 @@ export default function App() {
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setEgyptianPoundBalance(newEgyptianPoundBalance);
+      roomJoinedAtRef.current = Date.now();
+      roomNullConfirmCountRef.current = 0;
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
@@ -2436,6 +2551,8 @@ export default function App() {
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setEgyptianPoundBalance(newEgyptianPoundBalance);
+      roomJoinedAtRef.current = Date.now();
+      roomNullConfirmCountRef.current = 0;
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([target.uid]);
@@ -2478,6 +2595,8 @@ export default function App() {
       moneyRef.current = newMoneyEgp;
       setMoneyEgp(newMoneyEgp);
       setEgyptianPoundBalance(newEgyptianPoundBalance);
+      roomJoinedAtRef.current = Date.now();
+      roomNullConfirmCountRef.current = 0;
       setActiveRoom(room);
       setActiveRoomCode(room.code);
       setInvitedUids([]);
@@ -3073,10 +3192,16 @@ export default function App() {
         <div className="fixed top-1.5 left-1/2 -translate-x-1/2 z-[25] flex items-center gap-1.5" dir="rtl">
           <button
             type="button"
-            onClick={handleReturnToLobby}
+            onClick={() => {
+              if (activeRoomCode) {
+                setRoomExitConfirmOpen(true);
+              } else {
+                handleReturnToLobby();
+              }
+            }}
             className="hud-surface hover:bg-[#0e354f] border border-sky-400/35 text-sky-100 px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer"
           >
-            ساحة الانتظار
+            {activeRoomCode ? 'خروج من الغرفة' : 'ساحة الانتظار'}
           </button>
           {activeRoomCode && (
             <button
@@ -3137,6 +3262,58 @@ export default function App() {
               {activeRoom.currencyType === 'egp' ? 'ج.م' : 'عملات'}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Confirm Exit Guard when tapping Exit during an active room/race */}
+      {roomExitConfirmOpen && activeRoomCode && (
+        <div
+          className="fixed inset-0 z-[70] grid place-items-center bg-black/70 backdrop-blur-sm p-4"
+          dir="rtl"
+          onClick={() => setRoomExitConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-amber-400/50 bg-[#071626] p-4 sm:p-5 text-center space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-black text-white">
+              {mpRaceActive ? 'هل تريد الخروج من السباق المباشر؟' : 'هل تريد العودة للغرفة؟'}
+            </h3>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              {mpRaceActive
+                ? 'إذا خرجت الآن أثناء السباق قد تخسر فرصتك في الفوز بالجائزة. يمكنك البقاء وإكمال السباق بأمان.'
+                : 'مكانك محفوظ داخل الغرفة ويمكنك العودة إليها مباشرة دون الخروج منها.'}
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setRoomExitConfirmOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+              >
+                البقاء في السباق
+              </button>
+              {!mpRaceActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoomExitConfirmOpen(false);
+                    setScreen('lobby');
+                    setLobbyTab('friends');
+                  }}
+                  className="w-full py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/40 text-sky-100 font-bold text-xs cursor-pointer"
+                >
+                  العودة لشاشة الغرفة
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold text-[11px] cursor-pointer"
+              >
+                تأكيد الخروج من الغرفة
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
