@@ -145,9 +145,46 @@ function createFallbackTexture(): THREE.DataTexture {
   return tex;
 }
 
+interface GltfMaterialDef {
+  name?: string;
+  alphaMode?: string;
+  alphaCutoff?: number;
+  doubleSided?: boolean;
+  emissiveFactor?: [number, number, number];
+  emissiveTexture?: { index: number; texCoord?: number };
+  normalTexture?: { index: number; texCoord?: number; scale?: number };
+  occlusionTexture?: { index: number; texCoord?: number; strength?: number };
+  extensions?: {
+    KHR_materials_pbrSpecularGlossiness?: {
+      diffuseFactor?: [number, number, number, number];
+      diffuseTexture?: { index: number; texCoord?: number };
+      specularFactor?: [number, number, number];
+      glossinessFactor?: number;
+      specularGlossinessTexture?: { index: number; texCoord?: number };
+    };
+  };
+}
+
+interface GltfParserFull extends GltfParserLike {
+  json: {
+    textures?: GltfTextureDef[];
+    images?: GltfImageDef[];
+    samplers?: GltfSamplerDef[];
+    materials?: GltfMaterialDef[];
+  };
+  assignTexture: (
+    materialParams: Record<string, unknown>,
+    mapName: string,
+    mapDef: { index: number; texCoord?: number },
+    colorSpace?: THREE.ColorSpace
+  ) => Promise<void>;
+}
+
+const KHR_SPEC_GLOSS_EXT = 'KHR_materials_pbrSpecularGlossiness';
+
 export function configureSafeGltfTextures(loader: GLTFLoader): GLTFLoader {
   loader.register((rawParser) => {
-    const parser = rawParser as unknown as GltfParserLike;
+    const parser = rawParser as unknown as GltfParserFull;
     const decodedSourceCache = new Map<number, Promise<ImageBitmap | HTMLImageElement | null>>();
     const textureCache = new Map<number, Promise<THREE.Texture>>();
 
@@ -204,6 +241,94 @@ export function configureSafeGltfTextures(loader: GLTFLoader): GLTFLoader {
           textureCache.set(textureIndex, pending);
         }
         return pending;
+      },
+    };
+  });
+
+  // Restore KHR_materials_pbrSpecularGlossiness support (removed in Three.js r151+).
+  // The original 18 MB Hong Kong city GLB declares it in extensionsRequired for all 100 materials.
+  loader.register((rawParser) => {
+    const parser = rawParser as unknown as GltfParserFull;
+    return {
+      name: KHR_SPEC_GLOSS_EXT,
+      getMaterialType: (materialIndex: number): typeof THREE.MeshStandardMaterial | null => {
+        const materialDef = parser.json.materials?.[materialIndex];
+        if (!materialDef?.extensions?.[KHR_SPEC_GLOSS_EXT]) return null;
+        return THREE.MeshStandardMaterial;
+      },
+      extendMaterialParams: (
+        materialIndex: number,
+        materialParams: Record<string, unknown>
+      ): Promise<void> => {
+        const materialDef = parser.json.materials?.[materialIndex];
+        const sg = materialDef?.extensions?.[KHR_SPEC_GLOSS_EXT];
+        if (!sg) return Promise.resolve();
+
+        const pending: Promise<void>[] = [];
+
+        if (Array.isArray(sg.diffuseFactor)) {
+          const [r, g, b, a] = sg.diffuseFactor;
+          // Three.js Color uses linear space here, matching glTF diffuseFactor.
+          materialParams.color = new THREE.Color().setRGB(
+            Number.isFinite(r) ? r : 1,
+            Number.isFinite(g) ? g : 1,
+            Number.isFinite(b) ? b : 1,
+            THREE.LinearSRGBColorSpace
+          );
+          if (typeof a === 'number' && Number.isFinite(a)) {
+            materialParams.opacity = a;
+            if (a < 1 && materialDef?.alphaMode === 'BLEND') {
+              materialParams.transparent = true;
+            }
+          }
+        } else {
+          materialParams.color = new THREE.Color(0xffffff);
+        }
+
+        if (sg.diffuseTexture) {
+          pending.push(
+            parser.assignTexture(materialParams, 'map', sg.diffuseTexture, THREE.SRGBColorSpace)
+          );
+        }
+
+        const glossiness =
+          typeof sg.glossinessFactor === 'number' && Number.isFinite(sg.glossinessFactor)
+            ? THREE.MathUtils.clamp(sg.glossinessFactor, 0, 1)
+            : 1.0;
+        materialParams.roughness = THREE.MathUtils.clamp(1.0 - glossiness, 0.08, 1.0);
+
+        if (Array.isArray(sg.specularFactor)) {
+          const [sr, sgf, sb] = sg.specularFactor;
+          const specPeak = Math.max(
+            Number.isFinite(sr) ? sr : 0,
+            Number.isFinite(sgf) ? sgf : 0,
+            Number.isFinite(sb) ? sb : 0
+          );
+          // Dielectric F0 ≈ 0.04; higher specularFactor smoothly maps toward metallic response.
+          materialParams.metalness = THREE.MathUtils.clamp((specPeak - 0.04) / 0.96, 0, 0.85);
+        } else {
+          materialParams.metalness = 0.08;
+        }
+
+        if (sg.specularGlossinessTexture) {
+          pending.push(
+            parser.assignTexture(materialParams, 'roughnessMap', sg.specularGlossinessTexture)
+          );
+        }
+
+        if (materialDef?.doubleSided) {
+          materialParams.side = THREE.DoubleSide;
+        }
+
+        if (materialDef?.alphaMode === 'BLEND') {
+          materialParams.transparent = true;
+          materialParams.depthWrite = false;
+        } else if (materialDef?.alphaMode === 'MASK') {
+          materialParams.alphaTest =
+            typeof materialDef.alphaCutoff === 'number' ? materialDef.alphaCutoff : 0.5;
+        }
+
+        return Promise.all(pending).then(() => undefined);
       },
     };
   });

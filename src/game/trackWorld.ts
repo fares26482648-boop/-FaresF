@@ -51,70 +51,61 @@ function resolveAssetBase(folder: 'assets' | 'models'): URL {
 }
 
 async function buildHongKongWorld(
-  _scene: THREE.Scene,
-  _onProgress?: (pct: number, stageAr: string) => void
-): Promise<TrackWorld | null> {
-  // Optional external hongkong_city.glb is not bundled; use the complete built-in Hong Kong skyline
-  // directly so zero 404 network errors occur on launch.
-  if (hongKongGlbBufferCache) {
-    // Keep reference valid if ever cached externally
-    return null;
-  }
-  return null;
-}
-
-// Keep unused legacy helper code tree-shakeable if needed
-async function _unusedLegacyHongKongLoader(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
 ): Promise<TrackWorld | null> {
-  onProgress?.(20, 'جاري تحميل خريطة هونج كونج الأصلية...');
+  onProgress?.(18, 'جاري تحميل خريطة هونج كونج الأصلية...');
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const loader = configureSafeGltfTextures(new GLTFLoader());
-  const assetBase = resolveAssetBase('assets');
-  const modelsBase = resolveAssetBase('models');
-  const candidates = [
-    new URL('hongkong_city.glb', assetBase).href,
-    new URL('hongkong_city.glb', modelsBase).href,
-  ];
 
-  // One full download (no Range probe: a cached 4-byte partial response made
+  // One full download cached in memory (no Range probe: a cached 4-byte partial response made
   // GLTFLoader fail with "Invalid DataView length 12").
   let buffer: ArrayBuffer | null = hongKongGlbBufferCache;
-  for (const url of candidates) {
-    try {
-      const res = await fetch(url, { cache: 'force-cache' });
-      if (!res.ok) continue;
-      const total = Number(res.headers.get('content-length')) || 0;
-      let data: Uint8Array;
-      if (res.body && total > 0) {
-        const reader = res.body.getReader();
-        data = new Uint8Array(total);
-        let got = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (got + value.length > data.length) {
-            const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
-            bigger.set(data.subarray(0, got));
-            data = bigger;
+  if (!buffer) {
+    const assetBase = resolveAssetBase('assets');
+    const modelsBase = resolveAssetBase('models');
+    const candidates = [
+      new URL('hongkong_city.glb', assetBase).href,
+      new URL('hongkong_city.glb', modelsBase).href,
+    ];
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { cache: 'force-cache' });
+        if (!res.ok) continue;
+        const total = Number(res.headers.get('content-length')) || 0;
+        let data: Uint8Array;
+        if (res.body && total > 0) {
+          const reader = res.body.getReader();
+          data = new Uint8Array(total);
+          let got = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (got + value.length > data.length) {
+              const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
+              bigger.set(data.subarray(0, got));
+              data = bigger;
+            }
+            data.set(value, got);
+            got += value.length;
+            const pct = Math.min(1, got / total);
+            onProgress?.(20 + pct * 55, `جاري تحميل خريطة هونج كونج الأصلية... ${Math.round(pct * 100)}%`);
           }
-          data.set(value, got);
-          got += value.length;
-          onProgress?.(20 + Math.min(1, got / total) * 55, `جاري تحميل خريطة هونج كونج... ${Math.round(Math.min(1, got / total) * 100)}%`);
+          data = data.subarray(0, got);
+        } else {
+          data = new Uint8Array(await res.arrayBuffer());
         }
-        data = data.subarray(0, got);
-      } else {
-        data = new Uint8Array(await res.arrayBuffer());
+        if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
+          buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+          hongKongGlbBufferCache = buffer;
+          break;
+        }
+      } catch {
+        // try next candidate
       }
-      if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
-        buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-        hongKongGlbBufferCache = buffer;
-        break;
-      }
-    } catch {
-      // try next candidate
     }
+  } else {
+    onProgress?.(72, 'جاري تجهيز خريطة هونج كونج الأصلية...');
   }
   if (!buffer) {
     return null;
@@ -228,6 +219,8 @@ async function _unusedLegacyHongKongLoader(
   const tmpBox = new THREE.Box3();
   const tmpSize = new THREE.Vector3();
 
+  let lastWetness = 0;
+  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number }[] = [];
   city.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -262,10 +255,11 @@ async function _unusedLegacyHongKongLoader(
         tex.magFilter = THREE.LinearFilter;
         diffuseTextures.add(tex);
       }
-      // Keep GLB double-sided roads/fences/barriers visible from every angle,
-      // while allowing hardware back-face culling on solid opaque buildings for ~2x faster mobile rasterization.
-      const isDoubleSidedSurface = isBridgeOrRoad || isBarrier || isChevronOrStrip || std.transparent || std.alphaTest > 0;
-      std.side = isDoubleSidedSurface ? THREE.DoubleSide : THREE.FrontSide;
+      // Preserve doubleSided flag from the original Hong Kong GLB so thin facades, signs,
+      // and bridge undersides never disappear when viewed from reverse angles.
+      if (std.side !== THREE.DoubleSide && (isBridgeOrRoad || isBarrier || isChevronOrStrip || std.transparent || std.alphaTest > 0)) {
+        std.side = THREE.DoubleSide;
+      }
       if (isChevronOrStrip || isBarrier) {
         if (!std.map) {
           std.map = hkChevronTex;
@@ -279,17 +273,18 @@ async function _unusedLegacyHongKongLoader(
         std.needsUpdate = true;
         if (!chevronMats.includes(std)) chevronMats.push(std);
       } else if (isGlass) {
-        std.roughness = Math.min(std.roughness, 0.2);
-        std.metalness = Math.max(std.metalness, 0.55);
-        std.envMapIntensity = 1.55;
+        std.roughness = Math.min(std.roughness, 0.16);
+        std.metalness = Math.max(std.metalness, 0.58);
+        std.envMapIntensity = 1.65;
       } else if (isBridgeOrRoad) {
-        std.roughness = Math.max(0.55, Math.min(0.92, std.roughness || 0.85));
-        std.envMapIntensity = 0.95;
-      } else if (std.roughness < 0.25) {
-        std.roughness = 0.42;
+        const baseRough = Math.max(0.55, Math.min(0.88, std.roughness || 0.82));
+        std.roughness = baseRough;
         std.envMapIntensity = 1.05;
+        if (!roadMats.some((r) => r.mat === std)) {
+          roadMats.push({ mat: std, baseRough, baseEnv: 1.05 });
+        }
       } else {
-        std.envMapIntensity = 1.0;
+        std.envMapIntensity = Math.max(std.envMapIntensity || 1.0, 1.05);
       }
     });
 
@@ -720,9 +715,18 @@ async function _unusedLegacyHongKongLoader(
         }
       });
     },
-    update: (dt) => {
+    update: (dt, _now, _reflectionStrength, _px, _pz, roadWetness = 0) => {
       hkHarborTex.offset.x = (hkHarborTex.offset.x + dt * 0.018) % 1;
       hkHarborTex.offset.y = (hkHarborTex.offset.y + dt * 0.011) % 1;
+      const wet = Math.max(0, Math.min(1, roadWetness));
+      if (roadMats.length > 0 && Math.abs(wet - lastWetness) > 0.015) {
+        lastWetness = wet;
+        for (let i = 0; i < roadMats.length; i++) {
+          const entry = roadMats[i];
+          entry.mat.roughness = entry.baseRough * (1 - wet * 0.62);
+          entry.mat.envMapIntensity = entry.baseEnv + wet * 0.9;
+        }
+      }
     },
     prewarm: () => {},
     checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
@@ -748,8 +752,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   if (mapId === 'hongkong') {
     const hkWorld = await buildHongKongWorld(scene, onProgress);
     if (hkWorld) return hkWorld;
-    // Complete built-in Hong Kong expressway & glass skyscraper skyline active with zero missing-asset errors.
-    hongKongAssetMissing = false;
+    hongKongAssetMissing = true;
   }
   const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();
