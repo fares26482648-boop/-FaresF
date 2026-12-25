@@ -1736,14 +1736,14 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.opacity = Math.min(Math.max(mat.opacity || 0.42, 0.34), 0.62);
     }
-    mat.roughness = Math.min(mat.roughness, lightweight ? 0.11 : 0.01);
+    mat.roughness = Math.min(mat.roughness, lightweight ? 0.09 : 0.008);
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.008;
+      phys.clearcoatRoughness = 0.006;
       if ('reflectivity' in phys) phys.reflectivity = 1.0;
     }
-    phys.envMapIntensity = lightweight ? 0.92 : 2.65;
-    if ('ior' in phys && !lightweight) phys.ior = 1.52;
+    phys.envMapIntensity = lightweight ? 1.05 : 2.85;
+    if ('ior' in phys && !lightweight) phys.ior = 1.54;
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
     saveSharedIfAllowed(isRedGlass);
@@ -1788,88 +1788,88 @@ function hardenAndCloneGlbMaterial(
   const isCaliperMat = /brake_caliper|calliper/i.test(name);
 
   if (isTireMat) {
-    mat.metalness = 0.02;
-    mat.roughness = 0.86;
-    mat.envMapIntensity = 0.56;
+    mat.metalness = 0.04;
+    mat.roughness = 0.78;
+    mat.envMapIntensity = 0.72;
     if (!lightweight) {
       if (!mat.normalMap && assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.45, 1.45);
+        mat.normalScale = new THREE.Vector2(1.55, 1.55);
       } else if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(2.35, 2.35);
+        mat.normalScale = new THREE.Vector2(2.45, 2.45);
       }
     }
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
   } else if (isMixedWheelMat) {
-    mat.metalness = 0.34;
-    mat.roughness = 0.48;
-    mat.envMapIntensity = 1.32;
+    mat.metalness = 0.38;
+    mat.roughness = 0.42;
+    mat.envMapIntensity = 1.48;
     if (!lightweight) {
       if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(1.75, 1.75);
+        mat.normalScale = new THREE.Vector2(1.85, 1.85);
       } else if (assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.1, 1.1);
+        mat.normalScale = new THREE.Vector2(1.15, 1.15);
       }
       tireMaterials.push(mat);
     }
   } else if (isRimMat) {
     mat.metalness = 0.99;
-    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.19 : 0.12) : rimFinish === 'black' ? 0.12 : rimFinish === 'gold' ? 0.075 : 0.06;
+    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.10) : rimFinish === 'black' ? 0.10 : rimFinish === 'gold' ? 0.065 : 0.05;
     if (!/notint/i.test(name)) {
-      if (rimFinish === 'black') mat.color.setHex(0x161a22);
-      else if (rimFinish === 'gold') mat.color.setHex(0xe5b14e);
-      else if (rimFinish === 'silver') mat.color.setHex(0xeaf0f8);
+      if (rimFinish === 'black') mat.color.setHex(0x1b2029);
+      else if (rimFinish === 'gold') mat.color.setHex(0xe8b654);
+      else if (rimFinish === 'silver') mat.color.setHex(0xf0f5fb);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.012;
-      phys.envMapIntensity = lightweight ? 1.0 : 2.38;
+      phys.clearcoatRoughness = 0.009;
+      phys.envMapIntensity = lightweight ? 1.12 : 2.55;
     }
   } else if (isRotorMat) {
     mat.metalness = 0.99;
-    mat.roughness = 0.085;
+    mat.roughness = 0.072;
     if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
-      mat.normalScale = new THREE.Vector2(1.85, 1.85);
+      mat.normalScale = new THREE.Vector2(1.95, 1.95);
     }
-    mat.envMapIntensity = lightweight ? 1.05 : 2.12;
+    mat.envMapIntensity = lightweight ? 1.18 : 2.38;
     if (!lightweight && rotorMaterials) {
       rotorMaterials.push(mat);
     }
   } else if (isCaliperMat) {
-    mat.metalness = 0.54;
-    mat.roughness = 0.09;
+    mat.metalness = 0.58;
+    mat.roughness = 0.075;
     if (!lightweight && caliperColorOverride) {
       mat.color.set(caliperColorOverride);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.012;
-      phys.envMapIntensity = lightweight ? 0.98 : 1.92;
+      phys.clearcoatRoughness = 0.01;
+      phys.envMapIntensity = lightweight ? 1.08 : 2.15;
     }
   } else if (/carbon/i.test(name) && !lightweight && assets) {
     if (!mat.map) mat.map = assets.carbonTex;
     if (!mat.normalMap) {
       mat.normalMap = assets.carbonNormal;
-      mat.normalScale = new THREE.Vector2(1.22, 1.22);
+      mat.normalScale = new THREE.Vector2(1.32, 1.32);
     }
-    mat.metalness = 0.32;
-    mat.roughness = 0.19;
+    mat.metalness = 0.36;
+    mat.roughness = 0.16;
     if ('clearcoat' in phys) {
       phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = 0.026;
+      phys.clearcoatRoughness = 0.018;
     }
-    mat.envMapIntensity = 1.78;
+    mat.envMapIntensity = 2.05;
   } else if (/chrome|alum|steel|mirror|exhaust|pipe|badge_metal/i.test(name) && !/tire|tyre|rubber|glass|matte|plastic|interior|seat|dash/i.test(name)) {
     mat.metalness = 1.0;
-    mat.roughness = lightweight ? 0.19 : 0.032;
+    mat.roughness = lightweight ? 0.16 : 0.025;
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.014;
+      phys.clearcoatRoughness = 0.01;
     }
-    mat.envMapIntensity = lightweight ? 1.05 : 2.52;
+    mat.envMapIntensity = lightweight ? 1.15 : 2.75;
   } else if (/leather|seat|dash/i.test(name) && !lightweight && assets) {
     if (!mat.normalMap) {
       mat.normalMap = assets.leatherNormal;
@@ -1941,25 +1941,21 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    // Automotive paint: crisp metallic flake with deep 2-stage clearcoat reflection on hero car, fast on traffic/rivals.
-    mat.roughness = lightweight ? 0.26 : (isTukTukTrim ? 0.20 : 0.115);
-    mat.metalness = isTukTukTrim ? 0.36 : 0.68;
+    // Automotive paint: liquid showroom metallic flake with ultra-deep 2-stage clearcoat reflection on hero car.
+    mat.roughness = lightweight ? 0.24 : (isTukTukTrim ? 0.18 : 0.095);
+    mat.metalness = isTukTukTrim ? 0.38 : 0.72;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.42, 0.42);
+      mat.normalScale = new THREE.Vector2(0.50, 0.50);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = isTukTukTrim ? 0.05 : 0.014;
-      if ('ior' in phys && !lightweight) phys.ior = 1.58;
+      phys.clearcoatRoughness = isTukTukTrim ? 0.04 : 0.01;
+      if ('ior' in phys && !lightweight) phys.ior = 1.6;
       if ('reflectivity' in phys) phys.reflectivity = 1.0;
-      if ('sheen' in phys && !lightweight && !isTukTukTrim) {
-        phys.sheen = 0.18;
-        phys.sheenRoughness = 0.30;
-      }
-      phys.envMapIntensity = lightweight ? 0.80 : 2.25;
+      phys.envMapIntensity = lightweight ? 0.88 : 2.55;
     } else {
-      mat.envMapIntensity = lightweight ? 0.72 : 1.45;
+      mat.envMapIntensity = lightweight ? 0.78 : 1.58;
     }
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);

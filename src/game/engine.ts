@@ -4104,7 +4104,7 @@ export class FaresRacingEngine {
       // Steering rack exponential response with faster self-centering & counter-steer assist
       const returningOrCounter =
         Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-      const steerSpeed = hb ? 9.0 : returningOrCounter ? 7.6 : 5.0;
+      const steerSpeed = hb ? 9.8 : returningOrCounter ? 8.8 : 5.9;
       this.steer += (targetSteer - this.steer) * (1 - Math.exp(-subDt * steerSpeed));
 
       const sSpeed = Math.abs(this.vf);
@@ -4185,7 +4185,7 @@ export class FaresRacingEngine {
 
       // Crisp yaw inertia damping tuned per chassis weight & mass
       const massRatio = THREE.MathUtils.clamp((effSpec.massKg - 900) / 2600, 0, 1);
-      const yawDamp = isAirborneNow ? 2.4 : (isAwd4x4 ? 14.5 : isRwdSport ? 18.8 : 16.5) - massRatio * 1.8;
+      const yawDamp = isAirborneNow ? 2.4 : (isAwd4x4 ? 15.2 : isRwdSport ? 19.6 : 17.2) - massRatio * 1.6;
       this.yawRate = THREE.MathUtils.damp(this.yawRate, targetYawRate, yawDamp, subDt);
 
       // Lateral friction envelope with smooth drift breakaway & instant grip recovery
@@ -5138,25 +5138,45 @@ export class FaresRacingEngine {
       }
     }
 
-    // Animated cockpit steering wheel (full realistic turn angle)
-    this.playerCar.steeringWheel.rotation.z = -this.steer * 1.45;
+    // Animated cockpit steering wheel (full realistic lock-to-lock angle + tactile road/drift/ABS feedback)
+    const wheelVib =
+      this.airHeight <= 0.08
+        ? ((brk && sv > 14 ? 0.022 : 0) + (onSand && sv > 8 ? 0.028 : 0) + (Math.abs(vl) > 3.2 ? 0.018 : 0)) *
+          Math.sin(now * 46)
+        : 0;
+    this.playerCar.steeringWheel.rotation.z = -this.steer * 1.65 + wheelVib;
 
-    // Taillights, Dynamic Red Ground Spill, Glowing Brake Rotors, Active Wing, Nitro & Exhaust Backfire
+    // Taillights with realistic ABS emergency strobe, white Reverse glow spill, glowing brake rotors, active wing & shift backfire
     const brakingNow = brk || hb;
-    this.playerCar.tailMaterial.emissiveIntensity = brakingNow ? 6.2 : 0.3 + this.dayCycleNightBlend * 1.9;
-    this.playerCar.setTailGlow?.(brakingNow ? 5.2 : 0.14 + this.dayCycleNightBlend * 1.85);
+    const reversingNow = this.vf < -0.15 && brk;
+    const absStrobeNow = brk && sv > 18 && this.airHeight <= 0.1;
+    const absBlink = absStrobeNow ? (Math.sin(now * 42) > 0 ? 1.28 : 0.76) : 1.0;
+    const tailEmissive = brakingNow
+      ? (reversingNow ? 2.4 : 6.6 * absBlink)
+      : 0.34 + this.dayCycleNightBlend * 2.05;
+    this.playerCar.tailMaterial.emissiveIntensity = tailEmissive;
+    this.playerCar.setTailGlow?.(
+      brakingNow ? (reversingNow ? 2.2 : 5.6 * absBlink) : 0.18 + this.dayCycleNightBlend * 1.95
+    );
     if (this.playerCar.tailGroundGlow) {
       const tggMat = this.playerCar.tailGroundGlow.material as THREE.MeshBasicMaterial;
-      const targetTailGround = brakingNow
-        ? 0.34 + this.roadWetness * 0.18 + this.dayCycleNightBlend * 0.2
-        : this.dayCycleNightBlend * 0.14;
-      tggMat.opacity = THREE.MathUtils.damp(tggMat.opacity, targetTailGround, 14, dt);
+      if (reversingNow) {
+        tggMat.color.setHex(0xe8f3ff);
+      } else {
+        tggMat.color.setHex(0xff1e2a);
+      }
+      const targetTailGround = reversingNow
+        ? 0.28 + this.dayCycleNightBlend * 0.24
+        : brakingNow
+        ? (0.38 + this.roadWetness * 0.2 + this.dayCycleNightBlend * 0.22) * absBlink
+        : this.dayCycleNightBlend * 0.16;
+      tggMat.opacity = THREE.MathUtils.damp(tggMat.opacity, targetTailGround, 15, dt);
     }
 
     const brakeMassFactor = 0.88 + massNorm * 0.32;
     const coolingRate = 1.9 + Math.min(2.4, sv / 28) + this.roadWetness * 1.4;
-    const targetHeat = brakingNow && sv > 12 ? Math.min(2.85, (sv / 20) * brakeMassFactor) : 0;
-    this.brakeHeat = THREE.MathUtils.damp(this.brakeHeat, targetHeat, targetHeat > this.brakeHeat ? 6.8 : coolingRate, dt);
+    const targetHeat = brakingNow && sv > 12 ? Math.min(2.95, (sv / 19) * brakeMassFactor) : 0;
+    this.brakeHeat = THREE.MathUtils.damp(this.brakeHeat, targetHeat, targetHeat > this.brakeHeat ? 7.2 : coolingRate, dt);
     this.playerCar.rotorMaterial.emissive.lerpColors(
       this._cRotorCool,
       this._cRotorHot,
@@ -5165,21 +5185,32 @@ export class FaresRacingEngine {
     this.playerCar.rotorMaterial.emissiveIntensity = this.brakeHeat;
     this.playerCar.setBrakeHeat?.(this.brakeHeat, this.playerCar.rotorMaterial.emissive);
     if (this.playerCar.activeWing) {
-      const highSpeedWing = sv > 38 ? Math.min(0.14, (sv - 38) * 0.004) : 0;
-      const targetWingPitch = brk && sv > 18 ? 0.36 : nt ? -0.08 : highSpeedWing;
+      const highSpeedWing = sv > 36 ? Math.min(0.15, (sv - 36) * 0.004) : 0;
+      const targetWingPitch = brk && sv > 16 ? 0.38 : nt ? -0.09 : highSpeedWing;
       this.playerCar.activeWing.rotation.x = THREE.MathUtils.damp(
         this.playerCar.activeWing.rotation.x,
         targetWingPitch,
-        11,
+        12,
         dt
       );
     }
+    const shiftBackfire =
+      !isAwd4x4 &&
+      effSpec.wheelCount !== 3 &&
+      Math.abs(this.shiftKick) > 0.26 &&
+      sv > 12;
     const pFlames = this.playerCar.flames;
     for (let fi = 0; fi < pFlames.length; fi++) {
       const f = pFlames[fi];
-      f.visible = nt;
-      if (nt) {
-        f.scale.set(0.85 + Math.random() * 0.48, 0.75 + Math.random() * 0.92, 0.85 + Math.random() * 0.48);
+      const showFlame = nt || (shiftBackfire && Math.random() > 0.35);
+      f.visible = showFlame;
+      if (showFlame) {
+        const popScale = nt ? 1.0 : 0.62;
+        f.scale.set(
+          (0.85 + Math.random() * 0.48) * popScale,
+          (0.75 + Math.random() * 0.92) * popScale,
+          (0.85 + Math.random() * 0.48) * popScale
+        );
       }
     }
     const ugEnabled = (this.playerUpgrades.underglowColor || 'none') !== 'none';
@@ -6481,8 +6512,9 @@ export class FaresRacingEngine {
         (isPortrait ? 0.30 : 0) +
         lenExtra * 0.28 +
         tallExtra * 0.62;
-      // Pulled back ~14% so the whole car (bumper to tyres) stays in frame with the road ahead.
-      const d = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.14;
+      // Subtle longitudinal G-force lag gives real acceleration/braking weight without shrinking the car.
+      const gCamLag = THREE.MathUtils.clamp(this.prevAccel * 0.011, -0.18, 0.18);
+      const d = (isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.14) + gCamLag;
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
