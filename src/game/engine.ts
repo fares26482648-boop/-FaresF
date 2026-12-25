@@ -787,6 +787,7 @@ export class FaresRacingEngine {
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.scene = new THREE.Scene();
+    (window as any).__faresDir = this;
     const aspect = viewW / viewH;
     // Raising near plane from 0.25 -> 0.42 nearly doubles depth precision at far road distances
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.42, 13500);
@@ -1622,6 +1623,8 @@ export class FaresRacingEngine {
   }
 
   private renderSceneFrame() {
+    const dirCam = (window as any).__faresCam;
+    if (typeof dirCam === 'function') dirCam(this);
     if (this.useComposer && this.composer && this.clarityPass) {
       const size = this.renderer.getDrawingBufferSize(this._v2Buf);
       this.clarityPass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
