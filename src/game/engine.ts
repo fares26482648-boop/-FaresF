@@ -2423,6 +2423,7 @@ export class FaresRacingEngine {
         whoosh: () => this.audio.playMonsterWhoosh(),
       });
       this.monster = mon;
+      this.audio.warmMonsterVoice();
       mon.load().then(
         () => {
           if (this.monster === mon && this.playerCar) mon.reset(this.playerCar.group.position.x, this.playerCar.group.position.z, this.heading);
@@ -2448,7 +2449,7 @@ export class FaresRacingEngine {
       return;
     }
     const frame = mon.update(dt, px, pz, this.vx, this.vz, this.visualRideY + this.airHeight, this.heading);
-    if (frame.grabbed) this.say('🕷️ الوحش مسكك!', 2000);
+    if (frame.grabbed) this.say('🕷️ الوحش: هركبك يا مسابق!', 2400);
     this.monsterCarry = frame.carry;
     if (frame.throwEvent) {
       const t = frame.throwEvent;

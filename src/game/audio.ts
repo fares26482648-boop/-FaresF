@@ -1326,6 +1326,9 @@ export class RacingAudioEngine {
       this.builtInWebGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.builtInWebGain.gain.setTargetAtTime(muted ? 0 : this.builtInVolume, this.ctx.currentTime, 0.04);
     }
+    if (muted) {
+      this.stopMonsterVoice();
+    }
   }
 
   update(
@@ -1859,6 +1862,160 @@ export class RacingAudioEngine {
   }
 
   private monsterRumble: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+  private monsterVoiceBuffer: AudioBuffer | null = null;
+  private monsterVoiceRaw: ArrayBuffer | null = null;
+  private monsterVoicePromise: Promise<void> | null = null;
+  private monsterVoiceSource: AudioBufferSourceNode | null = null;
+  private monsterVoiceLastMs = 0;
+  private monsterSpeakingFallback = false;
+  private readonly monsterPhraseText = 'هَرْكَبَكْ يَا مُسَابِق';
+
+  private getMonsterVoiceUrl(): string {
+    const rawBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/';
+    const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    const rel = `${base}assets/monster_harkabak.mp3`;
+    if (typeof window !== 'undefined' && window.location?.href) {
+      try {
+        return new URL(rel, window.location.href).href;
+      } catch {
+        return rel;
+      }
+    }
+    return rel;
+  }
+
+  private async decodeMonsterVoiceRaw(): Promise<AudioBuffer | null> {
+    if (this.monsterVoiceBuffer) return this.monsterVoiceBuffer;
+    if (!this.ctx || !this.monsterVoiceRaw) return null;
+    try {
+      const decoded = await this.ctx.decodeAudioData(this.monsterVoiceRaw.slice(0));
+      this.monsterVoiceBuffer = decoded;
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Preload the sculpted Arabic monster voice clip ("هركبك يا مسابق") so it fires with zero latency. */
+  warmMonsterVoice(): void {
+    if (this.monsterVoiceBuffer || this.monsterVoicePromise || typeof fetch === 'undefined') return;
+    const url = this.getMonsterVoiceUrl();
+    this.monsterVoicePromise = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        this.monsterVoiceRaw = await res.arrayBuffer();
+        await this.decodeMonsterVoiceRaw();
+      } catch {
+        // Fallback to Web Speech API if fetch is unavailable.
+      } finally {
+        this.monsterVoicePromise = null;
+      }
+    })();
+  }
+
+  private stopMonsterVoice(): void {
+    if (this.monsterVoiceSource) {
+      try {
+        this.monsterVoiceSource.stop();
+        this.monsterVoiceSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.monsterVoiceSource = null;
+    }
+    if (
+      this.monsterSpeakingFallback &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+      this.monsterSpeakingFallback = false;
+    }
+  }
+
+  private speakMonsterFallback(power: number): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(this.monsterPhraseText);
+      const voices = synth.getVoices ? synth.getVoices() : [];
+      const arVoice =
+        voices.find((v) => v.lang?.toLowerCase().startsWith('ar-eg')) ||
+        voices.find((v) => v.lang?.toLowerCase().startsWith('ar'));
+      if (arVoice) utter.voice = arVoice;
+      utter.lang = arVoice?.lang || 'ar-EG';
+      utter.pitch = 0.25;
+      utter.rate = 0.85;
+      utter.volume = Math.min(1, 0.82 + power * 0.16);
+      utter.onend = () => {
+        this.monsterSpeakingFallback = false;
+      };
+      utter.onerror = () => {
+        this.monsterSpeakingFallback = false;
+      };
+      this.monsterSpeakingFallback = true;
+      synth.speak(utter);
+    } catch {
+      this.monsterSpeakingFallback = false;
+    }
+  }
+
+  private startMonsterBufferSource(buf: AudioBuffer, power: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.stopMonsterVoice();
+    try {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      // Subtle pitch variation per encounter while preserving crisp Arabic intelligibility.
+      src.playbackRate.value = Math.max(0.92, Math.min(1.03, 0.99 - (power - 0.85) * 0.08));
+
+      const gain = ctx.createGain();
+      gain.gain.value = Math.min(1.38, 0.98 + power * 0.26);
+
+      // Connect directly to masterGain so the compressor never ducks the spoken words.
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.onended = () => {
+        if (this.monsterVoiceSource === src) {
+          this.monsterVoiceSource = null;
+        }
+      };
+      this.monsterVoiceSource = src;
+      src.start(ctx.currentTime + 0.02);
+    } catch {
+      this.speakMonsterFallback(power);
+    }
+  }
+
+  private playMonsterVoiceClip(power: number): void {
+    const nowMs = Date.now();
+    if (nowMs - this.monsterVoiceLastMs < 1400) return;
+    this.monsterVoiceLastMs = nowMs;
+
+    if (this.monsterVoiceBuffer) {
+      this.startMonsterBufferSource(this.monsterVoiceBuffer, power);
+      return;
+    }
+    if (this.monsterVoiceRaw && this.ctx) {
+      void this.decodeMonsterVoiceRaw().then((buf) => {
+        if (buf && !this.muted) {
+          this.startMonsterBufferSource(buf, power);
+        } else {
+          this.speakMonsterFallback(power);
+        }
+      });
+      return;
+    }
+    this.warmMonsterVoice();
+    this.speakMonsterFallback(power);
+  }
 
   /** Continuous low growl that gets louder as the monster gets closer (0..1). */
   setMonsterProximity(level: number) {
@@ -1896,6 +2053,7 @@ export class RacingAudioEngine {
   }
 
   stopMonsterAudio() {
+    this.stopMonsterVoice();
     if (!this.monsterRumble || !this.ctx) return;
     try {
       this.monsterRumble.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
@@ -1909,91 +2067,58 @@ export class RacingAudioEngine {
     this.monsterRumble = null;
   }
 
-  /** Terrifying roar: distorted growl + falling shriek + wet noise rasp. */
+  /** Monster speaks "هركبك يا مسابق" clearly over a menacing sub-bass growl bed. */
   playMonsterRoar(power = 1) {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (this.muted) return;
+    const p = Math.max(0.25, Math.min(1.2, power));
+    this.playMonsterVoiceClip(p);
+
+    if (!this.ctx || !this.masterGain) return;
     try {
       const ctx = this.ctx;
       const now = ctx.currentTime;
-      const p = Math.max(0.25, Math.min(1.2, power));
-      const dur = 2.25 + p * 0.55;
+      const dur = 2.0 + p * 0.35;
       const shaper = ctx.createWaveShaper();
-      const curve = new Float32Array(1024);
+      const curve = new Float32Array(512);
       for (let i = 0; i < curve.length; i++) {
         const x = (i / (curve.length - 1)) * 2 - 1;
-        curve[i] = Math.tanh(x * 5.5);
+        curve[i] = Math.tanh(x * 3.0);
       }
       shaper.curve = curve;
+
+      // Keep the growl strictly low-passed and soft so every spoken Arabic word stays crisp.
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 190;
       const out = ctx.createGain();
       out.gain.setValueAtTime(0.0001, now);
-      out.gain.exponentialRampToValueAtTime(0.58 * p, now + 0.12);
-      out.gain.setValueAtTime(0.58 * p, now + dur * 0.55);
+      out.gain.exponentialRampToValueAtTime(0.22 * p, now + 0.14);
+      out.gain.setValueAtTime(0.18 * p, now + dur * 0.6);
       out.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-      shaper.connect(out);
+      shaper.connect(lp);
+      lp.connect(out);
       out.connect(this.comp || this.masterGain);
 
-      // Deep growl with fast tremolo
       const growl = ctx.createOscillator();
       growl.type = 'sawtooth';
-      growl.frequency.setValueAtTime(48, now);
-      growl.frequency.linearRampToValueAtTime(82, now + dur * 0.35);
-      growl.frequency.linearRampToValueAtTime(36, now + dur);
+      growl.frequency.setValueAtTime(44, now);
+      growl.frequency.linearRampToValueAtTime(62, now + dur * 0.35);
+      growl.frequency.linearRampToValueAtTime(34, now + dur);
       const trem = ctx.createOscillator();
       const tremG = ctx.createGain();
-      trem.frequency.value = 18;
-      tremG.gain.value = 16;
+      trem.frequency.value = 14;
+      tremG.gain.value = 10;
       trem.connect(tremG);
       tremG.connect(growl.frequency);
       const gg = ctx.createGain();
-      gg.gain.value = 0.9;
+      gg.gain.value = 0.8;
       growl.connect(gg);
       gg.connect(shaper);
 
-      // Screech that rises then drops
-      const scr = ctx.createOscillator();
-      scr.type = 'sawtooth';
-      scr.frequency.setValueAtTime(520, now);
-      scr.frequency.exponentialRampToValueAtTime(1750, now + dur * 0.3);
-      scr.frequency.exponentialRampToValueAtTime(380, now + dur);
-      const vib = ctx.createOscillator();
-      const vibG = ctx.createGain();
-      vib.frequency.value = 34;
-      vibG.gain.value = 90;
-      vib.connect(vibG);
-      vibG.connect(scr.frequency);
-      const sg = ctx.createGain();
-      sg.gain.value = 0.27;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 1300;
-      bp.Q.value = 0.9;
-      scr.connect(bp);
-      bp.connect(sg);
-      sg.connect(shaper);
-
-      // Rasping breath noise
-      if (this.noiseBuf) {
-        const nz = ctx.createBufferSource();
-        nz.buffer = this.noiseBuf;
-        nz.loop = true;
-        const nbp = ctx.createBiquadFilter();
-        nbp.type = 'bandpass';
-        nbp.frequency.setValueAtTime(900, now);
-        nbp.frequency.linearRampToValueAtTime(2600, now + dur * 0.4);
-        nbp.Q.value = 1.4;
-        const ng = ctx.createGain();
-        ng.gain.value = 0.36;
-        nz.connect(nbp);
-        nbp.connect(ng);
-        ng.connect(shaper);
-        nz.start(now);
-        nz.stop(now + dur + 0.05);
-      }
       growl.start(now);
-      scr.start(now);
       trem.start(now);
-      vib.start(now);
-      [growl, scr, trem, vib].forEach((o) => o.stop(now + dur + 0.05));
+      growl.stop(now + dur + 0.05);
+      trem.stop(now + dur + 0.05);
     } catch {
       // ignore
     }
@@ -2733,6 +2858,9 @@ export class RacingAudioEngine {
   }
 
   dispose() {
+    this.stopMonsterAudio();
+    this.monsterVoiceBuffer = null;
+    this.monsterVoiceRaw = null;
     this.pauseBuiltInTrack();
     if (this.builtInTrackEl) {
       this.builtInTrackEl.pause();
