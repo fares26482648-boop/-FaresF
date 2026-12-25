@@ -1957,6 +1957,9 @@ export class FaresRacingEngine {
     this.airHeight = 0;
     this.airVelY = 0;
     this.wasAirborne = false;
+    this.roadCalib = 0;
+    this.groundTrim = 0;
+    this.groundTrimTimer = 0;
     this.backfireTimer = 0;
 
     this.playerCar = buildCarWithoutSceneLighting(spec, this.carAssets, {
@@ -2117,6 +2120,9 @@ export class FaresRacingEngine {
     this.shiftCutTimer = 0;
     this.downshiftBlip = 0;
     this.prevNitro = false;
+    this.roadCalib = 0;
+    this.groundTrim = 0;
+    this.groundTrimTimer = 0;
     const startY = this.roadElevationAt(x, z, 0);
     this.visualRideY = startY;
     this.dunePitch = 0;
@@ -2129,7 +2135,7 @@ export class FaresRacingEngine {
     this.safePx = x;
     this.safePz = z;
     this.skidMarks.clearAll();
-    this.playerCar.group.position.set(x, startY + this.groundTrim, z);
+    this.playerCar.group.position.set(x, startY, z);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, targetHeading, 0);
@@ -2338,6 +2344,11 @@ export class FaresRacingEngine {
     nextWorld.setTextureAnisotropy(this.getEffectiveAnisotropy());
     const previousWorld = this.city;
     this.city = nextWorld;
+    this.roadCalib = 0;
+    this.groundTrim = 0;
+    this.groundTrimTimer = 0;
+    this.visualRideY = 0;
+    this.prevRideBaseY = 0;
     previousWorld?.dispose();
     this.rebuildAmbientTraffic();
     this.buildMinimapBase();
@@ -3352,7 +3363,7 @@ export class FaresRacingEngine {
   }
 
   private roadDistance(_x: number, _z: number): number {
-    const surface = this.city?.getRoadSurfaceAt(_x, _z, 60);
+    const surface = this.city?.getRoadSurfaceAt(_x, _z, 60, this.visualRideY);
     if (surface) return surface.distance;
     return Infinity;
   }
@@ -4243,7 +4254,7 @@ export class FaresRacingEngine {
           if (
             b.minY !== undefined &&
             b.maxY !== undefined &&
-            (b.maxY < carBottomY - 0.25 || b.minY > carBottomY + 2.6)
+            (b.maxY - 0.15 < carBottomY || b.minY > carBottomY + 2.45)
           ) {
             continue;
           }
@@ -4443,22 +4454,28 @@ export class FaresRacingEngine {
 
     // Open arena perimeter bounds
     const { minX: worldMinX, maxX: worldMaxX, minZ: worldMinZ, maxZ: worldMaxZ } = this.city.bounds;
+    let hitBounds = false;
     if (px < worldMinX) {
       px = worldMinX;
       if (this.vx < 0) this.vx *= -0.25;
-      this.say(`حدود ${this.city.nameAr}`, 900);
+      hitBounds = true;
     } else if (px > worldMaxX) {
       px = worldMaxX;
       if (this.vx > 0) this.vx *= -0.25;
-      this.say(`حدود ${this.city.nameAr}`, 900);
+      hitBounds = true;
     }
     if (pz < worldMinZ) {
       pz = worldMinZ;
       if (this.vz < 0) this.vz *= -0.25;
-      this.say(`حدود ${this.city.nameAr}`, 900);
+      hitBounds = true;
     } else if (pz > worldMaxZ) {
       pz = worldMaxZ;
       if (this.vz > 0) this.vz *= -0.25;
+      hitBounds = true;
+    }
+    if (hitBounds) {
+      this.vf = this.vx * fx + this.vz * fz;
+      this.angularVel *= 0.5;
       this.say(`حدود ${this.city.nameAr}`, 900);
     }
     const currRoadDist = this.roadDistance(px, pz);
@@ -4592,7 +4609,17 @@ export class FaresRacingEngine {
         }
       } else {
         this.airVelY -= GRAV * dt;
-        this.airHeight = this.thrown ? ballisticY - groundY : Math.min(8.5, ballisticY - groundY);
+        let nextAirH = this.thrown ? ballisticY - groundY : Math.min(8.5, ballisticY - groundY);
+        if (this.city?.getCeilingY) {
+          const ceilY = this.city.getCeilingY(px, pz, groundY);
+          const carRoofH = Math.max(1.35, this.getActiveCarBounds().roofH);
+          if (ceilY !== null && groundY + nextAirH + carRoofH > ceilY) {
+            nextAirH = Math.max(0, ceilY - carRoofH - groundY);
+            if (this.airVelY > 0) this.airVelY = -this.airVelY * 0.25;
+            this.heaveVel -= 0.45;
+          }
+        }
+        this.airHeight = nextAirH;
       }
     }
 
@@ -4757,7 +4784,10 @@ export class FaresRacingEngine {
       }
       if (gapN > 0) {
         const gap = gapSum / gapN;
-        this.groundTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -1.5, 0.5);
+        if (Math.abs(gap) < 0.45) {
+          const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.35, 0.35);
+          this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 12, 0.35);
+        }
       }
     }
     this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + this.groundTrim, pz);

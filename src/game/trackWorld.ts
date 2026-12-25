@@ -18,6 +18,7 @@ export interface TrackWorld {
   mapId: RaceMapId; nameAr: string; waypoints: { x: number; y: number; z: number }[];
   getRoadSurfaceAt: (_x: number, _z: number, _maxDistance?: number, _referenceY?: number) => { distance: number; y: number } | null;
   getRenderedRoadY: (_x: number, _z: number, _fromY: number) => number | null;
+  getCeilingY?: (_x: number, _z: number, _fromY: number) => number | null;
   startHeading: number; distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   fuelStations: FuelStationZone[]; checkpoints: CheckpointZone[]; solids: Record<string, SolidBox[]>;
@@ -268,8 +269,10 @@ async function buildHongKongWorld(
     mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp && !isChevronOrStrip;
     mesh.frustumCulled = true;
 
-    // Index all drivable road/bridge/ramp meshes (skip decorative chevron strips & backdrop).
-    if (!isBackdrop && !isChevronOrStrip && (!isProp || isBridgeOrRoad)) {
+    // Index drivable road/bridge/ramp meshes (skip backdrop, decorative decals, barriers & pure building facades
+    // so raycasts never snap cars upward onto guardrails or skyscraper ledges).
+    const isPureBuilding = /building|tower|skyscraper|facade|roof/i.test(nodeName) && !isBridgeOrRoad;
+    if (!isBackdrop && !isChevronOrStrip && !isBarrier && !isPureBuilding && (!isProp || isBridgeOrRoad)) {
       const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
       const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
       const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
@@ -335,14 +338,16 @@ async function buildHongKongWorld(
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
       const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
-      // Skip distant backdrop AND decorative red chevron/boundary strips so they never cause false stops inside the road!
-      // Buildings, bridge piers, concrete walls, parapets & tunnel walls remain 100% solid.
-      if (/backdrop|chevron|red.?strip|warning.?strip|road.?mark|decal/i.test(nodeName)) return;
+      // Skip distant backdrop and flat painted decals/road markings only.
+      // Keep ALL buildings, bridge piers, abutments, concrete walls, parapets, guardrails & chevron barriers solid!
+      const isActualBarrier = /barrier|guardrail|parapet|wall|fence|rail|pier|abut/i.test(nodeName);
+      if (/backdrop/i.test(nodeName)) return;
+      if (!isActualBarrier && /road.?mark|lane.?mark|decal|paint|zebra|arrow/i.test(nodeName)) return;
       const pos = mesh.geometry.getAttribute('position');
       if (!pos) return;
       const index = mesh.geometry.getIndex();
       const triCount = index ? index.count / 3 : pos.count / 3;
-      mesh.updateMatrixWorld(true);
+      // root.updateMatrixWorld(true) was already run before traversal; avoid expensive redundant calls per mesh.
       const m = mesh.matrixWorld;
       for (let t = 0; t < triCount; t++) {
         const i0 = index ? index.getX(t * 3) : t * 3;
@@ -356,11 +361,11 @@ async function buildHongKongWorld(
         nrm.crossVectors(e1, e2);
         const len = nrm.length();
         if (len < 1e-6) continue;
-        // Exclude flat road/roof/gentle ramp triangles; keep building walls, bridge piers, abutments & parapets.
-        if (Math.abs(nrm.y / len) > 0.58) continue;
+        // Exclude flat road/roof/gentle ramp triangles; keep building walls, sloped Jersey barriers, piers & parapets.
+        if (Math.abs(nrm.y / len) > 0.68) continue;
         const minY = Math.min(va.y, vb.y, vc.y);
         const maxY = Math.max(va.y, vb.y, vc.y);
-        if (maxY - minY < 0.25) continue;
+        if (maxY - minY < 0.22) continue;
         // Index every horizontal edge with real span so corners & pillars have zero gaps.
         pushWallSeg(va.x, va.z, vb.x, vb.z, minY, maxY);
         pushWallSeg(vb.x, vb.z, vc.x, vc.z, minY, maxY);
@@ -368,7 +373,15 @@ async function buildHongKongWorld(
       }
     });
   }
+  // Zero-allocation duplicate guard so segments spanning multiple spatial cells are tested once per query.
+  const wallSeen = new Uint32Array(Math.max(1, wallSegs.length / 6));
+  let wallStamp = 0;
   const wallHit: NonNullable<TrackWorld['wallHit']> = (x, z, r, yBottom, prevX, prevZ) => {
+    wallStamp++;
+    if (wallStamp >= 0xffffffff) {
+      wallSeen.fill(0);
+      wallStamp = 1;
+    }
     const c0x = Math.floor((x - r) / WALL_CELL);
     const c1x = Math.floor((x + r) / WALL_CELL);
     const c0z = Math.floor((z - r) / WALL_CELL);
@@ -381,10 +394,13 @@ async function buildHongKongWorld(
         const list = wallHash.get(wallKey(cx, cz));
         if (!list) continue;
         for (let k = 0; k < list.length; k++) {
-          const o = list[k] * 6;
+          const sid = list[k];
+          if (wallSeen[sid] === wallStamp) continue;
+          wallSeen[sid] = wallStamp;
+          const o = sid * 6;
           // Proper vertical separation: prevents cars under a bridge from colliding with upper parapets,
           // and cars on a bridge deck from colliding with lower-road walls beneath them.
-          if (wallSegs[o + 5] < yBottom + 0.16 || wallSegs[o + 4] > yBottom + 2.1) continue;
+          if (wallSegs[o + 5] < yBottom + 0.12 || wallSegs[o + 4] > yBottom + 2.25) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;
@@ -418,44 +434,88 @@ async function buildHongKongWorld(
   const raycaster = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
+  const rayUp = new THREE.Vector3(0, 1, 0);
   const hitNormal = new THREE.Vector3();
   const normalMat = new THREE.Matrix3();
   const rayHits: THREE.Intersection[] = [];
+  const SEAM_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+    [0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85],
+  ];
 
-  const sampleRoadY = (x: number, z: number, refY: number): number | null => {
+  const sampleRoadRay = (x: number, z: number, refY: number, upPad: number, maxDrop: number): number | null => {
     const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
     if (!bucket || bucket.length === 0) return null;
-    // Allow stepping up gently (~2.6m) for ramps while dropping smoothly along hills/bridges (~22m).
-    rayOrigin.set(x, refY + 2.6, z);
+    rayOrigin.set(x, refY + upPad, z);
     raycaster.set(rayOrigin, rayDown);
     raycaster.near = 0;
-    raycaster.far = 24.6;
+    raycaster.far = upPad + maxDrop;
     rayHits.length = 0;
     raycaster.intersectObjects(bucket, false, rayHits);
-    const hits = rayHits;
     let bestUpY: number | null = null;
     let bestUpScore = Infinity;
-    let bestAnyY: number | null = null;
-    let bestAnyScore = Infinity;
-    for (let i = 0; i < hits.length; i++) {
-      const hit = hits[i];
+    let bestFlippedY: number | null = null;
+    let bestFlippedScore = Infinity;
+    for (let i = 0; i < rayHits.length; i++) {
+      const hit = rayHits[i];
       if (!hit.face) continue;
       normalMat.getNormalMatrix(hit.object.matrixWorld);
       hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
-      if (Math.abs(hitNormal.y) < 0.52) continue;
+      if (Math.abs(hitNormal.y) < 0.55) continue;
       const dy = hit.point.y - refY;
-      // Strongly prefer the current deck over overhead bridge ceilings/decks above the car.
-      const score = dy > 1.6 ? Math.abs(dy) * 3.0 : Math.abs(dy);
-      if (hitNormal.y > 0.52 && score < bestUpScore) {
+      // Strongly prefer the current deck over overhead bridge decks above the car.
+      const score = dy > 1.5 ? Math.abs(dy) * 3.5 : Math.abs(dy);
+      if (hitNormal.y > 0.55 && score < bestUpScore) {
         bestUpScore = score;
         bestUpY = hit.point.y;
-      }
-      if (score < bestAnyScore) {
-        bestAnyScore = score;
-        bestAnyY = hit.point.y;
+      } else if (hitNormal.y < -0.55 && Math.abs(dy) <= 1.2 && score < bestFlippedScore) {
+        // Only accept an inverted face when it lies directly at the car's road level
+        // (single-sided flipped GLB road mesh), never overhead bridge undersides/ceilings.
+        const name = `${hit.object.parent?.name ?? ''} ${hit.object.name}`;
+        if (/bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i.test(name)) {
+          bestFlippedScore = score;
+          bestFlippedY = hit.point.y;
+        }
       }
     }
-    return bestUpY !== null ? bestUpY : bestAnyY;
+    return bestUpY !== null ? bestUpY : bestFlippedY;
+  };
+
+  const sampleRoadY = (x: number, z: number, refY: number): number | null => {
+    // Primary sample: allows climbing steep ramps (~3.2m) while staying planted across slopes/bridges (~32m).
+    const direct = sampleRoadRay(x, z, refY, 3.2, 32.0);
+    if (direct !== null) return direct;
+    // Tiny cross-pattern fallback bridges hairline triangle seams between GLB road/bridge chunks.
+    for (let i = 0; i < SEAM_OFFSETS.length; i++) {
+      const off = SEAM_OFFSETS[i];
+      const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
+      if (near !== null) return near;
+    }
+    // Deep downward rescue ray so falling off an elevated deck lands on lower road/harbor instead of floating.
+    const deep = sampleRoadRay(x, z, refY, 1.5, 90.0);
+    if (deep !== null) return deep;
+    return null;
+  };
+
+  const sampleCeilingY = (x: number, z: number, fromY: number): number | null => {
+    const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
+    if (!bucket || bucket.length === 0) return null;
+    rayOrigin.set(x, fromY + 0.25, z);
+    raycaster.set(rayOrigin, rayUp);
+    raycaster.near = 0;
+    raycaster.far = 4.5;
+    rayHits.length = 0;
+    raycaster.intersectObjects(bucket, false, rayHits);
+    let bestY: number | null = null;
+    for (let i = 0; i < rayHits.length; i++) {
+      const hit = rayHits[i];
+      if (!hit.face) continue;
+      normalMat.getNormalMatrix(hit.object.matrixWorld);
+      hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+      if (Math.abs(hitNormal.y) < 0.55) continue;
+      if (hit.point.y <= fromY + 0.5) continue;
+      if (bestY === null || hit.point.y < bestY) bestY = hit.point.y;
+    }
+    return bestY;
   };
 
   // Refine every waypoint's exact elevation against the actual Hong Kong GLB asphalt.
@@ -466,7 +526,7 @@ async function buildHongKongWorld(
     return { x: wp.x, y: hitY ?? approxY, z: wp.z };
   });
 
-  // Compute safe start heading pointing straight down the first Hong Kong road segment (+X).
+  // Compute safe start heading pointing straight down the first Hong Kong road segment.
   const firstWp = waypoints[0] ?? { x: 0, y: 0, z: 0 };
   const secondWp = waypoints[1] ?? { x: 1, y: 0, z: 0 };
   const startHeading = Math.atan2(-(secondWp.x - firstWp.x), -(secondWp.z - firstWp.z));
@@ -474,10 +534,10 @@ async function buildHongKongWorld(
   const cityBounds = allBounds.isEmpty()
     ? { minX: -900, maxX: 900, minZ: -900, maxZ: 900 }
     : {
-        minX: allBounds.min.x - 40,
-        maxX: allBounds.max.x + 40,
-        minZ: allBounds.min.z - 40,
-        maxZ: allBounds.max.z + 40,
+        minX: allBounds.min.x,
+        maxX: allBounds.max.x,
+        minZ: allBounds.min.z,
+        maxZ: allBounds.max.z,
       };
 
   onProgress?.(98, 'اكتمل تجهيز خريطة هونج كونج!');
@@ -496,11 +556,13 @@ async function buildHongKongWorld(
         z <= cityBounds.maxZ &&
         maxDistance >= 10
       ) {
-        return { distance: 6, y: referenceY };
+        // Fallback floor clamp (harbor level) so cars never float indefinitely if off a mesh edge.
+        return { distance: 6, y: Math.max(-48, referenceY - 4) };
       }
       return null;
     },
     getRenderedRoadY: (x, z, fromY) => sampleRoadY(x, z, fromY),
+    getCeilingY: (x, z, fromY) => sampleCeilingY(x, z, fromY),
     startHeading,
     distanceLabelAr: '2.4 كم',
     bounds: cityBounds,
@@ -1289,8 +1351,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   root.add(finish);
 
   const waypoints = Array.from({ length: 401 }, (_, i) => ({
-    x: roadStart + (i / 400) * roadLength,
-    y: 0,
+    x: isHongKong && i === 0 ? roadStart + 65 : roadStart + (i / 400) * roadLength,
+    y: isHongKong ? 0.012 : 0,
     z: 0,
   }));
 
@@ -1508,9 +1570,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Never place buildings across Hong Kong overpass decks/abutments (bridges stand every 960 m from roadStart + 260).
       if (isHongKong) {
         const rel = ((buildingX - (roadStart + 260)) % 960 + 960) % 960;
-        const nearBridge = Math.min(rel, 960 - rel) < 12 + scaledHalfWidth;
+        const nearBridge = Math.min(rel, 960 - rel) < 16 + scaledHalfWidth;
         if (nearBridge) {
-          buildingX += Math.max(56, scaledHalfWidth + 16);
+          buildingX += Math.max(58, scaledHalfWidth + 18);
           continue;
         }
       }
@@ -1527,17 +1589,39 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const groundCorrection = (placedBounds.isEmpty() ? 0 : -placedBounds.min.y) + (isHongKong ? 0.28 : 0);
       copy.position.set(buildingX, groundCorrection, side * lateralOffset);
       copy.updateMatrixWorld(true);
-      // Register exact solid footprint for every building so cars can never pass through buildings.
+      // Verify actual transformed bounds never protrude into road barriers, bridges, or gantries on Hong Kong.
       placedBuildingBox.setFromObject(copy);
+      if (isHongKong && !placedBuildingBox.isEmpty()) {
+        placedBuildingBox.getSize(placedBuildingSize);
+        placedBuildingBox.getCenter(placedBuildingCenter);
+        const minClearZ = barrierOffsetZ + 2.2;
+        const actualInnerZ = Math.abs(placedBuildingCenter.z) - placedBuildingSize.z * 0.5;
+        if (actualInnerZ < minClearZ) {
+          copy.position.z += side * (minClearZ - actualInnerZ);
+          copy.updateMatrixWorld(true);
+          placedBuildingBox.setFromObject(copy);
+          placedBuildingBox.getSize(placedBuildingSize);
+          placedBuildingBox.getCenter(placedBuildingCenter);
+        }
+        const relActual = ((placedBuildingCenter.x - (roadStart + 260)) % 960 + 960) % 960;
+        const distBridge = Math.min(relActual, 960 - relActual);
+        if (distBridge < 12.5 + placedBuildingSize.x * 0.5) {
+          buildingX += Math.max(58, placedBuildingSize.x * 0.5 + 16);
+          continue;
+        }
+      }
+      // Register exact solid footprint for every building so cars can never pass through buildings.
       if (!placedBuildingBox.isEmpty()) {
         placedBuildingBox.getSize(placedBuildingSize);
         placedBuildingBox.getCenter(placedBuildingCenter);
         addSolidBox({
           x: placedBuildingCenter.x,
           z: placedBuildingCenter.z,
-          hw: Math.max(1.5, placedBuildingSize.x * 0.49),
-          hd: Math.max(1.5, placedBuildingSize.z * 0.49),
+          hw: Math.max(1.5, placedBuildingSize.x * 0.5),
+          hd: Math.max(1.5, placedBuildingSize.z * 0.5),
           h: Math.max(4, placedBuildingSize.y),
+          minY: isHongKong ? 0 : undefined,
+          maxY: isHongKong ? Math.max(4, placedBuildingBox.max.y) : undefined,
         });
         if (isHongKong && placedBuildingSize.y >= 46) {
           hkBeaconPositions.push(new THREE.Vector3(placedBuildingCenter.x, placedBuildingBox.max.y + 0.85, placedBuildingCenter.z));
@@ -2033,7 +2117,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       fascia.position.set(bx, 9.15, 0);
       bGrp.add(fascia);
 
-      // Overhead red-and-white chevron parapet strips along both sides of the bridge
+      // Overhead red-and-white chevron parapet strips along both sides of the bridge (ALL SOLID!)
+      // Plus solid bridge deck box so high-flying cars never pass through the deck from the side or below.
+      addSolidBox({ x: bx, z: 0, hw: 7.6, hd: 68.2, h: 1.56, minY: 8.97, maxY: 10.525 });
       for (const edge of [-1, 1]) {
         const parapet = new THREE.Mesh(bridgeParapetGeo, bridgeConcMat);
         parapet.position.set(bx + edge * 7.15, 11.15, 0);
@@ -2042,6 +2128,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const chev = new THREE.Mesh(bridgeChevGeo, chevBarrierMat);
         chev.position.set(bx + edge * 7.25, 11.35, 0);
         bGrp.add(chev);
+
+        addSolidBox({ x: bx + edge * 7.2, z: 0, hw: 0.35, hd: 68.0, h: 1.4, minY: 10.45, maxY: 11.85 });
       }
 
       // Recessed warm underpass soffit lights beneath the bridge deck
@@ -2057,6 +2145,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const capBeam = new THREE.Mesh(bridgeCapBeamGeo, bridgeConcMat);
         capBeam.position.set(bx, 8.65, pz);
         bGrp.add(capBeam);
+        addSolidBox({ x: bx, z: pz, hw: 6.8, hd: 1.8, h: 1.15, minY: 8.075, maxY: 9.225 });
 
         for (const pxOff of [-4.2, 4.2]) {
           const pierX = bx + pxOff;
@@ -2073,14 +2162,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           wrap.position.set(pierX, 1.38, pz);
           bGrp.add(wrap);
 
-          addSolidBox({ x: pierX, z: pz, hw: 1.72, hd: 1.72, h: 10.5 });
+          addSolidBox({ x: pierX, z: pz, hw: 1.9, hd: 1.9, h: 9.2, minY: 0, maxY: 9.2 });
         }
 
         // Solid concrete outer bridge abutments
         const abut = new THREE.Mesh(bridgeAbutGeo, bridgeConcMat);
         abut.position.set(bx, 4.8, side * bridgeAbutZ);
         bGrp.add(abut);
-        addSolidBox({ x: bx, z: side * bridgeAbutZ, hw: 7.7, hd: 4.1, h: 10.5 });
+        addSolidBox({ x: bx, z: side * bridgeAbutZ, hw: 7.7, hd: 4.1, h: 10.1, minY: 0, maxY: 10.1 });
       }
 
       bGrp.visible = Math.abs(bx - (roadStart + 65)) <= 8200;
@@ -2120,6 +2209,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const cross = new THREE.Mesh(gantryGeo, gantryMat);
       cross.position.set(gx, 13.2, 0);
       gantryGroup.add(cross);
+      addSolidBox({ x: gx, z: 0, hw: 0.55, hd: roadHalfWidth + shoulderWidth + 1.4, h: 1.15, minY: 12.625, maxY: 13.775 });
 
       const dirBoard = new THREE.Mesh(hkDirBoardGeo, hkSignMat);
       dirBoard.position.set(gx - 0.78, 13.35, 0);
@@ -2130,7 +2220,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const pillar = new THREE.Mesh(pillarGeo, gantryMat);
         pillar.position.set(gx, 6.75, gpz);
         gantryGroup.add(pillar);
-        addSolidBox({ x: gx, z: gpz, hw: 0.75, hd: 0.75, h: 13.5 });
+        addSolidBox({ x: gx, z: gpz, hw: 0.75, hd: 0.75, h: 13.5, minY: 0, maxY: 13.5 });
 
         const signMat = signMeshesByColor[Math.abs(Math.floor(gx / 720) + (side > 0 ? 1 : 0)) % signMeshesByColor.length];
         const frame = new THREE.Mesh(frameGeo, frameMat);
@@ -2176,29 +2266,66 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   scene.add(root);
 
   // Logical outer road-edge containment matched EXACTLY to the concrete barrier face (no false inner lip stopping cars inside the road).
-  // Hong Kong keeps the decorative red chevron strip clear of the driving lane while sealing the world at the outer barrier wall.
+  // Hong Kong aligns the solid wall to the exact Jersey concrete base (hkBarrierZ = barrierOffsetZ - 0.18, hd = 0.46)
+  // and seals both ends of the 80 km expressway so cars can never drive off into empty void.
+  const hkSolidBarrierZ = isHongKong ? barrierOffsetZ - 0.18 : barrierOffsetZ;
+  const hkSolidBarrierHd = isHongKong ? 0.46 : 0.25;
   for (let cx = Math.floor(roadStart / 80); cx <= Math.floor(roadEnd / 80); cx++) {
     const x0 = Math.max(roadStart, cx * 80);
     const x1 = Math.min(roadEnd, cx * 80 + 80);
     if (x1 <= x0) continue;
     for (const side of [-1, 1]) {
-      const z = side * (isHongKong ? barrierOffsetZ + 0.08 : barrierOffsetZ);
+      const z = side * hkSolidBarrierZ;
       addSolidBox({
         x: (x0 + x1) / 2,
         z,
         hw: (x1 - x0) / 2 + 0.05,
-        hd: isHongKong ? 0.34 : 0.25,
+        hd: hkSolidBarrierHd,
         h: isHongKong ? 2.4 : 0.96,
+        minY: isHongKong ? 0 : undefined,
+        maxY: isHongKong ? 2.4 : undefined,
+      });
+    }
+  }
+  if (isHongKong) {
+    for (const endX of [roadStart, roadEnd]) {
+      addSolidBox({
+        x: endX + (endX === roadStart ? -0.5 : 0.5),
+        z: 0,
+        hw: 0.5,
+        hd: hkSolidBarrierZ + hkSolidBarrierHd,
+        h: 3.0,
+        minY: 0,
+        maxY: 3.0,
       });
     }
   }
 
-  const roadSurfaceAt = (x: number, z: number, maxDistance: number) => {
+  const hkBridgeDeckHeightAt = (x: number, z: number): number | null => {
+    if (!isHongKong || Math.abs(z) > 68) return null;
+    if (x < roadStart + 260 - 7.4 || x >= roadEnd - 240 + 7.4) return null;
+    const rel = ((x - (roadStart + 260)) % 960 + 960) % 960;
+    return Math.min(rel, 960 - rel) <= 7.4 ? 10.525 : null;
+  };
+  const hkBridgeCeilingAt = (x: number, z: number, fromY: number): number | null => {
+    if (!isHongKong || fromY >= 8.97 || Math.abs(z) > 68.2) return null;
+    if (x < roadStart + 260 - 7.6 || x >= roadEnd - 240 + 7.6) return null;
+    const rel = ((x - (roadStart + 260)) % 960 + 960) % 960;
+    if (Math.min(rel, 960 - rel) > 7.6) return null;
+    return Math.abs(z) <= 13.6 ? 8.91 : 8.97;
+  };
+
+  const roadSurfaceAt = (x: number, z: number, maxDistance: number, referenceY = 0) => {
+    const deckY = isHongKong && referenceY >= 8.5 ? hkBridgeDeckHeightAt(x, z) : null;
+    if (deckY !== null) return { distance: 0, y: deckY };
     const longitudinalDistance = Math.max(roadStart - x, 0, x - roadEnd);
     const lateralDistance = Math.max(Math.abs(z) - roadHalfWidth, 0);
     const distance = Math.hypot(longitudinalDistance, lateralDistance);
+    const surfaceY = isHongKong
+      ? (Math.abs(z) <= roadHalfWidth ? 0.012 : 0.002)
+      : 0;
     return distance <= maxDistance
-      ? { distance, y: 0 }
+      ? { distance, y: surfaceY }
       : null;
   };
 
@@ -2206,17 +2333,30 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     mapId,
     nameAr: isHongKong ? 'هونج كونج' : 'طريق سباق مستقيم',
     waypoints,
-    getRoadSurfaceAt: (x, z, maxDistance = 60) => roadSurfaceAt(x, z, maxDistance),
-    getRenderedRoadY: () => 0,
+    getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY = 0) => roadSurfaceAt(x, z, maxDistance, referenceY),
+    getRenderedRoadY: (x, z, fromY) => {
+      if (!isHongKong) return 0;
+      const deckY = fromY >= 8.5 ? hkBridgeDeckHeightAt(x, z) : null;
+      if (deckY !== null) return deckY;
+      return Math.abs(z) <= roadHalfWidth ? 0.012 : 0.002;
+    },
+    getCeilingY: isHongKong ? hkBridgeCeilingAt : undefined,
     // The road runs along +X, so the car must face +X at the start (forward = (-sin h, -cos h)).
     startHeading: -Math.PI / 2,
     distanceLabelAr: '80 كم',
-    bounds: {
-      minX: roadStart - 100,
-      maxX: roadEnd + 100,
-      minZ: -(roadHalfWidth + shoulderWidth + 100),
-      maxZ: roadHalfWidth + shoulderWidth + 100,
-    },
+    bounds: isHongKong
+      ? {
+          minX: roadStart,
+          maxX: roadEnd,
+          minZ: -(hkSolidBarrierZ - hkSolidBarrierHd),
+          maxZ: hkSolidBarrierZ - hkSolidBarrierHd,
+        }
+      : {
+          minX: roadStart - 100,
+          maxX: roadEnd + 100,
+          minZ: -(roadHalfWidth + shoulderWidth + 100),
+          maxZ: roadHalfWidth + shoulderWidth + 100,
+        },
     fuelStations: [],
     checkpoints: [],
     solids: guardrailSolids,
