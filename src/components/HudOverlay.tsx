@@ -76,7 +76,7 @@ interface HudOverlayProps {
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
   onCycleRadio?: () => void;
-  onSelectRadioStation?: (station: 0 | 1) => void;
+  onSelectRadioStation?: (station: 0 | 1 | 2) => void;
   activeRoomPotEgp?: number;
   onHorn?: () => void;
   dailyClaimable?: boolean;
@@ -110,6 +110,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function radioStationLabel(station?: number): string {
   if (station === 1) return 'ويجز';
+  if (station === 2) return 'افتحولو';
   return 'راديو';
 }
 
@@ -788,11 +789,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span className="font-telemetry text-emerald-300/90 truncate">
                     {Math.round(egyptianPoundBalance).toLocaleString('en-US')} ج.م
                   </span>
-                  {onSelectRadioStation && (
+                </div>
+                {onSelectRadioStation && (
+                  <div className="flex flex-col gap-1 pt-0.5">
                     <button
                       type="button"
                       onClick={() => onSelectRadioStation(hud.radioStation === 1 ? 0 : 1)}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`w-full text-right px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer truncate transition-colors ${
                         hud.radioStation === 1
                           ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
                           : 'bg-white/10 hover:bg-white/20 text-fuchsia-200 border border-transparent'
@@ -800,8 +803,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     >
                       {hud.radioStation === 1 ? '⏸ ويجز — الحظ' : '▶ ويجز — الحظ'}
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectRadioStation(hud.radioStation === 2 ? 0 : 2)}
+                      className={`w-full text-right px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer truncate transition-colors ${
+                        hud.radioStation === 2
+                          ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
+                          : 'bg-white/10 hover:bg-white/20 text-fuchsia-200 border border-transparent'
+                      }`}
+                    >
+                      {hud.radioStation === 2 ? '⏸ حمو المرشدي — افتحولو سبوتيفاي' : '▶ حمو المرشدي — افتحولو سبوتيفاي'}
+                    </button>
+                  </div>
+                )}
                 <div className="hidden md:block text-[9px] text-slate-400 text-center pt-1">
                   WASD قيادة · Shift نيترو · Space دريفت · Tab الاختصارات
                 </div>

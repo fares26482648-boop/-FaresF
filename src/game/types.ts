@@ -335,7 +335,7 @@ export interface HudState {
   driverLevel?: number;
   driverTitleAr?: string;
   weatherLabelAr?: string;
-  radioStation?: 0 | 1;
+  radioStation?: RadioStationId;
   helicopterActive?: boolean;
   inTunnel?: boolean;
   photoMode?: boolean;
@@ -345,6 +345,8 @@ export interface HudState {
   dailyStreak?: number;
   dailyClaimable?: boolean;
 }
+
+export type RadioStationId = 0 | 1 | 2;
 
 export interface GhostSample {
   t: number;
