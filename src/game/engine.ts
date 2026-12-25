@@ -62,6 +62,7 @@ import {
 import { createOutdoorEnvironment, HorizonRidge } from './detail';
 import { syncCarEnvironment } from './carEnv';
 import { SkidMarkSystem } from './skidMarks';
+import { RainGroundSystem } from './rainSystem';
 import { dentCar, resetCarDamage } from './damage';
 import { RacingAudioEngine } from './audio';
 import type { RemoteRacerPose } from './multiplayer';
@@ -284,6 +285,8 @@ export class FaresRacingEngine {
   private rainMat: THREE.LineBasicMaterial | null = null;
   private rainPosAttr: THREE.BufferAttribute | null = null;
   private rainSeeds: Float32Array | null = null;
+  private rainGround: RainGroundSystem | null = null;
+  private lightningFlash = 0;
   private static readonly IS_PHONE_HINT =
     typeof window !== 'undefined' &&
     Boolean(
@@ -291,7 +294,7 @@ export class FaresRacingEngine {
         (Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 640 ||
           Math.max(window.innerWidth || 0, window.innerHeight || 0) <= 1080)
     );
-  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 96 : 340;
+  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 180 : 620;
   private rainIntensity = 0;
   private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
@@ -1021,7 +1024,7 @@ export class FaresRacingEngine {
     this.rainPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.rainGeo.setAttribute('position', this.rainPosAttr);
     this.rainMat = new THREE.LineBasicMaterial({
-      color: 0xd0e8ff,
+      color: 0xdbeeff,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1030,6 +1033,7 @@ export class FaresRacingEngine {
     this.rainLines.frustumCulled = false;
     this.rainLines.visible = false;
     this.scene.add(this.rainLines);
+    this.rainGround = new RainGroundSystem(this.scene, FaresRacingEngine.IS_PHONE_HINT, initAniso);
 
     // Pooled 3D Desert Sandstorm Blowing Particle Cloud (Zero-GC in-place BufferAttribute update)
     this.sandSeeds = new Float32Array(this.sandCount * 4);
@@ -1845,10 +1849,11 @@ export class FaresRacingEngine {
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
-    this.hemiLight.intensity = 1.08 * db + 0.86 * gb + 0.34 * nb;
+    const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
+    this.hemiLight.intensity = 1.08 * db + 0.86 * gb + 0.34 * nb + flashBoost * 1.4;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.45 * db + 2.75 * gb + 0.22 * nb) * (1 - this.rainIntensity * 0.18);
+    this.sunLight.intensity = (3.45 * db + 2.75 * gb + 0.22 * nb) * (1 - this.rainIntensity * 0.18) + flashBoost * 2.2;
 
     if (this.rimLight) {
       this.rimLight.intensity = 1.02 * db + 0.72 * gb + 0.20 * nb;
@@ -3818,10 +3823,14 @@ export class FaresRacingEngine {
             : 0.0;
     this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 1.4, dt);
     this.sandIntensity = THREE.MathUtils.damp(this.sandIntensity, targetSand, 1.2, dt);
+    if (this.lightningFlash > 0) {
+      this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.8);
+    }
     if (this.rainIntensity > 0.45) {
       this.thunderCooldown -= dt;
       if (this.thunderCooldown <= 0) {
         this.thunderCooldown = 11 + Math.random() * 14;
+        this.lightningFlash = 0.85;
         this.audio.playThunder();
       }
     }
@@ -3848,7 +3857,7 @@ export class FaresRacingEngine {
     this.dayPhase = this.multiplayerActive
       ? 0.5
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
-    const weatherSig = this.rainIntensity + this.sandIntensity * 2;
+    const weatherSig = this.rainIntensity + this.sandIntensity * 2 + this.lightningFlash * 3;
     if (
       Math.abs(this.dayPhase - this.lastDayCyclePhase) > 0.00025 ||
       Math.abs(weatherSig - this.lastDayCycleWeather) > 0.015
@@ -6717,42 +6726,62 @@ export class FaresRacingEngine {
       this.cam.updateProjectionMatrix();
     }
 
-    // Update 3D Rain Streaks around Camera (Zero-GC in-place BufferAttribute update)
+    // Update 3D Rain Streaks around Camera (speed-stretched, wind-slanted, ground-clamped) + Ground Ripples & Splash Crowns
     if (this.rainLines && this.rainPosAttr && this.rainSeeds && this.rainMat) {
       const showRain = this.rainIntensity > 0.03;
       this.rainLines.visible = showRain;
       if (showRain) {
-        this.rainMat.opacity = this.rainIntensity * 0.42;
+        this.rainMat.opacity = Math.min(0.62, this.rainIntensity * (0.5 + this.dayCycleNightBlend * 0.1));
         const arr = this.rainPosAttr.array as Float32Array;
         const cx = this.cam.position.x;
         const cy = this.cam.position.y;
         const cz = this.cam.position.z;
-        const windX = -this.vx * 0.025 + 0.18;
-        const windZ = -this.vz * 0.025 + 0.12;
+        const windX = -this.vx * 0.036 + 0.32;
+        const windZ = -this.vz * 0.036 + 0.18;
+        const speedLen = Math.min(1.65, sv * 0.022);
+        const groundY = this.visualRideY;
         const activeDrops =
-          this.adaptiveLevel >= 2 ? Math.floor(this.rainCount * 0.5) : this.rainCount;
+          this.adaptiveLevel >= 2 ? Math.floor(this.rainCount * 0.52) : this.rainCount;
         this.rainGeo?.setDrawRange(0, activeDrops * 2);
         for (let i = 0; i < activeDrops; i++) {
           const sIdx = i * 4;
+          const speedMult = this.rainSeeds[sIdx + 3];
           const ox = this.rainSeeds[sIdx];
-          let oy = this.rainSeeds[sIdx + 1] - dt * 24 * this.rainSeeds[sIdx + 3];
-          if (oy < -5) oy += 22;
-          this.rainSeeds[sIdx + 1] = oy;
+          let oy = this.rainSeeds[sIdx + 1] - dt * 28 * speedMult;
           const oz = this.rainSeeds[sIdx + 2];
-          const pIdx = i * 6;
           const x0 = cx + ox;
-          const y0 = cy - 4 + oy;
+          let y0 = cy - 4 + oy;
           const z0 = cz + oz;
+          if (y0 < groundY || oy < -5) {
+            oy = 16 + Math.random() * 6;
+            y0 = cy - 4 + oy;
+          }
+          this.rainSeeds[sIdx + 1] = oy;
+          const streakH = 0.85 + speedMult * 0.38 + speedLen;
+          const pIdx = i * 6;
           arr[pIdx] = x0;
           arr[pIdx + 1] = y0;
           arr[pIdx + 2] = z0;
-          arr[pIdx + 3] = x0 + windX;
-          arr[pIdx + 4] = y0 + 0.95;
-          arr[pIdx + 5] = z0 + windZ;
+          arr[pIdx + 3] = x0 + windX * speedMult;
+          arr[pIdx + 4] = y0 + streakH;
+          arr[pIdx + 5] = z0 + windZ * speedMult;
         }
         this.rainPosAttr.needsUpdate = true;
       }
     }
+    this.rainGround?.update(
+      dt,
+      px,
+      pz,
+      this.visualRideY,
+      this.vx,
+      this.vz,
+      this.rainIntensity,
+      this.roadWetness,
+      this.dayCycleNightBlend,
+      (rx, rz, base) => this.roadSurfaceAt(rx, rz, base),
+      this.adaptiveLevel >= 2
+    );
 
     // Update 3D Sandstorm Wind-Blown Sand Wisps (Zero-GC)
     if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
@@ -7021,6 +7050,8 @@ export class FaresRacingEngine {
     this.fxWake.forEach((s) => (s.material as THREE.Material).dispose());
     this.rainGeo?.dispose();
     this.rainMat?.dispose();
+    this.rainGround?.dispose();
+    this.rainGround = null;
     this.sandGeo?.dispose();
     this.sandMat?.dispose();
     this.sandClumpGeo?.dispose();
