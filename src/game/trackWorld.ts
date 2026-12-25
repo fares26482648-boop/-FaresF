@@ -558,8 +558,8 @@ async function buildHongKongWorld(
         nrm.crossVectors(e1, e2);
         const len = nrm.length();
         if (len < 1e-6) continue;
-        // Exclude flat road/roof/gentle ramp triangles; keep building walls, sloped Jersey barriers, piers & parapets.
-        if (Math.abs(nrm.y / len) > 0.68) continue;
+        // Exclude flat road/roof triangles; keep building walls, sloped Jersey barriers, arched tunnel walls, piers & parapets.
+        if (Math.abs(nrm.y / len) > 0.78) continue;
         const minY = Math.min(va.y, vb.y, vc.y);
         const maxY = Math.max(va.y, vb.y, vc.y);
         if (maxY - minY < 0.22) continue;
@@ -596,8 +596,8 @@ async function buildHongKongWorld(
           wallSeen[sid] = wallStamp;
           const o = sid * 6;
           // Proper vertical separation: prevents cars under a bridge from colliding with upper parapets,
-          // and cars on a bridge deck from colliding with lower-road walls beneath them.
-          if (wallSegs[o + 5] < yBottom + 0.12 || wallSegs[o + 4] > yBottom + 2.25) continue;
+          // and cars on a bridge deck from colliding with lower-road walls, while catching tall vans/buses.
+          if (wallSegs[o + 5] < yBottom + 0.12 || wallSegs[o + 4] > yBottom + 2.85) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;
@@ -780,7 +780,8 @@ async function buildHongKongWorld(
     rayOrigin.set(x, fromY + 0.25, z);
     raycaster.set(rayOrigin, rayUp);
     raycaster.near = 0;
-    raycaster.far = 4.5;
+    // Detect both low tunnel ceilings (~4m) AND elevated bridge/overpass undersides (~6–12m)
+    raycaster.far = 12.0;
     rayHits.length = 0;
     raycaster.intersectObjects(bucket, false, rayHits);
     let bestY: number | null = null;
@@ -789,7 +790,7 @@ async function buildHongKongWorld(
       if (!hit.face) continue;
       hitNormal.copy(hit.face.normal).applyMatrix3(getCachedNormalMat(hit.object)).normalize();
       if (Math.abs(hitNormal.y) < 0.55) continue;
-      if (hit.point.y <= fromY + 0.5) continue;
+      if (hit.point.y <= fromY + 0.8) continue;
       if (bestY === null || hit.point.y < bestY) bestY = hit.point.y;
     }
     return bestY;
@@ -1724,8 +1725,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
   const buildingLoader = configureSafeGltfTextures(new GLTFLoader());
-  const buildingFiles: string[] = isHongKong ? [] : ['brick-building.glb'];
-  const buildingByteWeights: number[] = isHongKong ? [] : [865000];
+  const buildingFiles: string[] = ['brick-building.glb'];
+  const buildingByteWeights: number[] = [865000];
   const buildingByteTotal = Math.max(1, buildingByteWeights.reduce((sum, value) => sum + value, 0));
   const buildingBytesLoaded = buildingFiles.map(() => 0);
   const buildingTemplates: THREE.Group[] = [];
@@ -2807,7 +2808,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       buildingInstances.push({ x: gx, group: gantryGroup });
     }
 
-    // 6b. Built-in Hong Kong Victoria Harbour glass skyscraper skyline (512x1024 curtain-wall, dynamic day/night windows)
+    // 6b. Built-in Hong Kong Victoria Harbour multi-tier glass skyscraper skyline
+    // (matched PBR diffuse + roughness + bump curtain-wall maps for realistic glass vs anodized mullions)
     const hkWinCanvas = document.createElement('canvas');
     hkWinCanvas.width = 512;
     hkWinCanvas.height = 1024;
@@ -2816,11 +2818,24 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkWinEmCanvas.width = 512;
     hkWinEmCanvas.height = 1024;
     const hkWinEmCtx = hkWinEmCanvas.getContext('2d');
-    if (hkWinCtx && hkWinEmCtx) {
-      hkWinCtx.fillStyle = '#182433';
+    const hkWinRoughCanvas = document.createElement('canvas');
+    hkWinRoughCanvas.width = 512;
+    hkWinRoughCanvas.height = 1024;
+    const hkWinRoughCtx = hkWinRoughCanvas.getContext('2d');
+    const hkWinBumpCanvas = document.createElement('canvas');
+    hkWinBumpCanvas.width = 512;
+    hkWinBumpCanvas.height = 1024;
+    const hkWinBumpCtx = hkWinBumpCanvas.getContext('2d');
+    if (hkWinCtx && hkWinEmCtx && hkWinRoughCtx && hkWinBumpCtx) {
+      hkWinCtx.fillStyle = '#202b38';
       hkWinCtx.fillRect(0, 0, 512, 1024);
       hkWinEmCtx.fillStyle = '#000000';
       hkWinEmCtx.fillRect(0, 0, 512, 1024);
+      // Anodized aluminum mullions/spandrels: satin-matte ~0.52 roughness, protruding (+bump)
+      hkWinRoughCtx.fillStyle = '#848484';
+      hkWinRoughCtx.fillRect(0, 0, 512, 1024);
+      hkWinBumpCtx.fillStyle = '#dcdcdc';
+      hkWinBumpCtx.fillRect(0, 0, 512, 1024);
       let ws = 77321;
       const wr = () => {
         ws = (ws * 1664525 + 1013904223) | 0;
@@ -2830,38 +2845,54 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const y = row * 21 + 4;
         const isMechFloor = row % 16 === 0 && row > 0;
         if (isMechFloor) {
-          // Dark louvered mechanical / sky-lobby refuge floor typical of HK high-rises
-          hkWinCtx.fillStyle = '#0d141d';
+          // Dark louvered mechanical / sky-lobby refuge floor (matte concrete/louvers)
+          hkWinCtx.fillStyle = '#141c24';
           hkWinCtx.fillRect(0, row * 21, 512, 21);
-          hkWinCtx.fillStyle = '#1d2b3b';
-          for (let lx = 0; lx < 512; lx += 8) hkWinCtx.fillRect(lx, row * 21 + 3, 4, 15);
+          hkWinCtx.fillStyle = '#273545';
+          hkWinRoughCtx.fillStyle = '#d8d8d8';
+          hkWinRoughCtx.fillRect(0, row * 21, 512, 21);
+          hkWinBumpCtx.fillStyle = '#606060';
+          hkWinBumpCtx.fillRect(0, row * 21, 512, 21);
+          for (let lx = 0; lx < 512; lx += 8) {
+            hkWinCtx.fillRect(lx, row * 21 + 3, 4, 15);
+            hkWinBumpCtx.fillStyle = '#b4b4b4';
+            hkWinBumpCtx.fillRect(lx, row * 21 + 3, 3, 15);
+          }
           continue;
         }
-        const floorLit = wr() > 0.25;
-        const floorWarm = wr() > 0.55;
+        const floorLit = wr() > 0.28;
+        const floorWarm = wr() > 0.52;
         for (let col = 0; col < 16; col++) {
           const x = col * 32 + 4;
           const v = wr();
-          // Reflective curtain-wall glass pane with subtle sky gradient reflection
-          hkWinCtx.fillStyle = v > 0.68 ? '#3d5e7e' : v > 0.34 ? '#28415a' : '#1b2f44';
+          // Architectural curtain-wall glass pane with realistic sky-tint depth
+          hkWinCtx.fillStyle = v > 0.68 ? '#476887' : v > 0.34 ? '#2f4862' : '#1f3246';
           hkWinCtx.fillRect(x, y, 24, 13);
-          hkWinCtx.fillStyle = 'rgba(255,255,255,0.08)';
-          hkWinCtx.fillRect(x, y, 24, 3);
-          // Warm interior office glow or cool LED office rooms
-          if (floorLit && v > 0.34) {
+          // Subtle blinds / interior ceiling gradient inside window panes
+          hkWinCtx.fillStyle = v > 0.5 ? 'rgba(220,235,250,0.10)' : 'rgba(15,24,36,0.22)';
+          hkWinCtx.fillRect(x, y, 24, 4);
+          // Glass roughness: smooth & reflective (0.10 - 0.19)
+          const rVal = Math.round(26 + v * 22);
+          hkWinRoughCtx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+          hkWinRoughCtx.fillRect(x, y, 24, 13);
+          // Recessed window glass in bump map
+          hkWinBumpCtx.fillStyle = '#484848';
+          hkWinBumpCtx.fillRect(x, y, 24, 13);
+          // Warm interior office glow or crisp LED office rooms at dusk/night
+          if (floorLit && v > 0.36) {
             const c = floorWarm
-              ? (v > 0.78 ? '#ffd38e' : '#ffe6bc')
-              : (v > 0.72 ? '#8ce0ff' : '#d2e9ff');
+              ? (v > 0.78 ? '#ffd89a' : '#ffe8c4')
+              : (v > 0.72 ? '#9ee4ff' : '#d6ebff');
             hkWinEmCtx.fillStyle = c;
             hkWinEmCtx.fillRect(x + 1, y + 1, 22, 11);
           }
         }
-        // Spandrel aluminum mullion beam
-        hkWinCtx.fillStyle = '#0c151f';
+        // Horizontal spandrel aluminum beam
+        hkWinCtx.fillStyle = '#121b26';
         hkWinCtx.fillRect(0, row * 21, 512, 3);
       }
       // Subtle vertical structural mullions across curtain wall
-      hkWinCtx.fillStyle = 'rgba(10,16,24,0.68)';
+      hkWinCtx.fillStyle = 'rgba(12,18,26,0.72)';
       for (let col = 0; col < 16; col++) hkWinCtx.fillRect(col * 32, 0, 2, 1024);
     }
     const hkTowerDiffuseTex = new THREE.CanvasTexture(hkWinCanvas);
@@ -2874,44 +2905,80 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkTowerEmissiveTex.wrapS = THREE.RepeatWrapping;
     hkTowerEmissiveTex.wrapT = THREE.RepeatWrapping;
     hkTowerEmissiveTex.anisotropy = initialBuildingAniso;
-    hkManagedTextures.push(hkTowerDiffuseTex, hkTowerEmissiveTex);
+    const hkTowerRoughTex = new THREE.CanvasTexture(hkWinRoughCanvas);
+    hkTowerRoughTex.wrapS = THREE.RepeatWrapping;
+    hkTowerRoughTex.wrapT = THREE.RepeatWrapping;
+    hkTowerRoughTex.anisotropy = initialBuildingAniso;
+    const hkTowerBumpTex = new THREE.CanvasTexture(hkWinBumpCanvas);
+    hkTowerBumpTex.wrapS = THREE.RepeatWrapping;
+    hkTowerBumpTex.wrapT = THREE.RepeatWrapping;
+    hkTowerBumpTex.anisotropy = initialBuildingAniso;
+    hkManagedTextures.push(hkTowerDiffuseTex, hkTowerEmissiveTex, hkTowerRoughTex, hkTowerBumpTex);
 
     const hkTowerMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: hkTowerDiffuseTex,
+      roughnessMap: hkTowerRoughTex,
+      bumpMap: hkTowerBumpTex,
+      bumpScale: 0.14,
       emissive: 0xe6f4ff,
       emissiveMap: hkTowerEmissiveTex,
       emissiveIntensity: 0.18,
-      roughness: 0.2,
-      metalness: 0.68,
+      roughness: 0.85,
+      metalness: 0.56,
+      envMapIntensity: 1.15,
     });
     hkTowerMatRef = hkTowerMat;
+    const hkTowerPodiumMat = new THREE.MeshStandardMaterial({
+      color: 0x5c646d,
+      map: concreteTex,
+      roughness: 0.86,
+      metalness: 0.08,
+      envMapIntensity: 0.68,
+    });
     const hkTowerCapMat = new THREE.MeshStandardMaterial({
-      color: 0x162130,
+      color: 0x1c2836,
+      roughness: 0.48,
+      metalness: 0.64,
+      envMapIntensity: 0.88,
+    });
+    const hkCrownNeonMat = new THREE.MeshStandardMaterial({
+      color: 0xcbe8ff,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.72,
       roughness: 0.3,
-      metalness: 0.82,
+      metalness: 0.2,
     });
-    const hkCrownNeonMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      toneMapped: false,
-    });
+    neonMaterials.push(hkCrownNeonMat);
     hongKongSharedMaterials.add(hkTowerMat);
+    hongKongSharedMaterials.add(hkTowerPodiumMat);
     hongKongSharedMaterials.add(hkTowerCapMat);
     hongKongSharedMaterials.add(hkCrownNeonMat);
 
+    // Sculpted multi-tier skyscraper geometries (wide podium + main glass shaft + setback upper crown + spire)
+    // Still batched in InstancedMeshes so mobile FPS stays rock-solid while distant silhouettes read unmistakably real!
+    const towerPodiumGeo = new THREE.BoxGeometry(1.12, 1, 1.10);
+    towerPodiumGeo.translate(0, 0.5, 0);
     const towerBodyGeo = new THREE.BoxGeometry(1, 1, 1);
     towerBodyGeo.translate(0, 0.5, 0);
-    const towerCrownGeo = new THREE.BoxGeometry(0.76, 1, 0.76);
+    const towerUpperGeo = new THREE.BoxGeometry(0.82, 1, 0.82);
+    towerUpperGeo.translate(0, 0.5, 0);
+    const towerCrownGeo = new THREE.CylinderGeometry(0.28, 0.48, 1, 4);
+    towerCrownGeo.rotateY(Math.PI / 4);
     towerCrownGeo.translate(0, 0.5, 0);
-    const towerNeonGeo = new THREE.BoxGeometry(1.01, 1, 1.01);
+    const towerSpireGeo = new THREE.CylinderGeometry(0.02, 0.08, 1, 6);
+    towerSpireGeo.translate(0, 0.5, 0);
+    const towerNeonGeo = new THREE.BoxGeometry(0.84, 1, 0.84);
     towerNeonGeo.translate(0, 0.5, 0);
-    hongKongSharedGeometries.push(towerBodyGeo, towerCrownGeo, towerNeonGeo);
+    hongKongSharedGeometries.push(
+      towerPodiumGeo, towerBodyGeo, towerUpperGeo, towerCrownGeo, towerSpireGeo, towerNeonGeo
+    );
 
     const tDummy = new THREE.Object3D();
     const tColor = new THREE.Color();
     const nColor = new THREE.Color();
-    const facadePalette = [0x9ebcd8, 0xb8d4ee, 0x8ea6be, 0xc7d6e6, 0x7b9ab8, 0xa8c2dc];
-    const crownNeonPalette = [0x00f0ff, 0xff2f92, 0xffc83d, 0x38bdf8, 0x67e8f9];
+    const facadePalette = [0xa8c2d8, 0xbfd4e6, 0x97aec4, 0xcad6e2, 0x89a2b9, 0xb0c6d8];
+    const crownNeonPalette = [0x38bdf8, 0xf472b6, 0xfcd34d, 0x67e8f9, 0x93c5fd];
 
     let hkSkySeed = 514229;
     const hkSkyRand = () => {
@@ -2924,8 +2991,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const sEntry = sectionGroups[si];
       if (!sEntry) continue;
       const sx0 = roadStart + si * sectionLength;
+      const secPodiums = new THREE.InstancedMesh(towerPodiumGeo, hkTowerPodiumMat, towersPerSec);
       const secBodies = new THREE.InstancedMesh(towerBodyGeo, hkTowerMat, towersPerSec);
+      const secUppers = new THREE.InstancedMesh(towerUpperGeo, hkTowerMat, towersPerSec);
       const secCrowns = new THREE.InstancedMesh(towerCrownGeo, hkTowerCapMat, towersPerSec);
+      const secSpires = new THREE.InstancedMesh(towerSpireGeo, hkTowerCapMat, towersPerSec);
       const secNeons = new THREE.InstancedMesh(towerNeonGeo, hkCrownNeonMat, towersPerSec);
       let placed = 0;
       for (let ti = 0; ti < towersPerSec; ti++) {
@@ -2937,61 +3007,81 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const relBridge = ((tx - (roadStart + 260)) % 960 + 960) % 960;
         const w = isFrontRow ? 26 + hkSkyRand() * 22 : 34 + hkSkyRand() * 32;
         const d = isFrontRow ? 24 + hkSkyRand() * 18 : 30 + hkSkyRand() * 26;
-        if (Math.min(relBridge, 960 - relBridge) < 22 + w * 0.5) continue;
+        if (Math.min(relBridge, 960 - relBridge) < 24 + w * 0.56) continue;
 
-        const h = isFrontRow ? 46 + hkSkyRand() * 72 : 98 + hkSkyRand() * 112;
-        const tz = barrierOffsetZ + (isFrontRow ? 14 + d * 0.5 + hkSkyRand() * 10 : 62 + d * 0.5 + hkSkyRand() * 28);
+        const h = isFrontRow ? 48 + hkSkyRand() * 72 : 102 + hkSkyRand() * 114;
+        const podiumH = isFrontRow ? 8 + hkSkyRand() * 5 : 10 + hkSkyRand() * 6;
+        const mainH = (h - podiumH) * (0.64 + hkSkyRand() * 0.14);
+        const upperH = h - podiumH - mainH;
+        const tz = barrierOffsetZ + (isFrontRow ? 16 + d * 0.56 + hkSkyRand() * 10 : 66 + d * 0.56 + hkSkyRand() * 28);
         const baseY = 0.28;
 
+        // Ground-level architectural stone/glass podium
         tDummy.position.set(tx, baseY, tz);
         tDummy.rotation.set(0, 0, 0);
-        tDummy.scale.set(w, h, d);
+        tDummy.scale.set(w, podiumH, d);
+        tDummy.updateMatrix();
+        secPodiums.setMatrixAt(placed, tDummy.matrix);
+
+        // Main curtain-wall shaft
+        tDummy.position.set(tx, baseY + podiumH, tz);
+        tDummy.scale.set(w, mainH, d);
         tDummy.updateMatrix();
         secBodies.setMatrixAt(placed, tDummy.matrix);
         tColor.setHex(facadePalette[Math.floor(hkSkyRand() * facadePalette.length)]);
         secBodies.setColorAt(placed, tColor);
 
-        const crownH = 5 + hkSkyRand() * 14;
+        // Recessed upper setback tower tier
+        tDummy.position.set(tx, baseY + podiumH + mainH, tz);
+        tDummy.scale.set(w, upperH, d);
+        tDummy.updateMatrix();
+        secUppers.setMatrixAt(placed, tDummy.matrix);
+        secUppers.setColorAt(placed, tColor);
+
+        // Tapered architectural roof crown + rooftop needle spire
+        const crownH = 5 + hkSkyRand() * 12;
         tDummy.position.set(tx, baseY + h, tz);
         tDummy.scale.set(w * 0.85, crownH, d * 0.85);
         tDummy.updateMatrix();
         secCrowns.setMatrixAt(placed, tDummy.matrix);
 
-        tDummy.position.set(tx, baseY + h - 2.2, tz);
-        tDummy.scale.set(w * 1.01, 1.35, d * 1.01);
+        const spireH = h >= 88 ? 14 + hkSkyRand() * 26 : 0.01;
+        tDummy.position.set(tx, baseY + h + crownH, tz);
+        tDummy.scale.set(w * 0.25, spireH, d * 0.25);
+        tDummy.updateMatrix();
+        secSpires.setMatrixAt(placed, tDummy.matrix);
+
+        // Restrained architectural crown rim light band
+        tDummy.position.set(tx, baseY + h - 1.6, tz);
+        tDummy.scale.set(w, 0.9, d);
         tDummy.updateMatrix();
         secNeons.setMatrixAt(placed, tDummy.matrix);
         nColor.setHex(crownNeonPalette[Math.floor(hkSkyRand() * crownNeonPalette.length)]);
         secNeons.setColorAt(placed, nColor);
 
-        if (isFrontRow) {
-          addSolidBox({
-            x: tx,
-            z: tz,
-            hw: w * 0.5,
-            hd: d * 0.5,
-            h: h + crownH,
-            minY: 0,
-            maxY: baseY + h + crownH,
-          });
-        }
+        // Register solid collision for EVERY tower (both front AND back rows) matching actual podium footprint!
+        addSolidBox({
+          x: tx,
+          z: tz,
+          hw: w * 0.56,
+          hd: d * 0.55,
+          h: h + crownH,
+          minY: 0,
+          maxY: baseY + h + crownH,
+        });
         if (h >= 78 && placed % 2 === 0) {
-          hkBeaconPositions.push(new THREE.Vector3(tx, baseY + h + crownH + 1.0, tz));
+          hkBeaconPositions.push(new THREE.Vector3(tx, baseY + h + crownH + (spireH > 1 ? spireH : 1.0), tz));
         }
         placed++;
       }
-      secBodies.count = placed;
-      secCrowns.count = placed;
-      secNeons.count = placed;
-      secBodies.instanceMatrix.needsUpdate = true;
-      secCrowns.instanceMatrix.needsUpdate = true;
-      secNeons.instanceMatrix.needsUpdate = true;
-      if (secBodies.instanceColor) secBodies.instanceColor.needsUpdate = true;
-      if (secNeons.instanceColor) secNeons.instanceColor.needsUpdate = true;
-      secBodies.computeBoundingSphere();
-      secCrowns.computeBoundingSphere();
-      secNeons.computeBoundingSphere();
-      sEntry.group.add(secBodies, secCrowns, secNeons);
+      for (const inst of [secPodiums, secBodies, secUppers, secCrowns, secSpires, secNeons]) {
+        inst.count = placed;
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        inst.computeBoundingSphere();
+        inst.frustumCulled = true;
+      }
+      sEntry.group.add(secPodiums, secBodies, secUppers, secCrowns, secSpires, secNeons);
     }
 
     // 7. Rooftop red aviation warning beacons across tall Hong Kong skyscrapers (single InstancedMesh for zero draw overhead)
@@ -3121,7 +3211,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         : isCoarsePhone
           ? (distance === 'short' ? 2600 : distance === 'medium' ? 3800 : 5400)
           : (distance === 'short' ? 3600 : distance === 'medium' ? 6800 : 11500);
-      const sectionCutoff = drawRadius + sectionLength;
+      const sectionCutoff = drawRadius + sectionLength + 1200;
       const microCutoff = isCoarsePhone ? 1600 : 2200;
       for (let i = 0; i < sectionGroups.length; i++) {
         const s = sectionGroups[i];
@@ -3149,7 +3239,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       catEyeWhiteMat.emissiveIntensity = 0.18 + lampOn * 2.6;
       catEyeAmberMat.emissiveIntensity = 0.22 + lampOn * 2.8;
       neonMaterials.forEach((mat) => {
-        mat.emissiveIntensity = 1.2 + lampOn * 3.8;
+        mat.emissiveIntensity = 0.45 + lampOn * 2.2;
       });
       hkChevronReflectiveMats.forEach((mat) => {
         mat.emissiveIntensity = 0.2 + lampOn * 1.45;
@@ -3228,7 +3318,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
         lastBuildingPlayerX = px;
-        const sectionCutoff = activeBuildingDrawRadius + sectionLength;
+        const sectionCutoff = activeBuildingDrawRadius + sectionLength + 1200;
         const microCutoff = isCoarsePhone ? 1600 : 2200;
         for (let i = 0; i < sectionGroups.length; i++) {
           const s = sectionGroups[i];

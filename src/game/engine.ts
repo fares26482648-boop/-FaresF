@@ -5047,16 +5047,16 @@ export class FaresRacingEngine {
       }
     }
 
-    // Solid map walls (buildings, bridge piers, concrete parapets & barriers) from world geometry:
-    // swept substeps prevent high-speed tunneling through thin walls or corners.
+    // Solid map walls (buildings, bridge piers, tunnel arches, concrete parapets & barriers):
+    // 5-point hull coverage (center spine + front bumper corners) prevents diagonal corner clipping.
     if (this.city.wallHit) {
       const wallY = carBottomY;
       const hx = -Math.sin(this.heading);
       const hz = -Math.cos(this.heading);
       const headingDeltaWall = wrapAngle(this.heading - previousHeading);
       const travelWall = Math.hypot(px - previousPx, pz - previousPz);
-      const wallSteps = travelWall > 0.4 ? Math.min(20, Math.ceil(travelWall / 0.45)) : 1;
-      const offs = [carHalfLen * 0.62, 0, -carHalfLen * 0.62];
+      const wallSteps = travelWall > 0.35 ? Math.min(24, Math.ceil(travelWall / 0.40)) : 1;
+      const spineOffs = [carHalfLen * 0.62, 0, -carHalfLen * 0.62];
       let curX = previousPx;
       let curZ = previousPz;
       for (let ws = 1; ws <= wallSteps; ws++) {
@@ -5066,11 +5066,13 @@ export class FaresRacingEngine {
         const stepH = previousHeading + headingDeltaWall * wt;
         const shx = ws === wallSteps ? hx : -Math.sin(stepH);
         const shz = ws === wallSteps ? hz : -Math.cos(stepH);
+        const srx = -shz;
+        const srz = shx;
         let pushedX = stepX;
         let pushedZ = stepZ;
         let hitAny = false;
-        for (let pass = 0; pass < 2; pass++) {
-          for (const off of offs) {
+        for (let pass = 0; pass < 3; pass++) {
+          for (const off of spineOffs) {
             const w = this.city.wallHit(
               pushedX + shx * off,
               pushedZ + shz * off,
@@ -5105,6 +5107,39 @@ export class FaresRacingEngine {
                 bestScrapeX = contactX;
                 bestScrapeZ = contactZ;
               }
+            }
+          }
+          // Front bumper corner probes prevent sharp diagonal nose entry into building corners or tunnel walls
+          for (const side of [-1, 1] as const) {
+            const cOffF = carHalfLen * 0.78;
+            const cOffR = side * carHalfW * 0.56;
+            const cRad = carHalfW * 0.44;
+            const probeX = pushedX + shx * cOffF + srx * cOffR;
+            const probeZ = pushedZ + shz * cOffF + srz * cOffR;
+            const w = this.city.wallHit(
+              probeX,
+              probeZ,
+              cRad,
+              wallY,
+              curX + shx * cOffF + srx * cOffR,
+              curZ + shz * cOffF + srz * cOffR
+            );
+            if (!w) continue;
+            hitAny = true;
+            pushedX += w.nx * w.pen;
+            pushedZ += w.nz * w.pen;
+            const imp = this.applyStaticImpact(
+              w.nx,
+              w.nz,
+              shx * cOffF + srx * cOffR - w.nx * cRad,
+              shz * cOffF + srz * cOffR - w.nz * cRad
+            );
+            if (imp && imp.impact > bestImpact) {
+              bestImpact = imp.impact;
+              bestImpactX = probeX - w.nx * cRad;
+              bestImpactZ = probeZ - w.nz * cRad;
+              bestImpactNx = w.nx;
+              bestImpactNz = w.nz;
             }
           }
         }
@@ -7233,8 +7268,9 @@ export class FaresRacingEngine {
       }
     );
 
-    this.inTunnel = false;
-    this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, 0.0, 5.5, dt);
+    const overheadCeil = this.city?.getCeilingY ? this.city.getCeilingY(px, pz, this.visualRideY) : null;
+    this.inTunnel = overheadCeil !== null && overheadCeil - this.visualRideY < 11.5;
+    this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 0.85 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
 
     // Urban Speed Bumps (realistic front-then-rear axle suspension jolt & deep damper thump)
