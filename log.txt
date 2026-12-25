@@ -1,0 +1,7 @@
+ENGINE READY
+SETUP wheel {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 11s
+CAPTURED wheel 54 frames in 365s speed 0 -> 0
+SETUP launch {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED launch 66 frames in 206s speed 18 -> 47.8
+SETUP crash {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED crash 60 frames in 208s speed 51 -> 0
