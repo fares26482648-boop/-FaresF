@@ -148,14 +148,14 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       envMapIntensity: 0.55,
     }),
     clearLensMat: new THREE.MeshPhysicalMaterial({
-      color: 0xecf8ff,
-      metalness: 0.16,
-      roughness: 0.02,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.012,
-      envMapIntensity: 1.28,
+      color: 0xe6f2fa,
+      metalness: 0.08,
+      roughness: 0.06,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.0,
       transparent: true,
-      opacity: 0.30,
+      opacity: 0.28,
       depthWrite: false,
     }),
     policeRedMat: new THREE.MeshStandardMaterial({
@@ -173,11 +173,11 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
     rotorMat: new THREE.MeshStandardMaterial({
       map: rotorTex,
       normalMap: rotorNormal,
-      normalScale: new THREE.Vector2(1.55, 1.55),
+      normalScale: new THREE.Vector2(1.45, 1.45),
       color: 0xffffff,
-      roughness: 0.095,
-      metalness: 0.99,
-      envMapIntensity: 1.48,
+      roughness: 0.22,
+      metalness: 0.94,
+      envMapIntensity: 1.15,
       emissive: 0xff3b00,
       emissiveIntensity: 0,
     }),
@@ -416,10 +416,10 @@ export function buildDetailedCar(
     const mirrorGlassMat = trackMat(
       new THREE.MeshPhysicalMaterial({
         color: 0xcfe4f8,
-        metalness: 0.94,
-        roughness: 0.03,
-        clearcoat: 1.0,
-        envMapIntensity: 2.2,
+        metalness: 0.92,
+        roughness: 0.06,
+        clearcoat: 0.5,
+        envMapIntensity: 1.35,
       })
     );
     const dashTex = opts.dashboardCluster?.texture ?? null;
