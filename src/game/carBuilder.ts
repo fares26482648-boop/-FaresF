@@ -356,7 +356,8 @@ export function buildDetailedCar(
   const wheelR = spec.wheelRadius;
 
   const root = new THREE.Group();
-  root.scale.set(CAR_SCALE * 1.06, CAR_SCALE, CAR_SCALE);
+  // Uniform scale preserves exact body-to-wheel proportions and prevents oval tire distortion during steering.
+  root.scale.setScalar(CAR_SCALE);
   const bodyTiltGroup = new THREE.Group();
   root.add(bodyTiltGroup);
 
@@ -891,7 +892,14 @@ export function buildDetailedCar(
     Boolean(opts.lightweightPaint),
     assets,
     opts.rimFinish ?? 'silver',
-    opts.onReady,
+    isHeroCar
+      ? (readyRoot: THREE.Group) => {
+          readyRoot.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) o.frustumCulled = false;
+          });
+          opts.onReady?.(readyRoot);
+        }
+      : opts.onReady,
     isHeroCar ? rotorMaterial : undefined,
     isHeroCar ? upg.windowTint : undefined,
     isHeroCar ? (upg.caliperColor || undefined) : undefined

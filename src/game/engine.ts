@@ -967,7 +967,7 @@ export class FaresRacingEngine {
     (window as any).__faresDir = this;
     const aspect = viewW / viewH;
     // Raising near plane from 0.25 -> 0.42 nearly doubles depth precision at far road distances
-    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.42, 13500);
+    this.cam = new THREE.PerspectiveCamera(62, aspect, 0.28, 13500);
     this.cam.layers.enable(1); // Render cars on their unlit layer while keeping the world visible.
     this.anisotropy = Math.min(this.isMobileViewport() ? 8 : 16, this.renderer.capabilities.getMaxAnisotropy());
 
@@ -7416,9 +7416,9 @@ export class FaresRacingEngine {
         (isPortrait ? 0.30 : 0) +
         lenExtra * 0.28 +
         tallExtra * 0.62;
-      // Subtle longitudinal G-force lag & corner apex lead give real acceleration/braking/turn weight without jitter.
-      const gCamLag = THREE.MathUtils.clamp(this.prevAccel * 0.015, -0.24, 0.24);
-      const d = (isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.14) + gCamLag;
+      // Keep car screen size proud and rock-steady at any speed (tiny ±0.07m weight feel, never shrinks under acceleration).
+      const gCamLag = THREE.MathUtils.clamp(this.prevAccel * 0.005, -0.07, 0.07);
+      const d = (isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.06) + gCamLag;
       // Lower camera angle, but retain clearance above the roof and visibility of the road.
       const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
       const baseLift =
@@ -7445,7 +7445,7 @@ export class FaresRacingEngine {
       const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
       const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
       targetCamX = px - sh * camFwd;
-      targetCamY = this.visualRideY + this.airHeight + (glassY + 0.38) * CAR_SCALE;
+      targetCamY = this.visualRideY + this.airHeight + (glassY + 0.42) * CAR_SCALE;
       targetCamZ = pz - ch * camFwd;
       lookX = px - sh * 16;
       lookY = this.visualRideY + this.airHeight + 0.92 * CAR_SCALE;
@@ -7544,12 +7544,15 @@ export class FaresRacingEngine {
       this.cam.rotateX(softLandDip + gPitch);
     }
 
+    // Dynamic near plane prevents hood/dashboard/bumper clipping when switching to close camera modes.
+    const targetNear = this.camMode === 1 || this.camMode === 2 ? 0.12 : 0.28;
     // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.
     const targetFov =
       this.camMode === 0
         ? baseFov
-        : baseFov + (this.camMode === 2 ? sv * 0.08 : 0) + (nt && this.camMode === 2 ? 4 : 0);
-    if (Math.abs(targetFov - this.cam.fov) > 0.005) {
+        : baseFov + (this.camMode === 2 ? sv * 0.03 : 0) + (nt && this.camMode === 2 ? 2 : 0);
+    if (Math.abs(targetFov - this.cam.fov) > 0.005 || Math.abs(targetNear - this.cam.near) > 0.005) {
+      this.cam.near = targetNear;
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 6.5);
       this.cam.updateProjectionMatrix();
     }
