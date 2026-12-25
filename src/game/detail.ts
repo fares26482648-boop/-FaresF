@@ -22,15 +22,15 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
         float isDay = 1.0 - isGold - isNight;
 
         // Physically inspired HDR sky dome matched to Day, Golden Hour Sunset, and Night City Neon
-        vec3 zenith = vec3(0.05, 0.24, 0.88) * isDay
-          + vec3(0.08, 0.14, 0.42) * isGold
-          + vec3(0.015, 0.035, 0.11) * isNight;
-        vec3 midSky = vec3(0.22, 0.56, 1.02) * isDay
-          + vec3(0.68, 0.36, 0.38) * isGold
-          + vec3(0.045, 0.085, 0.22) * isNight;
-        vec3 horizon = vec3(0.92, 0.95, 1.02) * isDay
-          + vec3(1.85, 0.78, 0.28) * isGold
-          + vec3(0.11, 0.16, 0.32) * isNight;
+        vec3 zenith = vec3(0.03, 0.28, 1.05) * isDay
+          + vec3(0.09, 0.13, 0.48) * isGold
+          + vec3(0.018, 0.042, 0.15) * isNight;
+        vec3 midSky = vec3(0.16, 0.62, 1.18) * isDay
+          + vec3(0.84, 0.36, 0.42) * isGold
+          + vec3(0.055, 0.105, 0.29) * isNight;
+        vec3 horizon = vec3(0.88, 0.96, 1.10) * isDay
+          + vec3(2.15, 0.82, 0.24) * isGold
+          + vec3(0.12, 0.20, 0.40) * isNight;
         float up = max(d.y, 0.0);
         vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.21, up));
         sky = mix(sky, zenith, smoothstep(0.17, 0.82, up));
@@ -103,9 +103,9 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
         float amberBounce = exp(-abs(d.z + 0.85) * 4.2) * exp(-abs(d.y - 0.032) * 16.0);
         float magentaBounce = exp(-abs(d.x - 0.82) * 4.8) * exp(-abs(d.y - 0.028) * 18.0);
         c = mix(c, skylineBase, inSkyline * 0.94);
-        c += vec3(0.22, 0.72, 1.15) * cyanBounce * (0.48 * isDay + 0.75 * isGold + 2.15 * isNight);
-        c += vec3(1.15, 0.62, 0.24) * amberBounce * (0.44 * isDay + 1.15 * isGold + 1.95 * isNight);
-        c += vec3(1.10, 0.22, 0.78) * magentaBounce * (0.08 * isDay + 0.28 * isGold + 1.35 * isNight);
+        c += vec3(0.18, 0.82, 1.38) * cyanBounce * (0.54 * isDay + 0.88 * isGold + 2.55 * isNight);
+        c += vec3(1.38, 0.68, 0.20) * amberBounce * (0.50 * isDay + 1.35 * isGold + 2.25 * isNight);
+        c += vec3(1.35, 0.20, 0.92) * magentaBounce * (0.12 * isDay + 0.38 * isGold + 1.65 * isNight);
 
         // Overhead streetlamp / automotive showroom softbox strips for razor-sharp body highlight lines
         float strip1 = smoothstep(0.044, 0.011, abs(d.x - 0.18)) * smoothstep(0.38, 0.60, d.y) * smoothstep(0.99, 0.84, d.y);
@@ -184,14 +184,14 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
           float vTerm = (macro * 0.55 + broad * 0.85 + patchy * 0.48 + (grain * 0.42 + ripple) * near) * ${strength.toFixed(3)};
           diffuseColor.rgb *= 1.0 + vTerm;
           // Warm sun-baked crests vs cooler shadowed troughs for richer photographic depth
-          vec3 warmShift = vec3(1.035, 1.008, 0.965);
-          vec3 coolShift = vec3(0.965, 0.985, 1.025);
+          vec3 warmShift = vec3(1.06, 1.015, 0.95);
+          vec3 coolShift = vec3(0.945, 0.985, 1.045);
           diffuseColor.rgb *= mix(coolShift, warmShift, clamp(0.5 + (broad + macro * 0.6) * 1.4, 0.0, 1.0));
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 1.16);
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 1.34);
         }`
       );
   };
-  mat.customProgramCacheKey = () => `ground-var-clean-v6-${strength}`;
+  mat.customProgramCacheKey = () => `ground-var-clean-v7-${strength}`;
 }
 
 /** يحافظ على خامة الطريق الأصلية بدون طبقة حبيبات أو تشويش برمجي إضافي. */

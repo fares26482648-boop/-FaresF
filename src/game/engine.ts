@@ -178,10 +178,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.56 },
-    uContrast: { value: 1.09 },
-    uSaturation: { value: 1.18 },
-    uVignette: { value: 0.19 },
+    uSharpness: { value: 0.62 },
+    uContrast: { value: 1.13 },
+    uSaturation: { value: 1.36 },
+    uVignette: { value: 0.16 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
@@ -235,24 +235,33 @@ const CLARITY_GRADE_SHADER = {
       vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.38 + 0.62 * edgeGuard));
       vec3 col = clamp(sharpened, mn, mx);
 
-      // Filmic toe/shoulder contrast + time-of-day cinematic split-toning
+      // Filmic toe/shoulder contrast + selective vibrance + time-of-day cinematic split-toning
       col = (col - 0.5) * uContrast + 0.5;
       col = max(col, vec3(0.0));
+      float maxC = max(col.r, max(col.g, col.b));
+      float minC = min(col.r, min(col.g, col.b));
+      float curSat = maxC - minC;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(lum), col, uSaturation);
+      // Selective vibrance lifts muted tones (sky, asphalt, foliage, cars) without clipping peak reds/yellows
+      float vibAmt = (1.0 - smoothstep(0.08, 0.85, curSat)) * 0.30;
+      col = mix(vec3(lum), col, uSaturation + vibAmt);
+      col = max(col, vec3(0.0));
       float shadowMask = 1.0 - smoothstep(0.05, 0.55, lum);
       float hiMask = smoothstep(0.45, 0.96, lum);
-      // Daylight subtle crispness, golden-hour warm sun / cool shadow, night cinematic teal-amber
-      vec3 dayShadow = vec3(0.985, 0.992, 1.015);
-      vec3 goldHi = vec3(1.06, 1.01, 0.93);
-      vec3 goldSh = vec3(0.95, 0.95, 1.04);
-      vec3 nightSh = vec3(0.90, 0.96, 1.09);
-      vec3 nightHi = vec3(1.04, 1.01, 0.98);
-      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.35 * (1.0 - uGolden - uNight));
-      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.55);
-      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.55);
-      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.65);
-      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.35);
+      // Daylight crisp azure-warm lift, golden-hour rich coral/amber, night vivid teal-neon
+      vec3 dayShadow = vec3(0.975, 0.992, 1.028);
+      vec3 dayHi = vec3(1.03, 1.015, 0.985);
+      vec3 goldHi = vec3(1.09, 1.01, 0.91);
+      vec3 goldSh = vec3(0.93, 0.94, 1.06);
+      vec3 nightSh = vec3(0.88, 0.96, 1.13);
+      vec3 nightHi = vec3(1.06, 1.01, 0.98);
+      float dayW = max(0.0, 1.0 - uGolden - uNight);
+      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.42 * dayW);
+      col *= mix(vec3(1.0), dayHi, hiMask * 0.34 * dayW);
+      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.58);
+      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.62);
+      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.68);
+      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.42);
 
       // Gentle highlight soft-rolloff so skies & chrome glints never clip harshly
       col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.92)) * 0.32);
@@ -680,15 +689,15 @@ export class FaresRacingEngine {
   private _v2Buf = new THREE.Vector2();
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
-  private _cDayHemiSky = new THREE.Color(0x88ccff);
-  private _cDayHemiGnd = new THREE.Color(0x6c5a46);
-  private _cDaySun = new THREE.Color(0xfff4df);
-  private _cGoldHemiSky = new THREE.Color(0xf79862);
-  private _cGoldHemiGnd = new THREE.Color(0x4b352c);
-  private _cGoldSun = new THREE.Color(0xff9f42);
-  private _cNightHemiSky = new THREE.Color(0x284e90);
-  private _cNightHemiGnd = new THREE.Color(0x0b111c);
-  private _cNightSun = new THREE.Color(0x9ec6ff);
+  private _cDayHemiSky = new THREE.Color(0x6ec2ff);
+  private _cDayHemiGnd = new THREE.Color(0x7c6042);
+  private _cDaySun = new THREE.Color(0xfff1cf);
+  private _cGoldHemiSky = new THREE.Color(0xff8e4f);
+  private _cGoldHemiGnd = new THREE.Color(0x523228);
+  private _cGoldSun = new THREE.Color(0xff922b);
+  private _cNightHemiSky = new THREE.Color(0x285cb8);
+  private _cNightHemiGnd = new THREE.Color(0x0b1224);
+  private _cNightSun = new THREE.Color(0x8ec0ff);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -1954,14 +1963,14 @@ export class FaresRacingEngine {
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
-    this.hemiLight.intensity = 1.08 * db + 0.86 * gb + 0.34 * nb + flashBoost * 1.4;
+    this.hemiLight.intensity = 1.24 * db + 0.98 * gb + 0.42 * nb + flashBoost * 1.4;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.45 * db + 2.75 * gb + 0.22 * nb) * (1 - this.rainIntensity * 0.18) + flashBoost * 2.2;
+    this.sunLight.intensity = (3.85 * db + 3.15 * gb + 0.28 * nb) * (1 - this.rainIntensity * 0.16) + flashBoost * 2.2;
 
     if (this.rimLight) {
-      this.rimLight.intensity = 1.08 * db + 1.18 * gb + 0.52 * nb;
-      this.rimLight.color.setHex(nb > 0.5 ? 0x6ea8ff : gb > 0.4 ? 0xffc07a : 0x8ecfff);
+      this.rimLight.intensity = 1.26 * db + 1.38 * gb + 0.68 * nb;
+      this.rimLight.color.setHex(nb > 0.5 ? 0x62a6ff : gb > 0.4 ? 0xffb35c : 0x76c7ff);
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1982,25 +1991,25 @@ export class FaresRacingEngine {
       }
     }
 
-    this.scene.environmentIntensity = 0.86 * db + 0.78 * gb + 0.52 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * (1.52 + nb * 0.35 + gb * 0.14);
+    this.scene.environmentIntensity = 0.98 * db + 0.90 * gb + 0.62 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * (1.68 + nb * 0.42 + gb * 0.18);
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
-    const mobileExpBoost = this.isMobileViewport() ? 1.03 : 1.0;
-    const qualityExposure = (this.settings.quality === 'ultra' ? 1.10 : this.settings.quality === 'high' ? 1.08 : 1.05) * mobileExpBoost;
+    const mobileExpBoost = this.isMobileViewport() ? 1.05 : 1.0;
+    const qualityExposure = (this.settings.quality === 'ultra' ? 1.14 : this.settings.quality === 'high' ? 1.12 : 1.09) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.99 * db + 1.01 * gb + 0.98 * nb);
+      qualityExposure * (1.01 * db + 1.03 * gb + 1.01 * nb);
     // Photographic bloom on headlights, taillights, streetlamps, chrome sun-glints, rain & Hong Kong harbour neon
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.28 : 0.18;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.30 : 0.20;
       const nightAmt = Math.max(0, (nb - 0.16) / 0.84);
-      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.62;
-      const rainAmt = this.rainIntensity * 0.34;
-      const dayGlint = db * 0.16;
+      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.66;
+      const rainAmt = this.rainIntensity * 0.36;
+      const dayGlint = db * 0.18;
       const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt, dayGlint));
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;

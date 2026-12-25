@@ -1240,26 +1240,64 @@ function getCachedWheelUpgradeGeos(
 
   const rimR = R * (isCommercial ? 0.56 : 0.65);
   const halfW = W * 0.5;
-  const treadHalf = W * 0.41;
+  const treadHalf = W * 0.42;
   const innerRimR = rimR * 0.96;
-  const midShoulderR = R * 0.945;
+  const bulgeW = halfW * 1.038;
+  const rimProtectorR = rimR * 1.075;
 
+  // Sculpted 19-point radial cross-section: bead -> rim-protector flange -> bulging sidewall -> rounded shoulder -> flat crowned tread
   const tireProfile: THREE.Vector2[] = [
-    new THREE.Vector2(innerRimR, -halfW * 0.94),
-    new THREE.Vector2(rimR * 1.03, -halfW),
-    new THREE.Vector2(R * 0.85, -halfW * 1.02),
-    new THREE.Vector2(midShoulderR, -treadHalf * 1.06),
-    new THREE.Vector2(R, -treadHalf * 0.82),
+    new THREE.Vector2(innerRimR, -halfW * 0.92),
+    new THREE.Vector2(rimR * 1.015, -halfW * 0.98),
+    new THREE.Vector2(rimProtectorR, -halfW * 1.03),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.28), -bulgeW * 0.995),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.52), -bulgeW),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.72), -halfW * 1.012),
+    new THREE.Vector2(R * 0.935, -treadHalf * 1.09),
+    new THREE.Vector2(R * 0.978, -treadHalf * 0.97),
+    new THREE.Vector2(R * 0.997, -treadHalf * 0.80),
     new THREE.Vector2(R * 1.003, 0),
-    new THREE.Vector2(R, treadHalf * 0.82),
-    new THREE.Vector2(midShoulderR, treadHalf * 1.06),
-    new THREE.Vector2(R * 0.85, halfW * 1.02),
-    new THREE.Vector2(rimR * 1.03, halfW),
-    new THREE.Vector2(innerRimR, halfW * 0.94),
+    new THREE.Vector2(R * 0.997, treadHalf * 0.80),
+    new THREE.Vector2(R * 0.978, treadHalf * 0.97),
+    new THREE.Vector2(R * 0.935, treadHalf * 1.09),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.72), halfW * 1.012),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.52), bulgeW),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.28), bulgeW * 0.995),
+    new THREE.Vector2(rimProtectorR, halfW * 1.03),
+    new THREE.Vector2(rimR * 1.015, halfW * 0.98),
+    new THREE.Vector2(innerRimR, halfW * 0.92),
   ];
-  const tireGeo = new THREE.LatheGeometry(tireProfile, 128);
+  // Assign V coordinate accurately so sidewalls always map to [0..0.22] & [0.78..1.0]
+  // and the rolling tread crown always maps cleanly to [0.22..0.78] matching tireTex/tireNormal/tireRoughness.
+  const profileV: number[] = [
+    0.0, 0.032, 0.072, 0.118, 0.16, 0.195,
+    0.22, 0.255, 0.305, 0.5, 0.695, 0.745, 0.78,
+    0.805, 0.84, 0.882, 0.928, 0.968, 1.0,
+  ];
+  const tireSegs = 96;
+  const tireGeo = new THREE.LatheGeometry(tireProfile, tireSegs);
+  {
+    const uvAttr = tireGeo.attributes.uv as THREE.BufferAttribute;
+    const pCount = tireProfile.length;
+    for (let s = 0; s <= tireSegs; s++) {
+      for (let i = 0; i < pCount; i++) {
+        const idx = s * pCount + i;
+        if (idx < uvAttr.count) {
+          uvAttr.setY(idx, profileV[i]);
+        }
+      }
+    }
+    uvAttr.needsUpdate = true;
+  }
   tireGeo.rotateZ(Math.PI / 2);
   tireGeo.computeVertexNormals();
+  if (tireGeo.index && tireGeo.attributes.uv && tireGeo.attributes.normal) {
+    try {
+      tireGeo.computeTangents();
+    } catch {
+      // ignore if tangent computation is unsupported
+    }
+  }
   tireGeo.computeBoundingSphere();
 
   const swSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
@@ -1452,26 +1490,30 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(3.3, 3.3),
+        normalScale: new THREE.Vector2(3.6, 3.6),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.84,
+        roughness: 0.95,
         metalness: 0.03,
-        envMapIntensity: 0.56,
+        envMapIntensity: 0.62,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
-    tireMat = new THREE.MeshStandardMaterial({
+    const physTire = new THREE.MeshPhysicalMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(3.45, 3.45),
+      normalScale: new THREE.Vector2(3.85, 3.85),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
-      roughness: 0.84,
+      roughness: 0.95,
       metalness: 0.03,
-      envMapIntensity: 0.62,
+      sheen: 0.34,
+      sheenRoughness: 0.66,
+      sheenColor: new THREE.Color(0x3a4354),
+      envMapIntensity: 0.78,
     });
-    tireMat.userData.baseColor = tireMat.color.clone();
+    physTire.userData.baseColor = physTire.color.clone();
+    tireMat = physTire;
     disposableMats.push(tireMat);
     tireMaterials.push(tireMat);
   }
@@ -1488,13 +1530,13 @@ function buildHighDetailWheelUpgrade(
         new THREE.MeshStandardMaterial({
           map: assets.sidewallTex,
           normalMap: assets.tireGrainNormal,
-          normalScale: new THREE.Vector2(1.22, 1.22),
+          normalScale: new THREE.Vector2(1.32, 1.32),
           transparent: false,
           depthWrite: true,
           alphaTest: 0.12,
-          roughness: 0.72,
+          roughness: 0.64,
           metalness: 0.04,
-          envMapIntensity: 0.58,
+          envMapIntensity: 0.64,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -1505,16 +1547,16 @@ function buildHighDetailWheelUpgrade(
       const physSw = new THREE.MeshPhysicalMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(1.3, 1.3),
+        normalScale: new THREE.Vector2(1.48, 1.48),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.68,
+        roughness: 0.60,
         metalness: 0.04,
-        sheen: 0.28,
-        sheenRoughness: 0.72,
-        sheenColor: new THREE.Color(0x3a4250),
-        envMapIntensity: 0.68,
+        sheen: 0.36,
+        sheenRoughness: 0.62,
+        sheenColor: new THREE.Color(0x414b5c),
+        envMapIntensity: 0.80,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -1590,15 +1632,15 @@ function buildHighDetailWheelUpgrade(
           );
     wheel.spinGroup.add(new THREE.Mesh(geos.rotorGeo, rotorMat));
 
-    const calColor = caliperColorOverride || spec.caliperColor || '#e11d48';
+    const calColor = caliperColorOverride || spec.caliperColor || '#ff1e38';
     const calMat = getSharedWheelMaterial(assets, `cal_${calColor}`, () =>
       new THREE.MeshPhysicalMaterial({
         color: calColor,
-        metalness: 0.42,
-        roughness: 0.13,
+        metalness: 0.48,
+        roughness: 0.10,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.022,
-        envMapIntensity: 1.52,
+        clearcoatRoughness: 0.015,
+        envMapIntensity: 1.85,
       })
     );
     wheel.suspPivot.add(new THREE.Mesh(geos.caliperGeo, calMat));
@@ -1794,73 +1836,73 @@ function hardenAndCloneGlbMaterial(
   const isCaliperMat = /brake_caliper|calliper/i.test(name);
 
   if (isTireMat) {
-    mat.metalness = 0.05;
-    mat.roughness = 0.72;
-    mat.envMapIntensity = 0.84;
+    mat.metalness = 0.04;
+    mat.roughness = 0.66;
+    mat.envMapIntensity = 0.92;
     if (!lightweight) {
       if (!mat.normalMap && assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.78, 1.78);
+        mat.normalScale = new THREE.Vector2(1.95, 1.95);
       } else if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(2.65, 2.65);
+        mat.normalScale = new THREE.Vector2(2.85, 2.85);
       }
       if ('sheen' in phys) {
-        phys.sheen = 0.24;
-        phys.sheenRoughness = 0.74;
-        phys.sheenColor = new THREE.Color(0x3b4454);
+        phys.sheen = 0.34;
+        phys.sheenRoughness = 0.64;
+        phys.sheenColor = new THREE.Color(0x414b5e);
       }
       mat.userData.baseColor = mat.color.clone();
     }
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
   } else if (isMixedWheelMat) {
-    mat.metalness = 0.42;
-    mat.roughness = 0.38;
-    mat.envMapIntensity = 1.62;
+    mat.metalness = 0.44;
+    mat.roughness = 0.35;
+    mat.envMapIntensity = 1.72;
     if (!lightweight) {
       if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(2.05, 2.05);
+        mat.normalScale = new THREE.Vector2(2.25, 2.25);
       } else if (assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.28, 1.28);
+        mat.normalScale = new THREE.Vector2(1.42, 1.42);
       }
       mat.userData.baseColor = mat.color.clone();
       tireMaterials.push(mat);
     }
   } else if (isRimMat) {
     mat.metalness = 0.99;
-    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.10) : rimFinish === 'black' ? 0.10 : rimFinish === 'gold' ? 0.065 : 0.05;
+    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.10) : rimFinish === 'black' ? 0.095 : rimFinish === 'gold' ? 0.06 : 0.045;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x1b2029);
-      else if (rimFinish === 'gold') mat.color.setHex(0xe8b654);
-      else if (rimFinish === 'silver') mat.color.setHex(0xf0f5fb);
+      else if (rimFinish === 'gold') mat.color.setHex(0xf2be4e);
+      else if (rimFinish === 'silver') mat.color.setHex(0xf4f8ff);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.009;
-      phys.envMapIntensity = lightweight ? 1.12 : 2.55;
+      phys.clearcoatRoughness = 0.008;
+      phys.envMapIntensity = lightweight ? 1.18 : 2.75;
     }
   } else if (isRotorMat) {
     mat.metalness = 0.99;
     mat.roughness = 0.072;
     if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
-      mat.normalScale = new THREE.Vector2(1.95, 1.95);
+      mat.normalScale = new THREE.Vector2(2.05, 2.05);
     }
-    mat.envMapIntensity = lightweight ? 1.18 : 2.38;
+    mat.envMapIntensity = lightweight ? 1.22 : 2.48;
     if (!lightweight && rotorMaterials) {
       rotorMaterials.push(mat);
     }
   } else if (isCaliperMat) {
-    mat.metalness = 0.58;
-    mat.roughness = 0.075;
+    mat.metalness = 0.56;
+    mat.roughness = 0.07;
     if (!lightweight && caliperColorOverride) {
       mat.color.set(caliperColorOverride);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.01;
-      phys.envMapIntensity = lightweight ? 1.08 : 2.15;
+      phys.clearcoatRoughness = 0.009;
+      phys.envMapIntensity = lightweight ? 1.12 : 2.32;
     }
   } else if (/carbon/i.test(name) && !lightweight && assets) {
     if (!mat.map) mat.map = assets.carbonTex;
@@ -2516,9 +2558,9 @@ function getJeepTireTreadTextures(): {
 
   if (ctx && btx) {
     // Deep matte vulcanized rubber trough base
-    ctx.fillStyle = '#121417';
+    ctx.fillStyle = '#0d0f13';
     ctx.fillRect(0, 0, 512, 512);
-    btx.fillStyle = '#141414';
+    btx.fillStyle = '#101010';
     btx.fillRect(0, 0, 512, 512);
 
     // Chunky staggered Mud-Terrain tread lugs (U = around circumference, V = across tread width)
@@ -2529,29 +2571,33 @@ function getJeepTireTreadTextures(): {
       const odd = i % 2 === 1;
       const lugs = [
         // Outer shoulder side-biters (left & right)
-        { x: u + (odd ? 4 : 0), y: 12, w: step * 0.62, h: 98 },
-        { x: u + (odd ? 0 : 8), y: 402, w: step * 0.62, h: 98 },
+        { x: u + (odd ? 4 : 0), y: 12, w: step * 0.64, h: 102 },
+        { x: u + (odd ? 0 : 8), y: 398, w: step * 0.64, h: 102 },
         // Inner staggered chevron tread blocks
-        { x: u + 6 + (odd ? 10 : 0), y: 128, w: step * 0.58, h: 112 },
-        { x: u + 12 + (odd ? 0 : 12), y: 270, w: step * 0.58, h: 112 },
+        { x: u + 6 + (odd ? 10 : 0), y: 126, w: step * 0.60, h: 116 },
+        { x: u + 12 + (odd ? 0 : 12), y: 268, w: step * 0.60, h: 116 },
       ];
       for (const l of lugs) {
         const lx = l.x % 512;
-        ctx.fillStyle = '#24282f';
+        ctx.fillStyle = '#1e2228';
         ctx.fillRect(lx, l.y, l.w, l.h);
-        ctx.fillStyle = '#2f353e';
+        ctx.fillStyle = '#2d333d';
         ctx.fillRect(lx + 2, l.y + 4, Math.max(4, l.w - 4), Math.max(6, l.h - 8));
-        btx.fillStyle = '#e8e8e8';
+        ctx.fillStyle = 'rgba(210,220,235,0.08)';
+        ctx.fillRect(lx + 3, l.y + 5, Math.max(3, l.w - 6), 5);
+        btx.fillStyle = '#f2f2f2';
         btx.fillRect(lx, l.y, l.w, l.h);
-        // Sipe cut inside each lug
-        btx.fillStyle = '#606060';
-        btx.fillRect(lx + l.w * 0.44, l.y + 8, 3, l.h - 16);
+        // Deep diagonal sipe cut inside each lug
+        btx.fillStyle = '#383838';
+        btx.fillRect(lx + l.w * 0.44, l.y + 8, 3.5, l.h - 16);
+        ctx.fillStyle = '#07080a';
+        ctx.fillRect(lx + l.w * 0.44, l.y + 8, 3, l.h - 16);
       }
     }
     // Subtle dusty tire edge wear on shoulder lugs
-    ctx.fillStyle = 'rgba(130, 118, 98, 0.08)';
-    ctx.fillRect(0, 0, 512, 85);
-    ctx.fillRect(0, 427, 512, 85);
+    ctx.fillStyle = 'rgba(138, 122, 98, 0.11)';
+    ctx.fillRect(0, 0, 512, 82);
+    ctx.fillRect(0, 430, 512, 82);
   }
 
   const map = new THREE.CanvasTexture(cCol);
@@ -2580,18 +2626,35 @@ function buildJeepOffroadWheelGeos() {
   // Squared-shoulder heavy M/T tire cross-section (unit radius = 1.0, unit width = 1.0, axle on X)
   const tirePts = [
     new THREE.Vector2(0.56, -0.45),
-    new THREE.Vector2(0.70, -0.51),
-    new THREE.Vector2(0.84, -0.52),
-    new THREE.Vector2(0.95, -0.49),
-    new THREE.Vector2(1.0, -0.41),
-    new THREE.Vector2(1.0, 0.41),
-    new THREE.Vector2(0.95, 0.49),
-    new THREE.Vector2(0.84, 0.52),
-    new THREE.Vector2(0.70, 0.51),
+    new THREE.Vector2(0.62, -0.485),
+    new THREE.Vector2(0.72, -0.518),
+    new THREE.Vector2(0.84, -0.528),
+    new THREE.Vector2(0.94, -0.495),
+    new THREE.Vector2(0.99, -0.445),
+    new THREE.Vector2(1.0, -0.405),
+    new THREE.Vector2(1.0, 0.405),
+    new THREE.Vector2(0.99, 0.445),
+    new THREE.Vector2(0.94, 0.495),
+    new THREE.Vector2(0.84, 0.528),
+    new THREE.Vector2(0.72, 0.518),
+    new THREE.Vector2(0.62, 0.485),
     new THREE.Vector2(0.56, 0.45),
   ];
-  const tireGeo = new THREE.LatheGeometry(tirePts, 36);
+  const jeepTireV = [0.0, 0.04, 0.1, 0.16, 0.21, 0.24, 0.28, 0.72, 0.76, 0.79, 0.84, 0.9, 0.96, 1.0];
+  const jeepSegs = 48;
+  const tireGeo = new THREE.LatheGeometry(tirePts, jeepSegs);
+  {
+    const uvAttr = tireGeo.attributes.uv as THREE.BufferAttribute;
+    for (let s = 0; s <= jeepSegs; s++) {
+      for (let i = 0; i < tirePts.length; i++) {
+        const idx = s * tirePts.length + i;
+        if (idx < uvAttr.count) uvAttr.setY(idx, jeepTireV[i]);
+      }
+    }
+    uvAttr.needsUpdate = true;
+  }
   tireGeo.rotateZ(Math.PI / 2);
+  tireGeo.computeVertexNormals();
   tireGeo.computeBoundingSphere();
 
   // Satin-black deep-dish 17" barrel
@@ -2768,18 +2831,35 @@ function buildSculptedFallbackWheelGeos(): {
   // Lathe profile in XY (X = radius from 0..1, Y = half-width from -0.5..+0.5), rotated to X-axis axle
   const tirePts = [
     new THREE.Vector2(0.61, -0.44),
-    new THREE.Vector2(0.75, -0.49),
-    new THREE.Vector2(0.91, -0.48),
-    new THREE.Vector2(0.985, -0.40),
-    new THREE.Vector2(1.0, -0.24),
-    new THREE.Vector2(1.0, 0.24),
-    new THREE.Vector2(0.985, 0.40),
-    new THREE.Vector2(0.91, 0.48),
-    new THREE.Vector2(0.75, 0.49),
+    new THREE.Vector2(0.68, -0.478),
+    new THREE.Vector2(0.79, -0.502),
+    new THREE.Vector2(0.90, -0.492),
+    new THREE.Vector2(0.975, -0.425),
+    new THREE.Vector2(0.996, -0.35),
+    new THREE.Vector2(1.0, -0.22),
+    new THREE.Vector2(1.0, 0.22),
+    new THREE.Vector2(0.996, 0.35),
+    new THREE.Vector2(0.975, 0.425),
+    new THREE.Vector2(0.90, 0.492),
+    new THREE.Vector2(0.79, 0.502),
+    new THREE.Vector2(0.68, 0.478),
     new THREE.Vector2(0.61, 0.44),
   ];
-  const tireGeo = new THREE.LatheGeometry(tirePts, 28);
+  const fbTireV = [0.0, 0.05, 0.12, 0.18, 0.22, 0.26, 0.34, 0.66, 0.74, 0.78, 0.82, 0.88, 0.95, 1.0];
+  const fbSegs = 48;
+  const tireGeo = new THREE.LatheGeometry(tirePts, fbSegs);
+  {
+    const uvAttr = tireGeo.attributes.uv as THREE.BufferAttribute;
+    for (let s = 0; s <= fbSegs; s++) {
+      for (let i = 0; i < tirePts.length; i++) {
+        const idx = s * tirePts.length + i;
+        if (idx < uvAttr.count) uvAttr.setY(idx, fbTireV[i]);
+      }
+    }
+    uvAttr.needsUpdate = true;
+  }
   tireGeo.rotateZ(Math.PI / 2);
+  tireGeo.computeVertexNormals();
   tireGeo.computeBoundingSphere();
 
   const rimPts = [
@@ -2849,11 +2929,12 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
       tireMat: new THREE.MeshStandardMaterial({
         map: assets?.tireTex ?? null,
         normalMap: assets?.tireNormal ?? assets?.tireGrainNormal ?? null,
-        normalScale: new THREE.Vector2(1.15, 1.15),
+        normalScale: new THREE.Vector2(2.6, 2.6),
         roughnessMap: assets?.tireRoughness ?? null,
-        color: 0xdadfe6,
-        roughness: 0.78,
-        metalness: 0.05,
+        color: 0xffffff,
+        roughness: 0.94,
+        metalness: 0.04,
+        envMapIntensity: 0.72,
         side: THREE.DoubleSide,
       }),
       rimSilver: new THREE.MeshPhysicalMaterial({
@@ -4649,7 +4730,11 @@ export function attachCarModel(
   const enrichPaintSaturation = (color: THREE.Color) => {
     const hsl = { h: 0, s: 0, l: 0 };
     color.getHSL(hsl);
-    color.setHSL(hsl.h, Math.min(1, hsl.s * 1.16), THREE.MathUtils.clamp(hsl.l * 1.025, 0.06, 0.90));
+    const satBoost = hsl.s > 0.08 ? Math.min(1, hsl.s * 1.34 + 0.08) : hsl.s;
+    const lumBoost = hsl.s > 0.08
+      ? THREE.MathUtils.clamp(hsl.l * 1.06, 0.07, 0.86)
+      : THREE.MathUtils.clamp(hsl.l * 1.02, 0.06, 0.94);
+    color.setHSL(hsl.h, satBoost, lumBoost);
     return color;
   };
   enrichPaintSaturation(paint.value);
@@ -4669,30 +4754,30 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.24 : 0.105) - w * 0.032 + d * 0.30, 0.055, 0.58);
+      m.roughness = THREE.MathUtils.clamp((lightweight ? 0.24 : 0.095) - w * 0.03 + d * 0.30, 0.05, 0.56);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = lightweight ? 0 : Math.max(0.32, 1.0 - d * 0.34);
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.012 - w * 0.006 + d * 0.20, 0.006, 0.34);
+        phys.clearcoat = lightweight ? 0 : Math.max(0.35, 1.0 - d * 0.32);
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(0.01 - w * 0.005 + d * 0.18, 0.005, 0.32);
         // Preserve full showroom clearcoat reflection richness during driving instead of dimming it.
         phys.envMapIntensity = envEnabled
-          ? (lightweight ? 0.88 + w * 0.14 : Math.max(1.65, 2.52 + w * 0.32 - d * 0.72))
+          ? (lightweight ? 0.96 + w * 0.16 : Math.max(1.85, 2.72 + w * 0.32 - d * 0.72))
           : 0;
       } else {
-        m.envMapIntensity = envEnabled ? (lightweight ? 0.78 + w * 0.1 : Math.max(1.2, 1.65 + w * 0.22 - d * 0.35)) : 0;
+        m.envMapIntensity = envEnabled ? (lightweight ? 0.86 + w * 0.12 : Math.max(1.3, 1.78 + w * 0.24 - d * 0.35)) : 0;
       }
     }
     for (const tMat of tireMaterials) {
-      const baseR = tMat.roughnessMap ? 0.84 : 0.72;
-      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.28 + d * 0.16, 0.30, 0.94);
-      tMat.envMapIntensity = envEnabled ? Math.max(0.38, 0.68 + w * 0.55 - d * 0.22) : 0;
+      const baseR = tMat.roughnessMap ? 0.95 : 0.66;
+      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.28 + d * 0.14, 0.28, 0.98);
+      tMat.envMapIntensity = envEnabled ? Math.max(0.45, 0.80 + w * 0.52 - d * 0.20) : 0;
       const baseCol = tMat.userData.baseColor as THREE.Color | undefined;
       if (baseCol) {
         // Wet vulcanized rubber darkens deeply; road dust adds subtle warm-gray tint.
         const wetDarken = 1 - w * 0.24;
-        const r = Math.min(1, baseCol.r * wetDarken + d * 0.12);
-        const g = Math.min(1, baseCol.g * wetDarken + d * 0.105);
-        const b = Math.min(1, baseCol.b * wetDarken + d * 0.08);
+        const r = Math.min(1, baseCol.r * wetDarken + d * 0.11);
+        const g = Math.min(1, baseCol.g * wetDarken + d * 0.095);
+        const b = Math.min(1, baseCol.b * wetDarken + d * 0.072);
         tMat.color.setRGB(r, g, b);
       }
     }

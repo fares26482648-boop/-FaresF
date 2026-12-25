@@ -1551,83 +1551,103 @@ export function createTireTreadTexture(anisotropy: number): THREE.CanvasTexture 
     1024,
     (g, w, h) => {
       // Deep vulcanized carbon-black sidewall rubber vs matte dark-charcoal contact tread
-      g.fillStyle = '#181b21';
+      g.fillStyle = '#12151a';
       g.fillRect(0, 0, w, h);
-      addMicroNoise(g, w, h, 9500, 0.04, 1);
+      addMicroNoise(g, w, h, 14000, 0.048, 1);
 
-      const swTop = Math.round(h * 0.23);
-      const swBot = Math.round(h * 0.77);
-      g.fillStyle = '#14171d';
+      const swTop = Math.round(h * 0.22);
+      const swBot = Math.round(h * 0.78);
+      g.fillStyle = '#101318';
       g.fillRect(0, swTop, w, swBot - swTop);
 
-      // Realistic road-dust silica sheen across the contact crown so tread blocks pop off tarmac
+      // Subtle road-worn silica-matte sheen across the rolling contact patch so tread blocks read clearly
       const crownGrad = g.createLinearGradient(0, swTop, 0, swBot);
       crownGrad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
-      crownGrad.addColorStop(0.18, 'rgba(180,190,204,0.12)');
-      crownGrad.addColorStop(0.5, 'rgba(208,218,232,0.16)');
-      crownGrad.addColorStop(0.82, 'rgba(180,190,204,0.12)');
+      crownGrad.addColorStop(0.14, 'rgba(175,186,204,0.13)');
+      crownGrad.addColorStop(0.5, 'rgba(210,220,235,0.19)');
+      crownGrad.addColorStop(0.86, 'rgba(175,186,204,0.13)');
       crownGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
       g.fillStyle = crownGrad;
       g.fillRect(0, swTop, w, swBot - swTop);
 
       // Fine radial molded sidewall striations (Michelin / Pirelli velvet sidewall grain)
-      for (let x = 0; x < w; x += 5) {
-        g.fillStyle = x % 10 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.18)';
-        g.fillRect(x, h * 0.06, 2, h * 0.15);
-        g.fillRect(x, h * 0.79, 2, h * 0.15);
+      for (let x = 0; x < w; x += 6) {
+        g.fillStyle = x % 12 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.22)';
+        g.fillRect(x, h * 0.045, 2.5, h * 0.16);
+        g.fillRect(x, h * 0.795, 2.5, h * 0.16);
       }
 
-      // Molded concentric sidewall rim-protector bevels & ribs
-      for (const sy of [h * 0.04, h * 0.085, h * 0.145, h * 0.2, h * 0.8, h * 0.855, h * 0.915, h * 0.96]) {
-        g.fillStyle = 'rgba(255,255,255,0.11)';
+      // Molded concentric sidewall rim-protector bevels & shoulder ribs
+      for (const sy of [h * 0.032, h * 0.075, h * 0.135, h * 0.195, h * 0.805, h * 0.865, h * 0.925, h * 0.968]) {
+        g.fillStyle = 'rgba(255,255,255,0.13)';
         g.fillRect(0, sy, w, 4);
-        g.fillStyle = 'rgba(0,0,0,0.58)';
+        g.fillStyle = 'rgba(0,0,0,0.68)';
         g.fillRect(0, sy + 4, w, 5);
       }
 
-      // Sculpted staggered outer shoulder blocks with crisp chamfered cutouts
-      g.fillStyle = '#06070a';
-      for (let x = 0; x < w; x += 44) {
-        g.fillRect(x + 3, swTop + 2, 18, 60);
-        g.fillRect(x + 25, swBot - 62, 18, 60);
-        g.fillRect(x + 25, swTop + 14, 12, 10);
-        g.fillRect(x + 7, swBot - 24, 12, 10);
+      // Sculpted staggered outer shoulder blocks with chamfered edge cutouts
+      const blockStep = 64;
+      for (let x = 0; x < w; x += blockStep) {
+        // Subtle raised top rubber block highlight
+        g.fillStyle = 'rgba(255,255,255,0.05)';
+        g.fillRect(x + 24, swTop + 6, 36, 70);
+        g.fillRect(x + 4, swBot - 76, 36, 70);
+
+        // Deep lateral shoulder rain channels
+        g.fillStyle = '#030406';
+        g.fillRect(x + 2, swTop, 18, 82);
+        g.fillRect(x + 34, swBot - 82, 18, 82);
+        // Bite notches for realistic side grip lugs
+        g.fillRect(x + 36, swTop + 20, 14, 10);
+        g.fillRect(x + 6, swBot - 30, 14, 10);
       }
 
       // 4 deep circumferential drainage channels
-      g.fillStyle = '#040507';
+      g.fillStyle = '#020305';
       for (const gy of [0.325, 0.435, 0.565, 0.675]) {
-        g.fillRect(0, h * gy - 12, w, 24);
+        g.fillRect(0, h * gy - 15, w, 30);
+        // Faint dark bevel wall highlight along channel lip
+        g.fillStyle = 'rgba(180,195,215,0.09)';
+        g.fillRect(0, h * gy - 18, w, 3);
+        g.fillRect(0, h * gy + 15, w, 3);
+        g.fillStyle = '#020305';
       }
 
-      // Crisp center twin-rib + chamfered drainage sipes
-      g.fillStyle = 'rgba(220,228,240,0.08)';
-      g.fillRect(0, h * 0.46, w, h * 0.08);
+      // Crisp center twin-rib compound highlight
+      g.fillStyle = 'rgba(220,230,245,0.09)';
+      g.fillRect(0, h * 0.462, w, h * 0.076);
 
       // Asymmetric directional V-tread drainage grooves & center-rib notches
-      g.strokeStyle = '#040507';
-      g.lineWidth = 15;
-      for (let x = -w; x < w * 2; x += 88) {
+      g.strokeStyle = '#020305';
+      g.lineWidth = 17;
+      g.lineCap = 'round';
+      for (let x = -w; x < w * 2; x += 128) {
         g.beginPath();
         g.moveTo(x, swTop + 12);
-        g.lineTo(x + 54, h * 0.462);
-        g.moveTo(x + 22, swBot - 12);
-        g.lineTo(x + 76, h * 0.538);
+        g.lineTo(x + 74, h * 0.455);
+        g.moveTo(x + 32, swBot - 12);
+        g.lineTo(x + 106, h * 0.545);
         g.stroke();
       }
       // Fine diagonal performance sipes
-      g.strokeStyle = 'rgba(4,5,7,0.9)';
-      g.lineWidth = 5.5;
-      for (let x = -w; x < w * 2; x += 44) {
+      g.strokeStyle = 'rgba(3,4,6,0.92)';
+      g.lineWidth = 6;
+      for (let x = -w; x < w * 2; x += 64) {
         g.beginPath();
-        g.moveTo(x + 10, h * 0.335);
-        g.lineTo(x + 36, h * 0.43);
-        g.moveTo(x + 16, h * 0.665);
-        g.lineTo(x + 42, h * 0.57);
+        g.moveTo(x + 12, h * 0.342);
+        g.lineTo(x + 48, h * 0.425);
+        g.moveTo(x + 24, h * 0.658);
+        g.lineTo(x + 60, h * 0.575);
         g.stroke();
       }
+      // Center rib lateral tie-bar notches
+      g.fillStyle = '#030406';
+      for (let x = 0; x < w; x += 64) {
+        g.fillRect(x + 14, h * 0.462, 8, h * 0.032);
+        g.fillRect(x + 46, h * 0.506, 8, h * 0.032);
+      }
     },
-    { srgb: true, repeatX: 16, repeatY: 1, anisotropy }
+    { srgb: true, repeatX: 4, repeatY: 1, anisotropy }
   );
 }
 
@@ -1636,57 +1656,69 @@ export function createTireTreadNormalMap(anisotropy: number): THREE.DataTexture 
     1024,
     1024,
     (g, w, h) => {
-      g.fillStyle = '#dcdcdc';
+      g.fillStyle = '#e8e8e8';
       g.fillRect(0, 0, w, h);
-      const swTop = Math.round(h * 0.23);
-      const swBot = Math.round(h * 0.77);
+      const swTop = Math.round(h * 0.22);
+      const swBot = Math.round(h * 0.78);
 
       // Molded radial sidewall striations
-      for (let x = 0; x < w; x += 5) {
-        g.fillStyle = x % 10 === 0 ? '#e6e6e6' : '#b2b2b2';
-        g.fillRect(x, h * 0.06, 2, h * 0.15);
-        g.fillRect(x, h * 0.79, 2, h * 0.15);
+      for (let x = 0; x < w; x += 6) {
+        g.fillStyle = x % 12 === 0 ? '#f0f0f0' : '#a8a8a8';
+        g.fillRect(x, h * 0.045, 2.5, h * 0.16);
+        g.fillRect(x, h * 0.795, 2.5, h * 0.16);
       }
 
-      for (const sy of [h * 0.045, h * 0.088, h * 0.15, h * 0.205, h * 0.795, h * 0.85, h * 0.912, h * 0.955]) {
-        g.fillStyle = '#8a8a8a';
-        g.fillRect(0, sy, w, 7);
+      // Concentric sidewall ribs & rim-protector lip
+      for (const sy of [h * 0.032, h * 0.075, h * 0.135, h * 0.195, h * 0.805, h * 0.865, h * 0.925, h * 0.968]) {
+        g.fillStyle = '#707070';
+        g.fillRect(0, sy, w, 8);
       }
 
-      g.fillStyle = '#181818';
-      for (let x = 0; x < w; x += 44) {
-        g.fillRect(x + 3, swTop + 2, 18, 60);
-        g.fillRect(x + 25, swBot - 62, 18, 60);
-        g.fillRect(x + 25, swTop + 14, 12, 10);
-        g.fillRect(x + 7, swBot - 24, 12, 10);
+      // Deep sculpted shoulder channels matching albedo exactly
+      const blockStep = 64;
+      g.fillStyle = '#121212';
+      for (let x = 0; x < w; x += blockStep) {
+        g.fillRect(x + 2, swTop, 18, 82);
+        g.fillRect(x + 34, swBot - 82, 18, 82);
+        g.fillRect(x + 36, swTop + 20, 14, 10);
+        g.fillRect(x + 6, swBot - 30, 14, 10);
       }
+      // 4 deep circumferential drainage grooves
       for (const gy of [0.325, 0.435, 0.565, 0.675]) {
-        g.fillRect(0, h * gy - 12, w, 24);
+        g.fillRect(0, h * gy - 15, w, 30);
       }
 
-      g.strokeStyle = '#141414';
-      g.lineWidth = 15;
-      for (let x = -w; x < w * 2; x += 88) {
+      // Directional V-tread drainage channels
+      g.strokeStyle = '#101010';
+      g.lineWidth = 17;
+      g.lineCap = 'round';
+      for (let x = -w; x < w * 2; x += 128) {
         g.beginPath();
         g.moveTo(x, swTop + 12);
-        g.lineTo(x + 54, h * 0.462);
-        g.moveTo(x + 22, swBot - 12);
-        g.lineTo(x + 76, h * 0.538);
+        g.lineTo(x + 74, h * 0.455);
+        g.moveTo(x + 32, swBot - 12);
+        g.lineTo(x + 106, h * 0.545);
         g.stroke();
       }
-      g.strokeStyle = '#323232';
-      g.lineWidth = 5.5;
-      for (let x = -w; x < w * 2; x += 44) {
+      // Fine performance sipes
+      g.strokeStyle = '#282828';
+      g.lineWidth = 6;
+      for (let x = -w; x < w * 2; x += 64) {
         g.beginPath();
-        g.moveTo(x + 10, h * 0.335);
-        g.lineTo(x + 36, h * 0.43);
-        g.moveTo(x + 16, h * 0.665);
-        g.lineTo(x + 42, h * 0.57);
+        g.moveTo(x + 12, h * 0.342);
+        g.lineTo(x + 48, h * 0.425);
+        g.moveTo(x + 24, h * 0.658);
+        g.lineTo(x + 60, h * 0.575);
         g.stroke();
+      }
+      g.fillStyle = '#1c1c1c';
+      for (let x = 0; x < w; x += 64) {
+        g.fillRect(x + 14, h * 0.462, 8, h * 0.032);
+        g.fillRect(x + 46, h * 0.506, 8, h * 0.032);
       }
     },
-    3.8,
-    { repeatX: 16, repeatY: 1, anisotropy }
+    4.6,
+    { repeatX: 4, repeatY: 1, anisotropy }
   );
 }
 
@@ -1703,7 +1735,7 @@ export function createTireRubberGrainNormalMap(anisotropy: number): THREE.DataTe
         for (let x = 0; x < w; x++) {
           seed = (seed * 1664525 + 1013904223) >>> 0;
           const micro = ((seed >>> 24) & 0x3f) - 32;
-          const band = Math.round(Math.sin((y / h) * Math.PI * 16) * 14);
+          const band = Math.round(Math.sin((y / h) * Math.PI * 16) * 16);
           const val = Math.max(0, Math.min(255, 128 + micro + band));
           const idx = (y * w + x) * 4;
           d[idx] = val;
@@ -1714,34 +1746,37 @@ export function createTireRubberGrainNormalMap(anisotropy: number): THREE.DataTe
       }
       g.putImageData(img, 0, 0);
     },
-    1.15,
+    1.35,
     { repeatX: 6, repeatY: 6, anisotropy }
   );
 }
 
 export function createTireRoughnessMap(anisotropy: number): THREE.CanvasTexture {
   return makeCanvasTex(
-    256,
+    512,
     512,
     (g, w, h) => {
-      // Satin-sheen molded rubber sidewall (0.56 roughness) vs grippy matte tread crown (0.86)
-      g.fillStyle = '#909090';
+      // Satin tire-shine molded rubber sidewall (~0.48 roughness) vs grippy matte tread crown (~0.88)
+      g.fillStyle = '#7a7a7a';
       g.fillRect(0, 0, w, h);
-      const swTop = Math.round(h * 0.23);
-      const swBot = Math.round(h * 0.77);
-      g.fillStyle = '#dcdcdc';
+      const swTop = Math.round(h * 0.22);
+      const swBot = Math.round(h * 0.78);
+      g.fillStyle = '#e0e0e0';
       g.fillRect(0, swTop, w, swBot - swTop);
-      // Matte dark recessed sipes
-      g.fillStyle = '#f4f4f4';
+      // Deep dead-matte recessed drainage grooves & shoulder channels
+      g.fillStyle = '#f8f8f8';
       for (const gy of [0.325, 0.435, 0.565, 0.675]) {
-        g.fillRect(0, h * gy - 6, w, 12);
+        g.fillRect(0, h * gy - 8, w, 16);
       }
-      // Glossy rim-protector rib & sidewall shine highlight
+      // Subtle glossier rim-protector rib & sidewall dressed-rubber highlight band
+      g.fillStyle = '#5a5a5a';
+      g.fillRect(0, h * 0.032, w, 14);
+      g.fillRect(0, h * 0.94, w, 14);
       g.fillStyle = '#686868';
-      g.fillRect(0, h * 0.04, w, 9);
-      g.fillRect(0, h * 0.94, w, 9);
+      g.fillRect(0, h * 0.085, w, 24);
+      g.fillRect(0, h * 0.86, w, 24);
     },
-    { srgb: false, repeatX: 16, repeatY: 1, anisotropy }
+    { srgb: false, repeatX: 4, repeatY: 1, anisotropy }
   );
 }
 
@@ -2071,59 +2106,78 @@ export function createTireSidewallTexture(anisotropy: number): THREE.CanvasTextu
       const cy = h / 2;
       g.clearRect(0, 0, w, h);
 
-      // Vulcanized radial rubber sidewall ring matching contoured sidewall overlay (r: 186..252)
-      const rubberRing = g.createRadialGradient(cx, cy, 182, cx, cy, 254);
-      rubberRing.addColorStop(0.0, 'rgba(18,21,27,0.92)');
-      rubberRing.addColorStop(0.2, 'rgba(22,25,31,0.98)');
-      rubberRing.addColorStop(0.84, 'rgba(18,21,26,0.96)');
-      rubberRing.addColorStop(0.96, 'rgba(18,21,26,0.35)');
-      rubberRing.addColorStop(1.0, 'rgba(18,21,26,0)');
+      // Vulcanized radial rubber sidewall ring matching contoured sidewall overlay (r: 144..254)
+      // Covers both sports (rimR=0.65*R → ~173px) and commercial (rimR=0.56*R → ~149px) wheels with zero gap.
+      const rubberRing = g.createRadialGradient(cx, cy, 144, cx, cy, 255);
+      rubberRing.addColorStop(0.0, 'rgba(11,13,17,0.98)');
+      rubberRing.addColorStop(0.14, 'rgba(18,21,26,0.99)');
+      rubberRing.addColorStop(0.45, 'rgba(14,17,22,0.98)');
+      rubberRing.addColorStop(0.84, 'rgba(13,16,20,0.96)');
+      rubberRing.addColorStop(0.95, 'rgba(13,16,20,0.52)');
+      rubberRing.addColorStop(1.0, 'rgba(13,16,20,0)');
       g.fillStyle = rubberRing;
       g.beginPath();
-      g.arc(cx, cy, 254, 0, Math.PI * 2);
-      g.arc(cx, cy, 184, 0, Math.PI * 2, true);
+      g.arc(cx, cy, 255, 0, Math.PI * 2);
+      g.arc(cx, cy, 144, 0, Math.PI * 2, true);
       g.fill();
 
       // Fine molded radial sidewall velvet ridges (high-performance Michelin/Pirelli grain)
-      for (let i = 0; i < 200; i++) {
-        const a = (i / 200) * Math.PI * 2;
-        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.24)';
-        g.lineWidth = 1.5;
+      for (let i = 0; i < 240; i++) {
+        const a = (i / 240) * Math.PI * 2;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.068)' : 'rgba(0,0,0,0.28)';
+        g.lineWidth = 1.4;
         g.beginPath();
-        g.moveTo(cx + Math.cos(a) * 198, cy + Math.sin(a) * 198);
-        g.lineTo(cx + Math.cos(a) * 239, cy + Math.sin(a) * 239);
+        g.moveTo(cx + Math.cos(a) * 180, cy + Math.sin(a) * 180);
+        g.lineTo(cx + Math.cos(a) * 244, cy + Math.sin(a) * 244);
         g.stroke();
       }
 
-      // Concentric rim-saver ridge & shoulder rib lines
-      g.strokeStyle = 'rgba(255,255,255,0.14)';
-      g.lineWidth = 2.2;
+      // Concentric rim-saver ridge & raised shoulder lip rings
+      for (const [r, lw, alpha] of [
+        [176, 3.0, 0.16],
+        [194, 2.2, 0.14],
+        [240, 2.6, 0.18],
+        [247, 1.8, 0.09],
+      ] as const) {
+        g.strokeStyle = `rgba(255,255,255,${alpha})`;
+        g.lineWidth = lw;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.stroke();
+      }
+
+      // Subtle molded sidewall shadow groove between bead and lettering band
+      g.strokeStyle = 'rgba(0,0,0,0.58)';
+      g.lineWidth = 3.5;
       g.beginPath();
-      g.arc(cx, cy, 195, 0, Math.PI * 2);
-      g.stroke();
-      g.beginPath();
-      g.arc(cx, cy, 241, 0, Math.PI * 2);
+      g.arc(cx, cy, 190, 0, Math.PI * 2);
       g.stroke();
 
       // Bold silver-white sidewall brand & tire specification arcs
-      g.fillStyle = 'rgba(244,247,252,0.90)';
-      g.font = 'bold 18px monospace';
+      g.fillStyle = 'rgba(246,249,255,0.94)';
+      g.font = 'bold 19px monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, -Math.PI / 2, 0.068);
-      drawArcText(g, 'PILOT SPORT 4S', cx, cy, 219, Math.PI / 2, 0.068);
+      drawArcText(g, 'PILOT SPORT 4S', cx, cy, 218, -Math.PI / 2, 0.068);
+      drawArcText(g, 'PILOT SPORT 4S', cx, cy, 218, Math.PI / 2, 0.068);
 
-      g.fillStyle = 'rgba(205,215,230,0.74)';
+      g.fillStyle = 'rgba(216,225,238,0.82)';
       g.font = 'bold 14px monospace';
-      drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, 0, 0.056);
-      drawArcText(g, '305/30 ZR20 103Y', cx, cy, 219, Math.PI, 0.056);
+      drawArcText(g, '305/30 ZR20 103Y', cx, cy, 218, 0, 0.055);
+      drawArcText(g, '305/30 ZR20 103Y', cx, cy, 218, Math.PI, 0.055);
 
-      // Motorsport red & gold sidewall accent ticks
+      // Authentic embossed utility spec stampings in inner band
+      g.fillStyle = 'rgba(182,192,206,0.52)';
+      g.font = 'bold 9.5px monospace';
+      drawArcText(g, 'TREADWEAR 300', cx, cy, 200, -Math.PI / 4, 0.042);
+      drawArcText(g, 'TRACTION AA  TEMP A', cx, cy, 200, (3 * Math.PI) / 4, 0.036);
+
+      // Crisp motorsport red & white sidewall accent ticks
       for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
-        g.strokeStyle = ang < Math.PI ? 'rgba(235,44,44,0.72)' : 'rgba(242,245,250,0.60)';
-        g.lineWidth = 4;
+        g.strokeStyle = ang < Math.PI ? 'rgba(245,42,42,0.84)' : 'rgba(244,247,252,0.70)';
+        g.lineWidth = 4.2;
         g.beginPath();
-        g.arc(cx, cy, 205, ang - 0.16, ang + 0.16);
+        g.arc(cx, cy, 203, ang - 0.14, ang + 0.14);
         g.stroke();
       }
     },
