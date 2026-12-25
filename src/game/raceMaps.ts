@@ -78,16 +78,16 @@ const HONG_KONG_RAW_LOOP: ReadonlyArray<{ x: number; y: number; z: number }> = [
   { x: 75.6, y: 6.08, z: -378.6 },
   { x: 47.6, y: 6.03, z: -375.3 },
   { x: 19.8, y: 5.70, z: -371.0 },
-  { x: -10.8, y: 6.07, z: -380.8 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -38.8, y: 6.07, z: -375.2 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -66.6, y: 6.07, z: -369.0 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -93.5, y: 6.07, z: -359.2 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -119.2, y: 6.07, z: -346.0 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -144.5, y: 7.17, z: -332.3 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -171.4, y: 9.57, z: -323.8 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -197.5, y: 14.37, z: -313.4 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -221.7, y: 17.47, z: -299.0 },  // fixed: street level / ramp deck (old point followed a dead-end tunnel)
-  { x: -243.5, y: 17.67, z: -281.2 },  // y matched to the real road deck
+  { x: -11.8, y: 6.07, z: -385.7 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -41.4, y: 6.07, z: -386.9 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -71.7, y: 6.07, z: -383.1 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -101.7, y: 6.07, z: -375.2 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -128.7, y: 5.97, z: -363.6 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -151.1, y: 6.97, z: -353.3 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -180.3, y: 9.17, z: -346.1 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -210.8, y: 12.77, z: -335.7 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -236.9, y: 15.97, z: -317.6 },  // street-level deck, offset clear of the sunken tunnel/ramp
+  { x: -243.5, y: 16.07, z: -281.2 },  // street-level deck, offset clear of the sunken tunnel/ramp
   { x: -264.7, y: 19.37, z: -262.6 },
   { x: -287.0, y: 24.07, z: -245.5 },
   { x: -310.1, y: 26.07, z: -229.3 },
