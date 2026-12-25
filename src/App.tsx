@@ -62,10 +62,12 @@ import { SettingsModal } from './components/SettingsModal';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, firestoreDatabaseId, testFirestoreConnection } from './firebase';
 import {
+  cancelRoomCountdown,
   consumeGoogleRedirectResult,
   createBettingRoom,
   decodeRoomPlayerPose,
   dismissRaceInvite,
+  fetchOpenRoomsOnce,
   finishMultiplayerRaceAndClaim,
   cleanupFinishedRoom,
   formatGoogleAuthErrorAr,
@@ -84,7 +86,10 @@ import {
   subscribeOpenRooms,
   subscribeRoom,
   subscribeRoomPlayers,
+  touchRoomPlayerHeartbeat,
   updateRoomPlayerPreRace,
+  updateWaitingRoomSettings,
+  verifyRoomAndPlayerOnServer,
   type OnlinePresenceDoc,
   type PresenceStatus,
   type RaceInviteDoc,
@@ -601,8 +606,10 @@ export default function App() {
   const [roomPlayers, setRoomPlayers] = useState<RoomPlayerDoc[]>([]);
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomError, setRoomError] = useState('');
+  const [roomNotice, setRoomNotice] = useState('');
   const [mpRaceActive, setMpRaceActive] = useState(false);
-  const staleRoomLeavingRef = useRef<Set<string>>(new Set());
+  const roomRestoreAttemptedRef = useRef(false);
+  const roomNullConfirmingRef = useRef<string | null>(null);
   const [mpResult, setMpResult] = useState<{
     won: boolean;
     winnerName: string;
@@ -979,6 +986,56 @@ export default function App() {
     };
   }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
 
+  // Persist activeRoomCode so accidental mobile reloads or tab switches never kick the player out of their room
+  useEffect(() => {
+    try {
+      if (activeRoomCode) {
+        localStorage.setItem('fr_active_room_code_v1', activeRoomCode);
+      } else {
+        localStorage.removeItem('fr_active_room_code_v1');
+      }
+    } catch {
+      // Storage unavailable in private mode
+    }
+  }, [activeRoomCode]);
+
+  // Restore active room once on boot if the player reloaded while still seated in a room
+  useEffect(() => {
+    if (!playerId || !racerName.trim() || accountBanned || activeRoomCode || roomRestoreAttemptedRef.current) return;
+    let savedCode = '';
+    try {
+      savedCode = localStorage.getItem('fr_active_room_code_v1') || '';
+    } catch {
+      return;
+    }
+    if (!savedCode || savedCode.length !== 6) {
+      roomRestoreAttemptedRef.current = true;
+      return;
+    }
+    roomRestoreAttemptedRef.current = true;
+    void verifyRoomAndPlayerOnServer(savedCode, playerId).then(({ room, player, networkError }) => {
+      if (networkError) {
+        // Retry once later when online instead of throwing away the saved room code
+        roomRestoreAttemptedRef.current = false;
+        return;
+      }
+      if (!room || !player || room.status === 'finished') {
+        try {
+          localStorage.removeItem('fr_active_room_code_v1');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      setActiveRoom(room);
+      setActiveRoomCode(room.code);
+      mySlotIndexRef.current = player.slotIndex;
+      setRoomNotice('تمت استعادة غرفتك بنجاح ✓');
+      setScreen('lobby');
+      setLobbyTab('friends');
+    });
+  }, [playerId, racerName, accountBanned, activeRoomCode]);
+
   // Subscribe to open waiting rooms when browsing Online Arena tab
   useEffect(() => {
     if (!playerId || !racerName.trim() || accountBanned || screen !== 'lobby' || lobbyTab !== 'friends' || activeRoomCode) return;
@@ -996,53 +1053,61 @@ export default function App() {
           const detail = msg.replace(/\s+/g, ' ').slice(0, 140);
           setRoomError(`تعذر تحديث قائمة الغرف حالياً${code ? ` (${code})` : ''}${detail ? ` — ${detail}` : ''}`);
         }
-      },
-      {
-        uid: playerId,
-        // The player's own abandoned waiting room: refund the bet and delete it.
-        onStaleOwnRoom: (code) => {
-          if (staleRoomLeavingRef.current.has(code)) return;
-          staleRoomLeavingRef.current.add(code);
-          void leaveBettingRoom(code, playerId)
-            .then(({ newMoneyEgp, newEgyptianPoundBalance, updatedAccount }) => {
-              if (!updatedAccount) return;
-              recordCloudMoney(playerId, newMoneyEgp);
-              skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
-              moneyRef.current = newMoneyEgp;
-              setMoneyEgp(newMoneyEgp);
-              setEgyptianPoundBalance(newEgyptianPoundBalance);
-            })
-            .catch(() => {});
-        },
       }
     );
     return unsub;
   }, [playerId, racerName, accountBanned, screen, lobbyTab, activeRoomCode]);
 
-  // Subscribe to active room & its players
+  // Subscribe to active room & its players (with server-confirmed anti-auto-kick protection)
   useEffect(() => {
     if (!playerId || !activeRoomCode) return;
+    let alive = true;
+    const releaseRoomLocally = (noticeMsg?: string) => {
+      if (mpCountdownTimerRef.current !== null) {
+        window.clearTimeout(mpCountdownTimerRef.current);
+        mpCountdownTimerRef.current = null;
+      }
+      mpStartedCodeRef.current = null;
+      mpFinishedCodeRef.current = null;
+      mySlotIndexRef.current = null;
+      setActiveRoom(null);
+      setActiveRoomCode(null);
+      setRoomPlayers([]);
+      setMpRaceActive(false);
+      engineRef.current?.stopMultiplayerRace();
+      if (noticeMsg) setRoomNotice(noticeMsg);
+    };
+
     const unsubRoom = subscribeRoom(
       activeRoomCode,
       (room) => {
+        if (!alive) return;
         if (!room) {
-          if (mpCountdownTimerRef.current !== null) {
-            window.clearTimeout(mpCountdownTimerRef.current);
-            mpCountdownTimerRef.current = null;
-          }
-          mpStartedCodeRef.current = null;
-          mpFinishedCodeRef.current = null;
-          mySlotIndexRef.current = null;
-          setActiveRoom(null);
-          setActiveRoomCode(null);
-          setRoomPlayers([]);
-          setMpRaceActive(false);
-          engineRef.current?.stopMultiplayerRace();
+          // Verify directly with the Firestore server before ever kicking the player out!
+          if (roomNullConfirmingRef.current === activeRoomCode) return;
+          roomNullConfirmingRef.current = activeRoomCode;
+          void verifyRoomAndPlayerOnServer(activeRoomCode, playerId).then((check) => {
+            roomNullConfirmingRef.current = null;
+            if (!alive) return;
+            if (check.networkError) {
+              setRoomError('انقطع الاتصال مؤقتاً — جاري الحفاظ على مكانك في الغرفة وإعادة الاتصال...');
+              return;
+            }
+            if (check.room) {
+              setActiveRoom(check.room);
+              setRoomError('');
+              return;
+            }
+            releaseRoomLocally('تم إغلاق الغرفة أو انتهاء السباق.');
+          });
           return;
         }
+        roomNullConfirmingRef.current = null;
         setActiveRoom(room);
+        setRoomError('');
       },
       (err) => {
+        if (!alive) return;
         const msg = err instanceof Error ? err.message : String(err || '');
         if (msg.includes('permission') || msg.includes('PERMISSION_DENIED')) {
           setRoomError('صلاحيات قاعدة البيانات تمنع قراءة بيانات الغرفة حالياً.');
@@ -1054,6 +1119,7 @@ export default function App() {
     const unsubPlayers = subscribeRoomPlayers(
       activeRoomCode,
       (players) => {
+        if (!alive) return;
         // Guard against transient empty reconnect snapshots wiping visible cars in the room.
         if (
           players.length === 0 &&
@@ -1072,10 +1138,40 @@ export default function App() {
         }
       },
       () => {
-        setRoomError('تعذر تحديث قائمة لاعبي الغرفة حالياً.');
+        if (!alive) return;
+        setRoomError('تعذر تحديث قائمة لاعبي الغرفة حالياً — سيتم المحاولة تلقائياً.');
       }
     );
+
+    // Gentle heartbeat while waiting in a room so everyone sees active presence accurately
+    const hb = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void touchRoomPlayerHeartbeat(activeRoomCode, playerId);
+    }, 35_000);
+
+    // Re-sync room immediately when a phone wakes from sleep or regains signal
+    const onRecover = () => {
+      if (document.visibilityState === 'hidden') return;
+      void verifyRoomAndPlayerOnServer(activeRoomCode, playerId).then((check) => {
+        if (!alive || check.networkError) return;
+        if (check.room) {
+          setActiveRoom(check.room);
+          setRoomError('');
+          if (check.player) {
+            mySlotIndexRef.current = check.player.slotIndex;
+          }
+          void touchRoomPlayerHeartbeat(activeRoomCode, playerId);
+        }
+      });
+    };
+    window.addEventListener('online', onRecover);
+    document.addEventListener('visibilitychange', onRecover);
+
     return () => {
+      alive = false;
+      window.clearInterval(hb);
+      window.removeEventListener('online', onRecover);
+      document.removeEventListener('visibilitychange', onRecover);
       unsubRoom();
       unsubPlayers();
     };
@@ -1121,19 +1217,20 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [mpRaceActive, activeRoomCode, playerId]);
 
-  // Keep the local player's chosen car & paint synced inside the waiting room so friends see updates live
+  // Keep the local player's chosen car, paint & rims synced inside the waiting room so friends see updates live
   useEffect(() => {
-    if (!activeRoomCode || !playerId || !activeRoom || activeRoom.status !== 'waiting') return;
+    if (!activeRoomCode || !playerId || activeRoom?.status !== 'waiting') return;
     const me = roomPlayersRef.current.find((p) => p.uid === playerId);
     if (!me) return;
-    if (me.carId === selectedCarId && me.colorHex === selectedColor) return;
+    if (me.carId === selectedCarId && me.colorHex === selectedColor && (me.rimFinish || 'silver') === selectedRim) return;
     void updateRoomPlayerPreRace(activeRoomCode, playerId, {
       ready: me.ready,
       carId: selectedCarId,
       colorHex: selectedColor,
+      rimFinish: selectedRim,
       name: racerName.trim() || me.name || 'متسابق',
     }).catch(() => {});
-  }, [selectedCarId, selectedColor, activeRoomCode, activeRoom, playerId, racerName]);
+  }, [selectedCarId, selectedColor, selectedRim, activeRoomCode, activeRoom?.status, playerId, racerName]);
 
   // React to room lifecycle transitions (countdown -> race -> finished)
   useEffect(() => {
@@ -2257,6 +2354,14 @@ export default function App() {
     }
   };
 
+  const handleRefreshRooms = async () => {
+    setRoomError('');
+    const rooms = await fetchOpenRoomsOnce();
+    if (rooms.length > 0) setOpenRooms(rooms);
+    else setOpenRooms([]);
+    void handleRetryOnlineSync();
+  };
+
   const handleCreateRoom = async (
     trackId: string,
     betEgp: number,
@@ -2267,6 +2372,7 @@ export default function App() {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
+    setRoomNotice('');
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     try {
       await ensureSyncedPlayerAccount();
@@ -2280,6 +2386,7 @@ export default function App() {
         maxPlayers,
         carId: selectedCarId,
         colorHex: selectedColor,
+        rimFinish: selectedRim,
       });
       recordCloudMoney(playerId, newMoneyEgp);
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
@@ -2308,6 +2415,7 @@ export default function App() {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
+    setRoomNotice('');
     const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
     try {
       await ensureSyncedPlayerAccount();
@@ -2321,6 +2429,7 @@ export default function App() {
         maxPlayers: 2,
         carId: selectedCarId,
         colorHex: selectedColor,
+        rimFinish: selectedRim,
       });
       recordCloudMoney(playerId, newMoneyEgp);
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
@@ -2353,6 +2462,7 @@ export default function App() {
     if (!playerId || !racerName.trim()) return;
     setRoomBusy(true);
     setRoomError('');
+    setRoomNotice('');
     try {
       await ensureSyncedPlayerAccount();
       const { room, slotIndex, newMoneyEgp, newEgyptianPoundBalance } = await joinBettingRoom({
@@ -2361,6 +2471,7 @@ export default function App() {
         playerName: vpnPaid ? `${racerName} ⚡` : racerName,
         carId: selectedCarId,
         colorHex: selectedColor,
+        rimFinish: selectedRim,
       });
       recordCloudMoney(playerId, newMoneyEgp);
       skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
@@ -2380,8 +2491,8 @@ export default function App() {
     }
   };
 
-  const handleLeaveRoom = async () => {
-    if (!playerId || !activeRoomCode) return;
+  const handleCancelCountdown = async () => {
+    if (!activeRoomCode) return;
     setRoomBusy(true);
     setRoomError('');
     if (mpCountdownTimerRef.current !== null) {
@@ -2389,10 +2500,63 @@ export default function App() {
       mpCountdownTimerRef.current = null;
     }
     try {
-      const { newMoneyEgp, newEgyptianPoundBalance, updatedAccount } = await leaveBettingRoom(
-        activeRoomCode,
-        playerId
-      );
+      await cancelRoomCountdown(activeRoomCode);
+      mpStartedCodeRef.current = null;
+      setMpRaceActive(false);
+      engineRef.current?.stopMultiplayerRace();
+      setScreen('lobby');
+      setLobbyTab('friends');
+      setRoomNotice('تم إلغاء العد التنازلي والعودة للغرفة.');
+    } catch (err) {
+      setRoomError(formatRoomActionError(err, 'تعذر إلغاء العد التنازلي حالياً.'));
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleUpdateRoomSettings = async (
+    trackId: string,
+    maxPlayers: number,
+    distanceKm: number | null
+  ) => {
+    if (!activeRoomCode || !activeRoom) return;
+    const track = RACE_TRACKS.find((t) => t.id === trackId) || RACE_TRACKS[0];
+    setRoomBusy(true);
+    setRoomError('');
+    try {
+      await updateWaitingRoomSettings(activeRoomCode, {
+        trackId: track.id,
+        trackNameAr: distanceKm ? withRoomDistance(track.nameAr, distanceKm) : track.nameAr,
+        maxPlayers,
+      });
+      setRoomNotice('تم تحديث إعدادات الغرفة للجميع ✓');
+    } catch (err) {
+      setRoomError(formatRoomActionError(err, 'تعذر تعديل إعدادات الغرفة.'));
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!playerId || !activeRoomCode) return;
+    setRoomBusy(true);
+    setRoomError('');
+    setRoomNotice('');
+    if (mpCountdownTimerRef.current !== null) {
+      window.clearTimeout(mpCountdownTimerRef.current);
+      mpCountdownTimerRef.current = null;
+    }
+    try {
+      // If stuck in countdown, cleanly revert to waiting first so refund & leave succeed atomically.
+      if (activeRoom?.status === 'countdown') {
+        await cancelRoomCountdown(activeRoomCode).catch(() => {});
+      }
+      const { newMoneyEgp, newEgyptianPoundBalance, updatedAccount, stillInRoom, refundedEgp } =
+        await leaveBettingRoom(activeRoomCode, playerId);
+      if (stillInRoom) {
+        setRoomError('السباق بدأ بالفعل — لا يمكن المغادرة أو استرداد الرهان أثناء السباق.');
+        return;
+      }
       if (updatedAccount) {
         recordCloudMoney(playerId, newMoneyEgp);
         skipNextDebouncedSyncMoneyRef.current = newMoneyEgp;
@@ -2409,9 +2573,12 @@ export default function App() {
       setActiveRoom(null);
       setRoomPlayers([]);
       setInvitedUids([]);
+      if (refundedEgp > 0) {
+        setRoomNotice(`تمت مغادرة الغرفة واسترداد ${refundedEgp.toLocaleString('en-US')}.`);
+      }
     } catch (err) {
       setRoomError(formatRoomActionError(err, 'تعذر مغادرة الغرفة حالياً.'));
-      // If the room itself is already gone or closed, release the local room UI cleanly
+      // Only clear the local UI if the room truly does not exist on the server
       const msg = err instanceof Error ? err.message : String(err || '');
       if (msg.includes('ROOM_NOT_FOUND') || msg.includes('not-found')) {
         engineRef.current?.stopMultiplayerRace();
@@ -2440,6 +2607,7 @@ export default function App() {
         ready: !cur.ready,
         carId: selectedCarId,
         colorHex: selectedColor,
+        rimFinish: selectedRim,
         name: racerName.trim() || 'متسابق',
       });
     } catch (err) {
@@ -2849,9 +3017,15 @@ export default function App() {
         roomPlayers={roomPlayers}
         roomBusy={roomBusy}
         roomError={roomError}
+        roomNotice={roomNotice}
+        onDismissRoomError={() => setRoomError('')}
+        onDismissRoomNotice={() => setRoomNotice('')}
+        onRefreshRooms={() => void handleRefreshRooms()}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
         onLeaveRoom={handleLeaveRoom}
+        onCancelCountdown={() => void handleCancelCountdown()}
+        onUpdateRoomSettings={handleUpdateRoomSettings}
         onToggleReady={handleToggleReady}
         onHostStartRoom={handleHostStartRoom}
       />

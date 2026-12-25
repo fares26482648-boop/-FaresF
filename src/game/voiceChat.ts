@@ -7,6 +7,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -110,12 +111,16 @@ export class VoiceChat {
   }
 
   private async send(to: string, kind: SignalKind, payload: unknown) {
+    const serialized = JSON.stringify(payload);
+    if (serialized.length > 11800) {
+      return;
+    }
     try {
       await addDoc(this.signalsRef(), {
         from: this.selfId,
         to,
         kind,
-        payload: JSON.stringify(payload),
+        payload: serialized,
         createdAt: serverTimestamp(),
       });
     } catch (err) {
@@ -130,7 +135,7 @@ export class VoiceChat {
   }
 
   private listen() {
-    const q = query(this.signalsRef(), where('to', '==', this.selfId));
+    const q = query(this.signalsRef(), where('to', '==', this.selfId), limit(30));
     this.unsub = onSnapshot(
       q,
       (snap) => {

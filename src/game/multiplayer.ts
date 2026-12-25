@@ -11,6 +11,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -97,6 +98,8 @@ export interface RaceRoomDoc {
   startAtMs: number;
   winnerUid: string;
   winnerName: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
 }
 
 export interface RoomPlayerDoc {
@@ -104,6 +107,7 @@ export interface RoomPlayerDoc {
   name: string;
   carId: string;
   colorHex: string;
+  rimFinish?: RimFinishType;
   slotIndex: number;
   ready: boolean;
   betPaid: boolean;
@@ -116,6 +120,7 @@ export interface RoomPlayerDoc {
   wpIndex: number;
   finished: boolean;
   finishTimeMs: number;
+  lastSeenMs?: number;
 }
 
 export interface RemoteRacerPose {
@@ -235,6 +240,62 @@ function isValidPlayerIdStr(uid: string): boolean {
   return /^FR-[A-Z0-9]{6,10}$/.test(uid);
 }
 
+function parseRoomDoc(id: string, raw: Record<string, unknown>): RaceRoomDoc {
+  const createdTs = raw.createdAt as { toMillis?: () => number } | undefined;
+  const updatedTs = raw.updatedAt as { toMillis?: () => number } | undefined;
+  const createdAtMs = typeof createdTs?.toMillis === 'function' ? createdTs.toMillis() : undefined;
+  const updatedAtMs = typeof updatedTs?.toMillis === 'function' ? updatedTs.toMillis() : undefined;
+  const statusRaw = String(raw.status || 'waiting');
+  const status: RoomStatus =
+    statusRaw === 'countdown' || statusRaw === 'racing' || statusRaw === 'finished'
+      ? statusRaw
+      : 'waiting';
+  return {
+    code: normalizeRoomCode(String(raw.code || id)),
+    hostUid: String(raw.hostUid || ''),
+    hostName: clampName(String(raw.hostName || 'المضيف')),
+    trackId: clampCarId(String(raw.trackId || 'highway_race')),
+    trackNameAr: String(raw.trackNameAr || 'سباق أونلاين').slice(0, 96),
+    betEgp: Math.max(0, Math.round(Number(raw.betEgp || 0))),
+    potEgp: Math.max(0, Math.round(Number(raw.potEgp || 0))),
+    currencyType: raw.currencyType === 'egp' ? 'egp' : 'coins',
+    maxPlayers: Math.max(2, Math.min(8, Math.round(Number(raw.maxPlayers || 4)))),
+    playerCount: Math.max(0, Math.min(8, Math.round(Number(raw.playerCount || 0)))),
+    status,
+    startAtMs: Math.max(0, Number(raw.startAtMs || 0)),
+    winnerUid: String(raw.winnerUid || ''),
+    winnerName: String(raw.winnerName || '').slice(0, 48),
+    createdAtMs,
+    updatedAtMs,
+  };
+}
+
+function parseRoomPlayerDoc(id: string, data: Partial<RoomPlayerDoc>): RoomPlayerDoc {
+  return {
+    uid: String(data.uid || id),
+    name: clampName(data.name, 'متسابق'),
+    carId: clampCarId(String(data.carId || 'chevrolet_camaro_1le')),
+    colorHex: clampColor(String(data.colorHex || '#e61414')),
+    rimFinish: clampRim(data.rimFinish),
+    slotIndex: Number.isFinite(data.slotIndex)
+      ? Math.max(0, Math.min(7, Math.round(Number(data.slotIndex))))
+      : 0,
+    ready: Boolean(data.ready),
+    betPaid: Boolean(data.betPaid),
+    payoutClaimed: Boolean(data.payoutClaimed),
+    x: Number.isFinite(data.x) ? Number(data.x) : 0,
+    y: Number.isFinite(data.y) ? Number(data.y) : 0,
+    z: Number.isFinite(data.z) ? Number(data.z) : 0,
+    heading: Number.isFinite(data.heading) ? Number(data.heading) : 0,
+    speedKmh: Number.isFinite(data.speedKmh) ? Number(data.speedKmh) : 0,
+    wpIndex: Number.isFinite(data.wpIndex) ? Number(data.wpIndex) : 0,
+    finished: Boolean(data.finished),
+    finishTimeMs: Number.isFinite(data.finishTimeMs) ? Number(data.finishTimeMs) : 0,
+    lastSeenMs: Number.isFinite(data.lastSeenMs) ? Number(data.lastSeenMs) : 0,
+  };
+}
+
+// Per-session compatibility hint only set when a legacy retry actually succeeds.
 let useLegacyRoomSchema = false;
 
 function isPermissionDeniedError(err: unknown): boolean {
@@ -592,8 +653,8 @@ export async function sendRaceInvite(opts: {
         await setDoc(doc(db, 'invites', inviteId), fullInvitePayload);
       } catch (err) {
         if (isPermissionDeniedError(err)) {
-          useLegacyRoomSchema = true;
           await setDoc(doc(db, 'invites', inviteId), baseInvitePayload);
+          useLegacyRoomSchema = true;
         } else {
           throw err;
         }
@@ -656,6 +717,7 @@ export async function createBettingRoom(opts: {
   maxPlayers: number;
   carId: string;
   colorHex: string;
+  rimFinish?: RimFinishType;
 }): Promise<{ room: RaceRoomDoc; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
   if (!isValidPlayerIdStr(opts.uid)) {
     throw new Error('INVALID_PLAYER_ID');
@@ -668,6 +730,8 @@ export async function createBettingRoom(opts: {
   const trackNameAr = opts.trackNameAr.trim().slice(0, 96) || 'سباق أونلاين';
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
+  const rimFinish = clampRim(opts.rimFinish);
+  const nowMs = Date.now();
 
   let forceLegacyThisCall = useLegacyRoomSchema && currencyType === 'coins';
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -703,7 +767,7 @@ export async function createBettingRoom(opts: {
         const accountPatch: Record<string, unknown> = {
           moneyEgp: newMoneyEgp,
           selectedCarId: carId,
-          lastSeenMs: Date.now(),
+          lastSeenMs: nowMs,
           updatedAt: serverTimestamp(),
         };
         if (!forceLegacyThisCall) {
@@ -732,7 +796,7 @@ export async function createBettingRoom(opts: {
           roomPayload.currencyType = currencyType;
         }
         tx.set(roomRef, roomPayload);
-        tx.set(playerRef, {
+        const playerPayload: Record<string, unknown> = {
           uid: opts.uid,
           name: hostName,
           carId,
@@ -751,8 +815,17 @@ export async function createBettingRoom(opts: {
           finishTimeMs: 0,
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (!forceLegacyThisCall) {
+          playerPayload.rimFinish = rimFinish;
+          playerPayload.lastSeenMs = nowMs;
+        }
+        tx.set(playerRef, playerPayload);
       });
+
+      if (forceLegacyThisCall) {
+        useLegacyRoomSchema = true;
+      }
 
       return {
         room: {
@@ -770,13 +843,14 @@ export async function createBettingRoom(opts: {
           startAtMs: 0,
           winnerUid: '',
           winnerName: '',
+          createdAtMs: nowMs,
+          updatedAtMs: nowMs,
         },
         newMoneyEgp,
         newEgyptianPoundBalance,
       };
     } catch (error) {
       if (isPermissionDeniedError(error) && !forceLegacyThisCall && currencyType === 'coins') {
-        useLegacyRoomSchema = true;
         forceLegacyThisCall = true;
         continue;
       }
@@ -798,6 +872,7 @@ export async function joinBettingRoom(opts: {
   playerName: string;
   carId: string;
   colorHex: string;
+  rimFinish?: RimFinishType;
 }): Promise<{ room: RaceRoomDoc; slotIndex: number; newMoneyEgp: number; newEgyptianPoundBalance: number }> {
   if (!isValidPlayerIdStr(opts.uid)) {
     throw new Error('INVALID_PLAYER_ID');
@@ -812,25 +887,33 @@ export async function joinBettingRoom(opts: {
   const name = clampName(opts.playerName);
   const carId = clampCarId(opts.carId);
   const colorHex = clampColor(opts.colorHex);
+  const rimFinish = clampRim(opts.rimFinish);
+  const nowMs = Date.now();
 
-  // Pick the lowest unoccupied starting-grid slot (0..3) before the transaction
+  // Pick the lowest unoccupied starting-grid slot (0..7) before the transaction
   // so a previous player leaving never causes two racers to share the same slot.
   const usedSlots = new Set<number>();
+  let otherPaidCount = 0;
+  let readOtherPlayersOk = false;
   try {
     const existingPlayersSnap = await getDocs(
       query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8))
     );
+    readOtherPlayersOk = true;
     for (const d of existingPlayersSnap.docs) {
       const pd = d.data() as Partial<RoomPlayerDoc>;
-      if (d.id !== opts.uid && typeof pd.slotIndex === 'number' && Number.isFinite(pd.slotIndex)) {
-        usedSlots.add(Math.max(0, Math.min(7, Math.round(pd.slotIndex))));
+      if (d.id !== opts.uid) {
+        otherPaidCount++;
+        if (typeof pd.slotIndex === 'number' && Number.isFinite(pd.slotIndex)) {
+          usedSlots.add(Math.max(0, Math.min(7, Math.round(pd.slotIndex))));
+        }
       }
     }
   } catch {
     // Non-fatal; fallback calculation below still guards slot bounds
   }
   let preferredSlot = 0;
-  for (let s = 0; s <= 3; s++) {
+  for (let s = 0; s <= 7; s++) {
     if (!usedSlots.has(s)) {
       preferredSlot = s;
       break;
@@ -848,10 +931,7 @@ export async function joinBettingRoom(opts: {
       if (!roomSnap.exists()) {
         throw new Error('ROOM_NOT_FOUND');
       }
-      const r = roomSnap.data() as RaceRoomDoc;
-      if (r.status !== 'waiting') {
-        throw new Error('ROOM_STARTED');
-      }
+      const r = parseRoomDoc(code, roomSnap.data() as Record<string, unknown>);
       const playerSnap = await tx.get(playerRef);
       const accountSnap = await tx.get(accountRef);
       if (!accountSnap.exists()) {
@@ -866,15 +946,34 @@ export async function joinBettingRoom(opts: {
       const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
       const currentSelectedBalance = currencyType === 'coins' ? curMoney : curEgyptianPoundBalance;
 
+      // Seamless rejoin if player is already inside this room (even during countdown/racing!)
       if (playerSnap.exists()) {
-        const pd = playerSnap.data() as RoomPlayerDoc;
+        const pd = parseRoomPlayerDoc(opts.uid, playerSnap.data() as Partial<RoomPlayerDoc>);
         slotIndex = pd.slotIndex;
         newMoneyEgp = curMoney;
         newEgyptianPoundBalance = curEgyptianPoundBalance;
         outRoom = r;
+        const refreshPatch: Record<string, unknown> = {
+          name,
+          carId,
+          colorHex,
+          updatedAt: serverTimestamp(),
+        };
+        if (!legacyMode) {
+          refreshPatch.rimFinish = rimFinish;
+          refreshPatch.lastSeenMs = nowMs;
+        }
+        tx.update(playerRef, refreshPatch);
         return;
       }
-      const curCount = Math.max(0, Math.round(Number(r.playerCount || 0)));
+
+      if (r.status !== 'waiting') {
+        throw new Error('ROOM_STARTED');
+      }
+      // Heal drifted playerCount safely when we have an accurate read of active players.
+      const curCount = readOtherPlayersOk
+        ? otherPaidCount
+        : Math.max(0, Math.round(Number(r.playerCount || 0)));
       if (curCount >= r.maxPlayers) {
         throw new Error('ROOM_FULL');
       }
@@ -885,7 +984,7 @@ export async function joinBettingRoom(opts: {
       if (legacyMode && currencyType === 'egp') {
         throw new Error('LEGACY_EGP_UNSUPPORTED');
       }
-      const nextCount = curCount + 1;
+      const nextCount = Math.min(8, curCount + 1);
       const nextPot = bet * nextCount;
       slotIndex = usedSlots.has(preferredSlot) ? Math.min(7, curCount) : preferredSlot;
       newMoneyEgp = currencyType === 'coins' ? curMoney - bet : curMoney;
@@ -894,7 +993,7 @@ export async function joinBettingRoom(opts: {
       const accountPatch: Record<string, unknown> = {
         moneyEgp: newMoneyEgp,
         selectedCarId: carId,
-        lastSeenMs: Date.now(),
+        lastSeenMs: nowMs,
         updatedAt: serverTimestamp(),
       };
       if (!legacyMode) {
@@ -906,7 +1005,7 @@ export async function joinBettingRoom(opts: {
         potEgp: nextPot,
         updatedAt: serverTimestamp(),
       });
-      tx.set(playerRef, {
+      const playerPayload: Record<string, unknown> = {
         uid: opts.uid,
         name,
         carId,
@@ -925,11 +1024,19 @@ export async function joinBettingRoom(opts: {
         finishTimeMs: 0,
         joinedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!legacyMode) {
+        playerPayload.rimFinish = rimFinish;
+        playerPayload.lastSeenMs = nowMs;
+      }
+      tx.set(playerRef, playerPayload);
 
-      outRoom = { ...r, playerCount: nextCount, potEgp: nextPot };
+      outRoom = { ...r, playerCount: nextCount, potEgp: nextPot, updatedAtMs: nowMs };
     });
 
+    if (legacyMode) {
+      useLegacyRoomSchema = true;
+    }
     return { room: outRoom, slotIndex, newMoneyEgp, newEgyptianPoundBalance };
   };
 
@@ -948,7 +1055,6 @@ export async function joinBettingRoom(opts: {
       return await executeJoin(false);
     } catch (err) {
       if (isPermissionDeniedError(err)) {
-        useLegacyRoomSchema = true;
         return await executeJoin(true);
       }
       throw err;
@@ -965,54 +1071,84 @@ export async function joinBettingRoom(opts: {
 }
 
 export async function leaveBettingRoom(
-  code: string,
+  codeRaw: string,
   uid: string
 ): Promise<{
   refundedEgp: number;
   newMoneyEgp: number;
   newEgyptianPoundBalance: number;
   updatedAccount: boolean;
+  stillInRoom: boolean;
 }> {
+  const code = normalizeRoomCode(codeRaw);
   const roomRef = doc(db, 'rooms', code);
   const playerRef = doc(db, 'rooms', code, 'players', uid);
   const accountRef = doc(db, 'playerAccounts', uid);
 
-  const executeLeave = async (legacyMode: boolean) => {
+  // Discover remaining players before transaction so we can atomically transfer host
+  // if the leaving player is currently the host, and avoid leaving drifted ghost counts.
+  let remainingPlayers: RoomPlayerDoc[] = [];
+  let listedPlayersOk = false;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8))
+    );
+    listedPlayersOk = true;
+    remainingPlayers = snap.docs
+      .map((d) => parseRoomPlayerDoc(d.id, d.data() as Partial<RoomPlayerDoc>))
+      .filter((p) => p.uid !== uid)
+      .sort((a, b) => a.slotIndex - b.slotIndex || a.uid.localeCompare(b.uid));
+  } catch {
+    // Non-fatal fallback below
+  }
+
+  const executeLeave = async (legacyMode: boolean, transferHost: boolean) => {
     let refundedEgp = 0;
     let newMoneyEgp = 0;
     let newEgyptianPoundBalance = 0;
     let updatedAccount = false;
-    let deleteEmptyRoom = false;
+    let stillInRoom = false;
 
     await runTransaction(db, async (tx) => {
       const roomSnap = await tx.get(roomRef);
       const playerSnap = await tx.get(playerRef);
       const accountSnap = await tx.get(accountRef);
+      const nextHostCandidate = remainingPlayers[0] || null;
+      const nextHostSnap =
+        transferHost && nextHostCandidate
+          ? await tx.get(doc(db, 'rooms', code, 'players', nextHostCandidate.uid))
+          : null;
 
-      if (!accountSnap.exists()) return;
-      const accountData = accountSnap.data();
-      const curMoney = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
-      const curEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
-      newMoneyEgp = curMoney;
-      newEgyptianPoundBalance = curEgyptianPoundBalance;
-      updatedAccount = true;
+      if (accountSnap.exists()) {
+        const accountData = accountSnap.data();
+        newMoneyEgp = Math.max(0, Math.round(Number(accountData.moneyEgp ?? 0)));
+        newEgyptianPoundBalance = Math.max(0, Math.round(Number(accountData.egyptianPoundBalance ?? 0)));
+        updatedAccount = true;
+      }
 
       if (!roomSnap.exists() || !playerSnap.exists()) return;
-      const r = roomSnap.data() as RaceRoomDoc;
-      if (r.status !== 'waiting') return;
+      const r = parseRoomDoc(code, roomSnap.data() as Record<string, unknown>);
+      if (r.status !== 'waiting') {
+        stillInRoom = r.status === 'countdown' || r.status === 'racing';
+        return;
+      }
 
       const pd = playerSnap.data() as Partial<RoomPlayerDoc>;
       const bet = Math.max(0, Math.round(Number(r.betEgp || 0)));
       const refundAmount = pd.betPaid === true ? bet : 0;
       const currencyType: BetCurrency = r.currencyType === 'egp' ? 'egp' : 'coins';
-      const nextCount = Math.max(0, Math.round(Number(r.playerCount || 0)) - 1);
-      const nextPot = bet * nextCount;
-      refundedEgp = refundAmount;
-      newMoneyEgp = currencyType === 'coins' ? curMoney + refundAmount : curMoney;
-      newEgyptianPoundBalance =
-        currencyType === 'egp' ? curEgyptianPoundBalance + refundAmount : curEgyptianPoundBalance;
 
-      if (refundAmount > 0) {
+      const curCount = Math.max(0, Math.round(Number(r.playerCount || 0)));
+      const nextCount = listedPlayersOk
+        ? remainingPlayers.length
+        : Math.max(0, curCount - 1);
+      const nextPot = bet * nextCount;
+
+      refundedEgp = updatedAccount ? refundAmount : 0;
+      if (updatedAccount && refundAmount > 0) {
+        newMoneyEgp = currencyType === 'coins' ? newMoneyEgp + refundAmount : newMoneyEgp;
+        newEgyptianPoundBalance =
+          currencyType === 'egp' ? newEgyptianPoundBalance + refundAmount : newEgyptianPoundBalance;
         const accountPatch: Record<string, unknown> = {
           moneyEgp: newMoneyEgp,
           lastSeenMs: Date.now(),
@@ -1023,34 +1159,58 @@ export async function leaveBettingRoom(
         }
         tx.update(accountRef, accountPatch);
       }
+
       tx.delete(playerRef);
-      tx.update(roomRef, {
-        playerCount: nextCount,
-        potEgp: nextPot,
-        updatedAt: serverTimestamp(),
-      });
-      if (nextCount === 0) {
-        deleteEmptyRoom = true;
+
+      if (nextCount === 0 && curCount <= 1) {
+        // Atomic delete INSIDE the transaction prevents deleting a room that someone else just joined!
+        tx.delete(roomRef);
+      } else if (
+        transferHost &&
+        nextCount >= 1 &&
+        r.hostUid === uid &&
+        nextHostCandidate &&
+        nextHostSnap?.exists() &&
+        !legacyMode
+      ) {
+        tx.update(roomRef, {
+          hostUid: nextHostCandidate.uid,
+          hostName: clampName(nextHostCandidate.name),
+          playerCount: nextCount,
+          potEgp: nextPot,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.update(roomRef, {
+          playerCount: nextCount,
+          potEgp: nextPot,
+          updatedAt: serverTimestamp(),
+        });
       }
     });
 
-    if (deleteEmptyRoom) {
-      await deleteDoc(roomRef).catch(() => {});
+    if (legacyMode) {
+      useLegacyRoomSchema = true;
     }
-
-    return { refundedEgp, newMoneyEgp, newEgyptianPoundBalance, updatedAccount };
+    return { refundedEgp, newMoneyEgp, newEgyptianPoundBalance, updatedAccount, stillInRoom };
   };
 
   try {
     if (useLegacyRoomSchema) {
-      return await executeLeave(true);
+      return await executeLeave(true, false);
     }
     try {
-      return await executeLeave(false);
+      return await executeLeave(false, true);
     } catch (err) {
       if (isPermissionDeniedError(err)) {
-        useLegacyRoomSchema = true;
-        return await executeLeave(true);
+        try {
+          return await executeLeave(false, false);
+        } catch (err2) {
+          if (isPermissionDeniedError(err2)) {
+            return await executeLeave(true, false);
+          }
+          throw err2;
+        }
       }
       throw err;
     }
@@ -1062,38 +1222,168 @@ export async function leaveBettingRoom(
 export async function updateRoomPlayerPreRace(
   code: string,
   uid: string,
-  opts: { ready: boolean; carId: string; colorHex: string; name: string }
+  opts: { ready: boolean; carId: string; colorHex: string; name: string; rimFinish?: RimFinishType }
 ): Promise<void> {
   const path = `rooms/${code}/players/${uid}`;
+  const ref = doc(db, 'rooms', code, 'players', uid);
+  const basePatch = {
+    ready: opts.ready,
+    carId: clampCarId(opts.carId),
+    colorHex: clampColor(opts.colorHex),
+    name: clampName(opts.name),
+    updatedAt: serverTimestamp(),
+  };
   try {
-    await updateDoc(doc(db, 'rooms', code, 'players', uid), {
-      ready: opts.ready,
-      carId: clampCarId(opts.carId),
-      colorHex: clampColor(opts.colorHex),
-      name: clampName(opts.name),
-      updatedAt: serverTimestamp(),
-    });
+    if (useLegacyRoomSchema) {
+      await updateDoc(ref, basePatch);
+      return;
+    }
+    try {
+      await updateDoc(ref, {
+        ...basePatch,
+        rimFinish: clampRim(opts.rimFinish),
+        lastSeenMs: Date.now(),
+      });
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        await updateDoc(ref, basePatch);
+      } else {
+        throw err;
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function startRoomCountdown(code: string): Promise<number> {
+export async function touchRoomPlayerHeartbeat(code: string, uid: string): Promise<void> {
+  if (!code || !uid) return;
+  try {
+    await updateDoc(doc(db, 'rooms', code, 'players', uid), {
+      lastSeenMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Best-effort heartbeat; never disrupt active room state
+  }
+}
+
+export async function updateWaitingRoomSettings(
+  codeRaw: string,
+  opts: { trackId: string; trackNameAr: string; maxPlayers: number }
+): Promise<void> {
+  const code = normalizeRoomCode(codeRaw);
+  const roomRef = doc(db, 'rooms', code);
+  const path = `rooms/${code}`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) throw new Error('ROOM_NOT_FOUND');
+      const r = parseRoomDoc(code, snap.data() as Record<string, unknown>);
+      if (r.status !== 'waiting') throw new Error('ROOM_STARTED');
+      const clampedMax = Math.max(Math.max(2, r.playerCount), Math.min(8, Math.round(opts.maxPlayers)));
+      tx.update(roomRef, {
+        trackId: clampCarId(opts.trackId),
+        trackNameAr: opts.trackNameAr.trim().slice(0, 96) || r.trackNameAr,
+        maxPlayers: clampedMax,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && ['ROOM_NOT_FOUND', 'ROOM_STARTED'].includes(error.message)) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cancelRoomCountdown(codeRaw: string): Promise<void> {
+  const code = normalizeRoomCode(codeRaw);
+  const roomRef = doc(db, 'rooms', code);
+  const path = `rooms/${code}`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) throw new Error('ROOM_NOT_FOUND');
+      const r = parseRoomDoc(code, snap.data() as Record<string, unknown>);
+      if (r.status !== 'countdown') return;
+      tx.update(roomRef, {
+        status: 'waiting',
+        startAtMs: 0,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'ROOM_NOT_FOUND') {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function resyncWaitingRoomCount(codeRaw: string): Promise<number | null> {
+  const code = normalizeRoomCode(codeRaw);
+  try {
+    const playersSnap = await getDocs(
+      query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8))
+    );
+    const actualCount = Math.max(0, Math.min(8, playersSnap.docs.length));
+    const roomRef = doc(db, 'rooms', code);
+    let updated: number | null = null;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const r = parseRoomDoc(code, snap.data() as Record<string, unknown>);
+      if (r.status !== 'waiting' || r.playerCount === actualCount) return;
+      tx.update(roomRef, {
+        playerCount: actualCount,
+        potEgp: r.betEgp * actualCount,
+        updatedAt: serverTimestamp(),
+      });
+      updated = actualCount;
+    });
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
+export async function startRoomCountdown(codeRaw: string): Promise<number> {
+  const code = normalizeRoomCode(codeRaw);
   const startAtMs = Date.now() + 4200;
   const roomRef = doc(db, 'rooms', code);
   const path = `rooms/${code}`;
+  // Pre-sync playerCount if drifted so 2 real players are never blocked from starting!
+  let realPlayerCount: number | null = null;
+  try {
+    const ps = await getDocs(
+      query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(8))
+    );
+    realPlayerCount = ps.docs.length;
+  } catch {
+    // Non-fatal
+  }
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(roomRef);
       if (!snap.exists()) {
         throw new Error('ROOM_NOT_FOUND');
       }
-      const r = snap.data() as RaceRoomDoc;
+      const r = parseRoomDoc(code, snap.data() as Record<string, unknown>);
       if (r.status !== 'waiting') {
         throw new Error('ROOM_STARTED');
       }
-      if (Math.round(Number(r.playerCount || 0)) < 2) {
+      const effectiveCount = Math.max(r.playerCount, realPlayerCount ?? 0);
+      if (effectiveCount < 2 || (realPlayerCount !== null && realPlayerCount < 2)) {
         throw new Error('ROOM_NOT_ENOUGH_PLAYERS');
+      }
+      if (r.playerCount < 2 && realPlayerCount !== null && realPlayerCount >= 2) {
+        tx.update(roomRef, {
+          playerCount: realPlayerCount,
+          potEgp: r.betEgp * realPlayerCount,
+          updatedAt: serverTimestamp(),
+        });
+        throw new Error('ROOM_SYNC_RETRY');
       }
       tx.update(roomRef, {
         status: 'countdown',
@@ -1103,6 +1393,21 @@ export async function startRoomCountdown(code: string): Promise<number> {
     });
     return startAtMs;
   } catch (error) {
+    if (error instanceof Error && error.message === 'ROOM_SYNC_RETRY') {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists()) throw new Error('ROOM_NOT_FOUND');
+        const r = parseRoomDoc(code, snap.data() as Record<string, unknown>);
+        if (r.status !== 'waiting') throw new Error('ROOM_STARTED');
+        if (r.playerCount < 2) throw new Error('ROOM_NOT_ENOUGH_PLAYERS');
+        tx.update(roomRef, {
+          status: 'countdown',
+          startAtMs,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      return startAtMs;
+    }
     if (
       error instanceof Error &&
       ['ROOM_NOT_FOUND', 'ROOM_STARTED', 'ROOM_NOT_ENOUGH_PLAYERS'].includes(error.message)
@@ -1157,6 +1462,7 @@ export async function pushLocalRaceTelemetry(
       wpIndex: wireWpIndex,
       finished: false,
       finishTimeMs: 0,
+      lastSeenMs: Date.now(),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1289,8 +1595,8 @@ export async function finishMultiplayerRaceAndClaim(
           await executeClaim(false);
         } catch (err) {
           if (isPermissionDeniedError(err)) {
-            useLegacyRoomSchema = true;
             await executeClaim(true);
+            useLegacyRoomSchema = true;
           } else {
             throw err;
           }
@@ -1305,12 +1611,12 @@ export async function finishMultiplayerRaceAndClaim(
 }
 
 /** A waiting room nobody touched for this long is considered abandoned and hidden from the lobby list. */
-export const STALE_WAITING_ROOM_MS = 30 * 60 * 1000;
+export const STALE_WAITING_ROOM_MS = 60 * 60 * 1000;
 /** A finished room older than this is swept even if some players never pressed "return to lobby". */
 const STALE_FINISHED_ROOM_MS = 10 * 60 * 1000;
 
 function roomTouchedMs(r: unknown): number {
-  const raw = r as { updatedAt?: unknown; createdAt?: unknown } | null;
+  const raw = r as { updatedAt?: unknown; createdAt?: unknown; updatedAtMs?: unknown; createdAtMs?: unknown } | null;
   for (const v of [raw?.updatedAt, raw?.createdAt]) {
     const t = v as { toMillis?: () => number } | null | undefined;
     if (t && typeof t.toMillis === 'function') {
@@ -1318,21 +1624,24 @@ function roomTouchedMs(r: unknown): number {
       if (Number.isFinite(ms) && ms > 0) return ms;
     }
   }
+  if (typeof raw?.updatedAtMs === 'number' && raw.updatedAtMs > 0) return raw.updatedAtMs;
+  if (typeof raw?.createdAtMs === 'number' && raw.createdAtMs > 0) return raw.createdAtMs;
   return 0;
 }
 
-/** True when a waiting room has had no activity for STALE_WAITING_ROOM_MS (pending server timestamps count as fresh). */
+/** True when a waiting room has had no activity for STALE_WAITING_ROOM_MS (guards against skewed client clocks). */
 export function isStaleRoom(r: unknown): boolean {
   const ms = roomTouchedMs(r);
   if (ms <= 0) return false;
-  return Date.now() - ms > STALE_WAITING_ROOM_MS;
+  const age = Date.now() - ms;
+  if (age < 0) return false;
+  return age > STALE_WAITING_ROOM_MS;
 }
 
 /**
  * Best-effort cleanup once a race is over. Each racer removes only their own player doc
  * (the winner only after the payout was claimed); the last one out deletes the room.
- * Rooms finished more than 10 minutes ago are swept completely. Never throws: if the
- * Firestore rules have not been republished the deletes are simply refused and ignored.
+ * Rooms finished more than 10 minutes ago are swept completely. Never throws.
  */
 export async function cleanupFinishedRoom(code: string, uid: string): Promise<void> {
   try {
@@ -1365,32 +1674,61 @@ export async function cleanupFinishedRoom(code: string, uid: string): Promise<vo
   }
 }
 
+export async function verifyRoomAndPlayerOnServer(
+  codeRaw: string,
+  uid: string
+): Promise<{ room: RaceRoomDoc | null; player: RoomPlayerDoc | null; networkError: boolean }> {
+  const code = normalizeRoomCode(codeRaw);
+  if (code.length !== 6 || !isValidPlayerIdStr(uid)) {
+    return { room: null, player: null, networkError: false };
+  }
+  try {
+    const [roomSnap, playerSnap] = await Promise.all([
+      getDocFromServer(doc(db, 'rooms', code)),
+      getDocFromServer(doc(db, 'rooms', code, 'players', uid)),
+    ]);
+    const room = roomSnap.exists()
+      ? parseRoomDoc(code, roomSnap.data() as Record<string, unknown>)
+      : null;
+    const player = playerSnap.exists()
+      ? parseRoomPlayerDoc(uid, playerSnap.data() as Partial<RoomPlayerDoc>)
+      : null;
+    return { room, player, networkError: false };
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      return { room: null, player: null, networkError: false };
+    }
+    return { room: null, player: null, networkError: true };
+  }
+}
+
+export async function fetchOpenRoomsOnce(): Promise<RaceRoomDoc[]> {
+  const path = 'rooms';
+  try {
+    const q = query(collection(db, path), where('status', '==', 'waiting'), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => parseRoomDoc(d.id, d.data() as Record<string, unknown>))
+      .filter((r) => r.playerCount > 0 && !isStaleRoom(r))
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+  } catch {
+    return [];
+  }
+}
+
 export function subscribeOpenRooms(
   onUpdate: (rooms: RaceRoomDoc[]) => void,
-  onError?: (err: unknown) => void,
-  opts?: { uid?: string; onStaleOwnRoom?: (code: string) => void }
+  onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = 'rooms';
-  const q = query(collection(db, path), where('status', '==', 'waiting'), limit(16));
+  const q = query(collection(db, path), where('status', '==', 'waiting'), limit(30));
   return onSnapshot(
     q,
     (snap) => {
-      if (opts?.uid && opts.onStaleOwnRoom) {
-        for (const d of snap.docs) {
-          const r = d.data() as RaceRoomDoc;
-          if (r.hostUid === opts.uid && isStaleRoom(r)) opts.onStaleOwnRoom(String(r.code || d.id));
-        }
-      }
       const rooms: RaceRoomDoc[] = snap.docs
-        .map((d) => d.data() as RaceRoomDoc)
-        .filter(
-          (r) =>
-            Number.isFinite(r.playerCount) &&
-            Number.isFinite(r.maxPlayers) &&
-            r.playerCount > 0 &&
-            r.playerCount < r.maxPlayers &&
-            !isStaleRoom(r)
-        );
+        .map((d) => parseRoomDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((r) => r.playerCount > 0 && !isStaleRoom(r))
+        .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
       onUpdate(rooms);
     },
     (error) => {
@@ -1405,15 +1743,23 @@ export function subscribeOpenRooms(
 }
 
 export function subscribeRoom(
-  code: string,
-  onUpdate: (room: RaceRoomDoc | null) => void,
+  codeRaw: string,
+  onUpdate: (room: RaceRoomDoc | null, meta: { fromCache: boolean }) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  const code = normalizeRoomCode(codeRaw);
   const path = `rooms/${code}`;
   return onSnapshot(
     doc(db, 'rooms', code),
     (snap) => {
-      onUpdate(snap.exists() ? (snap.data() as RaceRoomDoc) : null);
+      // Never treat a transient empty offline cache miss as the room being deleted!
+      if (!snap.exists() && snap.metadata.fromCache) {
+        return;
+      }
+      onUpdate(
+        snap.exists() ? parseRoomDoc(code, snap.data() as Record<string, unknown>) : null,
+        { fromCache: snap.metadata.fromCache }
+      );
     },
     (error) => {
       onError?.(error);
@@ -1427,41 +1773,23 @@ export function subscribeRoom(
 }
 
 export function subscribeRoomPlayers(
-  code: string,
-  onUpdate: (players: RoomPlayerDoc[]) => void,
+  codeRaw: string,
+  onUpdate: (players: RoomPlayerDoc[], meta: { fromCache: boolean }) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  const code = normalizeRoomCode(codeRaw);
   const path = `rooms/${code}/players`;
   const q = query(collection(db, 'rooms', code, 'players'), where('betPaid', '==', true), limit(12));
   return onSnapshot(
     q,
     (snap) => {
+      if (snap.docs.length === 0 && snap.metadata.fromCache) {
+        return;
+      }
       const players = snap.docs
-        .map((d) => {
-          const data = d.data() as Partial<RoomPlayerDoc>;
-          return {
-            uid: String(data.uid || d.id),
-            name: clampName(data.name, 'متسابق'),
-            carId: clampCarId(String(data.carId || 'chevrolet_camaro_1le')),
-            colorHex: clampColor(String(data.colorHex || '#e61414')),
-            slotIndex: Number.isFinite(data.slotIndex)
-              ? Math.max(0, Math.min(7, Math.round(Number(data.slotIndex))))
-              : 0,
-            ready: Boolean(data.ready),
-            betPaid: Boolean(data.betPaid),
-            payoutClaimed: Boolean(data.payoutClaimed),
-            x: Number.isFinite(data.x) ? Number(data.x) : 0,
-            y: Number.isFinite(data.y) ? Number(data.y) : 0,
-            z: Number.isFinite(data.z) ? Number(data.z) : 0,
-            heading: Number.isFinite(data.heading) ? Number(data.heading) : 0,
-            speedKmh: Number.isFinite(data.speedKmh) ? Number(data.speedKmh) : 0,
-            wpIndex: Number.isFinite(data.wpIndex) ? Number(data.wpIndex) : 0,
-            finished: Boolean(data.finished),
-            finishTimeMs: Number.isFinite(data.finishTimeMs) ? Number(data.finishTimeMs) : 0,
-          } satisfies RoomPlayerDoc;
-        })
+        .map((d) => parseRoomPlayerDoc(d.id, d.data() as Partial<RoomPlayerDoc>))
         .sort((a, b) => a.slotIndex - b.slotIndex || a.uid.localeCompare(b.uid));
-      onUpdate(players);
+      onUpdate(players, { fromCache: snap.metadata.fromCache });
     },
     (error) => {
       onError?.(error);

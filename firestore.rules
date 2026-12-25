@@ -355,36 +355,86 @@ service cloud.firestore {
           || (
             existing().status != 'finished'
             && incoming().code == existing().code
-            && incoming().hostUid == existing().hostUid
-            && incoming().hostName == existing().hostName
-            && incoming().trackId == existing().trackId
-            && incoming().trackNameAr == existing().trackNameAr
             && incoming().betEgp == existing().betEgp
-            && incoming().maxPlayers == existing().maxPlayers
+            && (
+              (!existing().keys().hasAny(['currencyType']) && !incoming().keys().hasAny(['currencyType']))
+              || (existing().keys().hasAny(['currencyType']) && incoming().keys().hasAny(['currencyType']) && incoming().currencyType == existing().currencyType)
+            )
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && (
-              // Action A: Join or Leave waiting room updates count & pot
+              // Action A: Join or Leave waiting room updates count & pot (keeps host & settings immutable)
               (existing().status == 'waiting'
                 && incoming().status == 'waiting'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
                 && incoming().potEgp == incoming().betEgp * incoming().playerCount
                 && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'potEgp', 'updatedAt']))
+              ||
+              // Action E: Host leaves waiting room with other players remaining -> transfer host atomically
+              (existing().status == 'waiting'
+                && incoming().status == 'waiting'
+                && incoming().hostUid != existing().hostUid
+                && incoming().playerCount >= 1
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
+                && incoming().potEgp == incoming().betEgp * incoming().playerCount
+                && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().hostUid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hostUid', 'hostName', 'playerCount', 'potEgp', 'updatedAt']))
+              ||
+              // Action F: Update waiting room track/distance/capacity without closing the room
+              (existing().status == 'waiting'
+                && incoming().status == 'waiting'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().maxPlayers >= existing().playerCount
+                && incoming().diff(existing()).affectedKeys().hasOnly(['trackId', 'trackNameAr', 'maxPlayers', 'updatedAt']))
               ||
               // Action B: Start countdown when at least 2 players joined
               (existing().status == 'waiting'
                 && existing().playerCount >= 2
                 && incoming().status == 'countdown'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
                 && incoming().startAtMs > 0
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startAtMs', 'updatedAt']))
+              ||
+              // Action G: Cancel stuck countdown back to waiting so players are never trapped
+              (existing().status == 'countdown'
+                && incoming().status == 'waiting'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
+                && incoming().startAtMs == 0
                 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startAtMs', 'updatedAt']))
               ||
               // Action C: Participant transitions countdown -> racing
               (existing().status == 'countdown'
                 && incoming().status == 'racing'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
                 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
               ||
               // Action D: Joined racer crosses finish first -> locks terminal state & winner
               (existing().status == 'racing'
                 && incoming().status == 'finished'
+                && incoming().hostUid == existing().hostUid
+                && incoming().hostName == existing().hostName
+                && incoming().trackId == existing().trackId
+                && incoming().trackNameAr == existing().trackNameAr
+                && incoming().maxPlayers == existing().maxPlayers
                 && isValidPlayerId(incoming().winnerUid)
                 && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().winnerUid))
                 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'winnerName', 'updatedAt']))

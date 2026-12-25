@@ -455,8 +455,8 @@ export async function ensurePlayerAccountRegistered(
             await updateDoc(ref, rawUpgradePayload);
           } catch (upgradeErr) {
             if (isPermissionDeniedError(upgradeErr)) {
-              useLegacyAccountSchema = true;
               await updateDoc(ref, withoutEgyptianPoundBalance(rawUpgradePayload));
+              useLegacyAccountSchema = true;
             } else {
               throw upgradeErr;
             }
@@ -493,8 +493,8 @@ export async function ensurePlayerAccountRegistered(
         }
       } catch (createErr) {
         if (isPermissionDeniedError(createErr)) {
-          useLegacyAccountSchema = true;
           await setDoc(ref, withoutEgyptianPoundBalance(docData));
+          useLegacyAccountSchema = true;
         } else {
           throw createErr;
         }
@@ -562,8 +562,8 @@ export async function syncMyPlayerProgress(
       return true;
     } catch (updateErr) {
       if (isPermissionDeniedError(updateErr)) {
-        useLegacyAccountSchema = true;
         await updateDoc(ref, withoutEgyptianPoundBalance(payload));
+        useLegacyAccountSchema = true;
         return true;
       }
       throw updateErr;
@@ -665,8 +665,8 @@ export async function adminCreatePlayerAccount(opts: {
         await setDoc(ref, docData);
       } catch (createErr) {
         if (isPermissionDeniedError(createErr)) {
-          useLegacyAccountSchema = true;
           await setDoc(ref, withoutEgyptianPoundBalance(docData));
+          useLegacyAccountSchema = true;
         } else {
           throw createErr;
         }

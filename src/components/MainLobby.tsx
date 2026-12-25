@@ -5,6 +5,7 @@ import {
   Check,
   Compass,
   Copy,
+  Crown,
   Flame,
   MapPin,
   Music,
@@ -12,12 +13,15 @@ import {
   RefreshCw,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Swords,
   Trophy,
   Users,
   Wallet,
   Wrench,
+  X,
 } from 'lucide-react';
 import { CARS_CATALOG } from '../game/carsCatalog';
 import {
@@ -91,6 +95,10 @@ interface MainLobbyProps {
   roomPlayers: RoomPlayerDoc[];
   roomBusy: boolean;
   roomError: string;
+  roomNotice?: string;
+  onDismissRoomError?: () => void;
+  onDismissRoomNotice?: () => void;
+  onRefreshRooms?: () => void;
   onCreateRoom: (
     trackId: string,
     betEgp: number,
@@ -100,6 +108,8 @@ interface MainLobbyProps {
   ) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
+  onCancelCountdown?: () => void;
+  onUpdateRoomSettings?: (trackId: string, maxPlayers: number, distanceKm: number | null) => void;
   onToggleReady: () => void;
   onHostStartRoom: () => void;
 }
@@ -222,9 +232,15 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   roomPlayers,
   roomBusy,
   roomError,
+  roomNotice = '',
+  onDismissRoomError,
+  onDismissRoomNotice,
+  onRefreshRooms,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
+  onCancelCountdown,
+  onUpdateRoomSettings,
   onToggleReady,
   onHostStartRoom,
 }) => {
@@ -234,6 +250,12 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [roomsSubTab, setRoomsSubTab] = useState<'rooms' | 'create' | 'players'>('rooms');
+  const [roomFilter, setRoomFilter] = useState<'all' | 'open' | 'free' | 'coins' | 'egp'>('all');
+  const [hostSettingsOpen, setHostSettingsOpen] = useState(false);
+  const [editTrackId, setEditTrackId] = useState(RACE_TRACKS[0].id);
+  const [editMaxPlayers, setEditMaxPlayers] = useState(4);
+  const [editDistanceKm, setEditDistanceKm] = useState<number>(5);
   const [switchingMapId, setSwitchingMapId] = useState<RaceMapId | null>(null);
   const [mapSwitchErr, setMapSwitchErr] = useState('');
   const [carFilter, setCarFilter] = useState<'all' | 'owned'>('all');
@@ -267,6 +289,16 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
     [onlinePlayers, playerId]
   );
 
+  const filteredOpenRooms = useMemo(() => {
+    return openRooms.filter((rm) => {
+      if (roomFilter === 'open') return rm.playerCount < rm.maxPlayers;
+      if (roomFilter === 'free') return rm.betEgp === 0;
+      if (roomFilter === 'coins') return (rm.currencyType || 'coins') === 'coins';
+      if (roomFilter === 'egp') return rm.currencyType === 'egp';
+      return true;
+    });
+  }, [openRooms, roomFilter]);
+
   const myPlayerDoc = playerId
     ? roomPlayers.find((p) => p.uid === playerId) || null
     : null;
@@ -277,12 +309,13 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
     : '';
   const isHost = Boolean(playerId && activeRoom && effectiveHostUid === playerId);
   const isWaitingRoom = !activeRoom || activeRoom.status === 'waiting';
+  const canLeaveSafely = Boolean(activeRoom && (activeRoom.status === 'waiting' || activeRoom.status === 'countdown'));
+  const readyCount = roomPlayers.filter((p) => p.ready || p.uid === effectiveHostUid).length;
   const canHostStart = Boolean(
     isHost &&
       activeRoom &&
       activeRoom.status === 'waiting' &&
-      roomPlayers.length >= 2 &&
-      (activeRoom.playerCount ?? 0) >= 2
+      roomPlayers.length >= 2
   );
 
   if (!open) return null;
@@ -887,14 +920,45 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6" style={{ touchAction: 'pan-y' }}>
+                {roomNotice && (
+                  <div className="mx-auto mb-2.5 w-full max-w-3xl px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-[11px] font-bold text-emerald-100 flex items-center justify-between gap-2">
+                    <span>{roomNotice}</span>
+                    {onDismissRoomNotice && (
+                      <button
+                        type="button"
+                        onClick={onDismissRoomNotice}
+                        className="p-0.5 rounded hover:bg-white/10 text-emerald-200 cursor-pointer"
+                        aria-label="إغلاق الرسالة"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {activeRoom ? (
                   /* ACTIVE WAITING ROOM */
-                  <div className="space-y-2.5 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/80 backdrop-blur-md border border-white/12 p-3 sm:p-5 shadow-2xl">
-                    <div className="p-2.5 sm:p-3 rounded-xl bg-gradient-to-br from-[#0e2944] via-[#0b2036] to-[#1a162d] border border-amber-400/45 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-[10px] font-black text-amber-200">
+                  <div className="space-y-3 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/88 backdrop-blur-md border border-white/15 p-3 sm:p-5 shadow-2xl">
+                    {/* Room Header Card */}
+                    <div className="p-3 rounded-2xl bg-gradient-to-br from-[#0f2f4d] via-[#0b2036] to-[#1d1532] border border-amber-400/45 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[10px] font-black ${
+                            activeRoom.status === 'countdown'
+                              ? 'bg-sky-500/25 border-sky-300/50 text-sky-100'
+                              : activeRoom.status === 'racing'
+                                ? 'bg-emerald-500/25 border-emerald-300/50 text-emerald-100'
+                                : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                          }`}
+                        >
                           <Flame className="w-3 h-3 text-orange-400" />
-                          <span>غرفة سباق مفتوحة</span>
+                          <span>
+                            {activeRoom.status === 'countdown'
+                              ? 'جاري العد التنازلي'
+                              : activeRoom.status === 'racing'
+                                ? 'السباق جارٍ الآن'
+                                : 'غرفة انتظار مفتوحة'}
+                          </span>
                         </span>
                         <span className="text-[10px] font-bold text-sky-200 font-telemetry">
                           {parseRoomDistanceKm(activeRoom.trackNameAr) !== null
@@ -907,45 +971,172 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         <div>
                           <div className="text-[10px] text-slate-300">كود الغرفة</div>
                           <div
-                            className="text-lg sm:text-xl font-black text-white tracking-[0.2em] font-telemetry leading-tight"
+                            className="text-xl sm:text-2xl font-black text-white tracking-[0.22em] font-telemetry leading-tight"
                             dir="ltr"
                           >
                             {activeRoom.code}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={handleCopyCode}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedCode ? 'نُسخ' : 'نسخ'}</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCopyCode}
+                            className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedCode ? 'نُسخ' : 'نسخ'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const text = `تعالى نلعب سوا في فارس ريسنج!\nكود الغرفة: ${activeRoom.code}\nالمسار: ${activeRoom.trackNameAr}\nالرهان: ${formatWager(activeRoom.betEgp, activeRoom.currencyType || 'coins')}`;
+                              if (typeof navigator !== 'undefined' && navigator.share) {
+                                void navigator.share({ title: 'غرفة سباق', text }).catch(() => {});
+                              } else {
+                                window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>مشاركة</span>
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-white/10 text-[10px]">
-                        <span className="text-white font-extrabold truncate">{activeRoom.trackNameAr}</span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-300 font-black font-telemetry">
-                          <Trophy className="w-3 h-3" />
-                          <span>{formatWager(activeRoom.potEgp, activeRoom.currencyType || 'coins')}</span>
-                        </span>
+                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10 text-center">
+                        <div className="rounded-lg bg-black/25 px-2 py-1.5">
+                          <div className="text-[9px] text-slate-400">المسار</div>
+                          <div className="text-[10px] font-extrabold text-white truncate">{activeRoom.trackNameAr}</div>
+                        </div>
+                        <div className="rounded-lg bg-black/25 px-2 py-1.5">
+                          <div className="text-[9px] text-slate-400">الرهان</div>
+                          <div className="text-[10px] font-black text-sky-200 font-telemetry truncate">
+                            {activeRoom.betEgp === 0 ? 'مجاني' : formatWager(activeRoom.betEgp, activeRoom.currencyType || 'coins')}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-amber-500/15 border border-amber-400/25 px-2 py-1.5">
+                          <div className="text-[9px] text-amber-200">الجائزة</div>
+                          <div className="text-[10px] font-black text-amber-300 font-telemetry truncate">
+                            {formatWager(activeRoom.potEgp, activeRoom.currencyType || 'coins')}
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] text-slate-300 font-telemetry">
-                        <span>الرهان: {formatWager(activeRoom.betEgp, activeRoom.currencyType || 'coins')}</span>
-                        <span>{roomPlayers.length} / {activeRoom.maxPlayers} لاعبين</span>
+                      {/* Ready progress bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-bold text-slate-200 font-telemetry">
+                          <span>جاهزية اللاعبين</span>
+                          <span>{readyCount} / {Math.max(roomPlayers.length, 1)} جاهز · السعة {roomPlayers.length}/{activeRoom.maxPlayers}</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-l from-emerald-400 to-sky-400 transition-transform duration-300 origin-right"
+                            style={{
+                              transform: `scaleX(${Math.min(1, roomPlayers.length > 0 ? readyCount / activeRoom.maxPlayers : 0)})`,
+                            }}
+                          />
+                        </div>
                       </div>
 
-                      <div className="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 flex items-center gap-1.5 text-[10px] font-bold text-fuchsia-100">
-                        <Music className="w-3 h-3 text-fuchsia-300 shrink-0" />
-                        <span className="truncate">
-                          ويجز — الحظ
-                        </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 flex items-center gap-1.5 text-[10px] font-bold text-fuchsia-100 min-w-0">
+                          <Music className="w-3 h-3 text-fuchsia-300 shrink-0" />
+                          <span className="truncate">ويجز — الحظ</span>
+                        </div>
+                        {isHost && isWaitingRoom && onUpdateRoomSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditTrackId(activeRoom.trackId);
+                              setEditMaxPlayers(activeRoom.maxPlayers);
+                              setEditDistanceKm(parseRoomDistanceKm(activeRoom.trackNameAr) ?? 5);
+                              setHostSettingsOpen((v) => !v);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-sky-200 flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span>{hostSettingsOpen ? 'إغلاق الإعدادات' : 'تعديل الغرفة'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
+                    {/* Host Live Settings Editor (update track/distance/capacity without closing room!) */}
+                    {isHost && isWaitingRoom && hostSettingsOpen && onUpdateRoomSettings && (
+                      <div className="p-3 rounded-xl bg-[#0c1d30]/90 border border-sky-400/35 space-y-2.5">
+                        <div className="text-[11px] font-black text-sky-200">تعديل إعدادات الغرفة مباشرة</div>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          {RACE_TRACKS.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setEditTrackId(t.id)}
+                              className={`w-full rounded-lg border px-2.5 py-1.5 text-[10px] font-bold text-right cursor-pointer ${
+                                editTrackId === t.id
+                                  ? 'bg-sky-500/25 border-sky-300 text-white'
+                                  : 'bg-white/5 border-white/10 text-slate-200'
+                              }`}
+                            >
+                              {t.nameAr} ({t.distanceLabelAr})
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] text-slate-300 font-bold">السعة:</span>
+                          <div className="flex items-center gap-1">
+                            {[2, 3, 4, 6, 8].map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                disabled={cnt < roomPlayers.length}
+                                onClick={() => setEditMaxPlayers(cnt)}
+                                className={`w-7 py-1 rounded-md text-[10px] font-bold font-telemetry ${
+                                  cnt < roomPlayers.length
+                                    ? 'bg-white/5 text-slate-600 cursor-not-allowed'
+                                    : editMaxPlayers === cnt
+                                      ? 'bg-[#0ea5e9] text-white cursor-pointer'
+                                      : 'bg-white/10 text-slate-200 cursor-pointer'
+                                }`}
+                              >
+                                {cnt}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {ROOM_DISTANCE_PRESETS_KM.map((km) => (
+                            <button
+                              key={km}
+                              type="button"
+                              onClick={() => setEditDistanceKm(km)}
+                              className={`py-1 rounded-md border text-[10px] font-bold font-telemetry cursor-pointer ${
+                                editDistanceKm === km
+                                  ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                  : 'border-white/15 bg-white/5 text-slate-300'
+                              }`}
+                            >
+                              {km}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={roomBusy}
+                          onClick={() => {
+                            onUpdateRoomSettings(editTrackId, editMaxPlayers, editDistanceKm);
+                            setHostSettingsOpen(false);
+                          }}
+                          className="w-full py-2 rounded-lg bg-[#0ea5e9] hover:bg-[#38bdf8] text-white text-[11px] font-black cursor-pointer"
+                        >
+                          حفظ التعديلات للجميع
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Players List */}
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
                         <span>سيارات اللاعبين في الغرفة</span>
                         <span className="font-telemetry text-sky-300">
                           {roomPlayers.length} / {activeRoom.maxPlayers}
@@ -954,31 +1145,51 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       {roomPlayers.map((p, idx) => {
                         const car = CARS_CATALOG.find((c) => c.id === p.carId);
                         const slotNum = Number.isFinite(p.slotIndex) ? p.slotIndex + 1 : idx + 1;
+                        const isPlayerHost = p.uid === effectiveHostUid;
+                        const isMe = p.uid === playerId;
+                        const rimLabel = p.rimFinish === 'gold' ? 'جنط ذهبي' : p.rimFinish === 'black' ? 'جنط أسود' : 'جنط فضي';
+                        const isFresh = !p.lastSeenMs || Date.now() - p.lastSeenMs < 120_000;
                         return (
                           <div
                             key={p.uid}
-                            className="px-2.5 py-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                            className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
+                              isMe
+                                ? 'bg-sky-500/12 border-sky-400/40'
+                                : 'bg-white/5 border-white/10'
+                            }`}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               <span
-                                className="w-3.5 h-3.5 rounded-full border-2 border-white/60 shrink-0 shadow"
+                                className="w-4 h-4 rounded-full border-2 border-white/70 shrink-0 shadow"
                                 style={{ backgroundColor: p.colorHex }}
                               />
                               <div className="min-w-0">
-                                <div className="text-[11px] font-bold text-white truncate">
-                                  #{slotNum} · {p.name} {p.uid === effectiveHostUid ? '· المضيف' : ''}
+                                <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1.5">
+                                  <span className="font-telemetry text-sky-300">#{slotNum}</span>
+                                  <span className="truncate">{p.name}{isMe ? ' (أنت)' : ''}</span>
+                                  {isPlayerHost && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/35 text-[9px] font-black text-amber-200 shrink-0">
+                                      <Crown className="w-2.5 h-2.5" />
+                                      المضيف
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="text-[9px] text-slate-300 truncate">
-                                  {car?.arLabel || p.carId}
+                                <div className="text-[9px] text-slate-300 truncate flex items-center gap-1.5">
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isFresh ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                                  <span>{car?.arLabel || p.carId}</span>
+                                  <span>·</span>
+                                  <span>{rimLabel}</span>
                                 </div>
                               </div>
                             </div>
                             <span
-                              className={`text-[10px] font-bold shrink-0 ${
-                                p.ready ? 'text-emerald-300' : 'text-amber-300'
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                                p.ready || isPlayerHost
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                  : 'bg-amber-500/15 text-amber-200 border border-amber-400/25'
                               }`}
                             >
-                              {p.ready ? 'جاهز ✓' : 'متصل'}
+                              {p.ready || isPlayerHost ? 'جاهز ✓' : 'ينتظر'}
                             </span>
                           </div>
                         );
@@ -990,7 +1201,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
                         <span className="flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          <span>لاعبون متصلون الآن</span>
+                          <span>لاعبون متصلون يمكن دعوتهم</span>
                         </span>
                         <span className="font-telemetry text-emerald-300">
                           {otherOnlinePlayers.filter((op) => !roomPlayers.some((rp) => rp.uid === op.uid)).length}
@@ -998,7 +1209,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                       </div>
                       {otherOnlinePlayers.filter((op) => !roomPlayers.some((rp) => rp.uid === op.uid)).length === 0 ? (
                         <p className="text-[10px] text-slate-400">
-                          لا يوجد لاعبون خارج الغرفة الآن — شارك الكود.
+                          لا يوجد لاعبون خارج الغرفة الآن — شارك كود الغرفة مع أصدقائك.
                         </p>
                       ) : (
                         <div className="space-y-1 max-h-32 overflow-y-auto">
@@ -1045,22 +1256,34 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     </div>
 
                     {roomError && (
-                      <div className="text-xs text-rose-300 font-bold">{roomError}</div>
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-[11px] text-rose-200 font-bold flex items-center justify-between gap-2">
+                        <span>{roomError}</span>
+                        {onDismissRoomError && (
+                          <button
+                            type="button"
+                            onClick={onDismissRoomError}
+                            className="p-0.5 rounded hover:bg-white/10 text-rose-200 shrink-0 cursor-pointer"
+                            aria-label="إغلاق الخطأ"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     <div className="flex flex-col gap-1.5">
-                      {!isHost && (
+                      {!isHost && isWaitingRoom && (
                         <button
                           type="button"
                           disabled={roomBusy}
                           onClick={onToggleReady}
-                          className={`w-full py-2 rounded-xl font-extrabold text-xs cursor-pointer ${
+                          className={`w-full py-2.5 rounded-xl font-black text-xs cursor-pointer ${
                             myPlayerDoc?.ready
                               ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                               : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                           }`}
                         >
-                          {myPlayerDoc?.ready ? 'إلغاء الاستعداد' : 'أنا جاهز للسباق'}
+                          {myPlayerDoc?.ready ? 'إلغاء الاستعداد' : 'أنا جاهز للسباق ✓'}
                         </button>
                       )}
 
@@ -1069,7 +1292,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                           type="button"
                           disabled={!canHostStart || roomBusy}
                           onClick={onHostStartRoom}
-                          className={`w-full py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 ${
+                          className={`w-full py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 ${
                             canHostStart
                               ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
                               : 'bg-white/10 text-slate-400 cursor-not-allowed'
@@ -1088,368 +1311,548 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                         </button>
                       )}
 
+                      {activeRoom.status === 'countdown' && onCancelCountdown && (
+                        <button
+                          type="button"
+                          disabled={roomBusy}
+                          onClick={onCancelCountdown}
+                          className="w-full py-2 rounded-xl border border-amber-400/45 bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 text-[11px] font-bold cursor-pointer"
+                        >
+                          إلغاء العد التنازلي والعودة للغرفة
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        disabled={roomBusy || !isWaitingRoom}
+                        disabled={roomBusy || !canLeaveSafely}
                         onClick={onLeaveRoom}
                         className={`w-full py-2 rounded-xl border text-[11px] font-bold ${
-                          roomBusy || !isWaitingRoom
+                          roomBusy || !canLeaveSafely
                             ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
                             : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/40 text-rose-200 cursor-pointer'
                         }`}
                       >
-                        مغادرة الغرفة واسترداد الرهان
+                        {activeRoom.status === 'racing'
+                          ? 'السباق جارٍ حالياً'
+                          : 'مغادرة الغرفة واسترداد الرهان'}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  /* OPEN ARENA: ONLINE PLAYERS + OPEN ROOMS + CREATE / JOIN */
-                  <div className="space-y-3 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/80 backdrop-blur-md border border-white/12 p-3 sm:p-5 shadow-2xl">
-                    <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-white/10 gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-white font-bold truncate">{racerName}</span>
-                        <span className="font-telemetry text-[9px] text-[#7dd3fc] shrink-0" dir="ltr">
-                          {playerId}
+                  /* OPEN ARENA: SEGMENTED MOBILE-FIRST ROOMS HUB */
+                  <div className="space-y-3 mx-auto w-full max-w-3xl rounded-2xl bg-[#07121f]/88 backdrop-blur-md border border-white/15 p-3 sm:p-5 shadow-2xl">
+                    {/* Top Player Strip + Refresh */}
+                    <div className="flex items-center justify-between text-[11px] pb-2 border-b border-white/10 gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-100 text-xs font-black flex items-center justify-center shrink-0">
+                          {racerName.slice(0, 1) || 'م'}
                         </span>
+                        <div className="min-w-0 leading-tight">
+                          <div className="text-white font-extrabold truncate">{racerName}</div>
+                          <div className="font-telemetry text-[9px] text-[#7dd3fc]" dir="ltr">
+                            {playerId}
+                          </div>
+                        </div>
                       </div>
-                      <span className="text-[10px] text-slate-300 font-telemetry shrink-0">
-                        فوز: {mpWins} · {formatEgp(moneyEgp)}
-                      </span>
-                    </div>
-
-                    {/* 1. All Online Players Currently in the Game */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          <span>اللاعبون المتصلون الآن</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-amber-300 font-bold font-telemetry px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/25">
+                          {formatEgp(moneyEgp)}
                         </span>
-                        <span className="font-telemetry text-emerald-300">
-                          {otherOnlinePlayers.length}
+                        <span className="text-[10px] text-emerald-300 font-bold font-telemetry px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/25">
+                          {Math.round(egyptianPoundBalance).toLocaleString('en-US')} ج.م
                         </span>
-                      </div>
-                      {presenceError && (
-                        <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[10px] text-rose-200 font-bold flex items-center justify-between gap-2">
-                          <span>{presenceError}</span>
+                        {onRefreshRooms && (
                           <button
                             type="button"
-                            onClick={onRefreshPresence}
-                            className="px-2 py-1 rounded-md bg-rose-500/30 hover:bg-rose-500/40 text-white text-[10px] shrink-0 cursor-pointer"
+                            onClick={onRefreshRooms}
+                            title="تحديث الغرف"
+                            aria-label="تحديث الغرف"
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-sky-200 cursor-pointer"
                           >
-                            إعادة
+                            <RefreshCw className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                      )}
-                      {otherOnlinePlayers.length === 0 ? (
-                        <p className="text-[10px] text-slate-400 py-1">
-                          {presenceError
-                            ? 'لم يتم تحميل قائمة المتصلين بعد.'
-                            : presenceSynced
-                              ? 'أنت متصل الآن ✓ — أي لاعب يفتح اللعبة سيظهر هنا فوراً.'
-                              : 'جاري الاتصال...'}
-                        </p>
-                      ) : (
-                        <div className="space-y-1 max-h-40 overflow-y-auto">
-                          {otherOnlinePlayers.map((op) => {
-                            const opCar = CARS_CATALOG.find((c) => c.id === op.carId);
-                            const statusLabel =
-                              op.status === 'in_room'
-                                ? 'في غرفة'
-                                : op.status === 'racing'
-                                  ? 'في سباق'
-                                  : op.status === 'driving'
-                                    ? 'بالساحة'
-                                    : 'باللوبي';
-                            const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
-                            const canChallenge = !roomBusy && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount;
-                            return (
-                              <div
-                                key={op.uid}
-                                className="px-2 py-1.5 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between gap-2"
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div className="w-6 h-6 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[10px] font-black flex items-center justify-center shrink-0">
-                                    {op.displayName.slice(0, 1)}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1">
-                                      <span className="truncate">{op.displayName}</span>
-                                      <span
-                                        className="w-2 h-2 rounded-full border border-white/40 shrink-0"
-                                        style={{ backgroundColor: op.colorHex }}
-                                      />
-                                    </div>
-                                    <div className="text-[9px] text-slate-300 truncate">
-                                      {statusLabel} · {opCar?.arLabel || op.carId}
-                                    </div>
-                                  </div>
-                                </div>
-                                {hasOpenRoom ? (
-                                  <button
-                                    type="button"
-                                    disabled={roomBusy}
-                                    onClick={() => onJoinRoom(op.roomCode)}
-                                    className="px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold whitespace-nowrap cursor-pointer shrink-0"
-                                  >
-                                    انضمام
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={!canChallenge || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
-                                    onClick={() => onChallengePlayer(op, selectedTrackId, betAmount, selectedBetCurrency)}
-                                    className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                                      canChallenge && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
-                                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                        : 'bg-white/10 text-slate-400 cursor-not-allowed'
-                                    }`}
-                                  >
-                                    <Swords className="w-3 h-3" />
-                                    <span>تحدي للسباق</span>
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
 
-                    {/* 2. Live open rooms list */}
-                    <div className="pt-3 border-t border-white/10 space-y-2">
-                      <div className="text-xs font-bold text-slate-300">
-                        غرف التحدي المفتوحة الآن ({openRooms.length})
-                      </div>
-                      {openRooms.length === 0 ? (
-                        <p className="text-xs text-slate-400 py-1">
-                          لا توجد غرف مفتوحة حالياً — تحدَّ لاعباً متصلاً أو أنشئ غرفة جديدة.
-                        </p>
-                      ) : (
-                        <div className="space-y-2">
-                          {openRooms.map((rm) => (
-                            <div
-                              key={rm.code}
-                              className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-extrabold text-white truncate">
-                                  {rm.hostName} · {rm.trackNameAr}
-                                </div>
-                                <div className="text-[11px] text-slate-300 font-telemetry mt-0.5">
-                                  رهان: {formatWager(rm.betEgp, rm.currencyType || 'coins')} · {rm.playerCount}/{rm.maxPlayers} لاعبين
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={roomBusy || (rm.currencyType === 'egp' ? egyptianPoundBalance : moneyEgp) < rm.betEgp}
-                                onClick={() => onJoinRoom(rm.code)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
-                                  (rm.currencyType === 'egp' ? egyptianPoundBalance : moneyEgp) >= rm.betEgp
-                                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                                    : 'bg-white/10 text-slate-400 cursor-not-allowed'
-                                }`}
-                              >
-                                دخول
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 3. Create room section */}
-                    <div className="pt-2.5 border-t border-white/10 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-extrabold text-white flex items-center gap-1">
-                          <Flame className="w-3.5 h-3.5 text-orange-400" />
-                          <span>إنشاء غرفة سباق</span>
-                        </h3>
-                        <span className="text-[9px] font-bold text-fuchsia-200">
-                          ويجز — الحظ
-                        </span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">مسار السباق للروم</label>
-                        {/* Buttons instead of a native <select>: the native list renders blank/transparent on some phones. */}
-                        <div className="grid grid-cols-1 gap-1.5">
-                          {RACE_TRACKS.map((t) => (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => setSelectedTrackId(t.id)}
-                              className={`w-full rounded-lg border px-2.5 py-2 text-[11px] font-bold text-right cursor-pointer ${
-                                selectedTrackId === t.id
-                                  ? 'bg-sky-500/25 border-sky-300 text-white'
-                                  : 'bg-white/5 border-white/10 text-slate-200'
-                              }`}
-                            >
-                              🏁 {t.nameAr} ({t.distanceLabelAr})
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">عملة الرهان</label>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button type="button" onClick={() => { setSelectedBetCurrency('coins'); setBetAmount(25_000); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'coins' ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
-                            عملات · {moneyEgp.toLocaleString('en-US')}
-                          </button>
-                          <button type="button" onClick={() => { setSelectedBetCurrency('egp'); setBetAmount(Math.min(500, Math.max(0, Math.floor(egyptianPoundBalance)))); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'egp' ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
-                            جنيه · {egyptianPoundBalance.toLocaleString('en-US')}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-slate-300 font-semibold">
-                          قيمة الرهان — {selectedBetCurrency === 'egp' ? 'جنيه مصري' : 'عملات'}
-                        </label>
-                        <div className="grid grid-cols-3 gap-1">
-                          {(selectedBetCurrency === 'egp' ? EGP_BET_PRESETS : BET_PRESETS).map((amt) => (
-                            <button
-                              key={amt}
-                              type="button"
-                              onClick={() => setBetAmount(amt)}
-                              className={`py-1.5 rounded-lg text-[10px] font-bold font-telemetry cursor-pointer ${
-                                betAmount === amt
-                                  ? 'bg-amber-500 text-slate-950'
-                                  : 'bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10'
-                              }`}
-                            >
-                              {amt === 0 ? 'مجاني' : amt.toLocaleString('en-US')}
-                            </button>
-                          ))}
-                        </div>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          dir="ltr"
-                          value={betAmount}
-                          onChange={(e) => {
-                            const digits = e.target.value.replace(/[^0-9]/g, '');
-                            setBetAmount(Math.min(5_000_000, Number(digits || '0')));
-                          }}
-                          placeholder="قيمة مخصصة"
-                          className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] text-slate-300 font-semibold">عدد اللاعبين (من 2 إلى 8)</span>
-                        <div className="flex items-center gap-1 flex-wrap">
-                          {[2, 3, 4, 6, 8].map((cnt) => (
-                            <button
-                              key={cnt}
-                              type="button"
-                              onClick={() => setMaxPlayers(cnt)}
-                              className={`w-8 py-1 rounded-md text-[10px] font-bold font-telemetry cursor-pointer ${
-                                maxPlayers === cnt
-                                  ? 'bg-[#0ea5e9] text-white'
-                                  : 'bg-white/5 text-slate-300 border border-white/10'
-                              }`}
-                            >
-                              {cnt}
-                            </button>
-                          ))}
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={maxPlayers}
-                            onChange={(e) => {
-                              const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 1);
-                              setMaxPlayers(Math.max(2, Math.min(8, Number(digits || '2'))));
-                            }}
-                            aria-label="اكتب عدد اللاعبين"
-                            placeholder="اكتب"
-                            className="w-14 rounded-lg bg-[#0c1d30] border border-white/15 px-2 py-1 text-[11px] text-white font-bold font-telemetry text-center"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <span className="text-[10px] text-slate-300 font-semibold">مسافة السباق (كم)</span>
-                        <div className="grid grid-cols-7 gap-1">
-                          {ROOM_DISTANCE_PRESETS_KM.map((km) => (
-                            <button
-                              key={km}
-                              type="button"
-                              onClick={() => setRoomDistanceKm(km)}
-                              className={`py-1.5 rounded-lg border text-[10px] font-extrabold font-telemetry cursor-pointer ${
-                                roomDistanceKm === km
-                                  ? 'border-amber-400 bg-amber-500/25 text-amber-100'
-                                  : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
-                              }`}
-                            >
-                              {km}
-                            </button>
-                          ))}
-                        </div>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          dir="ltr"
-                          value={roomDistanceKm}
-                          onChange={(e) => {
-                            const cleaned = e.target.value.replace(/[^0-9.]/g, '');
-                            const num = Number(cleaned || '0');
-                            setRoomDistanceKm(Math.min(ROOM_DISTANCE_MAX_KM, Number.isFinite(num) ? num : 0));
-                          }}
-                          placeholder="مسافة مخصصة بالكيلومتر"
-                          className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
-                        />
-                      </div>
-
+                    {/* Segmented Sub-Tabs */}
+                    <div className="grid grid-cols-3 gap-1.5 bg-black/30 p-1 rounded-xl border border-white/10">
                       <button
                         type="button"
-                        disabled={roomBusy || roomDistanceKm < 0.5 || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
-                        onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency, roomDistanceKm)}
-                        className={`w-full py-2.5 rounded-xl font-black text-xs ${
-                          (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount
-                            ? 'cta-sheen bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                            : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                        onClick={() => setRoomsSubTab('rooms')}
+                        className={`py-2 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                          roomsSubTab === 'rooms'
+                            ? 'bg-[#0ea5e9] text-white shadow'
+                            : 'text-slate-300 hover:bg-white/5'
                         }`}
                       >
-                        {roomBusy
-                          ? 'جاري الإنشاء...'
-                          : (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount
-                            ? 'رصيدك غير كافٍ لهذه العملة'
-                            : `إنشاء غرفة · الجائزة ${formatWager(betAmount * maxPlayers, selectedBetCurrency)}`}
+                        الغرف ({openRooms.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoomsSubTab('create')}
+                        className={`py-2 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                          roomsSubTab === 'create'
+                            ? 'bg-amber-500 text-slate-950 shadow'
+                            : 'text-slate-300 hover:bg-white/5'
+                        }`}
+                      >
+                        إنشاء غرفة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoomsSubTab('players')}
+                        className={`py-2 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                          roomsSubTab === 'players'
+                            ? 'bg-emerald-500 text-slate-950 shadow'
+                            : 'text-slate-300 hover:bg-white/5'
+                        }`}
+                      >
+                        المتصلون ({otherOnlinePlayers.length})
                       </button>
                     </div>
 
-                    {/* 4. Join by code */}
-                    <div className="pt-2.5 border-t border-white/10 space-y-1.5">
-                      <h3 className="text-xs font-extrabold text-white">انضمام بكود الغرفة</h3>
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={joinCode}
-                          onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
-                          placeholder="ABC123"
-                          maxLength={6}
-                          dir="ltr"
-                          className="flex-1 rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-2 text-xs font-telemetry font-bold tracking-widest text-white uppercase placeholder:text-slate-500"
-                        />
+                    {roomError && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-[11px] text-rose-200 font-bold flex items-center justify-between gap-2">
+                        <span>{roomError}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onRefreshRooms && (
+                            <button
+                              type="button"
+                              onClick={onRefreshRooms}
+                              className="px-2 py-0.5 rounded-md bg-rose-500/30 text-white text-[10px] cursor-pointer"
+                            >
+                              إعادة
+                            </button>
+                          )}
+                          {onDismissRoomError && (
+                            <button
+                              type="button"
+                              onClick={onDismissRoomError}
+                              className="p-0.5 rounded hover:bg-white/10 text-rose-200 cursor-pointer"
+                              aria-label="إغلاق الخطأ"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB 1: OPEN ROOMS + JOIN BY CODE */}
+                    {roomsSubTab === 'rooms' && (
+                      <div className="space-y-3">
+                        {/* Quick Join by Code */}
+                        <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <h3 className="text-[11px] font-extrabold text-white">انضمام سريع بكود الغرفة</h3>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const txt = await navigator.clipboard.readText();
+                                  const cleaned = normalizeRoomCode(txt);
+                                  if (cleaned) setJoinCode(cleaned);
+                                } catch {
+                                  // Clipboard unavailable
+                                }
+                              }}
+                              className="text-[10px] font-bold text-sky-300 hover:text-white cursor-pointer"
+                            >
+                              لصق الكود
+                            </button>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={joinCode}
+                              onChange={(e) => setJoinCode(normalizeRoomCode(e.target.value))}
+                              placeholder="ABC123"
+                              maxLength={6}
+                              dir="ltr"
+                              className="flex-1 rounded-lg bg-[#0c1d30] border border-white/15 px-3 py-2 text-xs font-telemetry font-bold tracking-[0.2em] text-white uppercase placeholder:text-slate-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={roomBusy || joinCode.length !== 6}
+                              onClick={() => onJoinRoom(joinCode)}
+                              className={`px-4 py-2 rounded-lg font-extrabold text-xs whitespace-nowrap ${
+                                joinCode.length === 6
+                                  ? 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white cursor-pointer'
+                                  : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              انضمام
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Filter Chips */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {[
+                            { id: 'all' as const, label: 'الكل' },
+                            { id: 'open' as const, label: 'متاحة الآن' },
+                            { id: 'free' as const, label: 'مجانية' },
+                            { id: 'coins' as const, label: 'عملات' },
+                            { id: 'egp' as const, label: 'جنيه مصري' },
+                          ].map((chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              onClick={() => setRoomFilter(chip.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer border ${
+                                roomFilter === chip.id
+                                  ? 'bg-sky-500/30 border-sky-300 text-white'
+                                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Room Cards */}
+                        {filteredOpenRooms.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-white/15 bg-black/20 p-5 text-center space-y-2">
+                            <p className="text-xs font-bold text-slate-300">
+                              {openRooms.length === 0
+                                ? 'لا توجد غرف مفتوحة حالياً'
+                                : 'لا توجد غرف مطابقة لهذا الفلتر'}
+                            </p>
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setRoomsSubTab('create')}
+                                className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                              >
+                                إنشاء غرفة الآن
+                              </button>
+                              {roomFilter !== 'all' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setRoomFilter('all')}
+                                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  عرض الكل
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {filteredOpenRooms.map((rm) => {
+                              const isFull = rm.playerCount >= rm.maxPlayers;
+                              const isEgp = rm.currencyType === 'egp';
+                              const canAfford = (isEgp ? egyptianPoundBalance : moneyEgp) >= rm.betEgp;
+                              const fillRatio = Math.min(1, rm.maxPlayers > 0 ? rm.playerCount / rm.maxPlayers : 0);
+                              return (
+                                <div
+                                  key={rm.code}
+                                  className="p-3 rounded-xl bg-white/5 border border-white/12 space-y-2"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-xs font-black text-white truncate">{rm.hostName}</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-black/35 border border-white/10 text-[9px] font-telemetry font-bold text-sky-200" dir="ltr">
+                                          {rm.code}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] font-bold text-slate-300 truncate mt-0.5">
+                                        {rm.trackNameAr}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={roomBusy || isFull || !canAfford}
+                                      onClick={() => onJoinRoom(rm.code)}
+                                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black whitespace-nowrap shrink-0 ${
+                                        isFull || !canAfford
+                                          ? 'bg-white/10 text-slate-400 cursor-not-allowed'
+                                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                                      }`}
+                                    >
+                                      {isFull ? 'ممتلئة' : !canAfford ? 'رصيد ناقص' : 'دخول'}
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 text-[10px] font-telemetry">
+                                    <span className={isEgp ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold'}>
+                                      {rm.betEgp === 0 ? 'مجاني' : formatWager(rm.betEgp, rm.currencyType || 'coins')}
+                                    </span>
+                                    <span className="text-slate-300 font-bold">
+                                      الجائزة: {formatWager(rm.potEgp, rm.currencyType || 'coins')}
+                                    </span>
+                                    <span className={isFull ? 'text-rose-300 font-bold' : 'text-sky-300 font-bold'}>
+                                      {rm.playerCount}/{rm.maxPlayers} لاعبين
+                                    </span>
+                                  </div>
+                                  <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
+                                    <div
+                                      className={`h-full origin-right ${isFull ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                                      style={{ transform: `scaleX(${fillRatio})` }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* SUB-TAB 2: CREATE ROOM */}
+                    {roomsSubTab === 'create' && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-extrabold text-white flex items-center gap-1">
+                            <Flame className="w-3.5 h-3.5 text-orange-400" />
+                            <span>إعداد غرفة سباق جديدة</span>
+                          </h3>
+                          <span className="text-[9px] font-bold text-fuchsia-200">
+                            فوز: {mpWins}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-slate-300 font-semibold">مسار السباق للروم</label>
+                          {/* Buttons instead of a native <select>: the native list renders blank/transparent on some phones. */}
+                          <div className="grid grid-cols-1 gap-1.5">
+                            {RACE_TRACKS.map((t) => (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setSelectedTrackId(t.id)}
+                                className={`w-full rounded-lg border px-2.5 py-2 text-[11px] font-bold text-right cursor-pointer ${
+                                  selectedTrackId === t.id
+                                    ? 'bg-sky-500/25 border-sky-300 text-white'
+                                    : 'bg-white/5 border-white/10 text-slate-200'
+                                }`}
+                              >
+                                {t.nameAr} ({t.distanceLabelAr})
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-slate-300 font-semibold">عملة الرهان</label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button type="button" onClick={() => { setSelectedBetCurrency('coins'); setBetAmount(25_000); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'coins' ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                              عملات · {moneyEgp.toLocaleString('en-US')}
+                            </button>
+                            <button type="button" onClick={() => { setSelectedBetCurrency('egp'); setBetAmount(Math.min(500, Math.max(0, Math.floor(egyptianPoundBalance)))); }} className={`rounded-lg border py-1.5 px-2 text-[10px] font-extrabold cursor-pointer truncate ${selectedBetCurrency === 'egp' ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-white/5 border-white/10 text-slate-200'}`}>
+                              جنيه · {egyptianPoundBalance.toLocaleString('en-US')}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-slate-300 font-semibold">
+                            قيمة الرهان — {selectedBetCurrency === 'egp' ? 'جنيه مصري' : 'عملات'}
+                          </label>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(selectedBetCurrency === 'egp' ? EGP_BET_PRESETS : BET_PRESETS).map((amt) => (
+                              <button
+                                key={amt}
+                                type="button"
+                                onClick={() => setBetAmount(amt)}
+                                className={`py-1.5 rounded-lg text-[10px] font-bold font-telemetry cursor-pointer ${
+                                  betAmount === amt
+                                    ? 'bg-amber-500 text-slate-950'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10'
+                                }`}
+                              >
+                                {amt === 0 ? 'مجاني' : amt.toLocaleString('en-US')}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            value={betAmount}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/[^0-9]/g, '');
+                              setBetAmount(Math.min(5_000_000, Number(digits || '0')));
+                            }}
+                            placeholder="قيمة مخصصة"
+                            className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] text-slate-300 font-semibold">عدد اللاعبين (من 2 إلى 8)</span>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {[2, 3, 4, 6, 8].map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                onClick={() => setMaxPlayers(cnt)}
+                                className={`w-8 py-1 rounded-md text-[10px] font-bold font-telemetry cursor-pointer ${
+                                  maxPlayers === cnt
+                                    ? 'bg-[#0ea5e9] text-white'
+                                    : 'bg-white/5 text-slate-300 border border-white/10'
+                                }`}
+                              >
+                                {cnt}
+                              </button>
+                            ))}
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={maxPlayers}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 1);
+                                setMaxPlayers(Math.max(2, Math.min(8, Number(digits || '2'))));
+                              }}
+                              aria-label="اكتب عدد اللاعبين"
+                              placeholder="اكتب"
+                              className="w-14 rounded-lg bg-[#0c1d30] border border-white/15 px-2 py-1 text-[11px] text-white font-bold font-telemetry text-center"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] text-slate-300 font-semibold">مسافة السباق (كم)</span>
+                          <div className="grid grid-cols-7 gap-1">
+                            {ROOM_DISTANCE_PRESETS_KM.map((km) => (
+                              <button
+                                key={km}
+                                type="button"
+                                onClick={() => setRoomDistanceKm(km)}
+                                className={`py-1.5 rounded-lg border text-[10px] font-extrabold font-telemetry cursor-pointer ${
+                                  roomDistanceKm === km
+                                    ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                    : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                }`}
+                              >
+                                {km}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={roomDistanceKm}
+                            onChange={(e) => {
+                              const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                              const num = Number(cleaned || '0');
+                              setRoomDistanceKm(Math.min(ROOM_DISTANCE_MAX_KM, Number.isFinite(num) ? num : 0));
+                            }}
+                            placeholder="مسافة مخصصة بالكيلومتر"
+                            className="w-full rounded-lg bg-[#0c1d30] border border-white/15 px-2.5 py-1.5 text-[11px] text-white font-bold font-telemetry"
+                          />
+                        </div>
+
                         <button
                           type="button"
-                          disabled={roomBusy || joinCode.length !== 6}
-                          onClick={() => onJoinRoom(joinCode)}
-                          className={`px-3.5 py-2 rounded-lg font-extrabold text-xs whitespace-nowrap ${
-                            joinCode.length === 6
-                              ? 'bg-[#0ea5e9] hover:bg-[#38bdf8] text-white cursor-pointer'
+                          disabled={roomBusy || roomDistanceKm < 0.5 || (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount}
+                          onClick={() => onCreateRoom(selectedTrackId, betAmount, maxPlayers, selectedBetCurrency, roomDistanceKm)}
+                          className={`w-full py-2.5 rounded-xl font-black text-xs ${
+                            (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount && roomDistanceKm >= 0.5
+                              ? 'cta-sheen bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                               : 'bg-white/10 text-slate-400 cursor-not-allowed'
                           }`}
                         >
-                          انضمام
+                          {roomBusy
+                            ? 'جاري الإنشاء...'
+                            : (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) < betAmount
+                              ? 'رصيدك غير كافٍ لهذه العملة'
+                              : `إنشاء غرفة · الجائزة ${formatWager(betAmount * maxPlayers, selectedBetCurrency)}`}
                         </button>
                       </div>
-                    </div>
+                    )}
 
-                    {roomError && (
-                      <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[11px] text-rose-200 font-bold">
-                        {roomError}
+                    {/* SUB-TAB 3: ONLINE PLAYERS */}
+                    {roomsSubTab === 'players' && (
+                      <div className="space-y-2">
+                        {presenceError && (
+                          <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-[10px] text-rose-200 font-bold flex items-center justify-between gap-2">
+                            <span>{presenceError}</span>
+                            <button
+                              type="button"
+                              onClick={onRefreshPresence}
+                              className="px-2 py-1 rounded-md bg-rose-500/30 hover:bg-rose-500/40 text-white text-[10px] shrink-0 cursor-pointer"
+                            >
+                              إعادة
+                            </button>
+                          </div>
+                        )}
+                        {otherOnlinePlayers.length === 0 ? (
+                          <p className="text-[11px] text-slate-300 py-4 text-center">
+                            {presenceError
+                              ? 'لم يتم تحميل قائمة المتصلين بعد.'
+                              : presenceSynced
+                                ? 'أنت متصل الآن ✓ — أي لاعب يفتح اللعبة سيظهر هنا فوراً.'
+                                : 'جاري الاتصال...'}
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {otherOnlinePlayers.map((op) => {
+                              const opCar = CARS_CATALOG.find((c) => c.id === op.carId);
+                              const statusLabel =
+                                op.status === 'in_room'
+                                  ? 'في غرفة'
+                                  : op.status === 'racing'
+                                    ? 'في سباق'
+                                    : op.status === 'driving'
+                                      ? 'بالساحة'
+                                      : 'باللوبي';
+                              const hasOpenRoom = Boolean(op.roomCode && op.status === 'in_room');
+                              const canChallenge = !roomBusy && (selectedBetCurrency === 'coins' ? moneyEgp : egyptianPoundBalance) >= betAmount;
+                              return (
+                                <div
+                                  key={op.uid}
+                                  className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div className="w-7 h-7 rounded-full bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-black flex items-center justify-center shrink-0">
+                                      {op.displayName.slice(0, 1)}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1.5">
+                                        <span className="truncate">{op.displayName}</span>
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                                          style={{ backgroundColor: op.colorHex }}
+                                        />
+                                      </div>
+                                      <div className="text-[9px] text-slate-300 truncate">
+                                        {statusLabel} · {opCar?.arLabel || op.carId}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {hasOpenRoom ? (
+                                    <button
+                                      type="button"
+                                      disabled={roomBusy}
+                                      onClick={() => onJoinRoom(op.roomCode)}
+                                      className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black whitespace-nowrap cursor-pointer shrink-0"
+                                    >
+                                      انضمام
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!canChallenge}
+                                      onClick={() => onChallengePlayer(op, selectedTrackId, betAmount, selectedBetCurrency)}
+                                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                                        canChallenge
+                                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                                          : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <Swords className="w-3 h-3" />
+                                      <span>تحدي</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
