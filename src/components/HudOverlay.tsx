@@ -76,7 +76,7 @@ interface HudOverlayProps {
   onEmergencyRefuel?: () => void;
   onToggleCruise: () => void;
   onCycleRadio?: () => void;
-  onSelectRadioStation?: (station: 0 | 1 | 2) => void;
+  onSelectRadioStation?: (station: 0 | 1 | 2 | 3) => void;
   activeRoomPotEgp?: number;
   onHorn?: () => void;
   dailyClaimable?: boolean;
@@ -111,6 +111,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function radioStationLabel(station?: number): string {
   if (station === 1) return 'ويجز';
   if (station === 2) return 'افتحولو';
+  if (station === 3) return 'الصدارة';
   return 'راديو';
 }
 
@@ -813,6 +814,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       }`}
                     >
                       {hud.radioStation === 2 ? '⏸ حمو المرشدي — افتحولو سبوتيفاي' : '▶ حمو المرشدي — افتحولو سبوتيفاي'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectRadioStation(hud.radioStation === 3 ? 0 : 3)}
+                      className={`w-full text-right px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer truncate transition-colors ${
+                        hud.radioStation === 3
+                          ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
+                          : 'bg-white/10 hover:bg-white/20 text-fuchsia-200 border border-transparent'
+                      }`}
+                    >
+                      {hud.radioStation === 3 ? '⏸ حمو المرشدي — رقم واحد أنا الصدارة' : '▶ حمو المرشدي — رقم واحد أنا الصدارة'}
                     </button>
                   </div>
                 )}

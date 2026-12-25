@@ -346,7 +346,7 @@ export interface HudState {
   dailyClaimable?: boolean;
 }
 
-export type RadioStationId = 0 | 1 | 2;
+export type RadioStationId = 0 | 1 | 2 | 3;
 
 export interface GhostSample {
   t: number;

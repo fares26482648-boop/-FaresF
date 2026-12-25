@@ -15,7 +15,7 @@ export class SkidMarkSystem {
   private activeSandMarks = 0;
   private dummy = new THREE.Object3D();
   private zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
-  private lastPos: ({ x: number; z: number } | null)[] = [null, null];
+  private lastPos: ({ x: number; y: number; z: number } | null)[] = [null, null, null, null];
   private sandLastPos: ({ x: number; y: number; z: number } | null)[] = [null, null, null, null];
 
   constructor(scene: THREE.Scene, anisotropy = 4) {
@@ -68,31 +68,46 @@ export class SkidMarkSystem {
     scene.add(this.mesh, this.sandMesh);
   }
 
-  emit(wheelIdx: 0 | 1, x: number, z: number, heading: number, intensity: number, y = 0.095) {
+  emit(
+    wheelIdx: 0 | 1 | 2 | 3,
+    x: number,
+    z: number,
+    heading: number,
+    intensity: number,
+    y = 0.095,
+    _pitch = 0,
+    roll = 0
+  ) {
     const prev = this.lastPos[wheelIdx];
     if (!prev) {
-      this.lastPos[wheelIdx] = { x, z };
+      this.lastPos[wheelIdx] = { x, y, z };
       return;
     }
 
     const dx = x - prev.x;
     const dz = z - prev.z;
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.35) return;
+    if (dist < 0.32) return;
     if (dist > 6) {
       prev.x = x;
+      prev.y = y;
       prev.z = z;
       return;
     }
 
     const midX = (prev.x + x) * 0.5;
+    const midY = (prev.y + y) * 0.5;
     const midZ = (prev.z + z) * 0.5;
     const angle = Math.atan2(dx, dz);
+    const segLen = Math.hypot(dist, y - prev.y);
+    const segPitch = -Math.atan2(y - prev.y, Math.max(0.1, dist));
+    const segAngle = angle || heading;
+    const segRoll = Math.cos(segAngle - heading) * roll * 0.9;
 
-    this.dummy.position.set(midX, y, midZ);
+    this.dummy.position.set(midX, midY, midZ);
     this.dummy.rotation.order = 'YXZ';
-    this.dummy.rotation.set(0, angle || heading, 0);
-    this.dummy.scale.set(0.85 + intensity * 0.35, 1, dist + 0.14);
+    this.dummy.rotation.set(segPitch, segAngle, segRoll);
+    this.dummy.scale.set(0.84 + intensity * 0.42, 1, segLen + 0.14);
     this.dummy.updateMatrix();
 
     const slot = this.idx;
@@ -106,6 +121,7 @@ export class SkidMarkSystem {
     }
     this.idx = (slot + 1) % MAX_MARKS;
     prev.x = x;
+    prev.y = y;
     prev.z = z;
   }
 
@@ -163,7 +179,7 @@ export class SkidMarkSystem {
     prev.z = z;
   }
 
-  resetTrail(wheelIdx: 0 | 1) {
+  resetTrail(wheelIdx: 0 | 1 | 2 | 3) {
     this.lastPos[wheelIdx] = null;
   }
 
@@ -192,7 +208,7 @@ export class SkidMarkSystem {
       this.sandMesh.count = 0;
       this.sandMesh.visible = false;
     }
-    this.lastPos = [null, null];
+    this.lastPos = [null, null, null, null];
     this.sandLastPos = [null, null, null, null];
   }
 
