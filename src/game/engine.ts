@@ -1869,11 +1869,11 @@ export class FaresRacingEngine {
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.09 : this.settings.quality === 'high' ? 1.07 : 1.04) * mobileExpBoost;
     this.renderer.toneMappingExposure =
       qualityExposure * (0.99 * db + 0.96 * gb + 0.93 * nb);
-    // Subtle bloom on headlights, taillights & streetlamps during golden hour and night
+    // Subtle bloom on headlights, taillights, streetlamps & Hong Kong harbour neon during golden hour and night
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.10;
-      const nightAmt = Math.max(0, (nb - 0.30) / 0.70);
-      const goldAmt = Math.max(0, (gb - 0.55) / 0.45) * 0.45;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.12;
+      const nightAmt = Math.max(0, (nb - 0.25) / 0.75);
+      const goldAmt = Math.max(0, (gb - 0.50) / 0.50) * 0.48;
       const bloomAmt = Math.max(nightAmt, goldAmt);
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;

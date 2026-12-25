@@ -1796,6 +1796,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const neonMaterials: THREE.MeshStandardMaterial[] = [];
   const hkChevronReflectiveMats: THREE.MeshStandardMaterial[] = [];
   const hkBridgeLightMats: THREE.MeshStandardMaterial[] = [];
+  const hkWaterReflMats: { mat: THREE.MeshBasicMaterial; base: number; night: number }[] = [];
   const hkBeaconMat = new THREE.MeshStandardMaterial({
     color: 0xff2233,
     emissive: 0xff1122,
@@ -2098,14 +2099,90 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       metalness: 0.12,
     });
 
+    const hkPromRailMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.28,
+      metalness: 0.88,
+      envMapIntensity: 1.4,
+    });
+    const hkBollardGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0c2,
+      emissive: 0xffc864,
+      emissiveIntensity: 0.55,
+      roughness: 0.22,
+      metalness: 0.1,
+    });
+    const hkTreeTrunkMat = new THREE.MeshStandardMaterial({
+      color: 0x4b3b2c,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const hkTreeLeafMat = new THREE.MeshStandardMaterial({
+      color: 0x215435,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.52,
+    });
+    const hkPlanterMat = new THREE.MeshStandardMaterial({
+      color: 0x5c646d,
+      map: concreteTex,
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+    const hkWaterReflCyanMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const hkWaterReflPinkMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f94,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const hkWaterReflGoldMat = new THREE.MeshBasicMaterial({
+      color: 0xffc857,
+      transparent: true,
+      opacity: 0.12,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
     hkChevronReflectiveMats.push(chevBarrierMat, chevPierMat, rubyReflectorMat);
-    hkBridgeLightMats.push(bridgeSoffitLightMat);
+    hkBridgeLightMats.push(bridgeSoffitLightMat, hkBollardGlowMat);
+    hkWaterReflMats.push(
+      { mat: hkWaterReflCyanMat, base: 0.04, night: 0.22 },
+      { mat: hkWaterReflPinkMat, base: 0.03, night: 0.18 },
+      { mat: hkWaterReflGoldMat, base: 0.03, night: 0.19 }
+    );
     for (const m of [
       jerseyMat, chevBarrierMat, chevPierMat, chevRumbleMat, chevCapMat, rubyReflectorMat,
       bridgeConcMat, bridgeSteelMat, bridgeSoffitLightMat, sidewalkMat, hkWaterMat, peakMat, hkSignMat,
+      hkPromRailMat, hkBollardGlowMat, hkTreeTrunkMat, hkTreeLeafMat, hkPlanterMat,
+      hkWaterReflCyanMat, hkWaterReflPinkMat, hkWaterReflGoldMat,
     ]) {
       hongKongSharedMaterials.add(m);
     }
+
+    // Shared geometries for Hong Kong harbourfront promenade, bollards, planters, trees & water reflections
+    const promRailTopGeo = new THREE.BoxGeometry(sectionLength, 0.11, 0.14);
+    const promRailMidGeo = new THREE.BoxGeometry(sectionLength, 0.07, 0.09);
+    const promPostGeo = new THREE.BoxGeometry(0.14, 1.15, 0.14);
+    const bollardBodyGeo = new THREE.CylinderGeometry(0.13, 0.16, 1.05, 8);
+    const bollardLensGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.24, 8);
+    const planterGeo = new THREE.BoxGeometry(2.8, 0.42, 2.8);
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 3.8, 7);
+    const canopyMainGeo = new THREE.DodecahedronGeometry(2.35, 1);
+    const canopySideGeo = new THREE.DodecahedronGeometry(1.65, 0);
+    const waterReflRibbonGeo = new THREE.PlaneGeometry(58, 12);
+    waterReflRibbonGeo.rotateX(-Math.PI / 2);
+    hongKongSharedGeometries.push(
+      promRailTopGeo, promRailMidGeo, promPostGeo, bollardBodyGeo, bollardLensGeo,
+      planterGeo, trunkGeo, canopyMainGeo, canopySideGeo, waterReflRibbonGeo
+    );
 
     // Sloped New Jersey concrete barrier profile extruded along X (per 2 km road section)
     const jerseyShape = new THREE.Shape();
@@ -2211,13 +2288,128 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       secGroup.add(reflInst);
       secEntry.micro.push(reflInst);
 
-      // Victoria Harbour waterfront (side = -1): seawall at z=-75.4, visible animated water at y=-0.45!
+      // Victoria Harbour waterfront (side = -1): seawall, promenade steel railing, warm bollards & animated water!
+      const seawallZ = -(barrierOffsetZ + 52);
       const seawall = new THREE.Mesh(seawallGeo, jerseyMat);
-      seawall.position.set(centerX, -1.6, -(barrierOffsetZ + 52));
+      seawall.position.set(centerX, -1.6, seawallZ);
       secGroup.add(seawall);
+
+      const railZ = -(barrierOffsetZ + 50.9);
+      const railTop = new THREE.Mesh(promRailTopGeo, hkPromRailMat);
+      railTop.position.set(centerX, 1.42, railZ);
+      secGroup.add(railTop);
+      const railMid = new THREE.Mesh(promRailMidGeo, hkPromRailMat);
+      railMid.position.set(centerX, 0.92, railZ);
+      secGroup.add(railMid);
+
+      // Instanced promenade posts & warm glowing harbour bollards
+      const bollardSpacing = 44;
+      const bollardCount = Math.floor(sectionLength / bollardSpacing);
+      const postInst = new THREE.InstancedMesh(promPostGeo, hkPromRailMat, bollardCount * 2);
+      const bolBodyInst = new THREE.InstancedMesh(bollardBodyGeo, bridgeSteelMat, bollardCount);
+      const bolGlowInst = new THREE.InstancedMesh(bollardLensGeo, hkBollardGlowMat, bollardCount);
+      const pDummy = new THREE.Object3D();
+      let pi = 0;
+      let bi = 0;
+      for (let bxOff = 20; bxOff < sectionLength && bi < bollardCount; bxOff += bollardSpacing) {
+        const lx = bxOff - sectionLength / 2;
+        pDummy.position.set(lx, 0.85, railZ);
+        pDummy.updateMatrix();
+        postInst.setMatrixAt(pi++, pDummy.matrix);
+        pDummy.position.set(lx + bollardSpacing * 0.5, 0.85, railZ);
+        pDummy.updateMatrix();
+        postInst.setMatrixAt(pi++, pDummy.matrix);
+
+        pDummy.position.set(lx, 0.78, railZ + 1.4);
+        pDummy.updateMatrix();
+        bolBodyInst.setMatrixAt(bi, pDummy.matrix);
+        pDummy.position.set(lx, 1.18, railZ + 1.4);
+        pDummy.updateMatrix();
+        bolGlowInst.setMatrixAt(bi, pDummy.matrix);
+        bi++;
+      }
+      postInst.count = pi;
+      bolBodyInst.count = bi;
+      bolGlowInst.count = bi;
+      for (const inst of [postInst, bolBodyInst, bolGlowInst]) {
+        inst.position.x = centerX;
+        inst.computeBoundingSphere();
+        inst.frustumCulled = true;
+        secGroup.add(inst);
+        secEntry.micro.push(inst);
+      }
+
+      // Instanced lush Hong Kong subtropical boulevard trees & concrete planters on both sidewalks
+      const treeSpacing = 88;
+      const treesPerSide = Math.floor(sectionLength / treeSpacing);
+      const maxTrees = treesPerSide * 2;
+      const planterInst = new THREE.InstancedMesh(planterGeo, hkPlanterMat, maxTrees);
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, hkTreeTrunkMat, maxTrees);
+      const canopyInst = new THREE.InstancedMesh(canopyMainGeo, hkTreeLeafMat, maxTrees);
+      const canopySubInst = new THREE.InstancedMesh(canopySideGeo, hkTreeLeafMat, maxTrees);
+      let ti = 0;
+      for (let tx = 36; tx < sectionLength && ti + 1 < maxTrees; tx += treeSpacing) {
+        // Keep clear of elevated bridge piers & gantry bases
+        const wx = centerX + (tx - sectionLength / 2);
+        const nearBridge = Math.abs((((wx - (roadStart + 260)) % 960) + 960) % 960) < 28;
+        if (nearBridge) continue;
+        for (const side of [-1, 1]) {
+          const lx = tx - sectionLength / 2;
+          const tz = side * (barrierOffsetZ + 7.2);
+          const s = 0.88 + ((Math.abs(Math.sin(wx * 0.037 + side)) * 10) % 1) * 0.34;
+          pDummy.position.set(lx, 0.42, tz);
+          pDummy.scale.set(1, 1, 1);
+          pDummy.rotation.set(0, 0, 0);
+          pDummy.updateMatrix();
+          planterInst.setMatrixAt(ti, pDummy.matrix);
+
+          pDummy.position.set(lx, 2.35, tz);
+          pDummy.scale.set(s, 0.9 + s * 0.14, s);
+          pDummy.updateMatrix();
+          trunkInst.setMatrixAt(ti, pDummy.matrix);
+
+          pDummy.position.set(lx, 5.2 + s * 0.4, tz);
+          pDummy.rotation.set(0, (wx * 0.13) % (Math.PI * 2), 0);
+          pDummy.scale.set(s * 1.15, s * 0.85, s * 1.1);
+          pDummy.updateMatrix();
+          canopyInst.setMatrixAt(ti, pDummy.matrix);
+
+          pDummy.position.set(lx + (side > 0 ? 1.05 : -1.05), 4.75, tz + side * 0.6);
+          pDummy.scale.set(s * 0.9, s * 0.78, s * 0.95);
+          pDummy.updateMatrix();
+          canopySubInst.setMatrixAt(ti, pDummy.matrix);
+          ti++;
+        }
+      }
+      planterInst.count = ti;
+      trunkInst.count = ti;
+      canopyInst.count = ti;
+      canopySubInst.count = ti;
+      pDummy.scale.set(1, 1, 1);
+      pDummy.rotation.set(0, 0, 0);
+      for (const inst of [planterInst, trunkInst, canopyInst, canopySubInst]) {
+        inst.position.x = centerX;
+        inst.computeBoundingSphere();
+        inst.frustumCulled = true;
+        secGroup.add(inst);
+        secEntry.micro.push(inst);
+      }
+
       const harborWater = new THREE.Mesh(harborGeo, hkWaterMat);
       harborWater.position.set(centerX, -0.45, -(barrierOffsetZ + 262));
       secGroup.add(harborWater);
+
+      // Soft skyline neon reflection shimmer bands across Victoria Harbour
+      const reflBands = 10;
+      for (let rb = 0; rb < reflBands; rb++) {
+        const mat = rb % 3 === 0 ? hkWaterReflCyanMat : rb % 3 === 1 ? hkWaterReflPinkMat : hkWaterReflGoldMat;
+        const ribbon = new THREE.Mesh(waterReflRibbonGeo, mat);
+        const rx = centerX - sectionLength / 2 + 95 + rb * (sectionLength / reflBands);
+        const rz = -(barrierOffsetZ + 84 + (rb % 4) * 32);
+        ribbon.position.set(rx, -0.37, rz);
+        ribbon.scale.set(0.85 + (rb % 3) * 0.35, 1, 1.0 + (rb % 2) * 0.55);
+        secGroup.add(ribbon);
+      }
 
       // Victoria Peak lush coastal mountain ridge rising behind the skyscrapers (side = +1)
       const peak = new THREE.Mesh(peakGeo, peakMat);
@@ -2545,6 +2737,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       hkBridgeLightMats.forEach((mat) => {
         mat.emissiveIntensity = 0.35 + lampOn * 4.2;
       });
+      hkWaterReflMats.forEach((entry) => {
+        entry.mat.opacity = entry.base + lampOn * entry.night;
+      });
+      if (isHongKong) {
+        asphaltMaterial.clearcoat = 0.34 + lastAppliedWetness * 0.66 + lampOn * 0.16;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.48 - lastAppliedWetness * 0.44 - lampOn * 0.12);
+      }
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);

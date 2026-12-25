@@ -1,16 +1,5 @@
 export const RACE_MAPS = [
   {
-    id: 'practice',
-    nameAr: 'طريق سباق مستقيم',
-    shortNameAr: 'طريق مستقيم',
-    regionAr: 'مسار سباق',
-    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
-    file: '',
-    width: 80000,
-    depth: 46,
-    distanceLabelAr: '80 كم',
-  },
-  {
     id: 'hongkong',
     nameAr: 'هونج كونج',
     shortNameAr: 'هونج كونج',
@@ -20,6 +9,17 @@ export const RACE_MAPS = [
     width: 1464,
     depth: 3038,
     distanceLabelAr: '2.4 كم',
+  },
+  {
+    id: 'practice',
+    nameAr: 'طريق سباق مستقيم',
+    shortNameAr: 'طريق مستقيم',
+    regionAr: 'مسار سباق',
+    descAr: 'طريق مستقيم طويل بعرض واسع، أسفلت واقعي وخطوط حارات واضحة.',
+    file: '',
+    width: 80000,
+    depth: 46,
+    distanceLabelAr: '80 كم',
   },
 ] as const;
 
