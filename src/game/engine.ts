@@ -68,7 +68,7 @@ import { RacingAudioEngine } from './audio';
 import { preloadWorldModels } from './worldModels';
 import type { RemoteRacerPose } from './multiplayer';
 
-const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا أمامية', 'كاميرا داخلية', 'كاميرا سينمائية'];
+const CAMERA_LABELS = ['كاميرا مطاردة', 'كاميرا قريبة', 'كاميرا داخلية'];
 
 interface RemoteRacerEntry {
   car: BuiltCar;
@@ -279,10 +279,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.66 },
-    uContrast: { value: 1.15 },
-    uSaturation: { value: 1.38 },
-    uVignette: { value: 0.16 },
+    uSharpness: { value: 0.42 },
+    uContrast: { value: 1.05 },
+    uSaturation: { value: 1.08 },
+    uVignette: { value: 0.12 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
@@ -343,34 +343,34 @@ const CLARITY_GRADE_SHADER = {
       float minC = min(col.r, min(col.g, col.b));
       float curSat = maxC - minC;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      // Selective vibrance lifts muted tones (sky, asphalt, foliage, cars) without clipping peak reds/yellows
-      float vibAmt = (1.0 - smoothstep(0.08, 0.85, curSat)) * 0.30;
+      // Gentle natural vibrance keeps muted tones rich without clipping reds, blues, or bright paint
+      float vibAmt = (1.0 - smoothstep(0.08, 0.80, curSat)) * 0.12;
       col = mix(vec3(lum), col, uSaturation + vibAmt);
       col = max(col, vec3(0.0));
       float shadowMask = 1.0 - smoothstep(0.05, 0.55, lum);
       float hiMask = smoothstep(0.45, 0.96, lum);
-      // Daylight crisp azure-warm lift, golden-hour rich coral/amber, night vivid teal-neon
-      vec3 dayShadow = vec3(0.975, 0.992, 1.028);
-      vec3 dayHi = vec3(1.03, 1.015, 0.985);
-      vec3 goldHi = vec3(1.09, 1.01, 0.91);
-      vec3 goldSh = vec3(0.93, 0.94, 1.06);
-      vec3 nightSh = vec3(0.88, 0.96, 1.13);
-      vec3 nightHi = vec3(1.06, 1.01, 0.98);
+      // Subtle atmospheric split-toning preserving authentic car & world colors
+      vec3 dayShadow = vec3(0.985, 0.994, 1.015);
+      vec3 dayHi = vec3(1.015, 1.008, 0.992);
+      vec3 goldHi = vec3(1.06, 1.01, 0.94);
+      vec3 goldSh = vec3(0.95, 0.96, 1.04);
+      vec3 nightSh = vec3(0.91, 0.97, 1.09);
+      vec3 nightHi = vec3(1.03, 1.005, 0.985);
       float dayW = max(0.0, 1.0 - uGolden - uNight);
-      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.42 * dayW);
-      col *= mix(vec3(1.0), dayHi, hiMask * 0.34 * dayW);
-      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.58);
-      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.62);
-      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.68);
-      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.42);
+      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.30 * dayW);
+      col *= mix(vec3(1.0), dayHi, hiMask * 0.24 * dayW);
+      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.44);
+      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.46);
+      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.52);
+      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.30);
 
-      // Subtle cinema optical halation around bright headlights, sun disc, and neon signage
+      // Restrained optical halation strictly on peak lights & night signage (zero daylight haze)
       float avgLum = dot(avg4, vec3(0.299, 0.587, 0.114));
-      float halationAmt = smoothstep(0.76, 1.0, avgLum) * (0.042 + uNight * 0.032 + uGolden * 0.018);
-      col += max(vec3(0.0), avg4 - vec3(0.72)) * halationAmt * mix(vec3(1.0, 0.96, 0.90), vec3(1.05, 0.92, 0.86), uGolden + uNight * 0.5);
+      float halationAmt = smoothstep(0.84, 1.0, avgLum) * (0.016 + uNight * 0.022 + uGolden * 0.010);
+      col += max(vec3(0.0), avg4 - vec3(0.80)) * halationAmt * mix(vec3(1.0, 0.97, 0.92), vec3(1.04, 0.94, 0.88), uGolden + uNight * 0.5);
 
-      // Filmic highlight soft-rolloff so skies, sun corona, and chrome glints stay lush without harsh clipping
-      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.90)) * 0.34);
+      // Filmic highlight soft-rolloff prevents blown-out whites on paint, sand, skies, and chrome
+      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.82)) * 0.48);
 
       // Subtle cinema lens vignette framing the car & horizon without darkening the road center
       vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
@@ -748,6 +748,10 @@ export class FaresRacingEngine {
   private wheelLoadScale = 1;
   private camHeaveLag = 0;
   private camHeaveVel = 0;
+  private camBumpOffset = 0;
+  private camBumpVel = 0;
+  private camBumpPitch = 0;
+  private camBumpPitchVel = 0;
   private monster: MonsterSystem | null = null;
   private monsterCarry: MonsterFrame['carry'] = null;
   private thrown: { yaw: number; pitch: number; roll: number; sy: number; sp: number; sr: number; bounces: number; settle: number } | null = null;
@@ -1803,12 +1807,12 @@ export class FaresRacingEngine {
       composer.setPixelRatio(pr);
       composer.setSize(viewW, viewH);
       composer.addPass(new RenderPass(this.scene, this.cam));
-      // Half-resolution bloom cuts fill-rate cost ~4x with smooth realistic headlight & neon halation
+      // Restrained half-resolution bloom triggered strictly by bright headlights, taillights & neon (zero glare)
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
-        q === 'ultra' ? 0.24 : 0.16,
-        0.42,
-        0.90
+        q === 'ultra' ? 0.14 : 0.09,
+        0.30,
+        1.18
       );
       bloom.enabled = false;
       composer.addPass(bloom);
@@ -1932,7 +1936,8 @@ export class FaresRacingEngine {
             ? 2048
             : 1024;
         // Extra-tight mobile frustum (±16) gives ultra-sharp car grounding shadows on phones at 1024 resolution
-        const ortho = mobileViewport ? 16 : q === 'ultra' && targetMapSize >= 2048 ? 20 : targetMapSize >= 2048 ? 24 : 24;
+        // Wide enough ortho box to cast grounded shadows under both player cars AND nearby buildings/poles
+        const ortho = mobileViewport ? 24 : q === 'ultra' && targetMapSize >= 2048 ? 38 : targetMapSize >= 2048 ? 34 : 28;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 780) {
           sc.left = -ortho;
@@ -1943,9 +1948,9 @@ export class FaresRacingEngine {
           sc.far = 780;
           sc.updateProjectionMatrix();
         }
-        this.sunLight.shadow.radius = mobileViewport ? 1.7 : 2.0;
-        this.sunLight.shadow.bias = -0.00018;
-        this.sunLight.shadow.normalBias = 0.014;
+        this.sunLight.shadow.radius = mobileViewport ? 1.8 : 2.1;
+        this.sunLight.shadow.bias = -0.00025;
+        this.sunLight.shadow.normalBias = 0.022;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -2087,14 +2092,14 @@ export class FaresRacingEngine {
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
-    this.hemiLight.intensity = 1.24 * db + 0.98 * gb + 0.42 * nb + flashBoost * 1.4;
+    this.hemiLight.intensity = 0.92 * db + 0.78 * gb + 0.52 * nb + flashBoost * 1.1;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.85 * db + 3.15 * gb + 0.28 * nb) * (1 - this.rainIntensity * 0.16) + flashBoost * 2.2;
+    this.sunLight.intensity = (2.75 * db + 2.25 * gb + 0.42 * nb) * (1 - this.rainIntensity * 0.16) + flashBoost * 1.8;
 
     if (this.rimLight) {
-      this.rimLight.intensity = 1.26 * db + 1.38 * gb + 0.68 * nb;
-      this.rimLight.color.setHex(nb > 0.5 ? 0x62a6ff : gb > 0.4 ? 0xffb35c : 0x76c7ff);
+      this.rimLight.intensity = 0.56 * db + 0.72 * gb + 0.48 * nb;
+      this.rimLight.color.setHex(nb > 0.5 ? 0x62a6ff : gb > 0.4 ? 0xffb35c : 0x8cc8ff);
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2116,26 +2121,26 @@ export class FaresRacingEngine {
     }
 
     const isMobEnv = this.isMobileViewport();
-    this.scene.environmentIntensity = 0.98 * db + 0.90 * gb + 0.62 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.82 : 1.70) + nb * 0.44 + gb * 0.20);
+    // Clean, balanced environment reflection strength without double-amplification noise
+    this.scene.environmentIntensity = 0.88 * db + 0.82 * gb + 0.62 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.06 : 1.04) + nb * 0.18 + gb * 0.08);
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
-    const mobileExpBoost = isMobEnv ? 1.09 : 1.0;
-    const qualityExposure = (this.settings.quality === 'ultra' ? 1.14 : this.settings.quality === 'high' ? 1.12 : 1.09) * mobileExpBoost;
+    const mobileExpBoost = isMobEnv ? 1.04 : 1.0;
+    const qualityExposure = (this.settings.quality === 'ultra' ? 1.01 : this.settings.quality === 'high' ? 1.00 : 0.98) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (1.02 * db + 1.04 * gb + 1.02 * nb);
-    // Photographic bloom on headlights, taillights, streetlamps, chrome sun-glints, rain & Hong Kong harbour neon
+      qualityExposure * (1.0 * db + 1.02 * gb + 1.04 * nb);
+    // Restrained bloom: clean daylight, subtle glow on headlights, brake lights & night neon only
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.30 : 0.20;
-      const nightAmt = Math.max(0, (nb - 0.16) / 0.84);
-      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.66;
-      const rainAmt = this.rainIntensity * 0.36;
-      const dayGlint = db * 0.18;
-      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt, dayGlint));
+      const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.09;
+      const nightAmt = Math.max(0, (nb - 0.16) / 0.84) * 0.85;
+      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.34;
+      const rainAmt = this.rainIntensity * 0.22;
+      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt));
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
     }
@@ -2272,6 +2277,10 @@ export class FaresRacingEngine {
     this.camSlopePitch = 0;
     this.rearBumpTimer = 0;
     this.rearBumpJolt = 0;
+    this.camBumpOffset = 0;
+    this.camBumpVel = 0;
+    this.camBumpPitch = 0;
+    this.camBumpPitchVel = 0;
 
     this.playerCar = buildCarWithoutSceneLighting(spec, this.carAssets, {
       colorHex: this.playerColor,
@@ -2368,9 +2377,9 @@ export class FaresRacingEngine {
   }
 
   public cycleCamera() {
-    this.camMode = ((this.camMode + 1) % 4) as CameraMode;
-    this.snapCam = this.camMode === 2;
-    this.camTransition = this.camMode === 2 ? 0 : 0.38;
+    this.camMode = ((this.camMode + 1) % 3) as CameraMode;
+    this.snapCam = false;
+    this.camTransition = 0.45;
     this.playerCar?.setInteriorView(this.camMode === 2);
     this.say(CAMERA_LABELS[this.camMode], 1400);
   }
@@ -2455,6 +2464,10 @@ export class FaresRacingEngine {
     this.wheelLoadScale = 1;
     this.rearBumpTimer = 0;
     this.rearBumpJolt = 0;
+    this.camBumpOffset = 0;
+    this.camBumpVel = 0;
+    this.camBumpPitch = 0;
+    this.camBumpPitchVel = 0;
     this.steer = 0;
     this.steerInputFiltered = 0;
     this.camPitchFiltered = 0;
@@ -2889,6 +2902,10 @@ export class FaresRacingEngine {
     this.wheelLoadScale = 1;
     this.rearBumpTimer = 0;
     this.rearBumpJolt = 0;
+    this.camBumpOffset = 0;
+    this.camBumpVel = 0;
+    this.camBumpPitch = 0;
+    this.camBumpPitchVel = 0;
     this.playerCar.group.rotation.set(0, startHdg, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.camHeading = startHdg;
@@ -3222,6 +3239,10 @@ export class FaresRacingEngine {
     this.wheelLoadScale = 1;
     this.rearBumpTimer = 0;
     this.rearBumpJolt = 0;
+    this.camBumpOffset = 0;
+    this.camBumpVel = 0;
+    this.camBumpPitch = 0;
+    this.camBumpPitchVel = 0;
     this.playerCar.group.rotation.set(0, hdg, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
     this.wantedLevel = 0;
@@ -5612,6 +5633,8 @@ export class FaresRacingEngine {
       if (this.rearBumpTimer <= 0 && this.rearBumpJolt > 0) {
         this.heaveVel += this.rearBumpJolt * 0.72;
         this.pitchVel -= this.rearBumpJolt * 0.18;
+        this.camBumpVel += this.rearBumpJolt * 0.28;
+        this.camBumpPitchVel -= this.rearBumpJolt * 0.036;
         this.audio.playSuspensionThump(Math.min(0.95, 0.26 + sv / 46));
         this.rearBumpJolt = 0;
       }
@@ -5641,6 +5664,13 @@ export class FaresRacingEngine {
     const cCamHeave = 2 * 0.90 * Math.sqrt(kCamHeave);
     this.camHeaveVel += (-this.camHeaveLag * kCamHeave - this.camHeaveVel * cCamHeave) * dt;
     this.camHeaveLag = THREE.MathUtils.clamp(this.camHeaveLag + this.camHeaveVel * dt, -0.20, 0.20);
+    // Dedicated critically damped speed-bump micro-impulse (completely silent on flat asphalt)
+    const kCamBump = 115;
+    const cCamBump = 2 * 0.88 * Math.sqrt(kCamBump);
+    this.camBumpVel += (-this.camBumpOffset * kCamBump - this.camBumpVel * cCamBump) * dt;
+    this.camBumpOffset = THREE.MathUtils.clamp(this.camBumpOffset + this.camBumpVel * dt, -0.045, 0.055);
+    this.camBumpPitchVel += (-this.camBumpPitch * 120 - this.camBumpPitchVel * (2 * 0.88 * Math.sqrt(120))) * dt;
+    this.camBumpPitch = THREE.MathUtils.clamp(this.camBumpPitch + this.camBumpPitchVel * dt, -0.008, 0.008);
 
     // Reuse rideBaseY + 0.005 instead of wasting an extra center road raycast
     const centerSurface = this.airHeight > 0.08 ? 0 : rideBaseY + 0.005;
@@ -6008,11 +6038,11 @@ export class FaresRacingEngine {
     const absStrobeNow = brk && sv > 18 && this.airHeight <= 0.1;
     const absBlink = absStrobeNow ? (Math.sin(now * 42) > 0 ? 1.28 : 0.76) : 1.0;
     const tailEmissive = brakingNow
-      ? (reversingNow ? 2.4 : 6.6 * absBlink)
-      : 0.34 + this.dayCycleNightBlend * 2.05;
+      ? (reversingNow ? 1.9 : 4.6 * absBlink)
+      : 0.25 + this.dayCycleNightBlend * 1.45;
     this.playerCar.tailMaterial.emissiveIntensity = tailEmissive;
     this.playerCar.setTailGlow?.(
-      brakingNow ? (reversingNow ? 2.2 : 5.6 * absBlink) : 0.18 + this.dayCycleNightBlend * 1.95
+      brakingNow ? (reversingNow ? 1.8 : 4.2 * absBlink) : 0.16 + this.dayCycleNightBlend * 1.35
     );
     if (this.playerCar.tailGroundGlow) {
       const tggMat = this.playerCar.tailGroundGlow.material as THREE.MeshBasicMaterial;
@@ -6022,10 +6052,10 @@ export class FaresRacingEngine {
         tggMat.color.setHex(0xff1e2a);
       }
       const targetTailGround = reversingNow
-        ? 0.28 + this.dayCycleNightBlend * 0.24
+        ? 0.22 + this.dayCycleNightBlend * 0.18
         : brakingNow
-        ? (0.38 + this.roadWetness * 0.2 + this.dayCycleNightBlend * 0.22) * absBlink
-        : this.dayCycleNightBlend * 0.16;
+        ? (0.34 + this.roadWetness * 0.18 + this.dayCycleNightBlend * 0.20) * absBlink
+        : this.dayCycleNightBlend * 0.14;
       tggMat.opacity = THREE.MathUtils.damp(tggMat.opacity, targetTailGround, 15, dt);
     }
 
@@ -7217,6 +7247,8 @@ export class FaresRacingEngine {
           // Front axle hits first (nose lifts smoothly: +pitchVel), then rear axle follows after wheelbase travel delay
           this.heaveVel += jolt * 0.85;
           this.pitchVel += jolt * 0.18;
+          this.camBumpVel += jolt * 0.34;
+          this.camBumpPitchVel += jolt * 0.042;
           this.rearBumpJolt = jolt;
           this.rearBumpTimer = THREE.MathUtils.clamp(axleSpan / Math.max(4, sv), 0.06, 0.45);
           this.audio.playSuspensionThump(Math.min(1.0, 0.30 + sv / 44));
@@ -7359,14 +7391,17 @@ export class FaresRacingEngine {
       this.rimLight.target.position.set(snapX, 0, snapZ);
     }
 
-    // Camera choreography (4 modes — strongly isolated from body vibration & arrow-key steering twitches)
+    // Camera choreography (3 primary modes: 0 Chase, 1 Close-up Detail, 2 Interior Cockpit)
+    // Calm heading follow prevents sharp camera rotation on steering taps while tracking corners smoothly.
     const desiredCamHdg = this.heading;
     const camDiff = wrapAngle(desiredCamHdg - this.camHeading);
-    const camFollowRate = 4.2 + Math.min(2.2, sv / 40);
+    const largeDriftBoost = Math.abs(camDiff) > 0.65 ? (Math.abs(camDiff) - 0.65) * 3.8 : 0;
+    const camFollowRate =
+      this.camMode === 2
+        ? 9.5 + largeDriftBoost
+        : (this.camMode === 1 ? 3.4 : 2.9) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
 
-    const sh = Math.sin(this.heading);
-    const ch = Math.cos(this.heading);
     const csh = Math.sin(this.camHeading);
     const cch = Math.cos(this.camHeading);
     let targetCamX = px;
@@ -7379,11 +7414,17 @@ export class FaresRacingEngine {
     const { len: realLen, width: realW, roofH: realRoofH } = this.getActiveCarBounds();
     const lenExtra = Math.max(0, realLen - 4.8 * CAR_SCALE);
     // Raise camera cleanly above tall roofs (Jeep Gladiator, Tuk-Tuk, HiAce, Ambulance, Metro Bus)
-    // so tall vehicles never block the player's forward sightline over the road.
+    // so the car never blocks the player's sightline over the road ahead.
     const tallExtra = Math.max(0, realRoofH - 1.75);
     const isPortrait = this.cam.aspect < 0.8;
     const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
-    const tallFovBoost = this.camMode === 0 ? Math.min(6, tallExtra * 3.5) : 0;
+    const tallFovBoost =
+      this.camMode === 0
+        ? Math.min(6, tallExtra * 3.5)
+        : this.camMode === 1
+          ? Math.min(4, tallExtra * 2.4)
+          : 0;
+    // Fixed FOV across all 3 driving modes: speed, acceleration, and nitro never zoom out or shrink the car.
     const baseFov =
       (this.camMode === 0
         ? isMpCountdown
@@ -7397,15 +7438,13 @@ export class FaresRacingEngine {
             : isPortrait
               ? 54
               : 42
-        : this.camMode === 2
-          ? 76
-          : isPortrait
-            ? 54
-            : 46) + tallFovBoost;
+        : this.camMode === 1
+          ? isPortrait
+            ? 55
+            : 44
+          : 72) + tallFovBoost;
 
-    if (this.camMode === 0) {
-      // Closer, lower chase framing makes the car feel substantial and photorealistic.
-      // Keep a conservative fit margin so the full vehicle remains visible.
+    const computeRearCameraPose = (isCloseDetail: boolean) => {
       const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
       const distFromRearH = (realW * 0.5) / tanH;
@@ -7416,65 +7455,58 @@ export class FaresRacingEngine {
         (isPortrait ? 0.30 : 0) +
         lenExtra * 0.28 +
         tallExtra * 0.62;
-      // Keep car screen size proud and rock-steady at any speed (tiny ±0.07m weight feel, never shrinks under acceleration).
-      const gCamLag = THREE.MathUtils.clamp(this.prevAccel * 0.005, -0.07, 0.07);
-      const d = (isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.06) + gCamLag;
-      // Lower camera angle, but retain clearance above the roof and visibility of the road.
-      const minClearLift = realRoofH + 0.72 + Math.min(0.7, tallExtra * 0.42);
+      const chaseD = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.06;
+      // Zero speed/acceleration pullback: car keeps the exact same size on screen at rest, launch, or top speed.
+      const d = isCloseDetail
+        ? Math.max(realLen * 0.56 + 1.15, chaseD * 0.76)
+        : chaseD;
+      const minClearLift = isCloseDetail
+        ? realRoofH + 0.54 + Math.min(0.45, tallExtra * 0.30)
+        : realRoofH + 0.88 + Math.min(0.65, tallExtra * 0.42);
       const baseLift =
-        (isMpCountdown ? 3.45 : this.multiplayerActive ? 1.95 : 1.62) +
-        (isPortrait ? 0.42 : 0) +
-        tallExtra * 0.92;
+        (isCloseDetail ? 1.48 : isMpCountdown ? 3.45 : this.multiplayerActive ? 1.95 : 1.62) +
+        (isPortrait ? (isCloseDetail ? 0.32 : 0.42) : 0) +
+        tallExtra * (isCloseDetail ? 0.75 : 0.92);
       const camLift = Math.max(baseLift, minClearLift);
-      const lookAhead = (isMpCountdown ? 2.2 : 2.6) + tallExtra * 1.20 + lenExtra * 0.10;
-      // Isolate horizontal camera offset from raw arrow-key steering taps (follow real gentle slip only)
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.0008, -0.032, 0.032);
-      // Heavy low-pass vertical decoupling: car suspension bumps never bounce the horizon
-      const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag * 0.38;
-      // Slope-aware chase camera: rises smoothly on descents so the drop stays clear,
-      // and tracks upward on steep climbs so the rear bumper never blocks the road ahead!
-      const slopeCamOffset = THREE.MathUtils.clamp(-Math.sin(this.camSlopePitch) * d * 0.56, -0.55, 0.90);
-      const slopeLookOffset = THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * lookAhead * 0.85, -0.75, 0.85);
+      const lookAhead =
+        (isCloseDetail ? 3.2 : isMpCountdown ? 2.8 : 4.2) +
+        tallExtra * (isCloseDetail ? 0.90 : 1.20) +
+        lenExtra * (isCloseDetail ? 0.08 : 0.12);
+      // Very gentle real lateral slip offset only (never driven by raw steering taps)
+      const latOffset = THREE.MathUtils.clamp(-vl * (isCloseDetail ? 0.0004 : 0.0006), -0.025, 0.025);
+      // Heavy low-pass vertical decoupling + subtle calculated speed-bump impulse (zero flat-road jitter)
+      const bumpY = this.camBumpOffset * (isCloseDetail ? 0.85 : 1.0);
+      const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag * 0.38 + bumpY;
+      // Slope-aware lift keeps the road ahead completely clear over climbs and drops
+      const slopeCamOffset = THREE.MathUtils.clamp(-Math.sin(this.camSlopePitch) * d * 0.56, -0.55, 0.92);
+      const slopeLookOffset = THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * lookAhead * 0.85, -0.75, 0.90);
+      // Both camera position AND look point use smoothed camHeading so steering taps never whip the view
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift + slopeCamOffset;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - sh * lookAhead - cch * latOffset * 1.8;
-      lookY = this.visualRideY + smoothAirY * 0.85 + realRoofH * (isPortrait ? 0.36 : 0.46) + slopeLookOffset;
-      lookZ = pz - ch * lookAhead + csh * latOffset * 1.8;
+      lookX = px - csh * lookAhead - cch * latOffset * 1.4;
+      lookY =
+        this.visualRideY +
+        smoothAirY * 0.82 +
+        realRoofH * (isCloseDetail ? (isPortrait ? 0.42 : 0.50) : isPortrait ? 0.38 : 0.48) +
+        slopeLookOffset;
+      lookZ = pz - cch * lookAhead + csh * latOffset * 1.4;
+    };
+
+    if (this.camMode === 0) {
+      computeRearCameraPose(false);
     } else if (this.camMode === 1) {
-      const [glassZ, glassY] = this.playerSpec.cabinProfile[0];
-      const camFwd = (0.05 - glassZ * LONG_STRETCH) * CAR_SCALE;
-      targetCamX = px - sh * camFwd;
-      targetCamY = this.visualRideY + this.airHeight + (glassY + 0.42) * CAR_SCALE;
-      targetCamZ = pz - ch * camFwd;
-      lookX = px - sh * 16;
-      lookY = this.visualRideY + this.airHeight + 0.92 * CAR_SCALE;
-      lookZ = pz - ch * 16;
-    } else if (this.camMode === 2) {
-      this.playerCar.cockpitAnchor.getWorldPosition(this._v3a);
-      targetCamX = this._v3a.x;
-      targetCamY = this._v3a.y;
-      targetCamZ = this._v3a.z;
-      const rxh = ch;
-      const rzh = -sh;
-      lookX = targetCamX - sh * 14 + rxh * 0.2;
-      lookY = targetCamY - 0.32;
-      lookZ = targetCamZ - ch * 14 + rzh * 0.2;
+      computeRearCameraPose(true);
     } else {
-      const orbitTanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
-      const orbitTanH = orbitTanV * Math.max(0.35, this.cam.aspect);
-      const orbitDiag = Math.hypot(realLen, realW);
-      const orbitDist = Math.max(
-        13.5,
-        (orbitDiag * 0.65) / orbitTanH + realLen * 0.3,
-        (realRoofH * 1.2) / orbitTanV + realLen * 0.22
-      );
-      targetCamX = px + orbitDist * 0.66;
-      targetCamY = this.visualRideY + Math.max(4.6, realRoofH + 2.8 + tallExtra * 0.6);
-      targetCamZ = pz + orbitDist * 0.78;
-      lookX = px;
-      lookY = this.visualRideY + Math.max(0.86 * CAR_SCALE, realRoofH * 0.45);
-      lookZ = pz - realLen * 0.12;
+      // Interior cockpit camera from the driver's eye point looking forward through the windshield
+      this.playerCar.cockpitAnchor.getWorldPosition(this._v3a);
+      const bumpY = this.camBumpOffset * 0.65;
+      targetCamX = this._v3a.x;
+      targetCamY = this._v3a.y + bumpY;
+      targetCamZ = this._v3a.z;
+      lookX = targetCamX - csh * 18;
+      lookY = targetCamY - 0.16 + THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * 18, -3.5, 3.5);
+      lookZ = targetCamZ - cch * 18;
     }
 
     if (this.snapCam) {
@@ -7484,73 +7516,55 @@ export class FaresRacingEngine {
       this._camRelLook.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
       this.snapCam = false;
       this.camTransition = 0;
-    } else if (this.camTransition > 0 && this.camMode !== 2) {
+    } else if (this.camTransition > 0) {
+      // Smooth car-relative glide between ALL 3 camera angles (works seamlessly at any speed, including cockpit!)
       this.camTransition = Math.max(0, this.camTransition - dt);
-      const glideAlpha = 1 - Math.exp(-dt * 14);
-      this._v3b.set(targetCamX, targetCamY, targetCamZ);
-      this.cam.position.lerp(this._v3b, glideAlpha);
-      this._v3b.set(lookX, lookY, lookZ);
-      this._v3CamLook.lerp(this._v3b, glideAlpha);
-      this._camRelPos.set(this.cam.position.x - px, this.cam.position.y - this.visualRideY, this.cam.position.z - pz);
-      this._camRelLook.set(this._v3CamLook.x - px, this._v3CamLook.y - this.visualRideY, this._v3CamLook.z - pz);
-    } else if (this.camMode === 0 || this.camMode === 1 || this.camMode === 2) {
-      // Smooth response for chase views. The smoothing works on the offset from the car (not on the world
-      // position), so the camera never trails behind at high speed: the car keeps the same size on screen
-      // at 0 or 300 km/h, while turns and bumps are still filtered.
-      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 11 : 18));
-      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 0 ? 13 : 20));
-      if (this.camMode === 2) {
-        this.cam.position.set(targetCamX, targetCamY, targetCamZ);
-        this._v3b.set(lookX, lookY, lookZ);
-        this._v3CamLook.lerp(this._v3b, lookAlpha);
-      } else {
-        this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
-        this._camRelPos.lerp(this._v3b, positionAlpha);
-        this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
-        this._v3b.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
-        this._camRelLook.lerp(this._v3b, lookAlpha);
-        this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
-      }
+      const glideAlpha = 1 - Math.exp(-dt * 9.5);
+      this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
+      this._camRelPos.lerp(this._v3b, glideAlpha);
+      this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
+      this._v3b.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
+      this._camRelLook.lerp(this._v3b, glideAlpha);
+      this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
     } else {
-      this._v3b.set(targetCamX, targetCamY, targetCamZ);
-      this.cam.position.lerp(this._v3b, 1 - Math.exp(-dt * 6.5));
-      this._v3b.set(lookX, lookY, lookZ);
-      this._v3CamLook.lerp(this._v3b, 1 - Math.exp(-dt * 7.0));
+      // Smooth offset-space tracking: car keeps its exact screen size at 0 or 300 km/h while turns & bumps stay silky
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 28 : this.camMode === 1 ? 14 : 11));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 18 : this.camMode === 1 ? 14 : 12));
+      this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
+      this._camRelPos.lerp(this._v3b, positionAlpha);
+      this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
+      this._v3b.set(lookX - px, lookY - this.visualRideY, lookZ - pz);
+      this._camRelLook.lerp(this._v3b, lookAlpha);
+      this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
     }
 
-    // Zero screen shake / zero road-buzz camera jitter for crystal-stable driving view
+    // Zero continuous road-buzz screen shake for crystal-stable driving view
     this.shake = 0;
 
-    if (this.camMode === 0) {
-      this.cam.lookAt(this._v3CamLook);
-    } else {
-      this.cam.lookAt(lookX, lookY, lookZ);
-    }
+    // Always use smoothed look target across all 3 camera modes
+    this.cam.lookAt(this._v3CamLook);
+
     // Strongly restrained impact pulse on heavy collisions only; zero road-buzz or steering jitter.
-    if (this.impactShake > 0.12 && this.camMode === 0) {
-      const impactPulse = Math.min(0.005, (this.impactShake - 0.12) * 0.004);
+    if (this.impactShake > 0.12 && this.camMode !== 2) {
+      const impactPulse = Math.min(0.0045, (this.impactShake - 0.12) * 0.0038);
       this.cam.rotateX(Math.sin(this.elapsedSec * 22) * impactPulse);
     }
-    // Decoupled chase camera attitude: driven softly by real lateral G & low-pass pitch,
-    // NOT raw arrow-key steering taps or suspension vertical velocity (heaveVel)!
-    if (this.camMode === 0) {
-      const realLatG = THREE.MathUtils.clamp((this.vf * this.yawRate) / 9.81, -1.5, 1.5);
-      const turnLean = THREE.MathUtils.clamp(realLatG * 0.011, -0.014, 0.014);
-      this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 2.4, dt);
-      this.camPitchFiltered = THREE.MathUtils.damp(this.camPitchFiltered, this.pitch, 2.8, dt);
-      this.cam.rotateZ(this.camLean);
-      const softLandDip = -THREE.MathUtils.clamp(this.landKick * 0.0045, 0, 0.006);
-      const gPitch = THREE.MathUtils.clamp(-this.camPitchFiltered * 0.12, -0.006, 0.006);
-      this.cam.rotateX(softLandDip + gPitch);
-    }
+    // Decoupled camera attitude: soft real lateral G lean, subtle low-pass pitch, and calculated speed-bump nod
+    const realLatG = THREE.MathUtils.clamp((this.vf * this.yawRate) / 9.81, -1.5, 1.5);
+    const leanScale = this.camMode === 2 ? 0.005 : this.camMode === 1 ? 0.008 : 0.010;
+    const turnLean = THREE.MathUtils.clamp(realLatG * leanScale, -0.011, 0.011);
+    this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 2.0, dt);
+    this.camPitchFiltered = THREE.MathUtils.damp(this.camPitchFiltered, this.pitch, 2.6, dt);
+    this.cam.rotateZ(this.camLean);
+    const bumpScale = this.camMode === 2 ? 0.7 : this.camMode === 1 ? 0.85 : 1.0;
+    const softLandDip = -THREE.MathUtils.clamp(this.landKick * 0.0045, 0, 0.006) * bumpScale;
+    const gPitch = THREE.MathUtils.clamp(-this.camPitchFiltered * 0.10, -0.005, 0.005) * bumpScale;
+    this.cam.rotateX(softLandDip + gPitch + this.camBumpPitch * bumpScale);
 
-    // Dynamic near plane prevents hood/dashboard/bumper clipping when switching to close camera modes.
-    const targetNear = this.camMode === 1 || this.camMode === 2 ? 0.12 : 0.28;
-    // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.
-    const targetFov =
-      this.camMode === 0
-        ? baseFov
-        : baseFov + (this.camMode === 2 ? sv * 0.03 : 0) + (nt && this.camMode === 2 ? 2 : 0);
+    // Dynamic near plane prevents hood/dashboard/bumper clipping in close & interior camera modes.
+    const targetNear = this.camMode === 2 ? 0.10 : this.camMode === 1 ? 0.22 : 0.28;
+    // Fixed FOV across ALL 3 camera modes: speed, acceleration, and nitro never pull the camera back!
+    const targetFov = baseFov;
     if (Math.abs(targetFov - this.cam.fov) > 0.005 || Math.abs(targetNear - this.cam.near) > 0.005) {
       this.cam.near = targetNear;
       this.cam.fov += (targetFov - this.cam.fov) * Math.min(1, dt * 6.5);

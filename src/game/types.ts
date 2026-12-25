@@ -101,7 +101,7 @@ export type DrawDistance = 'short' | 'medium' | 'far';
 export type WeatherMode = 'auto' | 'clear' | 'rain' | 'sandstorm';
 export type TargetFps = 30 | 60;
 export type TimeOfDay = 'golden' | 'night' | 'day';
-export type CameraMode = 0 | 1 | 2 | 3; // 0: Chase, 1: Close Hood, 2: Cockpit Interior, 3: Cinematic
+export type CameraMode = 0 | 1 | 2; // 0: Chase, 1: Close-up Detail, 2: Cockpit Interior
 export type SteeringUiMode = 'buttons' | 'wheel';
 
 export type AeroKit = 'stock' | 'carbon_track' | 'wide_gt';

@@ -854,10 +854,11 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      const spot = new THREE.SpotLight(beamHex, 0, 300, 0.28, 0.78, 1.8);
+      // Natural automotive low-beam cone aimed downward to genuinely illuminate the asphalt road ahead
+      const spot = new THREE.SpotLight(beamHex, 0, 120, 0.42, 0.86, 2.0);
       spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
       spot.castShadow = false;
-      spot.target.position.set(lampX * 0.85, 0.08, lampZ - 145);
+      spot.target.position.set(lampX * 0.88, -0.35, lampZ - 42);
       root.add(spot, spot.target);
       headSpots.push(spot);
 
@@ -943,16 +944,16 @@ export function buildDetailedCar(
       if (Math.abs(amount - currentBeamAmount) < 0.005) return;
       currentBeamAmount = amount;
       for (const spot of headSpots) {
-        spot.intensity = amount * 3200;
+        spot.intensity = amount * 1100;
         spot.visible = amount > 0.02;
       }
-      headBeamMat.emissiveIntensity = amount * 10.5;
+      headBeamMat.emissiveIntensity = amount * 5.2;
       headBeamMat.color.setRGB(
         beamColor.r * (0.86 + amount * 0.14),
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.58;
+      headGroundMat.opacity = amount * 0.38;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
     },
