@@ -48,36 +48,42 @@ export function createRealWaterMaterial(time: { value: number }, sea: boolean) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         float wDist = length(vViewPosition);
-        vec2 wSlope = wWave(vWaterXZ, normalize(vec2(0.3, 1.0)), 38.0, ${sea ? '0.11' : '0.04'}, 1.1, wDist)
-          + wWave(vWaterXZ, normalize(vec2(-0.6, 0.8)), 17.0, ${sea ? '0.10' : '0.05'}, 1.5, wDist)
-          + wWave(vWaterXZ, normalize(vec2(0.9, 0.4)), 7.3, 0.08, 2.1, wDist)
-          + wWave(vWaterXZ, normalize(vec2(-0.2, -1.0)), 3.1, 0.07, 2.9, wDist)
-          + wWave(vWaterXZ, normalize(vec2(0.7, -0.7)), 1.4, 0.05, 3.8, wDist);
+        vec2 wSlope = wWave(vWaterXZ, normalize(vec2(0.3, 1.0)), 38.0, ${sea ? '0.13' : '0.05'}, 1.15, wDist)
+          + wWave(vWaterXZ, normalize(vec2(-0.6, 0.8)), 17.0, ${sea ? '0.11' : '0.06'}, 1.55, wDist)
+          + wWave(vWaterXZ, normalize(vec2(0.9, 0.4)), 7.3, 0.095, 2.15, wDist)
+          + wWave(vWaterXZ, normalize(vec2(-0.2, -1.0)), 3.1, 0.085, 2.95, wDist)
+          + wWave(vWaterXZ, normalize(vec2(0.7, -0.7)), 1.35, 0.068, 3.85, wDist)
+          + wWave(vWaterXZ, normalize(vec2(-0.85, -0.35)), 0.68, 0.048, 4.9, wDist);
         normal = normalize((viewMatrix * vec4(-wSlope.x, 1.0, -wSlope.y, 0.0)).xyz);`
       )
       .replace(
         '#include <lights_physical_fragment>',
         `{
           float shore = ${sea ? 'wShore()' : '60.0'};
-          float depth = smoothstep(0.0, 170.0, shore);
-          vec3 shallow = ${sea ? 'vec3(0.02, 0.42, 0.40)' : 'vec3(0.045, 0.17, 0.13)'};
-          vec3 deep = ${sea ? 'vec3(0.004, 0.075, 0.17)' : 'vec3(0.012, 0.085, 0.11)'};
+          float depth = smoothstep(0.0, 185.0, shore);
+          vec3 shallow = ${sea ? 'vec3(0.025, 0.48, 0.46)' : 'vec3(0.045, 0.19, 0.15)'};
+          vec3 deep = ${sea ? 'vec3(0.003, 0.062, 0.165)' : 'vec3(0.010, 0.075, 0.105)'};
           diffuseColor.rgb = mix(shallow, deep, depth);
-          diffuseColor.rgb *= 0.9 + 0.2 * wNoise(vWaterXZ / 90.0 + uTime * 0.02);
-          // Grazing angles mirror the sky
-          float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.56, 0.76), fres * 0.8);
+          diffuseColor.rgb *= 0.88 + 0.24 * wNoise(vWaterXZ / 85.0 + uTime * 0.022);
+          // Physical Schlick Fresnel sky mirror + subtle water-crest subsurface turquoise glow
+          float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float fres = 0.02 + 0.98 * pow(1.0 - ndv, 4.4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.62, 0.84), fres * 0.86);
+          float crestGlow = smoothstep(0.11, 0.26, length(wSlope)) * (1.0 - depth * 0.55);
+          diffuseColor.rgb += vec3(0.03, 0.16, 0.18) * crestGlow;
+          roughnessFactor = ${sea ? '0.075' : '0.095'};
           ${
             sea
-              ? `// Breaking surf: bands that roll in toward the beach, broken up by noise
-          float surf = 1.0 - smoothstep(4.0, 52.0, shore);
-          float band = smoothstep(0.55, 0.95, sin(shore * 0.42 + uTime * 1.7 + wNoise(vWaterXZ / 14.0) * 4.0) * 0.5 + 0.5);
-          float froth = wNoise(vWaterXZ * 0.9 + uTime * 0.6);
-          float foam = surf * step(0.0, shore) * clamp(band * 0.8 + froth * 0.7 - 0.35, 0.0, 1.0);
-          foam += (1.0 - smoothstep(0.0, 5.0, shore)) * step(0.0, shore) * froth;
+              ? `// Breaking surf: layered lacy foam ribbons rolling in toward the shoreline
+          float surf = 1.0 - smoothstep(4.0, 58.0, shore);
+          float band = smoothstep(0.52, 0.94, sin(shore * 0.44 + uTime * 1.8 + wNoise(vWaterXZ / 13.0) * 4.4) * 0.5 + 0.5);
+          float froth = wNoise(vWaterXZ * 0.95 + uTime * 0.65);
+          float lace = wNoise(vWaterXZ * 2.2 - uTime * 0.4);
+          float foam = surf * step(0.0, shore) * clamp(band * 0.82 + froth * 0.64 + lace * 0.22 - 0.44, 0.0, 1.0);
+          foam += (1.0 - smoothstep(0.0, 5.5, shore)) * step(0.0, shore) * froth;
           foam = clamp(foam, 0.0, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 0.95), foam);
-          roughnessFactor = mix(roughnessFactor, 0.85, foam);`
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
+          roughnessFactor = mix(roughnessFactor, 0.86, foam);`
               : ''
           }
         }

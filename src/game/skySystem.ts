@@ -321,9 +321,11 @@ const SKY_DOME_FRAG = `
 
     float sunDot = max(dot(dir, uSunDir), 0.0);
 
-    // Horizon atmospheric warmth & solar scatter band
-    float horizonGlow = pow(1.0 - h, 5.2) * 0.35;
-    sky += uSunGlow * horizonGlow * mix(0.44, 0.14, uMoonMode);
+    // Physically inspired Rayleigh / Mie atmospheric scatter band around sun & horizon
+    float horizonGlow = pow(1.0 - h, 4.6) * 0.42;
+    float mieForward = pow(sunDot, 5.0) * (0.28 + 0.52 * (1.0 - h));
+    float mieBelt = exp(-pow(h * 4.2, 2.0)) * (0.14 + 0.36 * pow(sunDot, 3.0));
+    sky += uSunGlow * (horizonGlow * mix(0.52, 0.16, uMoonMode) + (mieForward + mieBelt) * mix(0.42, 0.08, uMoonMode));
 
     // Night Sky: Procedural Milky Way ribbon & multi-scale twinkling stars
     if (uStarVis > 0.01 && y > 0.01) {
@@ -331,26 +333,26 @@ const SKY_DOME_FRAG = `
       float mwPlane = abs(dir.x * 0.42 + dir.y * 0.55 - dir.z * 0.72);
       float mwBand = exp(-mwPlane * mwPlane * 13.0);
       float mwCloud = fbmCirrus(dir.xz * 3.8 + dir.y * 2.2);
-      vec3 milkyWay = mix(vec3(0.09, 0.16, 0.30), vec3(0.24, 0.30, 0.52), mwCloud);
-      sky += milkyWay * mwBand * smoothstep(0.32, 0.82, mwCloud) * starMask * 0.62;
+      vec3 milkyWay = mix(vec3(0.09, 0.16, 0.30), vec3(0.26, 0.32, 0.56), mwCloud);
+      sky += milkyWay * mwBand * smoothstep(0.32, 0.82, mwCloud) * starMask * 0.68;
 
-      sky += starLayer(dir, 95.0, 0.91) * starMask * 1.45;
-      sky += starLayer(dir, 175.0, 0.945) * starMask * 0.95;
+      sky += starLayer(dir, 95.0, 0.908) * starMask * 1.55;
+      sky += starLayer(dir, 175.0, 0.942) * starMask * 1.05;
     }
 
-    // Smoothly cross-faded Sun / Moon Disc + Atmospheric Corona
+    // Smoothly cross-faded Sun / Moon Disc + Multi-Layer Atmospheric Corona
     vec3 sunSky = sky;
     if (uMoonMode < 0.999 && y > -0.04) {
-      float sunDisc = smoothstep(0.99925, 0.99972, sunDot);
-      float corona = pow(sunDot, 12.0) * 0.32 + pow(sunDot, 72.0) * 0.65;
-      sunSky = sky + (uSunCore * sunDisc * 2.4 + uSunGlow * corona * 0.62) * smoothstep(-0.03, 0.08, y);
+      float sunDisc = smoothstep(0.99928, 0.99974, sunDot);
+      float corona = pow(sunDot, 10.0) * 0.36 + pow(sunDot, 56.0) * 0.78 + pow(sunDot, 260.0) * 1.15;
+      sunSky = sky + (uSunCore * sunDisc * 2.85 + uSunGlow * corona * 0.72) * smoothstep(-0.03, 0.08, y);
     }
     vec3 moonSky = sky;
     if (uMoonMode > 0.001 && y > -0.04) {
       float moonDisc = smoothstep(0.99915, 0.99965, sunDot);
-      float moonHalo = pow(sunDot, 22.0) * 0.34 + pow(sunDot, 160.0) * 0.55;
-      float crater = 0.86 + 0.14 * noise2(dir.zy * 280.0);
-      moonSky = sky + (uSunCore * moonDisc * crater * 1.35 + uSunGlow * moonHalo * 0.42) * smoothstep(-0.02, 0.08, y);
+      float moonHalo = pow(sunDot, 18.0) * 0.38 + pow(sunDot, 140.0) * 0.62;
+      float crater = 0.84 + 0.16 * noise2(dir.zy * 280.0);
+      moonSky = sky + (uSunCore * moonDisc * crater * 1.5 + uSunGlow * moonHalo * 0.48) * smoothstep(-0.02, 0.08, y);
     }
 
     sky = mix(sunSky, moonSky, uMoonMode);

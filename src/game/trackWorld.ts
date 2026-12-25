@@ -785,11 +785,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   });
   const asphaltMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.88,
-    metalness: 0.06,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.56,
-    envMapIntensity: 1.25,
+    roughness: 0.84,
+    metalness: 0.08,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.48,
+    envMapIntensity: 1.42,
   });
   // High-resolution 1024x1024 procedural PBR asphalt (albedo + normal + roughness)
   const aSize = 1024;
@@ -2986,12 +2986,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       if (Math.abs(w - lastAppliedWetness) > 0.02) {
         lastAppliedWetness = w;
         const base = isHongKong ? 0.86 : 1.0;
-        const shade = base - w * 0.3;
-        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.03);
-        asphaltMaterial.roughness = 0.88 - w * 0.68;
-        asphaltMaterial.clearcoat = 0.22 + w * 0.78;
-        asphaltMaterial.clearcoatRoughness = 0.56 - w * 0.52;
-        asphaltMaterial.envMapIntensity = 1.25 + w * 0.95;
+        const shade = base - w * 0.34;
+        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
+        asphaltMaterial.roughness = 0.84 - w * 0.72;
+        asphaltMaterial.clearcoat = 0.28 + w * 0.72;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.48 - w * 0.44);
+        asphaltMaterial.envMapIntensity = 1.42 + w * 1.15;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {

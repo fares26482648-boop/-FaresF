@@ -59,7 +59,7 @@ import {
   prioritizeCarModel,
   waitForCarModelReady,
 } from './carModel';
-import { createOutdoorEnvironment, HorizonRidge } from './detail';
+import { createTimeOfDayEnvironments, type EnvTimeMode, HorizonRidge } from './detail';
 import { syncCarEnvironment } from './carEnv';
 import { SkidMarkSystem } from './skidMarks';
 import { RainGroundSystem } from './rainSystem';
@@ -178,11 +178,13 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    // Natural photographic grading: crisp edges without oversaturated plastic colors
-    uSharpness: { value: 0.48 },
-    uContrast: { value: 1.07 },
-    uSaturation: { value: 1.16 },
-    uVignette: { value: 0.16 },
+    uSharpness: { value: 0.56 },
+    uContrast: { value: 1.09 },
+    uSaturation: { value: 1.18 },
+    uVignette: { value: 0.19 },
+    uGolden: { value: 0.0 },
+    uNight: { value: 0.0 },
+    uSpeed: { value: 0.0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -198,11 +200,24 @@ const CLARITY_GRADE_SHADER = {
     uniform float uContrast;
     uniform float uSaturation;
     uniform float uVignette;
+    uniform float uGolden;
+    uniform float uNight;
+    uniform float uSpeed;
     varying vec2 vUv;
     void main() {
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
-      vec4 base = texture2D(tDiffuse, vUv);
-      vec3 c = base.rgb;
+      vec2 dirFromCenter = vUv - 0.5;
+      float edgeDist = length(dirFromCenter);
+      // Ultra-subtle speed-reactive lens fringe strictly at outer screen edges (>160 km/h)
+      float ca = uSpeed * smoothstep(0.32, 0.72, edgeDist) * 0.0022;
+      vec3 c;
+      if (ca > 0.0001) {
+        c.r = texture2D(tDiffuse, vUv - dirFromCenter * ca).r;
+        c.g = texture2D(tDiffuse, vUv).g;
+        c.b = texture2D(tDiffuse, vUv + dirFromCenter * ca).b;
+      } else {
+        c = texture2D(tDiffuse, vUv).rgb;
+      }
       vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
       vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
       vec3 e = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
@@ -213,21 +228,40 @@ const CLARITY_GRADE_SHADER = {
       vec3 span = mx - mn;
       float maxSpan = max(span.r, max(span.g, span.b));
 
-      // RCAS-style bounded sharpening: crisp mid-contrast details, zero noise amplification, zero halo overshoot
-      float noiseFloor = smoothstep(0.035, 0.12, maxSpan);
-      float edgeGuard = 1.0 - smoothstep(0.28, 0.70, maxSpan);
+      // RCAS-style bounded sharpening: crisp distant road edges & emblems with zero haloing
+      float noiseFloor = smoothstep(0.03, 0.11, maxSpan);
+      float edgeGuard = 1.0 - smoothstep(0.28, 0.72, maxSpan);
       vec3 avg4 = (n + s + e + w) * 0.25;
-      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.35 + 0.65 * edgeGuard));
+      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.38 + 0.62 * edgeGuard));
       vec3 col = clamp(sharpened, mn, mx);
 
+      // Filmic toe/shoulder contrast + time-of-day cinematic split-toning
       col = (col - 0.5) * uContrast + 0.5;
+      col = max(col, vec3(0.0));
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(lum), col, uSaturation);
+      float shadowMask = 1.0 - smoothstep(0.05, 0.55, lum);
+      float hiMask = smoothstep(0.45, 0.96, lum);
+      // Daylight subtle crispness, golden-hour warm sun / cool shadow, night cinematic teal-amber
+      vec3 dayShadow = vec3(0.985, 0.992, 1.015);
+      vec3 goldHi = vec3(1.06, 1.01, 0.93);
+      vec3 goldSh = vec3(0.95, 0.95, 1.04);
+      vec3 nightSh = vec3(0.90, 0.96, 1.09);
+      vec3 nightHi = vec3(1.04, 1.01, 0.98);
+      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.35 * (1.0 - uGolden - uNight));
+      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.55);
+      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.55);
+      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.65);
+      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.35);
+
+      // Gentle highlight soft-rolloff so skies & chrome glints never clip harshly
+      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.92)) * 0.32);
+
       // Subtle cinema lens vignette framing the car & horizon without darkening the road center
       vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
-      float vig = 1.0 - smoothstep(0.45, 0.98, dot(vc, vc)) * uVignette;
+      float vig = 1.0 - smoothstep(0.46, 0.98, dot(vc, vc)) * (uVignette + uSpeed * 0.06);
       col *= vig;
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
 };
@@ -268,6 +302,8 @@ export class FaresRacingEngine {
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight | null = null;
   private envTex: THREE.Texture | null = null;
+  private envTexByMode: Record<EnvTimeMode, THREE.Texture> | null = null;
+  private activeEnvMode: EnvTimeMode = 'day';
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private clarityPass: ShaderPass | null = null;
@@ -485,6 +521,7 @@ export class FaresRacingEngine {
   private nitroFlameGroup: THREE.Group | null = null;
   private nitroFlameCones: THREE.Mesh[] = [];
   private nitroFlameMat: THREE.MeshBasicMaterial | null = null;
+  private nitroLight: THREE.PointLight | null = null;
 
   // Kinetic 3D High-Speed Wind Streaks (zero-GC pooled LineSegments)
   private windLines: THREE.LineSegments | null = null;
@@ -644,14 +681,14 @@ export class FaresRacingEngine {
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
   private _cDayHemiSky = new THREE.Color(0x88ccff);
-  private _cDayHemiGnd = new THREE.Color(0x6e5f4d);
-  private _cDaySun = new THREE.Color(0xfffaf0);
-  private _cGoldHemiSky = new THREE.Color(0xf49d6e);
-  private _cGoldHemiGnd = new THREE.Color(0x523f35);
-  private _cGoldSun = new THREE.Color(0xffb85c);
-  private _cNightHemiSky = new THREE.Color(0x234278);
-  private _cNightHemiGnd = new THREE.Color(0x0c111a);
-  private _cNightSun = new THREE.Color(0xaed0ff);
+  private _cDayHemiGnd = new THREE.Color(0x6c5a46);
+  private _cDaySun = new THREE.Color(0xfff4df);
+  private _cGoldHemiSky = new THREE.Color(0xf79862);
+  private _cGoldHemiGnd = new THREE.Color(0x4b352c);
+  private _cGoldSun = new THREE.Color(0xff9f42);
+  private _cNightHemiSky = new THREE.Color(0x284e90);
+  private _cNightHemiGnd = new THREE.Color(0x0b111c);
+  private _cNightSun = new THREE.Color(0x9ec6ff);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -874,17 +911,21 @@ export class FaresRacingEngine {
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    // Bake environment reflections once so the player's hero car gets crisp sky & sun
-    // clearcoat reflections on both desktop and mobile (rivals & traffic skip clearcoat).
+    // Bake matched Day / Golden Hour / Night Neon HDR environments once so car paint, chrome & glass
+    // reflect the real time-of-day sky & city glow on both desktop and mobile.
     if (!this.isSoftwareGl) {
       try {
-        this.envTex = createOutdoorEnvironment(this.renderer);
+        this.envTexByMode = createTimeOfDayEnvironments(this.renderer);
+        this.activeEnvMode = 'day';
+        this.envTex = this.envTexByMode.day;
         this.scene.environment = this.settings.reflections ? this.envTex : null;
       } catch {
+        this.envTexByMode = null;
         this.envTex = null;
         this.scene.environment = null;
       }
     } else {
+      this.envTexByMode = null;
       this.envTex = null;
       this.scene.environment = null;
     }
@@ -1302,6 +1343,12 @@ export class FaresRacingEngine {
     this.nitroFlameGroup = flameGrp;
     this.nitroFlameCones = [coneL, coneR];
     this.nitroFlameMat = flameMat;
+    if (!this.isSoftwareGl) {
+      const nl = new THREE.PointLight(0xff8e2a, 0, 9.5, 2);
+      nl.castShadow = false;
+      this.scene.add(nl);
+      this.nitroLight = nl;
+    }
 
     // Kinetic 3D High-Speed Wind Streaks (zero-GC buffer update at >115 km/h or Nitro)
     this.windSeeds = new Float32Array(this.windCount * 3);
@@ -1361,18 +1408,36 @@ export class FaresRacingEngine {
       const sg = shCanvas.getContext('2d');
       if (sg) {
         sg.clearRect(0, 0, 128, 256);
-        const grad = sg.createRadialGradient(64, 128, 18, 64, 128, 62);
-        grad.addColorStop(0.0, 'rgba(0,0,0,0.82)');
-        grad.addColorStop(0.55, 'rgba(0,0,0,0.52)');
-        grad.addColorStop(0.84, 'rgba(0,0,0,0.16)');
+        // Deep elongated chassis underbody AO pool
+        const grad = sg.createRadialGradient(64, 128, 12, 64, 128, 60);
+        grad.addColorStop(0.0, 'rgba(0,0,0,0.88)');
+        grad.addColorStop(0.48, 'rgba(0,0,0,0.58)');
+        grad.addColorStop(0.80, 'rgba(0,0,0,0.18)');
         grad.addColorStop(1.0, 'rgba(0,0,0,0)');
         sg.save();
         sg.translate(64, 128);
-        sg.scale(1.0, 1.98);
+        sg.scale(0.96, 1.98);
         sg.translate(-64, -128);
         sg.fillStyle = grad;
         sg.fillRect(0, 0, 128, 256);
         sg.restore();
+        // Crisp 4-tire contact-patch occlusion pools so wheels look physically heavy & welded to asphalt
+        const wheelSpots = [
+          [24, 58],
+          [104, 58],
+          [24, 198],
+          [104, 198],
+        ];
+        for (const [wx, wy] of wheelSpots) {
+          const wg = sg.createRadialGradient(wx, wy, 3, wx, wy, 20);
+          wg.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+          wg.addColorStop(0.55, 'rgba(0,0,0,0.44)');
+          wg.addColorStop(1.0, 'rgba(0,0,0,0)');
+          sg.fillStyle = wg;
+          sg.beginPath();
+          sg.ellipse(wx, wy, 15, 22, 0, 0, Math.PI * 2);
+          sg.fill();
+        }
       }
       this.contactShadowTex = new THREE.CanvasTexture(shCanvas);
       this.contactShadowMat = new THREE.MeshBasicMaterial({
@@ -1608,9 +1673,9 @@ export class FaresRacingEngine {
       // Half-resolution bloom cuts fill-rate cost ~4x with smooth realistic headlight & neon halation
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
-        q === 'ultra' ? 0.2 : 0.14,
-        0.36,
-        0.94
+        q === 'ultra' ? 0.24 : 0.16,
+        0.42,
+        0.90
       );
       bloom.enabled = false;
       composer.addPass(bloom);
@@ -1636,6 +1701,10 @@ export class FaresRacingEngine {
     if (this.useComposer && this.composer && this.clarityPass) {
       const size = this.renderer.getDrawingBufferSize(this._v2Buf);
       this.clarityPass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
+      this.clarityPass.uniforms.uGolden.value = this.dayCycleGoldenBlend * (1 - this.dayCycleNightBlend);
+      this.clarityPass.uniforms.uNight.value = this.dayCycleNightBlend;
+      const spdKmh = Math.hypot(this.vx, this.vz) * 3.6;
+      this.clarityPass.uniforms.uSpeed.value = THREE.MathUtils.clamp((spdKmh - 150) / 170, 0, 1);
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.cam);
@@ -1713,7 +1782,7 @@ export class FaresRacingEngine {
       this.adaptiveLevel < 2 &&
       Boolean(this.sunLight);
     this.renderer.shadowMap.enabled = wantShadows;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = mobileViewport ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.syncShadowAutoUpdate();
     if (wantShadows) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1891,14 +1960,30 @@ export class FaresRacingEngine {
     this.sunLight.intensity = (3.45 * db + 2.75 * gb + 0.22 * nb) * (1 - this.rainIntensity * 0.18) + flashBoost * 2.2;
 
     if (this.rimLight) {
-      this.rimLight.intensity = 1.02 * db + 0.72 * gb + 0.20 * nb;
+      this.rimLight.intensity = 1.08 * db + 1.18 * gb + 0.52 * nb;
+      this.rimLight.color.setHex(nb > 0.5 ? 0x6ea8ff : gb > 0.4 ? 0xffc07a : 0x8ecfff);
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.scene.environmentIntensity = 0.78 * db + 0.62 * gb + 0.25 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * 1.5;
+    // Swap baked HDR sky/neon environment map automatically across Day / Golden Hour / Night
+    if (this.envTexByMode) {
+      const nextMode: EnvTimeMode = nb > 0.52 ? 'night' : gb > 0.34 ? 'golden' : 'day';
+      if (nextMode !== this.activeEnvMode) {
+        this.activeEnvMode = nextMode;
+        this.envTex = this.envTexByMode[nextMode];
+        if (this.settings.reflections) {
+          this.scene.environment = this.envTex;
+        }
+        if (this.carAssets) {
+          setSharedCarEnvMap(this.carAssets, this.settings.reflections ? this.envTex : null);
+        }
+      }
+    }
+
+    this.scene.environmentIntensity = 0.86 * db + 0.78 * gb + 0.52 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * (1.52 + nb * 0.35 + gb * 0.14);
     {
       const env = this.scene.environment as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
@@ -1906,16 +1991,17 @@ export class FaresRacingEngine {
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
     }
     const mobileExpBoost = this.isMobileViewport() ? 1.03 : 1.0;
-    const qualityExposure = (this.settings.quality === 'ultra' ? 1.09 : this.settings.quality === 'high' ? 1.07 : 1.04) * mobileExpBoost;
+    const qualityExposure = (this.settings.quality === 'ultra' ? 1.10 : this.settings.quality === 'high' ? 1.08 : 1.05) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.99 * db + 0.96 * gb + 0.93 * nb);
-    // Subtle bloom on headlights, taillights, streetlamps, rain reflections & Hong Kong harbour neon
+      qualityExposure * (0.99 * db + 1.01 * gb + 0.98 * nb);
+    // Photographic bloom on headlights, taillights, streetlamps, chrome sun-glints, rain & Hong Kong harbour neon
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.22 : 0.15;
-      const nightAmt = Math.max(0, (nb - 0.2) / 0.8);
-      const goldAmt = Math.max(0, (gb - 0.45) / 0.55) * 0.52;
-      const rainAmt = this.rainIntensity * 0.28;
-      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt));
+      const base = this.settings.lightingQuality === 'ultra' ? 0.28 : 0.18;
+      const nightAmt = Math.max(0, (nb - 0.16) / 0.84);
+      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.62;
+      const rainAmt = this.rainIntensity * 0.34;
+      const dayGlint = db * 0.16;
+      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt, dayGlint));
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
     }
@@ -5663,7 +5749,19 @@ export class FaresRacingEngine {
         this.nitroFlameCones[0].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
         this.nitroFlameCones[1].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
         this.nitroFlameMat.color.setHex(nt ? (Math.random() < 0.22 ? 0xfff0b5 : 0xff8a24) : 0xffa12b);
-        this.nitroFlameMat.opacity = nt ? 0.75 + Math.random() * 0.2 : 0.65;
+        this.nitroFlameMat.opacity = nt ? 0.78 + Math.random() * 0.2 : 0.68;
+        if (this.nitroLight) {
+          const lightBoost = (nt ? 7.5 : 4.2) * (0.72 + Math.random() * 0.48) * (0.55 + this.dayCycleNightBlend * 0.85);
+          this.nitroLight.color.setHex(nt ? 0xff9a38 : 0xff7018);
+          this.nitroLight.intensity = lightBoost;
+          this.nitroLight.position.set(
+            px - Math.sin(this.heading) * (rearTipBase + 0.65),
+            rearTipY + 0.28,
+            pz - Math.cos(this.heading) * (rearTipBase + 0.65)
+          );
+        }
+      } else if (this.nitroLight && this.nitroLight.intensity > 0) {
+        this.nitroLight.intensity = 0;
       }
     }
 
@@ -7204,8 +7302,21 @@ export class FaresRacingEngine {
     this.composer = null;
     this.bloomPass = null;
     this.clarityPass = null;
-    this.envTex?.dispose();
-    this.envTex = null;
+    if (this.nitroLight) {
+      this.scene.remove(this.nitroLight);
+      this.nitroLight.dispose();
+      this.nitroLight = null;
+    }
+    if (this.envTexByMode) {
+      this.envTexByMode.day.dispose();
+      this.envTexByMode.golden.dispose();
+      this.envTexByMode.night.dispose();
+      this.envTexByMode = null;
+      this.envTex = null;
+    } else {
+      this.envTex?.dispose();
+      this.envTex = null;
+    }
     this.ghostMat?.dispose();
     this.fxSparks.forEach((s) => (s.material as THREE.Material).dispose());
     if (this.debrisAssets) {
