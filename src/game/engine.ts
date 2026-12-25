@@ -178,9 +178,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.62 },
-    uContrast: { value: 1.13 },
-    uSaturation: { value: 1.36 },
+    uSharpness: { value: 0.66 },
+    uContrast: { value: 1.15 },
+    uSaturation: { value: 1.38 },
     uVignette: { value: 0.16 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
@@ -263,8 +263,13 @@ const CLARITY_GRADE_SHADER = {
       col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.68);
       col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.42);
 
-      // Gentle highlight soft-rolloff so skies & chrome glints never clip harshly
-      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.92)) * 0.32);
+      // Subtle cinema optical halation around bright headlights, sun disc, and neon signage
+      float avgLum = dot(avg4, vec3(0.299, 0.587, 0.114));
+      float halationAmt = smoothstep(0.76, 1.0, avgLum) * (0.042 + uNight * 0.032 + uGolden * 0.018);
+      col += max(vec3(0.0), avg4 - vec3(0.72)) * halationAmt * mix(vec3(1.0, 0.96, 0.90), vec3(1.05, 0.92, 0.86), uGolden + uNight * 0.5);
+
+      // Filmic highlight soft-rolloff so skies, sun corona, and chrome glints stay lush without harsh clipping
+      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.90)) * 0.34);
 
       // Subtle cinema lens vignette framing the car & horizon without darkening the road center
       vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
@@ -1804,11 +1809,13 @@ export class FaresRacingEngine {
       if (wantShadows) {
         const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
         const targetMapSize =
-          !mobileViewport && (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
-            ? 2048
-            : 1024;
+          !mobileViewport && q === 'ultra' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
+            ? 4096
+            : !mobileViewport && (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
+              ? 2048
+              : 1024;
         // Tighter frustum gives ultra-crisp car grounding shadows on both mobile and desktop at minimal GPU cost
-        const ortho = mobileViewport ? 18 : q === 'ultra' && targetMapSize >= 2048 ? 22 : targetMapSize >= 2048 ? 25 : 24;
+        const ortho = mobileViewport ? 18 : q === 'ultra' && targetMapSize >= 4096 ? 20 : q === 'ultra' && targetMapSize >= 2048 ? 22 : targetMapSize >= 2048 ? 25 : 24;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 780) {
           sc.left = -ortho;
@@ -1819,9 +1826,9 @@ export class FaresRacingEngine {
           sc.far = 780;
           sc.updateProjectionMatrix();
         }
-        this.sunLight.shadow.radius = mobileViewport ? 1.85 : 2.4;
-        this.sunLight.shadow.bias = -0.00022;
-        this.sunLight.shadow.normalBias = 0.018;
+        this.sunLight.shadow.radius = mobileViewport ? 1.7 : 2.0;
+        this.sunLight.shadow.bias = -0.00018;
+        this.sunLight.shadow.normalBias = 0.014;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -5733,6 +5740,10 @@ export class FaresRacingEngine {
         if (isFrontLockup || (isAwd4x4 && isDrifting && sv > 14)) {
           this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, isFrontLockup ? 0.42 : 0.28, onSand);
           this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, isFrontLockup ? 0.42 : 0.28, onSand);
+        } else if (isHardBraking && sv > 22 && this.brakeHeat > 1.0 && onPavedRoad) {
+          const brakeVapor = Math.min(0.36, 0.16 + this.brakeHeat * 0.07);
+          this.emitTireSmoke(flx, this.visualRideY, flz, this.vx, this.vz, -rx, -rz, brakeVapor, false);
+          this.emitTireSmoke(frx, this.visualRideY, frz, this.vx, this.vz, rx, rz, brakeVapor, false);
         }
       }
       if (onSand && (sv > 4.2 || isLaunchBurnout)) {
@@ -7042,9 +7053,10 @@ export class FaresRacingEngine {
       const turnLean = THREE.MathUtils.clamp(this.steer * 0.032, -0.032, 0.032);
       this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 4.2, dt);
       this.cam.rotateZ(this.camLean);
-      // A tiny vertical response to actual suspension motion (bumps), not continuous road vibration.
+      // Tiny vertical response to suspension motion + restrained longitudinal G-force pitch (braking dip / launch squat).
       const bumpPulse = THREE.MathUtils.clamp(this.heaveVel * 0.0018, -0.02, 0.02) - this.landKick * 0.012;
-      this.cam.rotateX(bumpPulse);
+      const gPitch = THREE.MathUtils.clamp(-this.pitch * 0.28, -0.012, 0.012);
+      this.cam.rotateX(bumpPulse + gPitch);
     }
 
     // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.

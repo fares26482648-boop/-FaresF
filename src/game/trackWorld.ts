@@ -50,6 +50,120 @@ function resolveAssetBase(folder: 'assets' | 'models'): URL {
   return new URL(`${basePrefix.endsWith('/') ? basePrefix : `${basePrefix}/`}${folder}/`, baseHref);
 }
 
+interface AsphaltRealismUniforms {
+  uWet: { value: number };
+  uTime: { value: number };
+}
+
+/**
+ * Injects world-space asphalt realism directly into PBR road materials:
+ * macro tarmac weathering, longitudinal rubberized tire-track polish (highways),
+ * and organic standing-water puddles with darkened damp borders and wind ripples.
+ */
+function attachAsphaltRealismShader(
+  mat: THREE.MeshStandardMaterial,
+  isHighway: boolean
+): AsphaltRealismUniforms {
+  const uniforms: AsphaltRealismUniforms = {
+    uWet: { value: 0 },
+    uTime: { value: 0 },
+  };
+  mat.customProgramCacheKey = () => `asphalt-realism-v1-${isHighway ? 'hw' : 'hk'}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = uniforms.uWet;
+    shader.uniforms.uTime = uniforms.uTime;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vAsphWorldPos;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+vec4 asphWp = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  asphWp = instanceMatrix * asphWp;
+#endif
+vAsphWorldPos = ( modelMatrix * asphWp ).xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uWet;
+uniform float uTime;
+varying vec3 vAsphWorldPos;
+
+float asphHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float asphNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(asphHash(i), asphHash(i + vec2(1.0, 0.0)), u.x),
+    mix(asphHash(i + vec2(0.0, 1.0)), asphHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float asphMacro = asphNoise(vAsphWorldPos.xz * 0.021);
+float asphMed = asphNoise(vAsphWorldPos.xz * 0.088 + vec2(13.7, 5.3));
+float asphFine = asphNoise(vAsphWorldPos.xz * 0.46 - vec2(4.1, 9.2));
+float asphWeather = (asphMacro - 0.5) * 0.16 + (asphMed - 0.5) * 0.09 + (asphFine - 0.5) * 0.05;
+float asphTrackWear = 0.0;
+${isHighway ? `
+float laneBand = abs(sin(vAsphWorldPos.z * 0.72));
+float wheelRut = pow(max(0.0, cos((abs(vAsphWorldPos.z) - 2.6) * 1.15)), 4.0) * (1.0 - smoothstep(10.0, 15.5, abs(vAsphWorldPos.z)));
+float lonStreak = 0.72 + 0.28 * asphNoise(vec2(vAsphWorldPos.x * 0.015, vAsphWorldPos.z * 0.45));
+asphTrackWear = clamp((laneBand * 0.35 + wheelRut * 0.65) * lonStreak, 0.0, 1.0);
+` : ''}
+float puddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + asphMed * 0.38;
+float puddleActive = smoothstep(0.06, 0.38, uWet);
+float puddleThresh = 0.60 - uWet * 0.32;
+float asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.12, puddleField) * puddleActive;
+float asphDampBorder = smoothstep(puddleThresh - 0.10, puddleThresh + 0.04, puddleField) * puddleActive;
+float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
+float rippleGlint = (0.5 + 0.5 * rippleWave) * asphPuddleMask;
+diffuseColor.rgb *= clamp(1.0 + asphWeather - asphTrackWear * 0.09, 0.78, 1.18);
+diffuseColor.rgb *= mix(1.0, 0.76, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
+diffuseColor.rgb *= mix(1.0, 0.80, asphPuddleMask);
+diffuseColor.rgb += vec3(0.014, 0.018, 0.024) * rippleGlint * uWet;`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+float rMacro = asphNoise(vAsphWorldPos.xz * 0.021);
+float rMed = asphNoise(vAsphWorldPos.xz * 0.088 + vec2(13.7, 5.3));
+float rWeather = (rMacro - 0.5) * 0.10 + (rMed - 0.5) * 0.06;
+float rTrackWear = 0.0;
+${isHighway ? `
+float rLaneBand = abs(sin(vAsphWorldPos.z * 0.72));
+float rWheelRut = pow(max(0.0, cos((abs(vAsphWorldPos.z) - 2.6) * 1.15)), 4.0) * (1.0 - smoothstep(10.0, 15.5, abs(vAsphWorldPos.z)));
+rTrackWear = clamp((rLaneBand * 0.35 + rWheelRut * 0.65), 0.0, 1.0);
+` : ''}
+float rPuddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + rMed * 0.38;
+float rPuddleActive = smoothstep(0.06, 0.38, uWet);
+float rPuddleThresh = 0.60 - uWet * 0.32;
+float rPuddleMask = smoothstep(rPuddleThresh, rPuddleThresh + 0.12, rPuddleField) * rPuddleActive;
+float rDampBorder = smoothstep(rPuddleThresh - 0.10, rPuddleThresh + 0.04, rPuddleField) * rPuddleActive;
+roughnessFactor = clamp(roughnessFactor + rWeather - rTrackWear * 0.14 * (1.0 - uWet * 0.6), 0.04, 0.98);
+roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, rDampBorder * 0.65);
+roughnessFactor = mix(roughnessFactor, 0.035, rPuddleMask);`
+      );
+  };
+  mat.needsUpdate = true;
+  return uniforms;
+}
+
 async function buildHongKongWorld(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
@@ -226,7 +340,8 @@ async function buildHongKongWorld(
   const tmpSize = new THREE.Vector3();
 
   let lastWetness = 0;
-  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number }[] = [];
+  let lastRoadTime = 0;
+  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number; uniforms?: { uWet: { value: number }; uTime: { value: number } } }[] = [];
   city.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -285,9 +400,10 @@ async function buildHongKongWorld(
       } else if (isBridgeOrRoad) {
         const baseRough = Math.max(0.55, Math.min(0.88, std.roughness || 0.82));
         std.roughness = baseRough;
-        std.envMapIntensity = 1.05;
+        std.envMapIntensity = 1.15;
         if (!roadMats.some((r) => r.mat === std)) {
-          roadMats.push({ mat: std, baseRough, baseEnv: 1.05 });
+          const uniforms = attachAsphaltRealismShader(std, false);
+          roadMats.push({ mat: std, baseRough, baseEnv: 1.15, uniforms });
         }
       } else {
         std.envMapIntensity = Math.max(std.envMapIntensity || 1.0, 1.05);
@@ -724,13 +840,21 @@ async function buildHongKongWorld(
     update: (dt, _now, _reflectionStrength, _px, _pz, roadWetness = 0) => {
       hkHarborTex.offset.x = (hkHarborTex.offset.x + dt * 0.018) % 1;
       hkHarborTex.offset.y = (hkHarborTex.offset.y + dt * 0.011) % 1;
+      lastRoadTime += dt;
       const wet = Math.max(0, Math.min(1, roadWetness));
+      for (let i = 0; i < roadMats.length; i++) {
+        const entry = roadMats[i];
+        if (entry.uniforms) {
+          entry.uniforms.uWet.value = wet;
+          entry.uniforms.uTime.value = lastRoadTime;
+        }
+      }
       if (roadMats.length > 0 && Math.abs(wet - lastWetness) > 0.015) {
         lastWetness = wet;
         for (let i = 0; i < roadMats.length; i++) {
           const entry = roadMats[i];
-          entry.mat.roughness = entry.baseRough * (1 - wet * 0.62);
-          entry.mat.envMapIntensity = entry.baseEnv + wet * 0.9;
+          entry.mat.roughness = entry.baseRough * (1 - wet * 0.68);
+          entry.mat.envMapIntensity = entry.baseEnv + wet * 1.15;
         }
       }
     },
@@ -787,10 +911,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     color: 0xffffff,
     roughness: 0.84,
     metalness: 0.08,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.48,
-    envMapIntensity: 1.42,
+    clearcoat: 0.30,
+    clearcoatRoughness: 0.44,
+    envMapIntensity: 1.52,
   });
+  const asphaltShaderUniforms = attachAsphaltRealismShader(asphaltMaterial, true);
+  let highwayRoadTime = 0;
   // High-resolution 1024x1024 procedural PBR asphalt (albedo + normal + roughness)
   const aSize = 1024;
   const asphaltCanvas = document.createElement('canvas');
@@ -2982,16 +3108,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           entry.mat.opacity = (entry.base + entry.lastGlow * entry.night) * wave;
         }
       }
+      highwayRoadTime += dt;
       const w = Math.max(0, Math.min(1, wetness));
+      asphaltShaderUniforms.uWet.value = w;
+      asphaltShaderUniforms.uTime.value = highwayRoadTime;
       if (Math.abs(w - lastAppliedWetness) > 0.02) {
         lastAppliedWetness = w;
         const base = isHongKong ? 0.86 : 1.0;
         const shade = base - w * 0.34;
-        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
+        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.045);
         asphaltMaterial.roughness = 0.84 - w * 0.72;
-        asphaltMaterial.clearcoat = 0.28 + w * 0.72;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.48 - w * 0.44);
-        asphaltMaterial.envMapIntensity = 1.42 + w * 1.15;
+        asphaltMaterial.clearcoat = 0.30 + w * 0.70;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.44 - w * 0.41);
+        asphaltMaterial.envMapIntensity = 1.52 + w * 1.35;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {

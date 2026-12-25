@@ -82,10 +82,10 @@ export class SkidMarkSystem {
     const w = Math.max(0, Math.min(1, wetness));
     if (Math.abs(w - this.wetness) < 0.02) return;
     this.wetness = w;
-    this.mat.roughness = 0.78 - w * 0.56;
-    this.mat.metalness = 0.06 + w * 0.18;
-    this.mat.envMapIntensity = 0.65 + w * 0.95;
-    this.mat.opacity = 0.86 - w * 0.12;
+    this.mat.roughness = 0.78 - w * 0.66;
+    this.mat.metalness = 0.08 + w * 0.28;
+    this.mat.envMapIntensity = 0.75 + w * 1.35;
+    this.mat.opacity = 0.88 - w * 0.10;
   }
 
   emit(
@@ -130,12 +130,12 @@ export class SkidMarkSystem {
     this.dummy.position.set(midX, midY, midZ);
     this.dummy.rotation.order = 'YXZ';
     this.dummy.rotation.set(segPitch, segAngle, segRoll);
-    this.dummy.scale.set(0.82 + inten * 0.44, 1, segLen + 0.16);
+    this.dummy.scale.set(0.84 + inten * 0.48, 1, segLen + 0.18);
     this.dummy.updateMatrix();
 
-    // Rubber darkness shifts from light dusty scrub -> deep burnt carbon black under heavy slip/heat
-    const shade = Math.max(0.035, 0.28 - inten * 0.16 - heat * 0.075 - this.wetness * 0.05);
-    this.tmpColor.setRGB(shade, shade * 0.98, shade + this.wetness * 0.025);
+    // Rubber darkness shifts from light dusty scrub -> deep burnt vulcanized carbon black under heavy slip/heat
+    const shade = Math.max(0.028, 0.26 - inten * 0.165 - heat * 0.09 - this.wetness * 0.055);
+    this.tmpColor.setRGB(shade, shade * 0.97, shade + this.wetness * 0.032);
 
     const slot = this.idx;
     this.mesh.setMatrixAt(slot, this.dummy.matrix);

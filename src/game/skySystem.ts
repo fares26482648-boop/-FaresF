@@ -322,10 +322,10 @@ const SKY_DOME_FRAG = `
     float sunDot = max(dot(dir, uSunDir), 0.0);
 
     // Physically inspired Rayleigh / Mie atmospheric scatter band around sun & horizon
-    float horizonGlow = pow(1.0 - h, 4.6) * 0.42;
-    float mieForward = pow(sunDot, 5.0) * (0.28 + 0.52 * (1.0 - h));
-    float mieBelt = exp(-pow(h * 4.2, 2.0)) * (0.14 + 0.36 * pow(sunDot, 3.0));
-    sky += uSunGlow * (horizonGlow * mix(0.52, 0.16, uMoonMode) + (mieForward + mieBelt) * mix(0.42, 0.08, uMoonMode));
+    float horizonGlow = pow(1.0 - h, 4.2) * 0.48;
+    float mieForward = pow(sunDot, 4.6) * (0.34 + 0.58 * (1.0 - h));
+    float mieBelt = exp(-pow(h * 3.9, 2.0)) * (0.16 + 0.42 * pow(sunDot, 2.8));
+    sky += uSunGlow * (horizonGlow * mix(0.58, 0.16, uMoonMode) + (mieForward + mieBelt) * mix(0.48, 0.08, uMoonMode));
 
     // Night Sky: Procedural Milky Way ribbon & multi-scale twinkling stars
     if (uStarVis > 0.01 && y > 0.01) {
@@ -344,8 +344,8 @@ const SKY_DOME_FRAG = `
     vec3 sunSky = sky;
     if (uMoonMode < 0.999 && y > -0.04) {
       float sunDisc = smoothstep(0.99928, 0.99974, sunDot);
-      float corona = pow(sunDot, 10.0) * 0.36 + pow(sunDot, 56.0) * 0.78 + pow(sunDot, 260.0) * 1.15;
-      sunSky = sky + (uSunCore * sunDisc * 2.85 + uSunGlow * corona * 0.72) * smoothstep(-0.03, 0.08, y);
+      float corona = pow(sunDot, 9.0) * 0.42 + pow(sunDot, 48.0) * 0.88 + pow(sunDot, 240.0) * 1.35;
+      sunSky = sky + (uSunCore * sunDisc * 3.25 + uSunGlow * corona * 0.78) * smoothstep(-0.03, 0.08, y);
     }
     vec3 moonSky = sky;
     if (uMoonMode > 0.001 && y > -0.04) {

@@ -59,13 +59,13 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
         c += cloudCol2 * band2 * smoothstep(0.10, 0.36, d.y) * smoothstep(0.84, 0.40, d.y);
 
         // Razor-sharp automotive horizon break line so clearcoat & chrome carve sculpted body creases
-        float horizonBreak = exp(-abs(d.y + 0.016) * 46.0);
-        c = mix(c, vec3(0.04, 0.06, 0.10), horizonBreak * (0.76 * isDay + 0.70 * isGold + 0.82 * isNight));
-        float chromeRim = exp(-abs(d.y - 0.011) * 60.0);
-        vec3 rimTint = vec3(1.32, 1.26, 1.18) * isDay
-          + vec3(2.45, 1.28, 0.62) * isGold
-          + vec3(0.55, 0.88, 1.45) * isNight;
-        c += rimTint * chromeRim * 0.72;
+        float horizonBreak = exp(-abs(d.y + 0.015) * 52.0);
+        c = mix(c, vec3(0.03, 0.05, 0.09), horizonBreak * (0.82 * isDay + 0.76 * isGold + 0.86 * isNight));
+        float chromeRim = exp(-abs(d.y - 0.010) * 66.0);
+        vec3 rimTint = vec3(1.52, 1.44, 1.32) * isDay
+          + vec3(2.85, 1.45, 0.68) * isGold
+          + vec3(0.68, 1.05, 1.65) * isNight;
+        c += rimTint * chromeRim * 0.78;
 
         // Dual HDR directional specular lobes: razor sun/moon disc + broad atmospheric corona + cool sky fill
         vec3 sunDir = normalize(
@@ -74,13 +74,13 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
           + vec3(0.52, 0.56, -0.62) * isNight
         );
         float sunDot = max(dot(d, sunDir), 0.0);
-        vec3 sunHot = vec3(9.5, 8.4, 6.8) * isDay
-          + vec3(11.5, 5.2, 2.0) * isGold
-          + vec3(3.8, 4.8, 6.6) * isNight;
-        vec3 sunHalo = vec3(1.42, 1.18, 0.86) * isDay
-          + vec3(2.65, 1.05, 0.40) * isGold
-          + vec3(0.42, 0.62, 0.98) * isNight;
-        c += sunHot * pow(sunDot, 720.0) + sunHalo * pow(sunDot, 18.0);
+        vec3 sunHot = vec3(11.8, 10.4, 8.4) * isDay
+          + vec3(13.5, 6.2, 2.4) * isGold
+          + vec3(4.6, 5.8, 8.0) * isNight;
+        vec3 sunHalo = vec3(1.55, 1.28, 0.94) * isDay
+          + vec3(2.95, 1.18, 0.45) * isGold
+          + vec3(0.48, 0.72, 1.12) * isNight;
+        c += sunHot * pow(sunDot, 840.0) + sunHalo * pow(sunDot, 16.0);
 
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
         vec3 fillTint = vec3(1.08, 1.32, 1.88) * isDay

@@ -295,11 +295,11 @@ export class RainGroundSystem {
 
     const rBoost = Math.min(1, rainIntensity * 1.15);
     const wetBoost = Math.max(0.28, wetness);
-    // Subtle luminous boost under night headlights & Hong Kong neon
-    const nightGlow = 1 + nightBlend * 0.42;
-    this.rippleMat.opacity = Math.min(0.66, (0.28 + rBoost * 0.24) * wetBoost * nightGlow);
-    this.splashMat.opacity = Math.min(0.68, (0.24 + rBoost * 0.28) * nightGlow);
-    this.mistMat.opacity = Math.max(0, (rainIntensity - 0.22) * 0.26 * (1 - nightBlend * 0.28));
+    // Luminous specular boost under twilight/night headlights & Hong Kong neon
+    const nightGlow = 1 + nightBlend * 0.52;
+    this.rippleMat.opacity = Math.min(0.72, (0.30 + rBoost * 0.25) * wetBoost * nightGlow);
+    this.splashMat.opacity = Math.min(0.74, (0.26 + rBoost * 0.28) * nightGlow);
+    this.mistMat.opacity = Math.max(0, (rainIntensity - 0.22) * 0.28 * (1 - nightBlend * 0.24));
 
     // Bias spawn center ahead of the car so ripples dance vividly right inside the camera view
     const leadX = Math.max(-18, Math.min(18, vx * 0.48));
