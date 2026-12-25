@@ -591,11 +591,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   });
   const asphaltMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.90,
-    metalness: 0.05,
-    clearcoat: 0.1,
-    clearcoatRoughness: 0.68,
-    envMapIntensity: 0.95,
+    roughness: 0.88,
+    metalness: 0.06,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.56,
+    envMapIntensity: 1.25,
   });
   // High-resolution 1024x1024 procedural PBR asphalt (albedo + normal + roughness)
   const aSize = 1024;
@@ -696,7 +696,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   // Convert micro-aggregate height buffer into a crisp tileable normal map
   const normalBuf = new Uint8Array(aSize * aSize * 4);
-  const strength = 0.72;
+  const strength = 1.12;
   for (let y = 0; y < aSize; y++) {
     const y0 = (y - 1 + aSize) & (aSize - 1);
     const y1 = (y + 1) & (aSize - 1);
@@ -740,7 +740,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   asphaltMaterial.map = asphaltTexture;
   asphaltMaterial.normalMap = asphaltNormalMap;
-  asphaltMaterial.normalScale.set(0.52, 0.52);
+  asphaltMaterial.normalScale.set(0.85, 0.85);
   asphaltMaterial.roughnessMap = asphaltRoughnessMap;
   let lastAppliedWetness = -1;
 
@@ -1825,42 +1825,48 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const bridgeConcMat = new THREE.MeshStandardMaterial({
       color: 0xc2c6ca,
       map: concreteTex,
-      roughness: 0.84,
-      metalness: 0.06,
-      envMapIntensity: 0.85,
+      roughness: 0.80,
+      metalness: 0.08,
+      envMapIntensity: 0.96,
     });
     const bridgeSteelMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.38,
-      metalness: 0.8,
-      envMapIntensity: 1.15,
+      color: 0x2d3a4b,
+      roughness: 0.32,
+      metalness: 0.86,
+      envMapIntensity: 1.38,
     });
     const bridgeSoffitLightMat = new THREE.MeshStandardMaterial({
       color: 0xfff3d6,
       emissive: 0xffd27a,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.1,
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.12,
     });
     const sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x8f9498,
+      color: 0x8a9096,
       map: concreteTex,
-      roughness: 0.9,
-      metalness: 0.02,
+      roughness: 0.86,
+      metalness: 0.04,
+      envMapIntensity: 0.78,
     });
-    const hkWaterMat = new THREE.MeshStandardMaterial({
+    const hkWaterMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: hkWaterTex,
       normalMap: hkWaterNormalTex,
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.14,
-      metalness: 0.52,
-      envMapIntensity: 1.55,
+      normalScale: new THREE.Vector2(0.68, 0.68),
+      roughness: 0.09,
+      metalness: 0.64,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      ior: 1.333,
+      envMapIntensity: 1.95,
     });
     const peakMat = new THREE.MeshStandardMaterial({
-      color: 0x1b3b2c,
-      roughness: 0.96,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.94,
       metalness: 0.0,
+      envMapIntensity: 0.45,
     });
     const hkSignMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -1903,13 +1909,22 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const peakGeo = new THREE.PlaneGeometry(sectionLength + 20, 260, 12, 4);
     peakGeo.rotateX(-Math.PI / 2);
     const pPos = peakGeo.getAttribute('position');
+    const peakColors = new Float32Array(pPos.count * 3);
     for (let i = 0; i < pPos.count; i++) {
       const lx = pPos.getX(i);
       const lz = pPos.getZ(i); // -130 (near road) .. +130 (far mountain peak)
       const backFrac = Math.max(0, (lz + 130) / 260);
-      const ridge = 18 + Math.sin(lx * 0.0085) * 14 + Math.cos(lx * 0.021) * 8;
+      const ridgeWave = Math.sin(lx * 0.0085) * 14 + Math.cos(lx * 0.021) * 8;
+      const ridge = 18 + ridgeWave;
       pPos.setY(i, backFrac * backFrac * 86 + backFrac * ridge);
+      const sunPatch = 0.5 + 0.5 * Math.sin(lx * 0.015 + lz * 0.02);
+      const shade = 0.72 + backFrac * 0.32 + sunPatch * 0.12;
+      // Richer subtropical hillside gradient: shaded coastal base -> lush emerald midslope -> sunlit ridge crest
+      peakColors[i * 3] = (0.075 + backFrac * 0.095) * shade;
+      peakColors[i * 3 + 1] = (0.165 + backFrac * 0.15) * shade;
+      peakColors[i * 3 + 2] = (0.125 + backFrac * 0.065) * shade;
     }
+    peakGeo.setAttribute('color', new THREE.BufferAttribute(peakColors, 3));
     peakGeo.computeVertexNormals();
     const reflGeo = new THREE.BoxGeometry(0.18, 0.14, 0.06);
     const reflSpacing = 24;
@@ -2285,11 +2300,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         lastAppliedWetness = w;
         const base = isHongKong ? 0.86 : 1.0;
         const shade = base - w * 0.3;
-        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.025);
-        asphaltMaterial.roughness = 0.92 - w * 0.62;
-        asphaltMaterial.clearcoat = w > 0.04 ? w * 0.92 : 0;
-        asphaltMaterial.clearcoatRoughness = 0.72 - w * 0.64;
-        asphaltMaterial.envMapIntensity = 0.85 + w * 0.85;
+        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.03);
+        asphaltMaterial.roughness = 0.88 - w * 0.68;
+        asphaltMaterial.clearcoat = 0.22 + w * 0.78;
+        asphaltMaterial.clearcoatRoughness = 0.56 - w * 0.52;
+        asphaltMaterial.envMapIntensity = 1.25 + w * 0.95;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {

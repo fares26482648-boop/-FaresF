@@ -20,47 +20,47 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         sky = mix(sky, zenith, smoothstep(0.18, 0.84, up));
 
         // Ground asphalt bounce so lower doors & curves reflect rich road tone with natural depth
-        vec3 gHorizon = vec3(0.58, 0.53, 0.46);
-        vec3 gNadir = vec3(0.07, 0.08, 0.10);
-        vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.5));
+        vec3 gHorizon = vec3(0.52, 0.48, 0.42);
+        vec3 gNadir = vec3(0.05, 0.06, 0.08);
+        vec3 ground = mix(gHorizon, gNadir, pow(max(-d.y, 0.0), 0.46));
         vec3 c = d.y >= 0.0 ? sky : ground;
 
         // Crisp high-contrast cloud reflection ribbons gliding across hood, roof & fenders
-        float band1 = smoothstep(0.38, 0.90, sin(d.x * 6.8 + d.z * 2.9) * sin(d.z * 8.4 - d.x * 2.3));
-        float band2 = smoothstep(0.48, 0.94, cos(d.x * 11.4 - d.z * 5.2));
-        float cloudMask = smoothstep(0.04, 0.24, d.y) * smoothstep(0.86, 0.30, d.y);
-        c += vec3(0.66, 0.70, 0.78) * band1 * cloudMask;
-        c += vec3(0.38, 0.42, 0.50) * band2 * smoothstep(0.10, 0.38, d.y) * smoothstep(0.82, 0.44, d.y);
+        float band1 = smoothstep(0.36, 0.88, sin(d.x * 6.8 + d.z * 2.9) * sin(d.z * 8.4 - d.x * 2.3));
+        float band2 = smoothstep(0.46, 0.92, cos(d.x * 11.4 - d.z * 5.2));
+        float cloudMask = smoothstep(0.04, 0.24, d.y) * smoothstep(0.88, 0.28, d.y);
+        c += vec3(0.76, 0.80, 0.88) * band1 * cloudMask;
+        c += vec3(0.44, 0.48, 0.58) * band2 * smoothstep(0.10, 0.38, d.y) * smoothstep(0.84, 0.42, d.y);
 
         // Razor-sharp automotive horizon break line so clearcoat & chrome show sculpted bodywork creases
-        float horizonBreak = exp(-abs(d.y + 0.02) * 38.0);
-        c = mix(c, vec3(0.11, 0.13, 0.17), horizonBreak * 0.58);
-        float chromeRim = exp(-abs(d.y - 0.014) * 52.0);
-        c += vec3(0.95, 0.92, 0.86) * chromeRim * 0.52;
+        float horizonBreak = exp(-abs(d.y + 0.018) * 44.0);
+        c = mix(c, vec3(0.07, 0.09, 0.13), horizonBreak * 0.72);
+        float chromeRim = exp(-abs(d.y - 0.012) * 58.0);
+        c += vec3(1.18, 1.12, 1.02) * chromeRim * 0.64;
 
         // Dual HDR directional specular lobes: crisp warm sun + cool sky fill
         float sunDot = max(dot(d, normalize(vec3(0.48, 0.62, 0.36))), 0.0);
-        c += vec3(5.8, 5.1, 4.1) * pow(sunDot, 560.0) + vec3(0.95, 0.80, 0.58) * pow(sunDot, 22.0);
+        c += vec3(7.4, 6.4, 5.1) * pow(sunDot, 640.0) + vec3(1.22, 1.00, 0.72) * pow(sunDot, 20.0);
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
-        c += vec3(0.84, 1.04, 1.48) * pow(fillDot, 13.0);
+        c += vec3(0.98, 1.22, 1.72) * pow(fillDot, 12.0);
 
         // Distant skyline silhouette + subtle glass window glints along the horizon for moving reflections
         float skyAng = atan(d.z, d.x);
-        float skyCell = floor(skyAng * 16.0);
+        float skyCell = floor(skyAng * 18.0);
         float skyHash = fract(sin(skyCell * 91.7) * 43758.5453);
-        float skyH = 0.028 + 0.095 * skyHash * skyHash;
+        float skyH = 0.026 + 0.105 * skyHash * skyHash;
         float inSkyline = step(0.0, d.y) * step(d.y, skyH);
-        vec3 skylineCol = mix(vec3(0.11, 0.13, 0.18), vec3(0.30, 0.34, 0.42), fract(skyHash * 7.0));
-        float winGlint = step(0.72, fract(skyAng * 88.0)) * step(0.55, fract(d.y * 140.0)) * inSkyline;
-        skylineCol += vec3(1.15, 0.96, 0.68) * winGlint * 0.42;
-        c = mix(c, skylineCol, inSkyline * 0.92);
+        vec3 skylineCol = mix(vec3(0.08, 0.10, 0.15), vec3(0.26, 0.31, 0.40), fract(skyHash * 7.0));
+        float winGlint = step(0.70, fract(skyAng * 92.0)) * step(0.54, fract(d.y * 150.0)) * inSkyline;
+        skylineCol += vec3(1.38, 1.14, 0.78) * winGlint * 0.52;
+        c = mix(c, skylineCol, inSkyline * 0.94);
 
         // Elongated overhead softbox reflection strips for razor-sharp showroom highlight lines
-        float strip1 = smoothstep(0.044, 0.014, abs(d.x - 0.18)) * smoothstep(0.42, 0.62, d.y) * smoothstep(0.99, 0.86, d.y);
-        float strip2 = smoothstep(0.044, 0.014, abs(d.x + 0.36)) * smoothstep(0.42, 0.62, d.y) * smoothstep(0.99, 0.86, d.y);
-        float strip3 = smoothstep(0.028, 0.008, abs(d.z - 0.46)) * smoothstep(0.22, 0.45, d.y) * smoothstep(0.78, 0.56, d.y);
-        float sideRim = smoothstep(0.032, 0.010, abs(d.y - 0.21)) * (0.48 + 0.52 * abs(d.z));
-        c += vec3(3.6, 3.7, 3.9) * strip1 + vec3(2.6, 2.75, 3.0) * strip2 + vec3(1.85, 1.95, 2.15) * strip3 + vec3(1.1, 1.15, 1.25) * sideRim;
+        float strip1 = smoothstep(0.042, 0.012, abs(d.x - 0.18)) * smoothstep(0.40, 0.62, d.y) * smoothstep(0.99, 0.85, d.y);
+        float strip2 = smoothstep(0.042, 0.012, abs(d.x + 0.36)) * smoothstep(0.40, 0.62, d.y) * smoothstep(0.99, 0.85, d.y);
+        float strip3 = smoothstep(0.026, 0.007, abs(d.z - 0.46)) * smoothstep(0.20, 0.44, d.y) * smoothstep(0.78, 0.56, d.y);
+        float sideRim = smoothstep(0.030, 0.009, abs(d.y - 0.21)) * (0.50 + 0.50 * abs(d.z));
+        c += vec3(4.2, 4.35, 4.6) * strip1 + vec3(3.0, 3.15, 3.45) * strip2 + vec3(2.2, 2.35, 2.6) * strip3 + vec3(1.35, 1.42, 1.55) * sideRim;
 
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -147,7 +147,7 @@ export class HorizonRidge {
         const x = Math.cos(a) * d.r;
         const z = Math.sin(a) * d.r;
         pos.push(x, -20, z, x, d.base + d.amp * n, z);
-        col.push(1.04, 1.04, 1.04, 0.86, 0.86, 0.86);
+        col.push(1.06, 1.05, 1.03, 0.78, 0.80, 0.88);
         if (i < segs) {
           const k = i * 2;
           idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);

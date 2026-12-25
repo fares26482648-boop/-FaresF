@@ -3876,14 +3876,14 @@ export class FaresRacingEngine {
       !effSpec.isBedouin4x4 &&
       effSpec.wheelCount !== 3 &&
       (effSpec.engineType === 'v8_sc' || effSpec.engineType === 'v6_tt' || effSpec.maxSpeedKmh >= 235);
-    const aeroK = isHyperAero ? 0.00056 : isSportAero ? 0.00038 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 0.00012 : 0.00024;
-    const aeroCap = isHyperAero ? 4.8 : isSportAero ? 3.2 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 0.95 : 1.95;
-    const groundEffectMult = THREE.MathUtils.clamp(1.0 - this.airHeight * 0.55, 0.38, 1.0);
+    const aeroK = isHyperAero ? 0.00088 : isSportAero ? 0.00058 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 0.00018 : 0.00034;
+    const aeroCap = isHyperAero ? 6.8 : isSportAero ? 4.6 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 ? 1.35 : 2.65;
+    const groundEffectMult = THREE.MathUtils.clamp(1.0 - this.airHeight * 0.62, 0.32, 1.0);
     const aeroDownforceAtSpeed = (speedMs: number) =>
       Math.min(aeroCap * aeroHandlingMult, speedMs * speedMs * aeroK * aeroHandlingMult) * groundEffectMult;
     const downforce = 1.0 + aeroDownforceAtSpeed(sv) / 9.81;
-    // Dynamic normal-force scaling: crests unload the suspension slightly, high speed plants the tires hard.
-    const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.45, 1.65);
+    // Dynamic normal-force scaling: crests unload the suspension noticeably, high speed plants the tires hard.
+    const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.36, 1.78);
     let a = 0;
 
     // Fuel consumption curve (~110-140s full-throttle range across highways)
@@ -4023,32 +4023,32 @@ export class FaresRacingEngine {
 
       // Dynamic longitudinal weight transfer: acceleration squats rear, braking dives nose,
       // and real road inclination shifts gravitational load fore/aft!
-      const slopeWeightShift = Math.sin(this.dunePitch) * 0.34;
+      const slopeWeightShift = Math.sin(this.dunePitch) * 0.38;
       const frontLoad = THREE.MathUtils.clamp(
-        0.51 - this.prevAccel * 0.019 - slopeWeightShift,
-        0.18,
-        0.84
+        0.50 - this.prevAccel * 0.022 - slopeWeightShift,
+        0.16,
+        0.86
       );
       const rearLoad = 1.0 - frontLoad;
       // Lateral G-force load transfer: high cornering G shifts weight to outside tires, rewarding smooth lines
       const latAccelG = Math.abs(this.vf * this.yawRate) / 9.81;
-      const latLoadLoss = Math.min(0.16, latAccelG * (isAwd4x4 ? 0.055 : isRwdSport ? 0.042 : 0.05));
+      const latLoadLoss = Math.min(0.18, latAccelG * (isAwd4x4 ? 0.052 : isRwdSport ? 0.04 : 0.048));
       // Tire load sensitivity: softer heavy vehicles (Jeep/SUV) roll more & reward smooth inputs
       const loadSensitivity =
-        (isAwd4x4 ? 0.96 : isRwdSport ? 1.04 : 1.0) *
-        (1 - latLoadLoss * 0.45) *
-        THREE.MathUtils.clamp(0.75 + this.wheelLoadScale * 0.25, 0.72, 1.12);
+        (isAwd4x4 ? 0.97 : isRwdSport ? 1.06 : 1.01) *
+        (1 - latLoadLoss * 0.42) *
+        THREE.MathUtils.clamp(0.72 + this.wheelLoadScale * 0.28, 0.68, 1.18);
 
-      // Real Pacejka Magic Formula inspired lateral slip curve (peak grip around ~11–13° slip angle)
+      // Real Pacejka Magic Formula inspired lateral slip curve (peak grip around ~10–12° slip angle)
       const slipAngle = Math.atan2(vl, Math.max(2.0, sSpeed));
       const absSlip = Math.min(1.35, Math.abs(slipAngle));
-      const pB = isRwdSport ? 8.6 : isAwd4x4 ? 7.2 : 7.9;
-      const pC = 1.48;
-      const pE = isRwdSport ? 0.34 : 0.42;
+      const pB = isRwdSport ? 9.1 : isAwd4x4 ? 7.6 : 8.3;
+      const pC = 1.52;
+      const pE = isRwdSport ? 0.36 : 0.44;
       const bx = pB * absSlip;
       const pacejkaRaw = Math.sin(pC * Math.atan(bx - pE * (bx - Math.atan(bx))));
       const pacejkaGrip =
-        absSlip < 0.04 ? 1.0 : THREE.MathUtils.clamp(0.68 + 0.56 * Math.abs(pacejkaRaw), 0.58, 1.25);
+        absSlip < 0.035 ? 1.0 : THREE.MathUtils.clamp(0.70 + 0.58 * Math.abs(pacejkaRaw), 0.60, 1.28);
 
       // Speed-sensitive steering rack (agile low-speed turn-in, ultra-planted 250+ km/h highway feel)
       const speedSteerAuthority = 1 / (1 + Math.pow(sSpeed / (isRwdSport ? 68 : 57), 1.32));
@@ -4151,9 +4151,10 @@ export class FaresRacingEngine {
         a * awdDriveBonus -
         Math.sign(this.vf) * (rollDrag + aeroDragC * this.vf * this.vf + cornerScrub + (hb && !isAirborneNow ? 5.8 : 0));
 
-      // Gravity along terrain slopes
+      // Gravity along longitudinal slopes and banked/cambered cross-slopes
       if (!isAirborneNow) {
         stepA -= 9.81 * Math.sin(this.dunePitch);
+        vl -= 9.81 * Math.sin(this.duneRoll) * subDt;
       }
       avgAccel = stepA;
       this.prevAccel = THREE.MathUtils.damp(this.prevAccel, stepA, 13, subDt);
@@ -4494,23 +4495,23 @@ export class FaresRacingEngine {
 
     // Real Earth gravity (9.81 m/s²) + class-authentic aerodynamic downforce load (with active-wing airbrake bonus at speed):
     // crests launch crisply, ramps arc realistically, heavy vehicles carry true mass into landings.
-    const airbrakeAeroBonus = brk && sv > 22 && !this.wasAirborne && this.playerCar.activeWing ? 1.18 : 1.0;
+    const airbrakeAeroBonus = brk && sv > 20 && !this.wasAirborne && this.playerCar.activeWing ? 1.28 : 1.0;
     const aeroDownforceAccel = aeroDownforceAtSpeed(sv) * airbrakeAeroBonus;
     const GRAV = this.thrown ? 9.81 : 9.81 + aeroDownforceAccel;
     const gDt = Math.max(dt, 1e-3);
     const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -22, 22);
     const prevGroundVy = this.groundVySmooth;
-    this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 16, dt);
-    const groundAccelY = THREE.MathUtils.clamp((this.groundVySmooth - prevGroundVy) / gDt, -14, 14);
+    this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 18, dt);
+    const groundAccelY = THREE.MathUtils.clamp((this.groundVySmooth - prevGroundVy) / gDt, -16, 16);
     const targetWheelLoad = this.wasAirborne
-      ? 0.22
-      : THREE.MathUtils.clamp(1.0 + (groundAccelY / 9.81) * 0.72 + (aeroDownforceAccel / 9.81) * 0.28, 0.44, 1.56);
-    this.wheelLoadScale = THREE.MathUtils.damp(this.wheelLoadScale, targetWheelLoad, 14, dt);
+      ? 0.16
+      : THREE.MathUtils.clamp(1.0 + (groundAccelY / 9.81) * 0.88 + (aeroDownforceAccel / 9.81) * 0.34, 0.36, 1.72);
+    this.wheelLoadScale = THREE.MathUtils.damp(this.wheelLoadScale, targetWheelLoad, 16, dt);
     const massNormG = THREE.MathUtils.clamp((effSpec.massKg - 850) / 2800, 0, 1);
     const targetAeroSquat = this.wasAirborne
-      ? -0.028
-      : THREE.MathUtils.clamp((aeroDownforceAccel / 9.81) * (isHyperAero ? 0.155 : isSportAero ? 0.12 : 0.08), 0, 0.082);
-    this.aeroSquat = THREE.MathUtils.damp(this.aeroSquat, targetAeroSquat, 8.5, dt);
+      ? -0.036
+      : THREE.MathUtils.clamp((aeroDownforceAccel / 9.81) * (isHyperAero ? 0.175 : isSportAero ? 0.135 : 0.09), 0, 0.098);
+    this.aeroSquat = THREE.MathUtils.damp(this.aeroSquat, targetAeroSquat, 9.2, dt);
 
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * GRAV * dt * dt;
