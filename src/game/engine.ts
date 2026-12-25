@@ -720,10 +720,9 @@ export class FaresRacingEngine {
     this.onHudUpdate = onHudUpdate;
 
     try {
-      const lowEndBoot = this.isLowEndDevice();
       this.renderer = new THREE.WebGLRenderer({
-        // Hardware MSAA on tile-based mobile GPUs is fast; disable only on low-end devices.
-        antialias: !lowEndBoot && (this.settings.quality === 'high' || this.settings.quality === 'ultra'),
+        // Hardware MSAA runs in on-chip tile RAM on mobile GPUs — sharp edges at near-zero cost.
+        antialias: this.settings.quality !== 'low',
         powerPreference: 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
@@ -759,7 +758,7 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = this.isMobileViewport() ? 0.99 : 0.96;
     this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
@@ -776,7 +775,7 @@ export class FaresRacingEngine {
     // Raising near plane from 0.25 -> 0.42 nearly doubles depth precision at far road distances
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.42, 13500);
     this.cam.layers.enable(1); // Render cars on their unlit layer while keeping the world visible.
-    this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    this.anisotropy = Math.min(this.isMobileViewport() ? 8 : 16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
     this.hemiLight = new THREE.HemisphereLight(0x82caff, 0x75634e, 1.18);
@@ -1532,9 +1531,13 @@ export class FaresRacingEngine {
     if (this.mobileViewportCache && now - this.mobileViewportCache.at < 1500) {
       return this.mobileViewportCache.value;
     }
+    const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+    const minDim = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+    const maxDim = Math.max(window.innerWidth || 0, window.innerHeight || 0);
+    // Catch ALL phones in portrait AND landscape (including large 960–1100px+ phones like iPhone Pro Max / Ultra).
     const compactTouchScreen =
-      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
-      window.matchMedia('(max-width: 950px)').matches;
+      (navigator.maxTouchPoints > 0 || isCoarse) &&
+      (isCoarse && (minDim <= 640 || maxDim <= 1080));
     const value = compactTouchScreen || this.isLowEndDevice();
     this.mobileViewportCache = { value, at: now };
     return value;
@@ -1620,8 +1623,8 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Never drop pixel ratio below 1.0 on real GPUs — eliminates blurry upscaling permanently.
-    const mobilePixelCap = lowEnd ? 1.25 : 1.65;
+    // Crisp native-grade sharpness on phones while freeing bandwidth via shader/overdraw optimizations.
+    const mobilePixelCap = lowEnd ? 1.5 : 2.0;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
@@ -1753,7 +1756,7 @@ export class FaresRacingEngine {
     if (this.cam) {
       // Match camera far plane tightly to draw distance + fog so weak phones never waste fill-rate on unseen geometry.
       const targetFar = this.isMobileViewport()
-        ? (lowEnd || this.adaptiveLevel >= 2 ? 3800 : this.adaptiveLevel === 1 ? 4900 : 6400)
+        ? (lowEnd || this.adaptiveLevel >= 2 ? 3600 : this.adaptiveLevel === 1 ? 4400 : 5200)
         : (effDraw === 'short'
           ? 4400
           : effDraw === 'medium'
@@ -3557,14 +3560,14 @@ export class FaresRacingEngine {
     this.mobPrevTickMs = nowMs;
     const isMob = this.isMobileViewport();
     const effectiveTargetFps = isMob ? Math.min(this.settings.targetFps, 60) : this.settings.targetFps;
-    // Detect 90/120Hz phones when locked to 60 FPS so they alternate cleanly instead of overheating into stutter.
+    // Only pace 120Hz+ phones when locked to 60 FPS; let 60Hz and 90Hz panels glide at native VSync with zero forced drops.
     if (isMob && effectiveTargetFps === 60 && !this.isSoftwareGl) {
-      if (rawTickGap > 1 && rawTickGap < 11.5) {
+      if (rawTickGap > 1 && rawTickGap < 9.0) {
         this.mobFastFrameStreak = Math.min(12, this.mobFastFrameStreak + 1);
-      } else if (rawTickGap > 14.0) {
+      } else if (rawTickGap > 11.0) {
         this.mobFastFrameStreak = Math.max(0, this.mobFastFrameStreak - 2);
       }
-      if (this.mobFastFrameStreak >= 4) {
+      if (this.mobFastFrameStreak >= 6) {
         this.mobSkipNext = !this.mobSkipNext;
         if (this.mobSkipNext) {
           this.frameId = requestAnimationFrame(this.tick);

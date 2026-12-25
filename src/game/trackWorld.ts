@@ -233,8 +233,10 @@ async function buildHongKongWorld(
         std.map.colorSpace = THREE.SRGBColorSpace;
         diffuseTextures.add(std.map);
       }
-      // Keep GLB double-sided roads/fences/barriers visible from every angle.
-      std.side = THREE.DoubleSide;
+      // Keep GLB double-sided roads/fences/barriers visible from every angle,
+      // while allowing hardware back-face culling on solid opaque buildings for ~2x faster mobile rasterization.
+      const isDoubleSidedSurface = isBridgeOrRoad || isBarrier || isChevronOrStrip || std.transparent || std.alphaTest > 0;
+      std.side = isDoubleSidedSurface ? THREE.DoubleSide : THREE.FrontSide;
       if (isChevronOrStrip || isBarrier) {
         if (!std.map) {
           std.map = hkChevronTex;
@@ -1691,7 +1693,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh) {
           mesh.castShadow = false;
-          mesh.receiveShadow = true;
+          // Buildings sit outside the tight car shadow box; skipping PCF shadow reads on skyscrapers saves huge mobile GPU cost.
+          mesh.receiveShadow = false;
         }
       });
       root.add(copy);

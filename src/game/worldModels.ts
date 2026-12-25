@@ -135,8 +135,10 @@ export function loadModel(name: ModelName): Promise<GLTF> {
           const mat = m as THREE.MeshStandardMaterial;
           if (!mat) continue;
           if (mat.map) {
-            if (mat.map.anisotropy !== 16) {
-              mat.map.anisotropy = 16;
+            const targetAniso =
+              typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 8 : 16;
+            if (mat.map.anisotropy !== targetAniso) {
+              mat.map.anisotropy = targetAniso;
               mat.map.minFilter = THREE.LinearMipmapLinearFilter;
               mat.map.magFilter = THREE.LinearFilter;
               mat.map.needsUpdate = true;
