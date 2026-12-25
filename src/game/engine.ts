@@ -4565,6 +4565,26 @@ export class FaresRacingEngine {
       this.angularVel *= 0.5;
       this.say(`حدود ${this.city.nameAr}`, 900);
     }
+    // Hong Kong: invisible, soft play-area limit (replaces the old red chevron boards).
+    if (this.city.playAreaEdge) {
+      const PLAY_MARGIN = 150;
+      const SOFT_ZONE = 30;
+      const edge = this.city.playAreaEdge(px, pz);
+      if (edge.d > PLAY_MARGIN - SOFT_ZONE) {
+        const outward = this.vx * edge.nx + this.vz * edge.nz;
+        if (outward > 0) {
+          const k = THREE.MathUtils.clamp((edge.d - (PLAY_MARGIN - SOFT_ZONE)) / SOFT_ZONE, 0, 1);
+          const cut = outward * Math.min(1, k * k * 4 * dt + (edge.d > PLAY_MARGIN ? 1 : 0));
+          this.vx -= edge.nx * cut;
+          this.vz -= edge.nz * cut;
+        }
+        if (edge.d > PLAY_MARGIN) {
+          px -= edge.nx * (edge.d - PLAY_MARGIN);
+          pz -= edge.nz * (edge.d - PLAY_MARGIN);
+          this.say(`حدود ${this.city.nameAr}`, 900);
+        }
+      }
+    }
     const currSurface = this.city?.getRoadSurfaceAt(px, pz, 60, this.visualRideY) ?? null;
     const currRoadDist = currSurface ? currSurface.distance : Infinity;
     const onPavedRoad = currRoadDist < 14;

@@ -28,6 +28,8 @@ export interface TrackWorld {
   hongKongAssetMissing?: boolean;
   /** Vertical-wall collision (buildings, fences, poles) built from the map triangles. */
   wallHit?: (_x: number, _z: number, _r: number, _yBottom: number, _prevX: number, _prevZ: number) => { nx: number; nz: number; pen: number } | null;
+  /** Invisible play-area limit (Hong Kong): distance outside the road loop and the outward direction. */
+  playAreaEdge?: (_x: number, _z: number) => { d: number; nx: number; nz: number };
   setDrawDistance: (_distance: string | number) => void;
   setDayNightState: (_nightBlend: number, _goldenBlend: number) => void;
   setTextureAnisotropy: (_anisotropy: number) => void;
@@ -217,6 +219,15 @@ async function buildHongKongWorld(
     if (!mesh.isMesh) return;
     if (mesh.geometry) sharedGeometries.push(mesh.geometry);
     const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
+    // The GLB carries 28 red-and-white chevron boards (8 m tall) at the outskirts. They have no collision, so
+    // leaving them visible made cars appear to drive through walls: hide them. The play area is limited by an
+    // invisible, soft boundary instead (see playAreaEdge).
+    if (/chevron/i.test(nodeName)) {
+      mesh.visible = false;
+      mesh.userData.hkBoundaryMarker = true;
+      (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => { if (m) sharedMaterials.add(m); });
+      return;
+    }
     const isBackdrop = /backdrop/i.test(nodeName);
     const isChevronOrStrip = /chevron|red.?strip|warning.?strip|road.?mark|decal/i.test(nodeName);
     const isBarrier = /barrier|guardrail/i.test(nodeName) && !isChevronOrStrip;
@@ -589,6 +600,37 @@ async function buildHongKongWorld(
   const secondWp = waypoints[1] ?? { x: 1, y: 0, z: 0 };
   const startHeading = Math.atan2(-(secondWp.x - firstWp.x), -(secondWp.z - firstWp.z));
 
+  // Invisible, soft play-area limit: inside the road loop everything is open; outside, the car may go
+  // a margin beyond the loop (the old chevron boards stood within ~85 m of it).
+  const edgeOut = { d: 0, nx: 0, nz: 0 };
+  const playAreaEdge: NonNullable<TrackWorld['playAreaEdge']> = (x, z) => {
+    const n = waypoints.length;
+    let inside = false;
+    let bestD2 = Infinity;
+    let bx = 0;
+    let bz = 0;
+    for (let i = 0; i < n; i++) {
+      const a = waypoints[i];
+      const b = waypoints[(i + 1) % n];
+      if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l2 = dx * dx + dz * dz;
+      let t = l2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const ex = x - (a.x + dx * t);
+      const ez = z - (a.z + dz * t);
+      const d2 = ex * ex + ez * ez;
+      if (d2 < bestD2) { bestD2 = d2; bx = ex; bz = ez; }
+    }
+    const d = Math.sqrt(bestD2);
+    const inv = d > 1e-6 ? 1 / d : 0;
+    edgeOut.d = inside ? 0 : d;
+    edgeOut.nx = bx * inv;
+    edgeOut.nz = bz * inv;
+    return edgeOut;
+  };
+
   const cityBounds = allBounds.isEmpty()
     ? { minX: -900, maxX: 900, minZ: -900, maxZ: 900 }
     : {
@@ -627,6 +669,7 @@ async function buildHongKongWorld(
     startHeading,
     distanceLabelAr: '2.4 كم',
     bounds: cityBounds,
+    playAreaEdge,
     fuelStations: [],
     checkpoints: [],
     solids: {},
