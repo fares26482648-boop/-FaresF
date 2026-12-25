@@ -69,45 +69,51 @@ async function buildHongKongWorld(
       new URL('hongkong_city.glb', modelsBase).href,
     ];
     for (const url of candidates) {
-      try {
-        const res = await fetch(url, { cache: 'force-cache' });
-        if (!res.ok) continue;
-        const total = Number(res.headers.get('content-length')) || 0;
-        let data: Uint8Array;
-        if (res.body && total > 0) {
-          const reader = res.body.getReader();
-          data = new Uint8Array(total);
-          let got = 0;
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (got + value.length > data.length) {
-              const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
-              bigger.set(data.subarray(0, got));
-              data = bigger;
+      for (const cacheMode of ['default', 'reload'] as const) {
+        try {
+          const res = await fetch(url, { cache: cacheMode });
+          if (!res.ok) continue;
+          const total = Number(res.headers.get('content-length')) || 0;
+          let data: Uint8Array;
+          if (res.body && total > 0) {
+            const reader = res.body.getReader();
+            data = new Uint8Array(total);
+            let got = 0;
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (got + value.length > data.length) {
+                const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
+                bigger.set(data.subarray(0, got));
+                data = bigger;
+              }
+              data.set(value, got);
+              got += value.length;
+              const pct = Math.min(1, got / total);
+              onProgress?.(20 + pct * 55, `جاري تحميل خريطة هونج كونج الأصلية... ${Math.round(pct * 100)}%`);
             }
-            data.set(value, got);
-            got += value.length;
-            const pct = Math.min(1, got / total);
-            onProgress?.(20 + pct * 55, `جاري تحميل خريطة هونج كونج الأصلية... ${Math.round(pct * 100)}%`);
+            data = data.subarray(0, got);
+          } else {
+            data = new Uint8Array(await res.arrayBuffer());
           }
-          data = data.subarray(0, got);
-        } else {
-          data = new Uint8Array(await res.arrayBuffer());
+          if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
+            buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+            hongKongGlbBufferCache = buffer;
+            break;
+          }
+        } catch (err) {
+          if (cacheMode === 'reload') {
+            console.warn('Hong Kong city GLB download failed:', url, err);
+          }
         }
-        if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
-          buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-          hongKongGlbBufferCache = buffer;
-          break;
-        }
-      } catch {
-        // try next candidate
       }
+      if (buffer) break;
     }
   } else {
     onProgress?.(72, 'جاري تجهيز خريطة هونج كونج الأصلية...');
   }
   if (!buffer) {
+    console.warn('Hong Kong city GLB unavailable; falling back to built-in skyline.');
     return null;
   }
 
@@ -1805,7 +1811,6 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let hkBeaconTimer = 0;
 
   if (isHongKong) {
-    hongKongAssetMissing = false;
 
     // 1. Procedural Red-and-White Reflective Chevron Barrier Strip texture
     const chevCanvas = document.createElement('canvas');
