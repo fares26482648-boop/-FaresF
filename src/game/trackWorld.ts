@@ -68,7 +68,7 @@ function attachAsphaltRealismShader(
     uWet: { value: 0 },
     uTime: { value: 0 },
   };
-  mat.customProgramCacheKey = () => `asphalt-realism-v2-${isHighway ? 'hw' : 'hk'}`;
+  mat.customProgramCacheKey = () => `asphalt-realism-v3-${isHighway ? 'hw' : 'hk'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = uniforms.uWet;
     shader.uniforms.uTime = uniforms.uTime;
@@ -117,17 +117,39 @@ float asphNoise(vec2 p) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-// Compute macro weathering, tire tracks, and puddles ONCE and reuse in roughnessmap_fragment
-float asphMacro = asphNoise(vAsphWorldPos.xz * 0.021);
-float asphMed = asphNoise(vAsphWorldPos.xz * 0.088 + vec2(13.7, 5.3));
-float asphFine = asphHash(floor(vAsphWorldPos.xz * 2.2));
-float asphWeather = (asphMacro - 0.5) * 0.16 + (asphMed - 0.5) * 0.09 + (asphFine - 0.5) * 0.035;
+// World-space multi-scale asphalt texture: macro wear, repair patches, fine stone aggregate & tire tracks
+float asphMacro = asphNoise(vAsphWorldPos.xz * 0.024);
+float asphMed = asphNoise(vAsphWorldPos.xz * 0.11 + vec2(13.7, 5.3));
+float asphMicro = asphNoise(vAsphWorldPos.xz * 2.6 + vec2(-4.1, 8.9));
+float asphFine = asphHash(floor(vAsphWorldPos.xz * 9.5));
+float asphWeather = (asphMacro - 0.5) * 0.15 + (asphMed - 0.5) * 0.10 + (asphMicro - 0.5) * 0.08 + (asphFine - 0.5) * 0.045;
+float asphPatch = smoothstep(0.68, 0.74, asphNoise(vAsphWorldPos.xz * 0.042 + vec2(7.2, -3.5))) * 0.075;
 float asphTrackWear = 0.0;
+float asphJoint = 0.0;
 ${isHighway ? `
-float laneBand = abs(sin(vAsphWorldPos.z * 0.72));
-float wheelRut = pow(max(0.0, cos((abs(vAsphWorldPos.z) - 2.6) * 1.15)), 4.0) * (1.0 - smoothstep(10.0, 15.5, abs(vAsphWorldPos.z)));
-asphTrackWear = clamp((laneBand * 0.35 + wheelRut * 0.65) * (0.76 + 0.24 * asphMacro), 0.0, 1.0);
-` : ''}
+// Real 3-lane-per-direction wheel-track polish centered at ±3.0m, ±8.6m, ±14.2m
+float az = abs(vAsphWorldPos.z);
+float dL1 = min(abs(az - 2.15), abs(az - 3.85));
+float dL2 = min(abs(az - 7.75), abs(az - 9.45));
+float dL3 = min(abs(az - 13.35), abs(az - 15.05));
+float rutDist = min(dL1, min(dL2, dL3));
+float wheelRut = smoothstep(0.95, 0.12, rutDist) * (1.0 - smoothstep(16.2, 17.8, az));
+asphTrackWear = clamp(wheelRut * (0.72 + 0.28 * asphMacro), 0.0, 1.0);
+// Subtle transverse expansion joints every 28m break up flat straight-road monotony
+float jointCoord = fract(vAsphWorldPos.x / 28.0);
+asphJoint = smoothstep(0.012, 0.002, min(jointCoord, 1.0 - jointCoord)) * 0.14;
+// Gentle road-crown shading (brighter subtly at edges, grounded toward lane centers)
+float crownShade = (az / 18.0);
+asphWeather += (crownShade * crownShade - 0.25) * 0.04;
+` : `
+// Hong Kong tarmac patch repairs & fine bitumen joints give GLB roads tactile surface grain
+float hkJointX = fract(vAsphWorldPos.x / 22.0);
+float hkJointZ = fract(vAsphWorldPos.z / 22.0);
+asphJoint = max(
+  smoothstep(0.010, 0.002, min(hkJointX, 1.0 - hkJointX)),
+  smoothstep(0.010, 0.002, min(hkJointZ, 1.0 - hkJointZ))
+) * 0.075;
+`}
 float asphPuddleMask = 0.0;
 float asphDampBorder = 0.0;
 if (uWet > 0.04) {
@@ -137,20 +159,20 @@ if (uWet > 0.04) {
   asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.12, puddleField) * puddleActive;
   asphDampBorder = smoothstep(puddleThresh - 0.10, puddleThresh + 0.04, puddleField) * puddleActive;
   float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
-  diffuseColor.rgb += vec3(0.014, 0.018, 0.024) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
+  diffuseColor.rgb += vec3(0.012, 0.016, 0.022) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
 }
-diffuseColor.rgb *= clamp(1.0 + asphWeather - asphTrackWear * 0.09, 0.78, 1.18);
+diffuseColor.rgb *= clamp(1.0 + asphWeather - asphPatch - asphTrackWear * 0.12 - asphJoint, 0.72, 1.16);
 diffuseColor.rgb *= mix(1.0, 0.76, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
-diffuseColor.rgb *= mix(1.0, 0.80, asphPuddleMask);`
+diffuseColor.rgb *= mix(1.0, 0.78, asphPuddleMask);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-float rWeather = (asphMacro - 0.5) * 0.10 + (asphMed - 0.5) * 0.06;
-roughnessFactor = clamp(roughnessFactor + rWeather - asphTrackWear * 0.14 * (1.0 - uWet * 0.6), 0.04, 0.98);
+float rWeather = (asphMacro - 0.5) * 0.09 + (asphMed - 0.5) * 0.06 + (asphMicro - 0.5) * 0.07;
+roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.35 - asphTrackWear * 0.16 * (1.0 - uWet * 0.6) - asphJoint * 0.45, 0.04, 0.98);
 if (uWet > 0.04) {
-  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, asphDampBorder * 0.65);
-  roughnessFactor = mix(roughnessFactor, 0.035, asphPuddleMask);
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.60, asphDampBorder * 0.65);
+  roughnessFactor = mix(roughnessFactor, 0.045, asphPuddleMask);
 }`
       );
   };
@@ -351,10 +373,12 @@ async function buildHongKongWorld(
       return;
     }
     const isBackdrop = /backdrop/i.test(nodeName);
-    const isChevronOrStrip = /chevron|red.?strip|warning.?strip|road.?mark|decal/i.test(nodeName);
-    const isBarrier = /barrier|guardrail/i.test(nodeName) && !isChevronOrStrip;
-    const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i.test(nodeName);
-    const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isBarrier && !isChevronOrStrip;
+    const isRoadMark = /road.?mark|lane.?mark|decal|stripe|zebra|crosswalk|arrow/i.test(nodeName);
+    const isChevronStrip = /chevron|red.?strip|warning.?strip/i.test(nodeName);
+    const isBarrier = /barrier|guardrail|parapet|jersey|median/i.test(nodeName) && !isChevronStrip && !isRoadMark;
+    const isSidewalkOrCurb = /sidewalk|pavement|curb|kerb|plaza/i.test(nodeName);
+    const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel|junction/i.test(nodeName) && !isRoadMark;
+    const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isBarrier && !isChevronStrip && !isRoadMark;
     const isGlass = /glass|window/i.test(nodeName);
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -368,39 +392,66 @@ async function buildHongKongWorld(
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
+        if (isBridgeOrRoad || isRoadMark || isSidewalkOrCurb) {
+          tex.anisotropy = Math.max(tex.anisotropy || 1, 8);
+        }
         diffuseTextures.add(tex);
       }
       // Preserve doubleSided flag from the original Hong Kong GLB so thin facades, signs,
       // and bridge undersides never disappear when viewed from reverse angles.
-      if (std.side !== THREE.DoubleSide && (isBridgeOrRoad || isBarrier || isChevronOrStrip || std.transparent || std.alphaTest > 0)) {
+      if (std.side !== THREE.DoubleSide && (isBridgeOrRoad || isBarrier || isChevronStrip || isRoadMark || std.transparent || std.alphaTest > 0)) {
         std.side = THREE.DoubleSide;
       }
-      if (isChevronOrStrip || isBarrier) {
+      if (isRoadMark) {
+        // Bond painted lane lines crisply to asphalt without flickering or z-fighting
+        std.polygonOffset = true;
+        std.polygonOffsetFactor = -2;
+        std.polygonOffsetUnits = -2;
+        std.roughness = Math.max(0.48, Math.min(0.72, std.roughness || 0.58));
+        std.metalness = 0.04;
+        std.envMapIntensity = 0.72;
+        std.needsUpdate = true;
+      } else if (isChevronStrip) {
         if (!std.map) {
           std.map = hkChevronTex;
           std.color.setHex(0xffffff);
         }
-        std.roughness = 0.3;
-        std.metalness = 0.12;
-        std.envMapIntensity = 1.25;
-        std.emissive.setHex(0xaa1124);
-        std.emissiveIntensity = 0.25;
+        std.roughness = 0.36;
+        std.metalness = 0.10;
+        std.envMapIntensity = 0.95;
+        std.emissive.setHex(0x881120);
+        std.emissiveIntensity = 0.14;
         std.needsUpdate = true;
         if (!chevronMats.includes(std)) chevronMats.push(std);
+      } else if (isBarrier) {
+        // Authentic concrete Jersey barriers / galvanized steel guardrails (not glowing red strips)
+        std.roughness = Math.max(0.62, Math.min(0.88, std.roughness || 0.74));
+        std.metalness = std.map ? Math.min(std.metalness || 0.15, 0.42) : 0.18;
+        std.envMapIntensity = 0.85;
+        std.emissive.setHex(0x000000);
+        std.emissiveIntensity = 0;
+        std.needsUpdate = true;
+      } else if (isSidewalkOrCurb) {
+        std.roughness = Math.max(0.82, Math.min(0.95, std.roughness || 0.88));
+        std.metalness = 0.03;
+        std.envMapIntensity = 0.62;
+        std.needsUpdate = true;
       } else if (isGlass) {
         std.roughness = Math.min(std.roughness, 0.16);
         std.metalness = Math.max(std.metalness, 0.58);
-        std.envMapIntensity = 1.65;
+        std.envMapIntensity = 1.45;
       } else if (isBridgeOrRoad) {
-        const baseRough = Math.max(0.55, Math.min(0.88, std.roughness || 0.82));
+        // Realistic matte mineral asphalt by day; wet sheen & puddles drive reflections in rain
+        const baseRough = Math.max(0.76, Math.min(0.94, std.roughness || 0.86));
         std.roughness = baseRough;
-        std.envMapIntensity = 1.15;
+        std.metalness = Math.min(std.metalness || 0.02, 0.04);
+        std.envMapIntensity = 0.78;
         if (!roadMats.some((r) => r.mat === std)) {
           const uniforms = attachAsphaltRealismShader(std, false);
-          roadMats.push({ mat: std, baseRough, baseEnv: 1.15, uniforms });
+          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, uniforms });
         }
       } else {
-        std.envMapIntensity = Math.max(std.envMapIntensity || 1.0, 1.05);
+        std.envMapIntensity = Math.max(std.envMapIntensity || 0.9, 0.92);
       }
     });
 
@@ -412,13 +463,13 @@ async function buildHongKongWorld(
     const isFlatRoad = tmpSize.y < 14 && (tmpSize.x * tmpSize.z) > 250;
     const isCoarseMobile = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
     mesh.receiveShadow = true;
-    mesh.castShadow = !isCoarseMobile && !isBackdrop && !isFlatRoad && !isProp && !isChevronOrStrip;
+    mesh.castShadow = !isCoarseMobile && !isBackdrop && !isFlatRoad && !isProp && !isChevronStrip && !isRoadMark;
     mesh.frustumCulled = true;
 
     // Index drivable road/bridge/ramp meshes (skip backdrop, decorative decals, barriers & pure building facades
     // so raycasts never snap cars upward onto guardrails or skyscraper ledges).
     const isPureBuilding = /building|tower|skyscraper|facade|roof/i.test(nodeName) && !isBridgeOrRoad;
-    if (!isBackdrop && !isChevronOrStrip && !isBarrier && !isPureBuilding && (!isProp || isBridgeOrRoad)) {
+    if (!isBackdrop && !isChevronStrip && !isRoadMark && !isBarrier && !isPureBuilding && (!isProp || isBridgeOrRoad)) {
       const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
       const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
       const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
@@ -586,10 +637,13 @@ async function buildHongKongWorld(
   const meshNormalCache = new WeakMap<THREE.Object3D, THREE.Matrix3>();
   const meshRoadNameCache = new WeakMap<THREE.Object3D, boolean>();
   const rayHits: THREE.Intersection[] = [];
-  const SEAM_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-    [0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85],
+  const SEAM_OFFSETS_TIGHT: ReadonlyArray<readonly [number, number]> = [
+    [0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35],
   ];
-  const ROAD_NAME_RE = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i;
+  const SEAM_OFFSETS_WIDE: ReadonlyArray<readonly [number, number]> = [
+    [0.75, 0], [-0.75, 0], [0, 0.75], [0, -0.75],
+  ];
+  const ROAD_NAME_RE = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel|junction/i;
   const getCachedNormalMat = (obj: THREE.Object3D): THREE.Matrix3 => {
     let m = meshNormalCache.get(obj);
     if (!m) {
@@ -638,8 +692,8 @@ async function buildHongKongWorld(
       hitNormal.copy(hit.face.normal).applyMatrix3(getCachedNormalMat(hit.object)).normalize();
       if (Math.abs(hitNormal.y) < 0.55) continue;
       const dy = hit.point.y - refY;
-      // Strongly prefer the current deck over overhead bridge decks above the car.
-      const score = dy > 1.5 ? Math.abs(dy) * 3.5 : Math.abs(dy);
+      // Strongly prefer the current road deck over overhead bridges AND nearby raised curb/median lips.
+      const score = dy > 1.5 ? Math.abs(dy) * 4.5 : dy > 0.65 ? Math.abs(dy) * 2.8 : Math.abs(dy);
       if (hitNormal.y > 0.55 && score < bestUpScore) {
         bestUpScore = score;
         bestUpY = hit.point.y;
@@ -651,6 +705,34 @@ async function buildHongKongWorld(
       }
     }
     return bestUpY !== null ? bestUpY : bestFlippedY;
+  };
+
+  const sampleBestSeamOffset = (x: number, z: number, refY: number, offsets: ReadonlyArray<readonly [number, number]>): number | null => {
+    let bestY: number | null = null;
+    let bestDy = Infinity;
+    let agreeSum = 0;
+    let agreeN = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      const off = offsets[i];
+      const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
+      if (near === null) continue;
+      const dy = Math.abs(near - refY);
+      if (dy < bestDy) {
+        bestDy = dy;
+        bestY = near;
+      }
+    }
+    if (bestY === null) return null;
+    // Average matching neighbors across hairline seams so height glides cleanly without pops
+    for (let i = 0; i < offsets.length; i++) {
+      const off = offsets[i];
+      const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
+      if (near !== null && Math.abs(near - bestY) < 0.16) {
+        agreeSum += near;
+        agreeN++;
+      }
+    }
+    return agreeN > 0 ? agreeSum / agreeN : bestY;
   };
 
   const sampleRoadY = (x: number, z: number, refY: number): number | null => {
@@ -666,15 +748,11 @@ async function buildHongKongWorld(
     // Primary sample: allows climbing steep ramps (~3.2m) while staying planted across slopes/bridges (~32m).
     let result: number | null = sampleRoadRay(x, z, refY, 3.2, 32.0);
     if (result === null) {
-      // Tiny cross-pattern fallback bridges hairline triangle seams between GLB road/bridge chunks.
-      for (let i = 0; i < SEAM_OFFSETS.length; i++) {
-        const off = SEAM_OFFSETS[i];
-        const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
-        if (near !== null) {
-          result = near;
-          break;
-        }
-      }
+      // Two-ring closest-height seam bridge prevents hairline gaps from snapping cars onto raised curbs.
+      result = sampleBestSeamOffset(x, z, refY, SEAM_OFFSETS_TIGHT);
+    }
+    if (result === null) {
+      result = sampleBestSeamOffset(x, z, refY, SEAM_OFFSETS_WIDE);
     }
     if (result === null) {
       // Deep downward rescue ray so falling off an elevated deck lands on lower road/harbor instead of floating.
@@ -903,11 +981,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   });
   const asphaltMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.84,
-    metalness: 0.08,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.44,
-    envMapIntensity: 1.52,
+    roughness: 0.90,
+    metalness: 0.02,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.72,
+    envMapIntensity: 0.72,
   });
   const asphaltShaderUniforms = attachAsphaltRealismShader(asphaltMaterial, true);
   let highwayRoadTime = 0;
@@ -1033,13 +1111,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltTexture.colorSpace = THREE.SRGBColorSpace;
   asphaltTexture.wrapS = THREE.RepeatWrapping;
   asphaltTexture.wrapT = THREE.RepeatWrapping;
-  asphaltTexture.repeat.set(8, 2);
+  // Crisp ~24m tile along each 2000m section (~43 px/m stone aggregate, never stretched into blur!)
+  asphaltTexture.repeat.set(84, 2);
   asphaltTexture.anisotropy = 8;
 
   const asphaltNormalMap = new THREE.DataTexture(normalBuf, aSize, aSize, THREE.RGBAFormat);
   asphaltNormalMap.wrapS = THREE.RepeatWrapping;
   asphaltNormalMap.wrapT = THREE.RepeatWrapping;
-  asphaltNormalMap.repeat.set(8, 2);
+  asphaltNormalMap.repeat.set(84, 2);
   asphaltNormalMap.anisotropy = 8;
   asphaltNormalMap.generateMipmaps = true;
   asphaltNormalMap.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1049,12 +1128,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const asphaltRoughnessMap = new THREE.CanvasTexture(asphaltRoughCanvas);
   asphaltRoughnessMap.wrapS = THREE.RepeatWrapping;
   asphaltRoughnessMap.wrapT = THREE.RepeatWrapping;
-  asphaltRoughnessMap.repeat.set(8, 2);
+  asphaltRoughnessMap.repeat.set(84, 2);
   asphaltRoughnessMap.anisotropy = 8;
 
   asphaltMaterial.map = asphaltTexture;
   asphaltMaterial.normalMap = asphaltNormalMap;
-  asphaltMaterial.normalScale.set(0.85, 0.85);
+  asphaltMaterial.normalScale.set(1.05, 1.05);
   asphaltMaterial.roughnessMap = asphaltRoughnessMap;
   let lastAppliedWetness = -1;
 
@@ -1113,7 +1192,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   groundTexture.colorSpace = THREE.SRGBColorSpace;
   groundTexture.wrapS = THREE.RepeatWrapping;
   groundTexture.wrapT = THREE.RepeatWrapping;
-  groundTexture.repeat.set(36, 12);
+  groundTexture.repeat.set(140, 60);
   groundTexture.anisotropy = 8;
   groundMaterial.map = groundTexture;
 
@@ -1145,7 +1224,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   shoulderTexture.colorSpace = THREE.SRGBColorSpace;
   shoulderTexture.wrapS = THREE.RepeatWrapping;
   shoulderTexture.wrapT = THREE.RepeatWrapping;
-  shoulderTexture.repeat.set(60, 1);
+  shoulderTexture.repeat.set(160, 1);
   shoulderTexture.anisotropy = 8;
 
   const shoulderMaterial = new THREE.MeshStandardMaterial({
@@ -1154,6 +1233,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     roughness: 0.90,
     metalness: 0.03,
     envMapIntensity: 0.65,
+  });
+  // Physical beveled concrete road curb along both carriageway edges (prevents flat-ribbon appearance)
+  const curbGeo = new THREE.BoxGeometry(sectionLength + 0.4, 0.16, 0.42);
+  const curbMaterial = new THREE.MeshStandardMaterial({
+    color: 0xbec3c7,
+    map: shoulderTexture,
+    roughness: 0.86,
+    metalness: 0.03,
+    envMapIntensity: 0.62,
+  });
+  const seamBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x202428,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.25,
   });
   // PBR retroreflective road markings: crisp under daylight, softly reflective in headlights at night
   const markingMaterial = new THREE.MeshStandardMaterial({
@@ -1236,43 +1330,60 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       : new THREE.PlaneGeometry(actualLength + 20, 900);
     addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, isHongKong ? 187.3 : 0, groundGeometries, true, secGroup);
 
+    // Continuous dark under-seam foundation prevents any hairline sky/ground gap between road sections
+    const seamBedGeo = new THREE.PlaneGeometry(actualLength + 2.5, (roadHalfWidth + shoulderWidth) * 2 + 1.2);
+    addPlaneSection(seamBedGeo, seamBaseMat, centerX, -0.012, 0, roadGeometries, false, secGroup);
+
     const asphaltGeometry = new THREE.PlaneGeometry(actualLength, roadHalfWidth * 2);
     addPlaneSection(asphaltGeometry, asphaltMaterial, centerX, 0.012, 0, roadGeometries, true, secGroup);
 
     for (const side of [-1, 1]) {
-      const shoulderGeometry = new THREE.PlaneGeometry(actualLength, shoulderWidth);
+      const shoulderGeometry = new THREE.PlaneGeometry(actualLength + 0.4, shoulderWidth);
       addPlaneSection(
         shoulderGeometry, shoulderMaterial, centerX, 0.002,
         side * (roadHalfWidth + shoulderWidth / 2), roadGeometries, true, secGroup
       );
+      // Raised concrete curb separating asphalt carriageway from shoulder for authentic 3D road profile
+      const curbMesh = new THREE.Mesh(curbGeo, curbMaterial);
+      curbMesh.position.set(centerX, 0.078, side * (roadHalfWidth + 0.21));
+      curbMesh.receiveShadow = true;
+      secGroup.add(curbMesh);
     }
 
-    // Per-section solid edge lines and double yellow center marking use bounded local geometry.
-    for (const edgeZ of [-roadHalfWidth + 1.1, roadHalfWidth - 1.1]) {
-      const edgeGeometry = new THREE.PlaneGeometry(actualLength, 0.32);
-      addPlaneSection(edgeGeometry, markingMaterial, centerX, 0.045, edgeZ, markingGeometries, false, secGroup);
+    // Solid white shoulder edge lines bonded flush to the asphalt (no floating gaps)
+    for (const edgeZ of [-roadHalfWidth + 1.05, roadHalfWidth - 1.05]) {
+      const edgeGeometry = new THREE.PlaneGeometry(actualLength, 0.28);
+      addPlaneSection(edgeGeometry, markingMaterial, centerX, 0.017, edgeZ, markingGeometries, false, secGroup);
     }
-    const centerLineGeometry = new THREE.PlaneGeometry(actualLength, 0.22);
-    addPlaneSection(centerLineGeometry, yellowMaterial, centerX, 0.045, 0, markingGeometries, false, secGroup);
+    // Crisp double solid yellow center divider (no overlapping white dashes!)
+    for (const cyZ of [-0.24, 0.24]) {
+      const centerLineGeometry = new THREE.PlaneGeometry(actualLength, 0.18);
+      addPlaneSection(centerLineGeometry, yellowMaterial, centerX, 0.017, cyZ, markingGeometries, false, secGroup);
+    }
 
-    // Batch dashes within each section so no vertex uses the full ±40 km world coordinate.
+    // Real 3-lane-per-direction dashed white lane dividers at z = ±5.8m and ±11.4m
     const localDashPositions: number[] = [];
     const localDashIndices: number[] = [];
+    const laneDividersZ = [-11.4, -5.8, 5.8, 11.4];
     const sectionStart = roadStart + section * sectionLength;
     const sectionEnd = sectionStart + actualLength;
-    const firstDash = Math.ceil((sectionStart + 12 - (roadStart + 12)) / 22) * 22 + roadStart + 12;
-    for (let dashX = firstDash; dashX < sectionEnd - 12; dashX += 22) {
+    const dashStep = 18;
+    const firstDash = Math.ceil((sectionStart + 9 - roadStart) / dashStep) * dashStep + roadStart;
+    for (let dashX = firstDash; dashX < sectionEnd - 6; dashX += dashStep) {
       const localX = dashX - centerX;
-      const halfLength = 5;
-      const halfWidth = 0.09;
-      const base = localDashPositions.length / 3;
-      localDashPositions.push(
-        localX - halfLength, 0.047, -halfWidth,
-        localX + halfLength, 0.047, -halfWidth,
-        localX + halfLength, 0.047, halfWidth,
-        localX - halfLength, 0.047, halfWidth,
-      );
-      localDashIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      const halfLength = 2.75;
+      const halfWidth = 0.095;
+      for (let li = 0; li < laneDividersZ.length; li++) {
+        const lz = laneDividersZ[li];
+        const base = localDashPositions.length / 3;
+        localDashPositions.push(
+          localX - halfLength, 0.018, lz - halfWidth,
+          localX + halfLength, 0.018, lz - halfWidth,
+          localX + halfLength, 0.018, lz + halfWidth,
+          localX - halfLength, 0.018, lz + halfWidth,
+        );
+        localDashIndices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      }
     }
     const dashGeometry = new THREE.BufferGeometry();
     dashGeometry.setAttribute('position', new THREE.Float32BufferAttribute(localDashPositions, 3));
@@ -1283,23 +1394,23 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     secGroup.add(dashMesh);
     markingGeometries.push(dashGeometry);
 
-    // Instanced retroreflective road cat's-eyes along center & edge lines (culled with micro-detail on phones)
-    const studSpacing = 28;
+    // Instanced retroreflective road cat's-eyes aligned precisely to the double yellow center & lane lines
+    const studSpacing = 24;
     const firstStud = Math.ceil((sectionStart + 10) / studSpacing) * studSpacing;
     const studCountPerRow = Math.max(0, Math.floor((sectionEnd - 10 - firstStud) / studSpacing) + 1);
     if (studCountPerRow > 0) {
       const catDummy = new THREE.Object3D();
       const centerStuds = new THREE.InstancedMesh(catEyeAmberGeo, catEyeAmberMat, studCountPerRow);
-      const edgeStuds = new THREE.InstancedMesh(catEyeWhiteGeo, catEyeWhiteMat, studCountPerRow * 2);
+      const edgeStuds = new THREE.InstancedMesh(catEyeWhiteGeo, catEyeWhiteMat, studCountPerRow * 6);
       let ci = 0;
       let ei = 0;
       for (let sx = firstStud; sx <= sectionEnd - 10; sx += studSpacing) {
         const lx = sx - centerX;
-        catDummy.position.set(lx, 0.032, 0);
+        catDummy.position.set(lx, 0.024, 0);
         catDummy.updateMatrix();
         centerStuds.setMatrixAt(ci++, catDummy.matrix);
-        for (const side of [-1, 1]) {
-          catDummy.position.set(lx, 0.032, side * (roadHalfWidth - 1.1));
+        for (const mz of [-roadHalfWidth + 1.05, -11.4, -5.8, 5.8, 11.4, roadHalfWidth - 1.05]) {
+          catDummy.position.set(lx, 0.024, mz);
           catDummy.updateMatrix();
           edgeStuds.setMatrixAt(ei++, catDummy.matrix);
         }
@@ -1599,7 +1710,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   // Subtle start/finish marking, localized around the start line.
   const finish = new THREE.Mesh(new THREE.PlaneGeometry(3.2, roadHalfWidth * 2 - 2), markingMaterial);
   finish.rotation.x = -Math.PI / 2;
-  finish.position.set(roadStart + 65, 0.05, 0);
+  finish.position.set(roadStart + 65, 0.020, 0);
   root.add(finish);
 
   const waypoints = Array.from({ length: 401 }, (_, i) => ({
@@ -2374,9 +2485,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         cap.position.set(centerX, 1.72, z);
         secGroup.add(cap);
 
-        // Painted red-and-white edge rumble kerb strip
+        // Painted red-and-white edge rumble kerb strip bonded flush to asphalt
         const rumble = new THREE.Mesh(rumbleGeo, chevRumbleMat);
-        rumble.position.set(centerX, 0.048, side * (roadHalfWidth - 0.36));
+        rumble.position.set(centerX, 0.019, side * (roadHalfWidth - 0.36));
         secGroup.add(rumble);
 
         // Concrete urban sidewalk plaza extending cleanly underneath the skyscrapers
@@ -2964,9 +3075,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const longitudinalDistance = Math.max(roadStart - x, 0, x - roadEnd);
     const lateralDistance = Math.max(Math.abs(z) - roadHalfWidth, 0);
     const distance = Math.hypot(longitudinalDistance, lateralDistance);
-    const surfaceY = isHongKong
-      ? (Math.abs(z) <= roadHalfWidth ? 0.012 : 0.002)
-      : 0;
+    const surfaceY = Math.abs(z) <= roadHalfWidth ? 0.012 : 0.002;
     return distance <= maxDistance
       ? { distance, y: surfaceY }
       : null;
@@ -2978,8 +3087,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     waypoints,
     getRoadSurfaceAt: (x, z, maxDistance = 60, referenceY = 0) => roadSurfaceAt(x, z, maxDistance, referenceY),
     getRenderedRoadY: (x, z, fromY) => {
-      if (!isHongKong) return 0;
-      const deckY = fromY >= 8.5 ? hkBridgeDeckHeightAt(x, z) : null;
+      const deckY = isHongKong && fromY >= 8.5 ? hkBridgeDeckHeightAt(x, z) : null;
       if (deckY !== null) return deckY;
       return Math.abs(z) <= roadHalfWidth ? 0.012 : 0.002;
     },
@@ -3058,8 +3166,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         hkTowerMatRef.emissiveIntensity = 0.14 + gb * 0.44 + nb * 1.48;
       }
       if (isHongKong) {
-        asphaltMaterial.clearcoat = 0.34 + lastAppliedWetness * 0.66 + lampOn * 0.16;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.48 - lastAppliedWetness * 0.44 - lampOn * 0.12);
+        const curWet = Math.max(0, lastAppliedWetness);
+        asphaltMaterial.clearcoat = 0.06 + curWet * 0.82 + lampOn * 0.08;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - curWet * 0.66 - lampOn * 0.08);
       }
     },
     setTextureAnisotropy: (anisotropy) => {
@@ -3110,11 +3219,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         lastAppliedWetness = w;
         const base = isHongKong ? 0.86 : 1.0;
         const shade = base - w * 0.34;
-        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.045);
-        asphaltMaterial.roughness = 0.84 - w * 0.72;
-        asphaltMaterial.clearcoat = 0.30 + w * 0.70;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.44 - w * 0.41);
-        asphaltMaterial.envMapIntensity = 1.52 + w * 1.35;
+        asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
+        asphaltMaterial.roughness = 0.90 - w * 0.76;
+        asphaltMaterial.clearcoat = 0.06 + w * 0.82;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - w * 0.66);
+        asphaltMaterial.envMapIntensity = 0.72 + w * 1.15;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
@@ -3153,6 +3262,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       groundMaterial.dispose();
       asphaltMaterial.dispose();
       shoulderMaterial.dispose();
+      curbGeo.dispose();
+      curbMaterial.dispose();
+      seamBaseMat.dispose();
       markingMaterial.dispose();
       yellowMaterial.dispose();
       catEyeWhiteGeo.dispose();

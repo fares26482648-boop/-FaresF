@@ -5259,8 +5259,11 @@ export class FaresRacingEngine {
       this.visualRideY - maxRideStep,
       this.visualRideY + maxRideStep
     );
-    // Snappy road-hugging tracking so tyres stay firmly planted on ramps, bridges, and slopes.
-    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, 58, dt);
+    // Adaptive road tracking: gently absorbs tiny seam steps between road chunks (<0.14m) to kill jitter,
+    // while keeping crisp planted contact across real ramps, bridges, and slopes.
+    const rideDeltaAbs = Math.abs(stableRideTarget - this.visualRideY);
+    const rideDampRate = rideDeltaAbs < 0.14 ? 22 : 48;
+    this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, rideDampRate, dt);
 
     // Real Earth gravity (9.81 m/s²). Ground-effect aero suction decays exponentially with
     // height off the asphalt so airborne jumps arc naturally instead of feeling glued down.
