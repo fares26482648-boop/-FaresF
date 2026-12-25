@@ -240,9 +240,13 @@ async function buildHongKongWorld(
       if (!m) return;
       sharedMaterials.add(m);
       const std = m as THREE.MeshStandardMaterial;
-      if (std.map) {
-        std.map.colorSpace = THREE.SRGBColorSpace;
-        diffuseTextures.add(std.map);
+      for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
+        if (!tex) continue;
+        if (tex === std.map || tex === std.emissiveMap) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        diffuseTextures.add(tex);
       }
       // Keep GLB double-sided roads/fences/barriers visible from every angle,
       // while allowing hardware back-face culling on solid opaque buildings for ~2x faster mobile rasterization.
@@ -281,8 +285,9 @@ async function buildHongKongWorld(
     if (!isBackdrop) allBounds.union(tmpBox);
 
     const isFlatRoad = tmpSize.y < 14 && (tmpSize.x * tmpSize.z) > 250;
+    const isCoarseMobile = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
     mesh.receiveShadow = true;
-    mesh.castShadow = !isBackdrop && !isFlatRoad && !isProp && !isChevronOrStrip;
+    mesh.castShadow = !isCoarseMobile && !isBackdrop && !isFlatRoad && !isProp && !isChevronOrStrip;
     mesh.frustumCulled = true;
 
     // Index drivable road/bridge/ramp meshes (skip backdrop, decorative decals, barriers & pure building facades
@@ -1529,6 +1534,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     (result): result is { file: string; gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF } => result !== null
   );
 
+  const buildingManagedTextures = new Set<THREE.Texture>();
+  const isCoarsePhone = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  const initialBuildingAniso = isCoarsePhone ? 8 : 16;
+
   onProgress?.(46, 'تم تحميل ملفات المباني، جاري إصلاح مواضعها وتحسينها...');
   for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
     const { file, gltf } = loadedBuildings[modelIndex];
@@ -1542,11 +1551,34 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const material = materials[0];
       if (!material) return;
       buildingSharedMaterials.add(material);
+      const std = material as THREE.MeshStandardMaterial;
+      if (!std.transparent && !(std.alphaTest > 0)) {
+        // Solid skyscraper walls only need outward faces — cuts mobile fragment fill-rate nearly in half.
+        std.side = THREE.FrontSide;
+      }
+      if ('envMapIntensity' in std && typeof std.envMapIntensity === 'number') {
+        std.envMapIntensity = Math.max(std.envMapIntensity, 1.05);
+      }
+      for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
+        if (!tex) continue;
+        if (tex === std.map || tex === std.emissiveMap) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        if (tex.anisotropy < initialBuildingAniso) {
+          tex.anisotropy = initialBuildingAniso;
+          tex.needsUpdate = true;
+        }
+        buildingManagedTextures.add(tex);
+      }
       const signature = Object.entries(mesh.geometry.attributes).sort(([a], [b]) => a.localeCompare(b)).map(([name, attribute]) => `${name}:${attribute.itemSize}:${attribute.normalized}:${attribute.array.constructor.name}`).join('|') + ':index=' + Boolean(mesh.geometry.index);
       const key = material.uuid + ':' + signature;
       const geometry = mesh.geometry.clone();
       geometry.applyMatrix4(mesh.matrixWorld);
-      geometry.computeVertexNormals();
+      // Preserve authored crisp skyscraper normals; only compute when missing to prevent rounded shading & slow load stalls.
+      if (!geometry.getAttribute('normal')) {
+        geometry.computeVertexNormals();
+      }
       const bucket = materialGeometryMap.get(key) ?? { material, geometries: [] };
       bucket.geometries.push(geometry);
       materialGeometryMap.set(key, bucket);
@@ -1744,7 +1776,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       buildingInstances.push({ x: buildingX, group: copy });
       buildingIndex++;
       buildingX += buildingSpacingMin + buildingRandom() * (buildingSpacingMax - buildingSpacingMin);
-      if (buildingIndex % 40 === 0) {
+      if (buildingIndex % (isCoarsePhone ? 20 : 40) === 0) {
         onProgress?.(47 + Math.min(0.9, (buildingIndex / 700) * 0.9), `جاري توزيع مباني المدينة... ${buildingIndex} مبنى`);
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
@@ -2044,11 +2076,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       normalMap: hkWaterNormalTex,
       normalScale: new THREE.Vector2(0.68, 0.68),
       roughness: 0.09,
-      metalness: 0.64,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      metalness: 0.62,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.09,
       ior: 1.333,
-      envMapIntensity: 1.95,
+      envMapIntensity: 1.9,
     });
     const peakMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -2474,14 +2506,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     setDrawDistance: (distance) => {
       const drawRadius = typeof distance === 'number'
         ? Math.max(1800, distance)
-        : distance === 'short' ? 3600 : distance === 'medium' ? 6800 : 11500;
+        : isCoarsePhone
+          ? (distance === 'short' ? 2600 : distance === 'medium' ? 3800 : 5400)
+          : (distance === 'short' ? 3600 : distance === 'medium' ? 6800 : 11500);
       const sectionCutoff = drawRadius + sectionLength;
+      const microCutoff = isCoarsePhone ? 1600 : 2200;
       for (let i = 0; i < sectionGroups.length; i++) {
         const s = sectionGroups[i];
         if (!s) continue;
         const d = Math.abs(s.x - lastBuildingPlayerX);
         s.group.visible = d <= sectionCutoff;
-        const showMicro = d <= 2200;
+        const showMicro = d <= microCutoff;
         for (let m = 0; m < s.micro.length; m++) s.micro[m].visible = showMicro;
       }
       for (let i = 0; i < buildingInstances.length; i++) {
@@ -2521,6 +2556,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         shoulderTexture,
         poleTexture,
         ...hkManagedTextures,
+        ...buildingManagedTextures,
       ]) {
         if (tex.anisotropy !== a) {
           tex.anisotropy = a;
@@ -2557,13 +2593,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
         lastBuildingPlayerX = px;
         const sectionCutoff = activeBuildingDrawRadius + sectionLength;
+        const microCutoff = isCoarsePhone ? 1600 : 2200;
         for (let i = 0; i < sectionGroups.length; i++) {
           const s = sectionGroups[i];
           if (!s) continue;
           const d = Math.abs(s.x - px);
           s.group.visible = d <= sectionCutoff;
           if (s.group.visible) {
-            const showMicro = d <= 2200;
+            const showMicro = d <= microCutoff;
             for (let m = 0; m < s.micro.length; m++) s.micro[m].visible = showMicro;
           }
         }

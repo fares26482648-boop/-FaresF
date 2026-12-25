@@ -1807,12 +1807,18 @@ export default function App() {
       initialPrefs.current.equippedUpgradesByCar[initialPrefs.current.carId] ||
       DEFAULT_CAR_UPGRADES;
 
-    // Mobile browsers can terminate a tab when a large 3D scene allocates too much GPU memory.
-    // Keep the full detailed world and vivid color grade, but use a phone-safe render budget.
-    // Phone-only profile: exclude tablets even when they have touch screens.
-    const mobileDevice =
-      (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
-      window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches;
+    const isCoarsePointer = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+    const minViewportDim = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+    const maxViewportDim = Math.max(window.innerWidth || 0, window.innerHeight || 0);
+    const isPhoneScreen =
+      isCoarsePointer && (minViewportDim <= 640 || maxViewportDim <= 1080);
+    const deviceMem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
+    const cpuCores = navigator.hardwareConcurrency || 8;
+    const ultraWeakDevice =
+      (deviceMem > 0 && deviceMem <= 2) ||
+      (cpuCores > 0 && cpuCores <= 2) ||
+      (cpuCores > 0 && cpuCores <= 4 && deviceMem > 0 && deviceMem <= 3);
+
     let lastStartFailed = false;
     try {
       lastStartFailed = localStorage.getItem('fares_boot_pending') === '1';
@@ -1823,30 +1829,24 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    // Compact phones use a balanced mobile preset instead of forcing Ultra on weak GPUs.
-    // This keeps the road and player car detailed while disabling the most expensive optional passes.
-    const compactPhone =
-      ((navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches) &&
-        window.matchMedia('(max-width: 600px), (max-height: 450px) and (max-width: 950px)').matches) ||
-      (navigator.hardwareConcurrency || 8) <= 4 ||
-      (Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) > 0 &&
-        Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0) <= 4);
-    const mobileSafeSettings: GraphicsSettings = compactPhone
+    // Mobile-first high-realism preset: keep baked HDR reflections, crisp lighting, and
+    // tight car-grounded shadows on capable phones while avoiding heavy multi-pass desktop bloom/composer.
+    const mobileSafeSettings: GraphicsSettings = isPhoneScreen || ultraWeakDevice
       ? {
-          ...getGraphicsPresetOverrides('low'),
-          quality: 'medium',
-          shadowQuality: 'off',
-          reflectionQuality: 'off',
-          lightingQuality: 'low',
-          textureQuality: 'medium',
+          ...getGraphicsPresetOverrides('high'),
+          quality: ultraWeakDevice ? 'medium' : 'high',
+          shadowQuality: ultraWeakDevice ? 'off' : 'low',
+          reflectionQuality: 'medium',
+          lightingQuality: 'high',
+          textureQuality: ultraWeakDevice ? 'medium' : 'high',
           trafficDensity: 'low',
-          drawDistance: 'medium',
+          drawDistance: ultraWeakDevice ? 'short' : 'medium',
           targetFps: 60,
-          adaptiveQuality: true,
+          adaptiveQuality: false,
           motionBlur: false,
-          reflections: false,
+          reflections: true,
           ambientOcclusion: false,
-          shadows: false,
+          shadows: !ultraWeakDevice,
           weatherMode: initialPrefs.current.settings.weatherMode,
           steeringUi: initialPrefs.current.settings.steeringUi,
         }
