@@ -717,6 +717,8 @@ export class FaresRacingEngine {
   private brakePedal = 0;
   private currentGearNum = 1;
   private camSlopePitch = 0;
+  private camPitchFiltered = 0;
+  private steerInputFiltered = 0;
   private rearBumpTimer = 0;
   private rearBumpJolt = 0;
   private camHeading = 0;
@@ -2454,6 +2456,9 @@ export class FaresRacingEngine {
     this.rearBumpTimer = 0;
     this.rearBumpJolt = 0;
     this.steer = 0;
+    this.steerInputFiltered = 0;
+    this.camPitchFiltered = 0;
+    this.wheelSteerAngles.fill(0);
     this.heading = targetHeading;
     this.camHeading = targetHeading;
     this.snapCam = true;
@@ -2858,6 +2863,9 @@ export class FaresRacingEngine {
     this.prevNitro = false;
     this.reverseHoldTimer = 0;
     this.steer = 0;
+    this.steerInputFiltered = 0;
+    this.camPitchFiltered = 0;
+    this.wheelSteerAngles.fill(0);
     this.nitro = 100;
     this.fuel = 100;
     const sx = startGrid.x;
@@ -3191,6 +3199,9 @@ export class FaresRacingEngine {
     this.downshiftBlip = 0;
     this.prevNitro = false;
     this.steer = 0;
+    this.steerInputFiltered = 0;
+    this.camPitchFiltered = 0;
+    this.wheelSteerAngles.fill(0);
     this.nitro = 100;
     this.fuel = 100;
     this.heading = hdg;
@@ -4466,15 +4477,19 @@ export class FaresRacingEngine {
       this.reverseHoldTimer = 0;
     }
 
-    // Steering rack target (computed once per frame, smoothed cleanly across substeps)
+    // Steering rack target (gradual self-centering & zero sudden jumps from keyboard arrows or wheel release)
     if (!this.inputs.wheelDragging) {
-      this.inputs.wheelAngle *= Math.exp(-dt * 15.0);
+      this.inputs.wheelAngle *= Math.exp(-dt * 8.5);
+      if (Math.abs(this.inputs.wheelAngle) < 0.35) this.inputs.wheelAngle = 0;
     }
     const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 95, -1, 1);
-    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.16) * this.wheelSensitivity;
-    // Subtle cross-slope road crown pull on heavily banked roads
-    const camberSteerPull = !isAirborneNow && sv > 3 ? THREE.MathUtils.clamp(-sinSlopeRoll * 0.18, -0.06, 0.06) : 0;
-    const targetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel + camberSteerPull, -1, 1);
+    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.18) * this.wheelSensitivity;
+    // Suppress tiny road-crown pull during straight driving so steering stays calm and dead-center
+    const camberSteerPull =
+      !isAirborneNow && sv > 5 && Math.abs(sinSlopeRoll) > 0.045
+        ? THREE.MathUtils.clamp(-sinSlopeRoll * 0.10, -0.035, 0.035)
+        : 0;
+    const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel + camberSteerPull, -1, 1);
 
     // ── Per-Wheel Contact-Patch Surface Friction, Tire Pressure & Weight Setup ──
     const isThreeWheelCar = effSpec.wheelCount === 3;
@@ -4591,25 +4606,56 @@ export class FaresRacingEngine {
     // Effective yaw moment of inertia scaled by vehicle mass & wheelbase
     const yawInertia = massKg * (isLongBusCar ? 0.22 : isAwd4x4 ? 0.175 : 0.145) * wheelBasePhys * wheelBasePhys;
 
+    // Per-class steering calibration (Camaro/sports vs Jeep 4x4 vs Bus/Truck vs Tuk-Tuk vs Sedan):
+    // - Low-speed max wheel angle: ~30°–36°
+    // - High-speed max wheel angle: ~5.2°–9.5° (prevents twitching & spinouts at 200+ km/h)
+    // - Smooth steering response time: 0.12s–0.25s with gradual return-to-center & zero abrupt jumps
+    const DEG = Math.PI / 180;
+    const isCamaroOrSport = isRwdSport || isHyperAero;
+    const steerLowRad = (isLongBusCar ? 33 : isThreeWheelCar ? 36 : isAwd4x4 ? 32 : isCamaroOrSport ? 30 : 31) * DEG;
+    const steerHighRad = (isLongBusCar ? 5.2 : isThreeWheelCar ? 9.5 : isAwd4x4 ? 7.5 : isCamaroOrSport ? 6.0 : 6.5) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 20 : isThreeWheelCar ? 22 : isAwd4x4 ? 22 : isCamaroOrSport ? 25 : 23;
+    const steerTauIn = isLongBusCar ? 0.25 : isThreeWheelCar ? 0.15 : isAwd4x4 ? 0.21 : isCamaroOrSport ? 0.12 : 0.16;
+    const steerTauReturn = isLongBusCar ? 0.26 : isThreeWheelCar ? 0.17 : isAwd4x4 ? 0.23 : isCamaroOrSport ? 0.14 : 0.18;
+    const maxSteerRateIn = 1 / Math.max(0.14, steerTauIn * 1.45);
+    const maxSteerRateReturn = 1 / Math.max(0.14, steerTauReturn * 1.25);
+
     const driftFactor = effSpec.driftBias;
-    const subSteps = locked ? 1 : Math.min(4, Math.max(1, Math.ceil(dt / 0.0085)));
-    const subDt = dt / subSteps;
+    // Fixed 60 Hz base physics cadence (subdivided cleanly to 120 Hz internal steps for stiff dry tires)
+    // so vehicle handling stays identical whether rendering at 30, 60, 90, 120, or 144 Hz.
+    const clampedPhysDt = Math.min(dt, 0.05);
+    const FIXED_SUB_DT = 1 / 120;
+    const subSteps = locked ? 1 : Math.min(6, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
+    const subDt = clampedPhysDt / subSteps;
     let avgAccel = a;
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
-      // Steering rack exponential response with faster self-centering & counter-steer assist
-      const returningOrCounter =
-        Math.abs(targetSteer) < Math.abs(this.steer) || targetSteer * this.steer < 0;
-      const steerSpeed = hb ? 9.8 : returningOrCounter ? 9.2 : 6.1;
-      this.steer += (targetSteer - this.steer) * (1 - Math.exp(-subDt * steerSpeed));
-
       const sSpeed = Math.abs(this.vf);
+      // Stage 1: Rate-limited steering input (completely removes sudden keyboard tap jumps!)
+      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steerInputFiltered) || rawTargetSteer * this.steerInputFiltered < 0;
+      const maxRate = hb ? maxSteerRateIn * 1.25 : returningInput ? maxSteerRateReturn : maxSteerRateIn;
+      const highSpeedCalm = 1 + Math.min(0.55, Math.max(0, sSpeed - 28) / 85);
+      const maxDeltaIn = (maxRate / highSpeedCalm) * subDt;
+      const inputErr = rawTargetSteer - this.steerInputFiltered;
+      this.steerInputFiltered += THREE.MathUtils.clamp(inputErr, -maxDeltaIn, maxDeltaIn);
+
+      // Stage 2: Smooth exponential steering actuator matching class response time (0.12s–0.25s)
+      const returningRack = Math.abs(this.steerInputFiltered) < Math.abs(this.steer);
+      const activeTau = (hb ? steerTauIn * 0.85 : returningRack ? steerTauReturn : steerTauIn) * highSpeedCalm;
+      const steerAlpha = 1 - Math.exp(-subDt / Math.max(0.08, activeTau * 0.48));
+      this.steer += (this.steerInputFiltered - this.steer) * steerAlpha;
+      if (Math.abs(rawTargetSteer) < 0.005 && Math.abs(this.steerInputFiltered) < 0.004 && Math.abs(this.steer) < 0.004) {
+        this.steerInputFiltered = 0;
+        this.steer = 0;
+      }
+
       const sDownforce = 1.0 + aeroDownforceAtSpeed(sSpeed) / 9.81;
       const totalNormalN = massKg * 9.81 * THREE.MathUtils.clamp(this.wheelLoadScale * sDownforce, 0.36, 1.85);
 
-      // Single-source-of-truth physical front wheel steering angle (speed-sensitive rack + true Ackermann geometry)
-      const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.08, Math.abs(vl) * 0.012) : 0;
-      const maxSteerRad = (0.20 + 0.30 / (1 + Math.pow(sSpeed / (isRwdSport ? 28 : 24), 1.32))) + counterSteerRoom;
+      // Single-source-of-truth physical front wheel steering angle (30° low speed -> 5°–9.5° high speed + Ackermann)
+      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.45));
+      const counterSteerRoom = this.steer * vl < -0.5 ? Math.min(0.06, Math.abs(vl) * 0.009) : 0;
+      const maxSteerRad = steerHighRad + (steerLowRad - steerHighRad) * speedBlend + counterSteerRoom;
       const baseSteerRad = this.steer * maxSteerRad;
       const absTanBase = Math.abs(Math.tan(baseSteerRad));
       const ackFactor = (trackWidthPhys * 0.5) / wheelBasePhys;
@@ -4647,10 +4693,7 @@ export class FaresRacingEngine {
       let driveTracWeight = 0;
 
       if (!isAirborneNow) {
-        const rearDriveScale = isRwdSport && gas && sSpeed > 4 && sSpeed < 56 && Math.abs(this.steer) > 0.26
-          ? Math.max(0.62, 0.94 - (driftFactor - 0.85) * 0.26)
-          : 1.0;
-
+        // Real traction-loss drifting ONLY: never artificially slash rear grip just because steer + gas are pressed!
         for (let wi = 0; wi < wheelCountPhys; wi++) {
           const w = pWheelsPhys[wi];
           const xi = w.xLocal * CAR_SCALE;
@@ -4699,8 +4742,6 @@ export class FaresRacingEngine {
           let muEff = this.wheelSurfaceMu[wi] * loadSensMu;
           if (!w.isFront && hb && sSpeed > 0.5) {
             muEff *= THREE.MathUtils.clamp(0.30 / driftFactor, 0.18, 0.42);
-          } else if (!w.isFront) {
-            muEff *= rearDriveScale;
           }
           const isDrivenW = isAwd4x4 ? true : isFwdCar ? w.isFront : !w.isFront;
           if (isDrivenW) driveTracWeight += this.wheelPatchLoads[wi] * muEff;
@@ -4746,15 +4787,16 @@ export class FaresRacingEngine {
         }
 
         // Semi-implicit integration of tire contact forces (prevents dry-tire oscillation & endless sideways sliding!)
-        const stabLat = Math.min(4.5, (sumCaLat * 0.58 / massKg) * subDt);
-        const stabYaw = Math.min(4.5, (sumCaYaw * 0.58 / yawInertia) * subDt);
+        const stabLat = Math.min(4.8, (sumCaLat * 0.62 / massKg) * subDt);
+        const stabYaw = Math.min(4.8, (sumCaYaw * 0.62 / yawInertia) * subDt);
         const dVl = ((sumFy / massKg) * subDt) / (1 + stabLat);
         const dYaw = ((sumMz / yawInertia) * subDt) / (1 + stabYaw);
         vl += dVl;
         this.yawRate += dYaw;
-        // Gentle aerodynamic/chassis yaw damping keeps high-speed straightaways planted
-        this.yawRate *= Math.exp(-subDt * (hb ? 1.2 : 2.6 + sSpeed * 0.032));
-        this.yawRate = THREE.MathUtils.clamp(this.yawRate, -3.4, 3.4);
+        // Progressive high-speed yaw stability keeps the car rock-solid at top speed (200–350+ km/h)
+        const highSpeedStab = hb ? 1.2 : 2.8 + sSpeed * 0.048 + Math.max(0, sSpeed - 45) * 0.032;
+        this.yawRate *= Math.exp(-subDt * highSpeedStab);
+        this.yawRate = THREE.MathUtils.clamp(this.yawRate, -3.1, 3.1);
 
         // Mild forward/lateral induced cornering drag from front tire slip angle
         sumFx /= massKg;
@@ -7317,10 +7359,11 @@ export class FaresRacingEngine {
       this.rimLight.target.position.set(snapX, 0, snapZ);
     }
 
-    // Camera choreography (4 modes — natural velocity-aligned lag + G-force weight + spring smoothness)
+    // Camera choreography (4 modes — strongly isolated from body vibration & arrow-key steering twitches)
     const desiredCamHdg = this.heading;
     const camDiff = wrapAngle(desiredCamHdg - this.camHeading);
-    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * 3.0)));
+    const camFollowRate = 4.2 + Math.min(2.2, sv / 40);
+    this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
 
     const sh = Math.sin(this.heading);
     const ch = Math.cos(this.heading);
@@ -7384,8 +7427,10 @@ export class FaresRacingEngine {
         tallExtra * 0.92;
       const camLift = Math.max(baseLift, minClearLift);
       const lookAhead = (isMpCountdown ? 2.2 : 2.6) + tallExtra * 1.20 + lenExtra * 0.10;
-      const latOffset = THREE.MathUtils.clamp(-vl * 0.0009 - this.steer * Math.min(1, sv / 28) * 0.035, -0.055, 0.055);
-      const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag;
+      // Isolate horizontal camera offset from raw arrow-key steering taps (follow real gentle slip only)
+      const latOffset = THREE.MathUtils.clamp(-vl * 0.0008, -0.032, 0.032);
+      // Heavy low-pass vertical decoupling: car suspension bumps never bounce the horizon
+      const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag * 0.38;
       // Slope-aware chase camera: rises smoothly on descents so the drop stays clear,
       // and tracks upward on steep climbs so the rear bumper never blocks the road ahead!
       const slopeCamOffset = THREE.MathUtils.clamp(-Math.sin(this.camSlopePitch) * d * 0.56, -0.55, 0.90);
@@ -7481,21 +7526,22 @@ export class FaresRacingEngine {
     } else {
       this.cam.lookAt(lookX, lookY, lookZ);
     }
-    // Very restrained, deterministic impact response; no random camera jitter.
-    if (this.impactShake > 0.025 && this.camMode === 0) {
-      const impactPulse = this.impactShake * 0.008;
-      this.cam.rotateX(Math.sin(this.elapsedSec * 31) * impactPulse);
-      this.cam.rotateZ(Math.sin(this.elapsedSec * 23) * impactPulse * 0.55);
+    // Strongly restrained impact pulse on heavy collisions only; zero road-buzz or steering jitter.
+    if (this.impactShake > 0.12 && this.camMode === 0) {
+      const impactPulse = Math.min(0.005, (this.impactShake - 0.12) * 0.004);
+      this.cam.rotateX(Math.sin(this.elapsedSec * 22) * impactPulse);
     }
-    // Smooth, subtle chase-camera roll follows steering only; clamp keeps the view comfortable.
+    // Decoupled chase camera attitude: driven softly by real lateral G & low-pass pitch,
+    // NOT raw arrow-key steering taps or suspension vertical velocity (heaveVel)!
     if (this.camMode === 0) {
-      const turnLean = THREE.MathUtils.clamp(this.steer * 0.032, -0.032, 0.032);
-      this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 4.2, dt);
+      const realLatG = THREE.MathUtils.clamp((this.vf * this.yawRate) / 9.81, -1.5, 1.5);
+      const turnLean = THREE.MathUtils.clamp(realLatG * 0.011, -0.014, 0.014);
+      this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 2.4, dt);
+      this.camPitchFiltered = THREE.MathUtils.damp(this.camPitchFiltered, this.pitch, 2.8, dt);
       this.cam.rotateZ(this.camLean);
-      // Tiny vertical response to suspension motion + restrained longitudinal G-force pitch (braking dip / launch squat).
-      const bumpPulse = THREE.MathUtils.clamp(this.heaveVel * 0.0018, -0.02, 0.02) - this.landKick * 0.012;
-      const gPitch = THREE.MathUtils.clamp(-this.pitch * 0.28, -0.012, 0.012);
-      this.cam.rotateX(bumpPulse + gPitch);
+      const softLandDip = -THREE.MathUtils.clamp(this.landKick * 0.0045, 0, 0.006);
+      const gPitch = THREE.MathUtils.clamp(-this.camPitchFiltered * 0.12, -0.006, 0.006);
+      this.cam.rotateX(softLandDip + gPitch);
     }
 
     // Chase camera FOV stays fixed: speed and nitro must never make the car look smaller.
