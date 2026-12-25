@@ -44,7 +44,7 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.42, -0.45))), 0.0);
         c += vec3(0.98, 1.22, 1.72) * pow(fillDot, 12.0);
 
-        // Distant skyline silhouette + subtle glass window glints along the horizon for moving reflections
+        // Distant skyline silhouette + subtle glass window glints & coastal neon bounce for moving reflections
         float skyAng = atan(d.z, d.x);
         float skyCell = floor(skyAng * 18.0);
         float skyHash = fract(sin(skyCell * 91.7) * 43758.5453);
@@ -52,8 +52,11 @@ export function createOutdoorEnvironment(renderer: THREE.WebGLRenderer): THREE.T
         float inSkyline = step(0.0, d.y) * step(d.y, skyH);
         vec3 skylineCol = mix(vec3(0.08, 0.10, 0.15), vec3(0.26, 0.31, 0.40), fract(skyHash * 7.0));
         float winGlint = step(0.70, fract(skyAng * 92.0)) * step(0.54, fract(d.y * 150.0)) * inSkyline;
-        skylineCol += vec3(1.38, 1.14, 0.78) * winGlint * 0.52;
+        skylineCol += vec3(1.38, 1.14, 0.78) * winGlint * 0.56;
+        float cyanBounce = exp(-abs(d.z - 0.85) * 4.5) * exp(-abs(d.y - 0.03) * 18.0);
+        float amberBounce = exp(-abs(d.z + 0.85) * 4.5) * exp(-abs(d.y - 0.03) * 18.0);
         c = mix(c, skylineCol, inSkyline * 0.94);
+        c += vec3(0.18, 0.62, 0.88) * cyanBounce * 0.48 + vec3(0.95, 0.56, 0.24) * amberBounce * 0.42;
 
         // Elongated overhead softbox reflection strips for razor-sharp showroom highlight lines
         float strip1 = smoothstep(0.042, 0.012, abs(d.x - 0.18)) * smoothstep(0.40, 0.62, d.y) * smoothstep(0.99, 0.85, d.y);

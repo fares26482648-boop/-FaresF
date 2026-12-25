@@ -1787,7 +1787,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const neonMaterials: THREE.MeshStandardMaterial[] = [];
   const hkChevronReflectiveMats: THREE.MeshStandardMaterial[] = [];
   const hkBridgeLightMats: THREE.MeshStandardMaterial[] = [];
-  const hkWaterReflMats: { mat: THREE.MeshBasicMaterial; base: number; night: number }[] = [];
+  const hkWaterReflMats: { mat: THREE.MeshBasicMaterial; base: number; night: number; phase: number; lastGlow: number }[] = [];
+  let hkTowerMatRef: THREE.MeshStandardMaterial | null = null;
   const hkBeaconMat = new THREE.MeshStandardMaterial({
     color: 0xff2233,
     emissive: 0xff1122,
@@ -2142,9 +2143,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkChevronReflectiveMats.push(chevBarrierMat, chevPierMat, rubyReflectorMat);
     hkBridgeLightMats.push(bridgeSoffitLightMat, hkBollardGlowMat);
     hkWaterReflMats.push(
-      { mat: hkWaterReflCyanMat, base: 0.04, night: 0.22 },
-      { mat: hkWaterReflPinkMat, base: 0.03, night: 0.18 },
-      { mat: hkWaterReflGoldMat, base: 0.03, night: 0.19 }
+      { mat: hkWaterReflCyanMat, base: 0.04, night: 0.22, phase: 0.0, lastGlow: 0 },
+      { mat: hkWaterReflPinkMat, base: 0.03, night: 0.18, phase: 2.1, lastGlow: 0 },
+      { mat: hkWaterReflGoldMat, base: 0.03, night: 0.19, phase: 4.2, lastGlow: 0 }
     );
     for (const m of [
       jerseyMat, chevBarrierMat, chevPierMat, chevRumbleMat, chevCapMat, rubyReflectorMat,
@@ -2366,6 +2367,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           pDummy.scale.set(s * 0.9, s * 0.78, s * 0.95);
           pDummy.updateMatrix();
           canopySubInst.setMatrixAt(ti, pDummy.matrix);
+
+          const shade = 0.84 + ((Math.abs(Math.sin(wx * 0.091 + side * 2.1)) * 10) % 1) * 0.34;
+          const treeColor = new THREE.Color().setRGB(0.88 * shade, 1.0 * shade, 0.84 * shade);
+          canopyInst.setColorAt(ti, treeColor);
+          treeColor.multiplyScalar(1.06);
+          canopySubInst.setColorAt(ti, treeColor);
           ti++;
         }
       }
@@ -2373,6 +2380,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       trunkInst.count = ti;
       canopyInst.count = ti;
       canopySubInst.count = ti;
+      if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+      if (canopySubInst.instanceColor) canopySubInst.instanceColor.needsUpdate = true;
       pDummy.scale.set(1, 1, 1);
       pDummy.rotation.set(0, 0, 0);
       for (const inst of [planterInst, trunkInst, canopyInst, canopySubInst]) {
@@ -2559,45 +2568,62 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       buildingInstances.push({ x: gx, group: gantryGroup });
     }
 
-    // 6b. Built-in Hong Kong Victoria Harbour glass skyscraper skyline (InstancedMesh, zero external GLB errors)
+    // 6b. Built-in Hong Kong Victoria Harbour glass skyscraper skyline (512x1024 curtain-wall, dynamic day/night windows)
     const hkWinCanvas = document.createElement('canvas');
-    hkWinCanvas.width = 256;
-    hkWinCanvas.height = 512;
+    hkWinCanvas.width = 512;
+    hkWinCanvas.height = 1024;
     const hkWinCtx = hkWinCanvas.getContext('2d');
     const hkWinEmCanvas = document.createElement('canvas');
-    hkWinEmCanvas.width = 256;
-    hkWinEmCanvas.height = 512;
+    hkWinEmCanvas.width = 512;
+    hkWinEmCanvas.height = 1024;
     const hkWinEmCtx = hkWinEmCanvas.getContext('2d');
     if (hkWinCtx && hkWinEmCtx) {
-      hkWinCtx.fillStyle = '#1b2838';
-      hkWinCtx.fillRect(0, 0, 256, 512);
+      hkWinCtx.fillStyle = '#182433';
+      hkWinCtx.fillRect(0, 0, 512, 1024);
       hkWinEmCtx.fillStyle = '#000000';
-      hkWinEmCtx.fillRect(0, 0, 256, 512);
+      hkWinEmCtx.fillRect(0, 0, 512, 1024);
       let ws = 77321;
       const wr = () => {
         ws = (ws * 1664525 + 1013904223) | 0;
         return (ws >>> 0) / 4294967296;
       };
-      for (let row = 0; row < 32; row++) {
-        const y = row * 16 + 3;
-        const floorLit = wr() > 0.28;
-        for (let col = 0; col < 12; col++) {
-          const x = col * 21 + 3;
+      for (let row = 0; row < 48; row++) {
+        const y = row * 21 + 4;
+        const isMechFloor = row % 16 === 0 && row > 0;
+        if (isMechFloor) {
+          // Dark louvered mechanical / sky-lobby refuge floor typical of HK high-rises
+          hkWinCtx.fillStyle = '#0d141d';
+          hkWinCtx.fillRect(0, row * 21, 512, 21);
+          hkWinCtx.fillStyle = '#1d2b3b';
+          for (let lx = 0; lx < 512; lx += 8) hkWinCtx.fillRect(lx, row * 21 + 3, 4, 15);
+          continue;
+        }
+        const floorLit = wr() > 0.25;
+        const floorWarm = wr() > 0.55;
+        for (let col = 0; col < 16; col++) {
+          const x = col * 32 + 4;
           const v = wr();
-          // Structural curtain-wall glass pane
-          hkWinCtx.fillStyle = v > 0.65 ? '#35506d' : v > 0.35 ? '#263c54' : '#1e3045';
-          hkWinCtx.fillRect(x, y, 15, 10);
-          // Warm interior office glow or cool LED floor lights
-          if (floorLit && v > 0.36) {
-            const c = v > 0.86 ? '#ffd89a' : v > 0.66 ? '#9de2ff' : '#d6e9ff';
+          // Reflective curtain-wall glass pane with subtle sky gradient reflection
+          hkWinCtx.fillStyle = v > 0.68 ? '#3d5e7e' : v > 0.34 ? '#28415a' : '#1b2f44';
+          hkWinCtx.fillRect(x, y, 24, 13);
+          hkWinCtx.fillStyle = 'rgba(255,255,255,0.08)';
+          hkWinCtx.fillRect(x, y, 24, 3);
+          // Warm interior office glow or cool LED office rooms
+          if (floorLit && v > 0.34) {
+            const c = floorWarm
+              ? (v > 0.78 ? '#ffd38e' : '#ffe6bc')
+              : (v > 0.72 ? '#8ce0ff' : '#d2e9ff');
             hkWinEmCtx.fillStyle = c;
-            hkWinEmCtx.fillRect(x + 1, y + 1, 13, 8);
+            hkWinEmCtx.fillRect(x + 1, y + 1, 22, 11);
           }
         }
-        // Subtle horizontal spandrel mullion beam
-        hkWinCtx.fillStyle = '#0e1722';
-        hkWinCtx.fillRect(0, row * 16, 256, 2);
+        // Spandrel aluminum mullion beam
+        hkWinCtx.fillStyle = '#0c151f';
+        hkWinCtx.fillRect(0, row * 21, 512, 3);
       }
+      // Subtle vertical structural mullions across curtain wall
+      hkWinCtx.fillStyle = 'rgba(10,16,24,0.68)';
+      for (let col = 0; col < 16; col++) hkWinCtx.fillRect(col * 32, 0, 2, 1024);
     }
     const hkTowerDiffuseTex = new THREE.CanvasTexture(hkWinCanvas);
     hkTowerDiffuseTex.colorSpace = THREE.SRGBColorSpace;
@@ -2614,16 +2640,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const hkTowerMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: hkTowerDiffuseTex,
-      emissive: 0xdff2ff,
+      emissive: 0xe6f4ff,
       emissiveMap: hkTowerEmissiveTex,
-      emissiveIntensity: 0.72,
-      roughness: 0.24,
-      metalness: 0.62,
+      emissiveIntensity: 0.18,
+      roughness: 0.2,
+      metalness: 0.68,
     });
+    hkTowerMatRef = hkTowerMat;
     const hkTowerCapMat = new THREE.MeshStandardMaterial({
-      color: 0x182332,
-      roughness: 0.35,
-      metalness: 0.78,
+      color: 0x162130,
+      roughness: 0.3,
+      metalness: 0.82,
     });
     const hkCrownNeonMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -2895,8 +2922,13 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         mat.emissiveIntensity = 0.35 + lampOn * 4.2;
       });
       hkWaterReflMats.forEach((entry) => {
+        entry.lastGlow = lampOn;
         entry.mat.opacity = entry.base + lampOn * entry.night;
       });
+      if (hkTowerMatRef) {
+        // Glass skyscrapers reflect sunlight by day and glow warmly with lit offices at dusk/night
+        hkTowerMatRef.emissiveIntensity = 0.14 + gb * 0.44 + nb * 1.48;
+      }
       if (isHongKong) {
         asphaltMaterial.clearcoat = 0.34 + lastAppliedWetness * 0.66 + lampOn * 0.16;
         asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.48 - lastAppliedWetness * 0.44 - lampOn * 0.12);
@@ -2929,10 +2961,18 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         hkWaterNormalTex.offset.x = (hkWaterNormalTex.offset.x - dt * 0.018 + 1) % 1;
         hkWaterNormalTex.offset.y = (hkWaterNormalTex.offset.y + dt * 0.026) % 1;
       }
-      if (hkBeaconPositions.length > 0) {
+      if (hkBeaconPositions.length > 0 || hkWaterReflMats.length > 0) {
         hkBeaconTimer += dt;
-        const pulse = 0.5 + 0.5 * Math.sin(hkBeaconTimer * 2.8);
-        hkBeaconMat.emissiveIntensity = 0.45 + pulse * 3.2;
+        if (hkBeaconPositions.length > 0) {
+          const pulse = 0.5 + 0.5 * Math.sin(hkBeaconTimer * 2.8);
+          hkBeaconMat.emissiveIntensity = 0.45 + pulse * 3.2;
+        }
+        // Gentle wave-synced shimmer across Victoria Harbour skyline neon reflections
+        for (let i = 0; i < hkWaterReflMats.length; i++) {
+          const entry = hkWaterReflMats[i];
+          const wave = 0.86 + 0.14 * Math.sin(hkBeaconTimer * 1.9 + entry.phase);
+          entry.mat.opacity = (entry.base + entry.lastGlow * entry.night) * wave;
+        }
       }
       const w = Math.max(0, Math.min(1, wetness));
       if (Math.abs(w - lastAppliedWetness) > 0.02) {

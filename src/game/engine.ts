@@ -177,10 +177,11 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    // Conservative edge sharpening prevents grain/noise amplification while retaining crisp detail.
-    uSharpness: { value: 0.56 },
-    uContrast: { value: 1.08 },
-    uSaturation: { value: 1.36 },
+    // Natural photographic grading: crisp edges without oversaturated plastic colors
+    uSharpness: { value: 0.48 },
+    uContrast: { value: 1.07 },
+    uSaturation: { value: 1.16 },
+    uVignette: { value: 0.16 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -195,6 +196,7 @@ const CLARITY_GRADE_SHADER = {
     uniform float uSharpness;
     uniform float uContrast;
     uniform float uSaturation;
+    uniform float uVignette;
     varying vec2 vUv;
     void main() {
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
@@ -211,7 +213,6 @@ const CLARITY_GRADE_SHADER = {
       float maxSpan = max(span.r, max(span.g, span.b));
 
       // RCAS-style bounded sharpening: crisp mid-contrast details, zero noise amplification, zero halo overshoot
-      // Ignore subtle pixel-level variation (grain/compression); sharpen only clear edges.
       float noiseFloor = smoothstep(0.035, 0.12, maxSpan);
       float edgeGuard = 1.0 - smoothstep(0.28, 0.70, maxSpan);
       vec3 avg4 = (n + s + e + w) * 0.25;
@@ -221,6 +222,10 @@ const CLARITY_GRADE_SHADER = {
       col = (col - 0.5) * uContrast + 0.5;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(lum), col, uSaturation);
+      // Subtle cinema lens vignette framing the car & horizon without darkening the road center
+      vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
+      float vig = 1.0 - smoothstep(0.45, 0.98, dot(vc, vc)) * uVignette;
+      col *= vig;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
     }
   `,
@@ -1591,12 +1596,12 @@ export class FaresRacingEngine {
       composer.setPixelRatio(pr);
       composer.setSize(viewW, viewH);
       composer.addPass(new RenderPass(this.scene, this.cam));
-      // Half-resolution bloom cuts fill-rate cost ~4x with identical smooth cinematic glow
+      // Half-resolution bloom cuts fill-rate cost ~4x with smooth realistic headlight & neon halation
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
-        q === 'ultra' ? 0.14 : 0.10,
-        0.28,
-        1.15
+        q === 'ultra' ? 0.2 : 0.14,
+        0.36,
+        0.94
       );
       bloom.enabled = false;
       composer.addPass(bloom);
@@ -1725,7 +1730,7 @@ export class FaresRacingEngine {
           sc.far = 780;
           sc.updateProjectionMatrix();
         }
-        this.sunLight.shadow.radius = mobileViewport ? 1.6 : 2.0;
+        this.sunLight.shadow.radius = mobileViewport ? 1.85 : 2.4;
         this.sunLight.shadow.bias = -0.00022;
         this.sunLight.shadow.normalBias = 0.018;
         if (this.currentShadowMapSize !== targetMapSize) {
@@ -1834,6 +1839,22 @@ export class FaresRacingEngine {
       if (this.sandIntensity > 0.01) {
         this.scene.fog.color.lerp(this._cSandFog, this.sandIntensity * 0.7);
       }
+      if (this.rainIntensity > 0.01) {
+        // Cool overcast storm horizon darkening so rainstorms look authentically drenched
+        const r = this.scene.fog.color.r;
+        const g = this.scene.fog.color.g;
+        const b = this.scene.fog.color.b;
+        const gray = r * 0.299 + g * 0.587 + b * 0.114;
+        const k = Math.min(0.62, this.rainIntensity * 0.58);
+        this.scene.fog.color.setRGB(
+          r * (1 - k) + gray * 0.62 * k,
+          g * (1 - k) + gray * 0.69 * k,
+          b * (1 - k) + gray * 0.80 * k
+        );
+        if (this.scene.background instanceof THREE.Color) {
+          this.scene.background.lerp(this.scene.fog.color, k * 0.85);
+        }
+      }
       const effDraw = this.getEffectiveDrawDistance();
       const drawFogMult = effDraw === 'short' ? 0.56 : effDraw === 'medium' ? 0.88 : 1.25;
       const farLimit = this.cam ? this.cam.far * 0.94 : 12000;
@@ -1877,12 +1898,13 @@ export class FaresRacingEngine {
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.09 : this.settings.quality === 'high' ? 1.07 : 1.04) * mobileExpBoost;
     this.renderer.toneMappingExposure =
       qualityExposure * (0.99 * db + 0.96 * gb + 0.93 * nb);
-    // Subtle bloom on headlights, taillights, streetlamps & Hong Kong harbour neon during golden hour and night
+    // Subtle bloom on headlights, taillights, streetlamps, rain reflections & Hong Kong harbour neon
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.12;
-      const nightAmt = Math.max(0, (nb - 0.25) / 0.75);
-      const goldAmt = Math.max(0, (gb - 0.50) / 0.50) * 0.48;
-      const bloomAmt = Math.max(nightAmt, goldAmt);
+      const base = this.settings.lightingQuality === 'ultra' ? 0.22 : 0.15;
+      const nightAmt = Math.max(0, (nb - 0.2) / 0.8);
+      const goldAmt = Math.max(0, (gb - 0.45) / 0.55) * 0.52;
+      const rainAmt = this.rainIntensity * 0.28;
+      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt));
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
     }
