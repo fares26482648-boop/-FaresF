@@ -1542,7 +1542,7 @@ function buildHighDetailWheelUpgrade(
   const isCommercial = spec.id.includes('ambulance') || spec.id.includes('hiace');
   const W = singleCenterFront
     ? THREE.MathUtils.clamp(slot.width, 0.14, 0.2)
-    : THREE.MathUtils.clamp(slot.width, 0.18, 0.44);
+    : THREE.MathUtils.clamp(slot.width, 0.18, 0.36);
 
   const geos = getCachedWheelUpgradeGeos(R, W, slot.side, isCommercial, singleCenterFront, slot.isFront);
 
@@ -3283,12 +3283,12 @@ function buildJeepGladiatorHull(
   hullGroup.add(underSpare);
 
   // Dark inner wheel-well liners behind all 4 wheels so you never see daylight through the body
-  const linerGeo = trackG(new THREE.CylinderGeometry(0.51, 0.51, 0.38, 18, 1, true, 0, Math.PI));
+  const linerGeo = trackG(new THREE.CylinderGeometry(0.52, 0.52, 0.32, 18, 1, true, 0, Math.PI));
   linerGeo.rotateZ(Math.PI / 2);
   for (const axleZ of [spec.wheelBaseFront, spec.wheelBaseRear]) {
     for (const s of [-1, 1] as const) {
       const liner = new THREE.Mesh(linerGeo, mats.matteBlackMat);
-      liner.position.set(s * 0.72, archCY + 0.03, axleZ);
+      liner.position.set(s * 0.74, archCY + 0.03, axleZ);
       hullGroup.add(liner);
     }
   }
@@ -3419,8 +3419,8 @@ function buildJeepGladiatorHull(
 
   for (const s of [-1, 1] as const) {
     // Inner rear wheel-well humps inside the open cargo bed
-    const hump = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.24, 0.24, 0.72)), bedMat);
-    hump.position.set(s * (bedW * 0.5 - 0.30), 0.84, spec.wheelBaseRear);
+    const hump = new THREE.Mesh(trackG(new THREE.BoxGeometry(0.20, 0.24, 0.72)), bedMat);
+    hump.position.set(s * (bedW * 0.5 - 0.35), 0.84, spec.wheelBaseRear);
     hullGroup.add(hump);
     // Steel tie-down cleats
     if (!lightweight) {
@@ -3487,16 +3487,16 @@ function buildJeepGladiatorHull(
     return trackG(extrudeSideProfile(s, width, 0.022, 0.018, 2, 6));
   };
 
-  const frontFlareGeo = buildTrapFlare(0.49, 0.42, 0.34);
-  const rearFlareGeo = buildTrapFlare(0.47, 0.38, 0.27);
+  const frontFlareGeo = buildTrapFlare(0.49, 0.42, 0.38);
+  const rearFlareGeo = buildTrapFlare(0.47, 0.38, 0.32);
   for (const s of [-1, 1] as const) {
     const fFlare = new THREE.Mesh(frontFlareGeo, flareMat);
-    fFlare.position.set(s * 0.88, 0.96, spec.wheelBaseFront);
+    fFlare.position.set(s * 0.92, 0.96, spec.wheelBaseFront);
     fFlare.castShadow = !lightweight;
     fFlare.receiveShadow = true;
 
     const rFlare = new THREE.Mesh(rearFlareGeo, flareMat);
-    rFlare.position.set(s * 0.93, 0.95, spec.wheelBaseRear);
+    rFlare.position.set(s * 0.955, 0.95, spec.wheelBaseRear);
     rFlare.castShadow = !lightweight;
     rFlare.receiveShadow = true;
 
@@ -4638,7 +4638,7 @@ function buildProceduralFallbackCar(
   const wWidth = isPickup
     ? 0.34
     : THREE.MathUtils.clamp(bodyW * 0.16, isThreeWheeler ? 0.16 : 0.24, 0.36);
-  const wheelTrackX = isPickup ? 0.88 : bodyW * 0.45;
+  const wheelTrackX = isPickup ? 0.935 : isBus ? bodyW * 0.405 : bodyW * 0.42;
   const jeepWheelGeos = isPickup ? buildJeepOffroadWheelGeos() : null;
   const jeepTireTexSet = isPickup ? getJeepTireTreadTextures() : null;
   const jeepTireMat =

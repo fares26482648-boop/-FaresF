@@ -3656,7 +3656,7 @@ export class FaresRacingEngine {
     const invScale = 1 / CAR_SCALE;
     const surface = this.roadSurfaceAt(car.group.position.x, car.group.position.z, car.group.position.y);
     const bodyLift = (car.group.userData._bodyGroundLift as number | undefined) ?? 0;
-    car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0) - 0.055;
+    car.bodyTiltGroup.position.y = this.smoothLift(car, bodyLift, dt, 0);
     this.seatGroundEffects(car, surface, 0);
     const heading = car.group.rotation.y;
     const cosHeading = Math.cos(heading);
@@ -4838,9 +4838,21 @@ export class FaresRacingEngine {
       this.camHeaveVel -= dipG * 0.32 * dt * 16;
     }
     const massNormG = THREE.MathUtils.clamp((effSpec.massKg - 850) / 2800, 0, 1);
+    const isLongBus = (effSpec.wheelCount ?? 4) >= 6;
     const targetAeroSquat = this.wasAirborne
-      ? -0.048
-      : THREE.MathUtils.clamp((aeroDownforceAccel / 9.81) * (isHyperAero ? 0.185 : isSportAero ? 0.14 : 0.095), 0, 0.105);
+      ? -0.036
+      : THREE.MathUtils.clamp(
+          (aeroDownforceAccel / 9.81) *
+            (isHyperAero
+              ? 0.055
+              : isSportAero
+                ? 0.044
+                : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 || isLongBus
+                  ? 0.010
+                  : 0.026),
+          0,
+          isHyperAero ? 0.026 : isSportAero ? 0.020 : effSpec.isBedouin4x4 || effSpec.wheelCount === 3 || isLongBus ? 0.004 : 0.012
+        );
     this.aeroSquat = THREE.MathUtils.damp(this.aeroSquat, targetAeroSquat, 9.2, dt);
 
     // Sample slope directly at the car's actual front/rear axles & left/right wheel track
@@ -5125,29 +5137,31 @@ export class FaresRacingEngine {
     const nitroSquat = nt && this.airHeight <= 0.08 ? 0.024 : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.082;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.092;
+    const maxPitchBody = isLongBus ? 0.012 : isSportOrTrack ? 0.026 : effSpec.isBedouin4x4 ? 0.042 : 0.030;
+    const maxRollBody = isLongBus ? 0.022 : isSportOrTrack ? 0.032 : effSpec.isBedouin4x4 ? 0.052 : 0.038;
     const targetPitch =
       this.airHeight > 0.14
         ? 0 // Rigid-body dunePitch handles true airborne attitude; let body springs relax cleanly!
         : THREE.MathUtils.clamp(
-            (longG * 0.048 + this.shiftKick * 0.038 + nitroSquat + slopePitchLean) * pitchScale,
-            -0.115,
-            0.115
+            (longG * 0.032 + this.shiftKick * 0.024 + nitroSquat * 0.6 + slopePitchLean * 0.5) * pitchScale,
+            -maxPitchBody,
+            maxPitchBody
           );
-    const latForce = latG * 0.054 + vl * 0.0052 + this.steer * Math.min(1, sv / 24) * 0.017;
+    const latForce = latG * 0.038 + vl * 0.0038 + this.steer * Math.min(1, sv / 24) * 0.012;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
-        : THREE.MathUtils.clamp((-latForce + slopeRollLean) * rollScale + revRockRoll, -0.128, 0.128);
+        : THREE.MathUtils.clamp((-latForce + slopeRollLean * 0.5) * rollScale + revRockRoll * 0.5, -maxRollBody, maxRollBody);
 
     const kPitch = 64 * stiffScale * aeroStiffMult;
     const cPitch = 2 * 0.78 * Math.sqrt(kPitch);
     this.pitchVel += ((targetPitch - this.pitch) * kPitch - this.pitchVel * cPitch) * dt;
-    this.pitch += this.pitchVel * dt;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, -maxPitchBody * 1.15, maxPitchBody * 1.15);
 
     const kRoll = 68 * stiffScale * aeroStiffMult;
     const cRoll = 2 * 0.80 * Math.sqrt(kRoll);
     this.rollVel += ((targetRoll - this.roll) * kRoll - this.rollVel * cRoll) * dt;
-    this.roll += this.rollVel * dt;
+    this.roll = THREE.MathUtils.clamp(this.roll + this.rollVel * dt, -maxRollBody * 1.15, maxRollBody * 1.15);
 
     // Delayed rear-axle kick after passing over a speed bump
     if (this.rearBumpTimer > 0) {
@@ -5166,7 +5180,8 @@ export class FaresRacingEngine {
     const kHeave = (132 - massNorm * 24) * stiffScale * aeroStiffMult;
     const cHeave = 2 * (0.70 + (1 - massNorm) * 0.09) * Math.sqrt(kHeave);
     this.heaveVel += (-this.heave * kHeave - this.heaveVel * cHeave) * dt;
-    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, -0.28, 0.18);
+    const minHeave = effSpec.isBedouin4x4 ? -0.055 : -0.030;
+    this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, minHeave, 0.095);
     // Critically damped vertical camera lag gives authentic gravity/weight feel on landings & crests (zero jitter).
     const kCamHeave = 74;
     const cCamHeave = 2 * 0.86 * Math.sqrt(kCamHeave);
@@ -5284,8 +5299,8 @@ export class FaresRacingEngine {
     this.playerCar.bodyTiltGroup.rotation.x = this.pitch;
     this.playerCar.bodyTiltGroup.rotation.z = this.roll;
     const rideLift = this.smoothLift(this.playerCar, pBodyLift, dt, this.airHeight);
-    // Lower the chassis relative to the wheel hubs; high-speed aerodynamic downforce squats it closer to the asphalt!
-    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY - 0.055 - this.aeroSquat;
+    // Seat the chassis cleanly at its authored ride height; high-speed aero applies subtle non-clipping squat.
+    this.playerCar.bodyTiltGroup.position.y = this.heave + roadTexture + rideLift + idleVibY - this.aeroSquat;
     this.seatGroundEffects(this.playerCar, centerSurface, this.airHeight);
 
     // Lifelike 4-wheel kinematics: drivetrain-aware longitudinal slip/spin, front-biased ABS cadence,
@@ -5368,24 +5383,28 @@ export class FaresRacingEngine {
       const cornerLoadNorm = THREE.MathUtils.clamp(Math.abs(latG) / 1.15, 0, 1);
       const brakeLoadNorm = w.isFront ? THREE.MathUtils.clamp(-this.prevAccel / 18, 0, 1) : THREE.MathUtils.clamp(this.prevAccel / 18, 0, 1);
       const cornerCamber = isCenterFront
-        ? -this.roll * 0.22
-        : -this.roll * (isLoadedOuter ? 0.56 : 0.28) - w.side * (brakeLoadNorm * 0.018 + cornerLoadNorm * (isLoadedOuter ? 0.026 : 0.008));
-      // Subtle real elastic tire sidewall lateral flex under cornering G-force (outside rubber bites outward)
+        ? -this.roll * 0.14
+        : -this.roll * (isLoadedOuter ? 0.30 : 0.14) - w.side * (brakeLoadNorm * 0.009 + cornerLoadNorm * (isLoadedOuter ? 0.012 : 0.004));
+      // Subtle real elastic tire sidewall lateral flex kept tight so sidewalls never pierce fender lips
       const tireFlexX = this.airHeight <= 0.08
         ? isCenterFront
-          ? THREE.MathUtils.clamp(latG * 0.006, -0.01, 0.01)
-          : THREE.MathUtils.clamp((latG * 0.014 + vl * 0.0012) * (isLoadedOuter ? 1.2 : 0.72), -0.022, 0.022)
+          ? THREE.MathUtils.clamp(latG * 0.003, -0.004, 0.004)
+          : THREE.MathUtils.clamp((latG * 0.006 + vl * 0.0005) * (isLoadedOuter ? 1.15 : 0.7), -0.008, 0.008)
         : 0;
       w.suspPivot.position.x = THREE.MathUtils.damp(w.suspPivot.position.x, tireFlexX, 22, dt);
       if (w.isFront) {
         const isInner = w.side * this.steer > 0;
-        const ackermann = !isCenterFront && Math.abs(this.steer) > 0.02 ? (isInner ? 1.16 : 0.84) : 1.0;
-        const steerAng = -this.steer * 0.50 * ackermann;
+        const ackermann = !isCenterFront && Math.abs(this.steer) > 0.02 ? (isInner ? 1.12 : 0.88) : 1.0;
+        const steerAng = -this.steer * 0.36 * ackermann;
         w.steerPivot.rotation.y = steerAng;
-        w.suspPivot.rotation.z = (isCenterFront ? 0 : w.side * 0.018) + steerAng * 0.068 + cornerCamber;
+        w.suspPivot.rotation.z = THREE.MathUtils.clamp(
+          (isCenterFront ? 0 : w.side * 0.010) + steerAng * 0.042 + cornerCamber,
+          -0.048,
+          0.048
+        );
       } else {
-        w.steerPivot.rotation.y = gas ? w.side * Math.min(0.022, sv * 0.00032) : 0;
-        w.suspPivot.rotation.z = w.side * 0.022 + cornerCamber * 0.85;
+        w.steerPivot.rotation.y = gas ? w.side * Math.min(0.014, sv * 0.00022) : 0;
+        w.suspPivot.rotation.z = THREE.MathUtils.clamp(w.side * 0.012 + cornerCamber * 0.65, -0.04, 0.04);
       }
 
       // Independent 4-corner terrain height relative to the tilted chassis plane
@@ -5424,7 +5443,7 @@ export class FaresRacingEngine {
       const corneringLoadDeflect = this.airHeight <= 0.08
         ? THREE.MathUtils.clamp(-this.steer * sv * w.side * 0.00017, -0.016, 0.016)
         : 0;
-      const aeroWheelSquat = this.airHeight <= 0.08 ? this.aeroSquat * 0.50 : -Math.min(0.042, this.airHeight * 0.095);
+      const aeroWheelSquat = this.airHeight <= 0.08 ? 0 : -Math.min(0.042, this.airHeight * 0.095);
       const axleLandKick = w.isFront ? this.frontLandKick : this.rearLandKick;
 
       const targetSusp =
@@ -5457,17 +5476,19 @@ export class FaresRacingEngine {
         (oppOffset - curSusp) * arbStiff -
         curVel * cSusp;
       const nextVel = THREE.MathUtils.clamp(curVel + suspForce * dt, -3.5, 3.5);
-      const nextSusp = THREE.MathUtils.clamp(curSusp + nextVel * dt, -0.18, 0.19);
+      const maxUpSusp = effSpec.isBedouin4x4 ? 0.055 : isSportOrTrack ? 0.022 : 0.030;
+      const maxDownSusp = effSpec.isBedouin4x4 ? -0.16 : -0.12;
+      const nextSusp = THREE.MathUtils.clamp(curSusp + nextVel * dt, maxDownSusp, maxUpSusp);
       this.suspVels[idx] = nextVel;
       this.suspOffsets[idx] = nextSusp;
 
-      // Every tire stays firmly seated ON TOP of asphalt/ramps while allowing real droop & compression
+      // Every tire stays firmly seated ON TOP of asphalt/ramps while bump-stops prevent piercing fenders
       const fit = this.wheelFit(w);
       const suspensionRest = fit - this.bodyShiftAt(this.playerCar, w);
       w.suspPivot.position.y = THREE.MathUtils.clamp(
         nextSusp + suspensionRest,
-        suspensionRest - 0.18,
-        suspensionRest + 0.18 + this.landKick * 0.072
+        suspensionRest + maxDownSusp,
+        suspensionRest + maxUpSusp
       );
       if (w.contactPatch) {
         w.contactPatch.position.y = -w.baseY + fit + 0.008 + curbDelta * 0.65 - (this.airHeight * 0.96) / CAR_SCALE;
