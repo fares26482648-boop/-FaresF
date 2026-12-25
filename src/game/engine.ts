@@ -2416,7 +2416,7 @@ export class FaresRacingEngine {
     const wanted = this.city?.mapId === 'practice' && !this.destroyed;
     if (wanted && !this.monster) {
       const mon = new MonsterSystem(this.scene, {
-        roar: (power) => this.audio.playMonsterRoar(power),
+        roar: (power, kind) => this.audio.playMonsterRoar(power, kind),
         stomp: (vol) => this.audio.playMonsterStomp(vol),
         proximity: (level) => this.audio.setMonsterProximity(level),
         crunch: (strength) => this.audio.playImpact(strength),
@@ -2449,7 +2449,7 @@ export class FaresRacingEngine {
       return;
     }
     const frame = mon.update(dt, px, pz, this.vx, this.vz, this.visualRideY + this.airHeight, this.heading);
-    if (frame.grabbed) this.say('🕷️ الوحش: هركبك يا مسابق!', 2400);
+    if (frame.grabbed) this.say('🕷️ الوحش: ركبتك يا مسابق!', 2400);
     this.monsterCarry = frame.carry;
     if (frame.throwEvent) {
       const t = frame.throwEvent;

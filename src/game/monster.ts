@@ -14,7 +14,7 @@ const MONSTER_SCALE = 3.4;
 const MONSTER_YAW_OFFSET = 0;
 
 export interface MonsterHooks {
-  roar: (power: number) => void;
+  roar: (power: number, kind?: 'approach' | 'grab') => void;
   stomp: (vol: number) => void;
   proximity: (level: number) => void;
   crunch: (strength: number) => void;
@@ -182,7 +182,7 @@ export class MonsterSystem {
           this.state = 'chase';
           this.stateT = 0;
           this.tauntCooldown = 6;
-          this.hooks.roar(0.8);
+          this.hooks.roar(0.85, 'approach');
         }
         break;
       }
@@ -213,7 +213,7 @@ export class MonsterSystem {
         this.tauntCooldown = Math.max(0, this.tauntCooldown - dt);
         if (dist < 95 && this.tauntCooldown <= 0) {
           this.tauntCooldown = dist < 38 ? 7.5 : 10.5;
-          this.hooks.roar(dist < 38 ? 1.05 : 0.9);
+          this.hooks.roar(dist < 38 ? 1.05 : 0.9, 'approach');
         }
         const accel = this.speed < vMax ? 13 : 26;
         this.speed += THREE.MathUtils.clamp(vMax - this.speed, -accel * dt, accel * dt);
@@ -229,7 +229,7 @@ export class MonsterSystem {
           this.carBaseYaw = playerYaw;
           frame.grabbed = true;
           this.hooks.crunch(1.3);
-          this.hooks.roar(1);
+          this.hooks.roar(1.15, 'grab');
         }
         break;
       }
@@ -341,7 +341,7 @@ export class MonsterSystem {
           this.state = 'recover';
           this.stateT = 0;
           this.tauntCooldown = 7.5;
-          this.hooks.roar(1.1);
+          this.hooks.roar(1.05, 'approach');
         }
         break;
       }
