@@ -5,6 +5,7 @@ import {
   HONG_KONG_SPAWN_RAW,
   type RaceMapId,
 } from './raceMaps';
+import { configureSafeGltfTextures } from './safeGltfLoader';
 
 interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
 interface CheckpointZone { id: string; x: number; z: number; speedLimit: number; nameAr: string }
@@ -19,6 +20,7 @@ export interface TrackWorld {
   getRoadSurfaceAt: (_x: number, _z: number, _maxDistance?: number, _referenceY?: number) => { distance: number; y: number } | null;
   getRenderedRoadY: (_x: number, _z: number, _fromY: number) => number | null;
   getCeilingY?: (_x: number, _z: number, _fromY: number) => number | null;
+  resetSampleCache?: () => void;
   startHeading: number; distanceLabelAr: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   fuelStations: FuelStationZone[]; checkpoints: CheckpointZone[]; solids: Record<string, SolidBox[]>;
@@ -52,7 +54,7 @@ async function buildHongKongWorld(
 ): Promise<TrackWorld | null> {
   onProgress?.(20, 'جاري تحميل خريطة هونج كونج الأصلية...');
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  const loader = new GLTFLoader();
+  const loader = configureSafeGltfTextures(new GLTFLoader());
   const assetBase = resolveAssetBase('assets');
   const modelsBase = resolveAssetBase('models');
   const candidates = [
@@ -204,7 +206,8 @@ async function buildHongKongWorld(
   const diffuseTextures = new Set<THREE.Texture>([hkHarborTex, hkChevronTex]);
   const chevronMats: THREE.MeshStandardMaterial[] = [];
   const CELL_SIZE = 40;
-  const surfaceGrid = new Map<string, THREE.Mesh[]>();
+  const surfaceGrid = new Map<number, THREE.Mesh[]>();
+  const surfaceKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
   const allBounds = new THREE.Box3();
   const tmpBox = new THREE.Box3();
   const tmpSize = new THREE.Vector3();
@@ -280,7 +283,7 @@ async function buildHongKongWorld(
       if ((gx1 - gx0 + 1) * (gz1 - gz0 + 1) <= 1024) {
         for (let gx = gx0; gx <= gx1; gx++) {
           for (let gz = gz0; gz <= gz1; gz++) {
-            const key = `${gx},${gz}`;
+            const key = surfaceKey(gx, gz);
             let bucket = surfaceGrid.get(key);
             if (!bucket) {
               bucket = [];
@@ -408,8 +411,9 @@ async function buildHongKongWorld(
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           const qx = ax + dx * t, qz = az + dz * t;
           let nx = x - qx, nz = z - qz;
-          const dist = Math.hypot(nx, nz);
-          if (dist >= r) continue;
+          const distSq = nx * nx + nz * nz;
+          if (distSq >= r * r) continue;
+          const dist = Math.sqrt(distSq);
           if (dist < 1e-4) {
             nx = prevX - qx; nz = prevZ - qz;
             let dl = Math.hypot(nx, nz);
@@ -430,20 +434,50 @@ async function buildHongKongWorld(
     return bestPen > 0 ? { nx: bnx, nz: bnz, pen: bestPen } : null;
   };
 
-  // Reusable raycaster & vectors (zero allocations in the game loop).
+  // Reusable raycaster, cached static normal matrices & zero-GC per-frame sample cache.
   const raycaster = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
   const rayUp = new THREE.Vector3(0, 1, 0);
   const hitNormal = new THREE.Vector3();
-  const normalMat = new THREE.Matrix3();
+  const meshNormalCache = new WeakMap<THREE.Object3D, THREE.Matrix3>();
+  const meshRoadNameCache = new WeakMap<THREE.Object3D, boolean>();
   const rayHits: THREE.Intersection[] = [];
   const SEAM_OFFSETS: ReadonlyArray<readonly [number, number]> = [
     [0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85],
   ];
+  const ROAD_NAME_RE = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i;
+  const getCachedNormalMat = (obj: THREE.Object3D): THREE.Matrix3 => {
+    let m = meshNormalCache.get(obj);
+    if (!m) {
+      m = new THREE.Matrix3().getNormalMatrix(obj.matrixWorld);
+      meshNormalCache.set(obj, m);
+    }
+    return m;
+  };
+  const isRoadNameMesh = (obj: THREE.Object3D): boolean => {
+    let ok = meshRoadNameCache.get(obj);
+    if (ok === undefined) {
+      ok = ROAD_NAME_RE.test(`${obj.parent?.name ?? ''} ${obj.name}`);
+      meshRoadNameCache.set(obj, ok);
+    }
+    return ok;
+  };
+  const SAMPLE_CACHE_CAP = 64;
+  const sCacheX = new Float64Array(SAMPLE_CACHE_CAP);
+  const sCacheZ = new Float64Array(SAMPLE_CACHE_CAP);
+  const sCacheRef = new Float64Array(SAMPLE_CACHE_CAP);
+  const sCacheVal = new Float64Array(SAMPLE_CACHE_CAP);
+  const sCacheHit = new Uint8Array(SAMPLE_CACHE_CAP);
+  let sCacheLen = 0;
+  let sCacheCursor = 0;
+  const resetSampleCache = () => {
+    sCacheLen = 0;
+    sCacheCursor = 0;
+  };
 
   const sampleRoadRay = (x: number, z: number, refY: number, upPad: number, maxDrop: number): number | null => {
-    const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
+    const bucket = surfaceGrid.get(surfaceKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
     if (!bucket || bucket.length === 0) return null;
     rayOrigin.set(x, refY + upPad, z);
     raycaster.set(rayOrigin, rayDown);
@@ -458,8 +492,7 @@ async function buildHongKongWorld(
     for (let i = 0; i < rayHits.length; i++) {
       const hit = rayHits[i];
       if (!hit.face) continue;
-      normalMat.getNormalMatrix(hit.object.matrixWorld);
-      hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+      hitNormal.copy(hit.face.normal).applyMatrix3(getCachedNormalMat(hit.object)).normalize();
       if (Math.abs(hitNormal.y) < 0.55) continue;
       const dy = hit.point.y - refY;
       // Strongly prefer the current deck over overhead bridge decks above the car.
@@ -467,37 +500,61 @@ async function buildHongKongWorld(
       if (hitNormal.y > 0.55 && score < bestUpScore) {
         bestUpScore = score;
         bestUpY = hit.point.y;
-      } else if (hitNormal.y < -0.55 && Math.abs(dy) <= 1.2 && score < bestFlippedScore) {
+      } else if (hitNormal.y < -0.55 && Math.abs(dy) <= 1.2 && score < bestFlippedScore && isRoadNameMesh(hit.object)) {
         // Only accept an inverted face when it lies directly at the car's road level
         // (single-sided flipped GLB road mesh), never overhead bridge undersides/ceilings.
-        const name = `${hit.object.parent?.name ?? ''} ${hit.object.name}`;
-        if (/bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel/i.test(name)) {
-          bestFlippedScore = score;
-          bestFlippedY = hit.point.y;
-        }
+        bestFlippedScore = score;
+        bestFlippedY = hit.point.y;
       }
     }
     return bestUpY !== null ? bestUpY : bestFlippedY;
   };
 
   const sampleRoadY = (x: number, z: number, refY: number): number | null => {
-    // Primary sample: allows climbing steep ramps (~3.2m) while staying planted across slopes/bridges (~32m).
-    const direct = sampleRoadRay(x, z, refY, 3.2, 32.0);
-    if (direct !== null) return direct;
-    // Tiny cross-pattern fallback bridges hairline triangle seams between GLB road/bridge chunks.
-    for (let i = 0; i < SEAM_OFFSETS.length; i++) {
-      const off = SEAM_OFFSETS[i];
-      const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
-      if (near !== null) return near;
+    for (let i = 0; i < sCacheLen; i++) {
+      if (
+        Math.abs(x - sCacheX[i]) < 0.08 &&
+        Math.abs(z - sCacheZ[i]) < 0.08 &&
+        Math.abs(refY - sCacheRef[i]) < 0.5
+      ) {
+        return sCacheHit[i] ? sCacheVal[i] : null;
+      }
     }
-    // Deep downward rescue ray so falling off an elevated deck lands on lower road/harbor instead of floating.
-    const deep = sampleRoadRay(x, z, refY, 1.5, 90.0);
-    if (deep !== null) return deep;
-    return null;
+    // Primary sample: allows climbing steep ramps (~3.2m) while staying planted across slopes/bridges (~32m).
+    let result: number | null = sampleRoadRay(x, z, refY, 3.2, 32.0);
+    if (result === null) {
+      // Tiny cross-pattern fallback bridges hairline triangle seams between GLB road/bridge chunks.
+      for (let i = 0; i < SEAM_OFFSETS.length; i++) {
+        const off = SEAM_OFFSETS[i];
+        const near = sampleRoadRay(x + off[0], z + off[1], refY, 2.4, 8.0);
+        if (near !== null) {
+          result = near;
+          break;
+        }
+      }
+    }
+    if (result === null) {
+      // Deep downward rescue ray so falling off an elevated deck lands on lower road/harbor instead of floating.
+      result = sampleRoadRay(x, z, refY, 1.5, 90.0);
+    }
+    const slot = sCacheCursor;
+    sCacheX[slot] = x;
+    sCacheZ[slot] = z;
+    sCacheRef[slot] = refY;
+    if (result !== null) {
+      sCacheHit[slot] = 1;
+      sCacheVal[slot] = result;
+    } else {
+      sCacheHit[slot] = 0;
+      sCacheVal[slot] = 0;
+    }
+    sCacheCursor = (slot + 1) % SAMPLE_CACHE_CAP;
+    if (sCacheLen < SAMPLE_CACHE_CAP) sCacheLen++;
+    return result;
   };
 
   const sampleCeilingY = (x: number, z: number, fromY: number): number | null => {
-    const bucket = surfaceGrid.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`);
+    const bucket = surfaceGrid.get(surfaceKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
     if (!bucket || bucket.length === 0) return null;
     rayOrigin.set(x, fromY + 0.25, z);
     raycaster.set(rayOrigin, rayUp);
@@ -509,8 +566,7 @@ async function buildHongKongWorld(
     for (let i = 0; i < rayHits.length; i++) {
       const hit = rayHits[i];
       if (!hit.face) continue;
-      normalMat.getNormalMatrix(hit.object.matrixWorld);
-      hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+      hitNormal.copy(hit.face.normal).applyMatrix3(getCachedNormalMat(hit.object)).normalize();
       if (Math.abs(hitNormal.y) < 0.55) continue;
       if (hit.point.y <= fromY + 0.5) continue;
       if (bestY === null || hit.point.y < bestY) bestY = hit.point.y;
@@ -565,6 +621,7 @@ async function buildHongKongWorld(
     },
     getRenderedRoadY: (x, z, fromY) => sampleRoadY(x, z, fromY),
     getCeilingY: (x, z, fromY) => sampleCeilingY(x, z, fromY),
+    resetSampleCache,
     startHeading,
     distanceLabelAr: '2.4 كم',
     bounds: cityBounds,
@@ -1362,7 +1419,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   // to the ground and reuse optimized shared geometry for dense city blocks along the full road.
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
-  const buildingLoader = new GLTFLoader();
+  const buildingLoader = configureSafeGltfTextures(new GLTFLoader());
   const buildingFiles = isHongKong
     ? [
         'futuristic_building.glb',

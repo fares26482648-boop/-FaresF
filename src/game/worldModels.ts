@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { configureSafeGltfTextures } from './safeGltfLoader';
 import type { BuiltCar, SharedCarAssets } from './carBuilder';
 
 export type ModelName =
@@ -113,7 +114,7 @@ let microbusSharedShadowGeo: THREE.PlaneGeometry | null = null;
 
 function getWorldLoader(): GLTFLoader {
   if (!sharedWorldLoader) {
-    sharedWorldLoader = new GLTFLoader();
+    sharedWorldLoader = configureSafeGltfTextures(new GLTFLoader());
   }
   return sharedWorldLoader;
 }

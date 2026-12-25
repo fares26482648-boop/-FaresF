@@ -601,6 +601,13 @@ export class FaresRacingEngine {
   private onContextLostChange?: (lost: boolean) => void;
   private lastHudEmit = 0;
   private lastMinimapDraw = 0;
+  private lastClockMin = -1;
+  private lastClockLabel = '00:00';
+  private mobFastFrameStreak = 0;
+  private mobSkipNext = false;
+  private mobPrevTickMs = 0;
+  private static readonly RIVAL_MAP_COLORS = ['#14a8ff', '#ffc22e', '#9a5cff', '#ffffff'] as const;
+  private static readonly FRIEND_MAP_COLORS = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'] as const;
 
   // Reusable math vectors & scratch objects (zero GC in loop)
   private _v3a = new THREE.Vector3();
@@ -1377,12 +1384,12 @@ export class FaresRacingEngine {
     const rendererAny = this.renderer as unknown as {
       compileAsync?: (object: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null) => Promise<THREE.Object3D>;
     };
-    if (!this.isSoftwareGl && !this.destroyed && !lowEnd) {
+    if (!this.isSoftwareGl && !this.destroyed) {
       if (typeof rendererAny.compileAsync === 'function') {
         try {
           await Promise.race([
             rendererAny.compileAsync(this.scene, this.cam),
-            new Promise<void>((res) => setTimeout(res, mobile ? 1400 : 1800)),
+            new Promise<void>((res) => setTimeout(res, lowEnd ? 1100 : mobile ? 1400 : 1800)),
           ]);
         } catch {
           // Fallback smoothly if compileAsync is unsupported
@@ -3546,8 +3553,27 @@ export class FaresRacingEngine {
     // Clean frame pacing tolerance so 60Hz displays never skip into 30Hz judder
     // Match the selected refresh target instead of letting a 60 FPS setting
     // run near 95 FPS, which wastes GPU power and heats mobile devices.
+    const rawTickGap = this.mobPrevTickMs > 0 ? nowMs - this.mobPrevTickMs : 16.7;
+    this.mobPrevTickMs = nowMs;
     const isMob = this.isMobileViewport();
     const effectiveTargetFps = isMob ? Math.min(this.settings.targetFps, 60) : this.settings.targetFps;
+    // Detect 90/120Hz phones when locked to 60 FPS so they alternate cleanly instead of overheating into stutter.
+    if (isMob && effectiveTargetFps === 60 && !this.isSoftwareGl) {
+      if (rawTickGap > 1 && rawTickGap < 11.5) {
+        this.mobFastFrameStreak = Math.min(12, this.mobFastFrameStreak + 1);
+      } else if (rawTickGap > 14.0) {
+        this.mobFastFrameStreak = Math.max(0, this.mobFastFrameStreak - 2);
+      }
+      if (this.mobFastFrameStreak >= 4) {
+        this.mobSkipNext = !this.mobSkipNext;
+        if (this.mobSkipNext) {
+          this.frameId = requestAnimationFrame(this.tick);
+          return;
+        }
+      } else {
+        this.mobSkipNext = false;
+      }
+    }
     // Let native VSync drive 60Hz displays cleanly without skipping valid 16.0-16.2ms rAF ticks into 30Hz judder.
     const minFrameMs =
       effectiveTargetFps === 30 ? 31.0 :
@@ -3557,6 +3583,7 @@ export class FaresRacingEngine {
       return;
     }
     this.lastRenderMs = nowMs;
+    this.city?.resetSampleCache?.();
 
     const rawDt = Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001);
     const clampedDt = Math.min(rawDt, 0.045);
@@ -4535,7 +4562,8 @@ export class FaresRacingEngine {
       this.angularVel *= 0.5;
       this.say(`حدود ${this.city.nameAr}`, 900);
     }
-    const currRoadDist = this.roadDistance(px, pz);
+    const currSurface = this.city?.getRoadSurfaceAt(px, pz, 60, this.visualRideY) ?? null;
+    const currRoadDist = currSurface ? currSurface.distance : Infinity;
     const onPavedRoad = currRoadDist < 14;
     const onSand = !onPavedRoad;
     const inDunes = false;
@@ -4543,7 +4571,16 @@ export class FaresRacingEngine {
     this.safePz = pz;
 
     this.rayBudget = 18;
-    const sampledRideY = this.roadElevationAt(px, pz, this.visualRideY);
+    let sampledRideY = this.visualRideY;
+    if (currSurface && currSurface.distance <= 1.35) {
+      sampledRideY = currSurface.y;
+    } else if (this.city && this.rayBudget > 0) {
+      this.rayBudget--;
+      const drawn = this.city.getRenderedRoadY(px, pz, this.visualRideY);
+      if (drawn !== null && Math.abs(drawn - this.visualRideY) < 2.5) {
+        sampledRideY = drawn;
+      }
+    }
     // ~15–30 Hz: compare the sampled height with the road mesh that is really
     // drawn and keep the difference as a calibration, so the tyres touch it.
     this.roadCalibFrame = (this.roadCalibFrame + 1) % 2;
@@ -4839,23 +4876,17 @@ export class FaresRacingEngine {
     const pBodyLift = (this.playerCar.group.userData._bodyGroundLift as number | undefined) ?? 0;
 
     // Measure the real lowest point of the rendered tyres (exact vertices) against
-    // the road under each wheel, and trim the car so the gap is zero.
+    // the road under each wheel on flat segments, and trim the car so the gap is zero.
+    // Skip entirely on steep tilts where trim updates are suppressed to avoid wasted GLB vertex scans.
     this.groundTrimTimer -= dt;
     if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
       this.groundTrimTimer = 0.10;
-      let gapSum = 0;
-      let gapN = 0;
       const steepTilt = Math.abs(this.dunePitch) > 0.08 || Math.abs(this.duneRoll) > 0.08;
-      for (let wi = 0; wi < this.playerCar.wheels.length; wi++) {
-        const w = this.playerCar.wheels[wi];
-        let wheelMinY: number;
-        if (steepTilt) {
-          this.trimBox.makeEmpty();
-          this.trimBox.setFromObject(w.spinGroup, false);
-          if (this.trimBox.isEmpty()) continue;
-          wheelMinY = this.trimBox.min.y;
-          w.steerPivot.getWorldPosition(this.trimVec);
-        } else {
+      if (!steepTilt) {
+        let gapSum = 0;
+        let gapN = 0;
+        for (let wi = 0; wi < this.playerCar.wheels.length; wi++) {
+          const w = this.playerCar.wheels[wi];
           const childCount = w.spinGroup.children.length;
           let cached = this.wheelRadiusCache.get(w.spinGroup);
           w.spinGroup.getWorldPosition(this.trimVec);
@@ -4867,17 +4898,17 @@ export class FaresRacingEngine {
             cached = { childCount, radius };
             this.wheelRadiusCache.set(w.spinGroup, cached);
           }
-          wheelMinY = this.trimVec.y - cached.radius;
+          const wheelMinY = this.trimVec.y - cached.radius;
+          const ground = this.roadElevationAt(this.trimVec.x, this.trimVec.z, this.visualRideY) + this.roadCalib;
+          gapSum += wheelMinY - ground;
+          gapN++;
         }
-        const ground = this.roadElevationAt(this.trimVec.x, this.trimVec.z, this.visualRideY) + this.roadCalib;
-        gapSum += wheelMinY - ground;
-        gapN++;
-      }
-      if (gapN > 0) {
-        const gap = gapSum / gapN;
-        if (Math.abs(gap) < 0.35 && !steepTilt) {
-          const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.22, 0.22);
-          this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 12, dt);
+        if (gapN > 0) {
+          const gap = gapSum / gapN;
+          if (Math.abs(gap) < 0.35) {
+            const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.22, 0.22);
+            this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 12, dt);
+          }
         }
       }
     }
@@ -6686,7 +6717,7 @@ export class FaresRacingEngine {
         mg.fill();
         mg.restore();
       }
-      const rColors = ['#14a8ff', '#ffc22e', '#9a5cff', '#ffffff'];
+      const rColors = FaresRacingEngine.RIVAL_MAP_COLORS;
       for (let idx = 0; idx < this.rivals.length; idx++) {
         const r = this.rivals[idx];
         if (r.car.group.visible) {
@@ -6704,7 +6735,7 @@ export class FaresRacingEngine {
       }
       // Draw live multiplayer friends on the minimap with bright cyan/gold markers
       if (this.remoteRacers.size > 0) {
-        const friendColors = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'];
+        const friendColors = FaresRacingEngine.FRIEND_MAP_COLORS;
         let friendIdx = 0;
         mg.save();
         mg.strokeStyle = '#ffffff';
@@ -6752,8 +6783,12 @@ export class FaresRacingEngine {
       const lightsOn = this.getEffectiveLightsOn();
       const overspeedAlert = speedKmh > speedLimitKmh;
       const totalMins = Math.floor(this.dayPhase * 1440) % 1440;
-      const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
-      const mm = String(totalMins % 60).padStart(2, '0');
+      if (totalMins !== this.lastClockMin) {
+        this.lastClockMin = totalMins;
+        const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+        const mm = String(totalMins % 60).padStart(2, '0');
+        this.lastClockLabel = `${hh}:${mm}`;
+      }
       this._rivalsPosScratch.length = 0;
       for (let ri = 0; ri < this.rivals.length; ri++) {
         if (this.rivals[ri].car.group.visible) {
@@ -6791,7 +6826,7 @@ export class FaresRacingEngine {
         speedLimitKmh,
         cruiseActive: this.cruiseActive,
         cruiseTargetKmh: Math.round(this.cruiseTargetMs * 3.6),
-        dayClockLabel: `${hh}:${mm}`,
+        dayClockLabel: this.lastClockLabel,
         playerX: px,
         playerZ: pz,
         playerHeading: this.heading,

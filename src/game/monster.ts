@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configureSafeGltfTextures } from './safeGltfLoader';
 
 /**
  * Giant spider monster that hunts the player on the straight-road map.
@@ -93,7 +94,7 @@ export class MonsterSystem {
     if (!res.ok) throw new Error('monster asset missing');
     const buf = await res.arrayBuffer();
     if (buf.byteLength < 1000) throw new Error('monster asset invalid');
-    const gltf = await new GLTFLoader().parseAsync(buf, '');
+    const gltf = await configureSafeGltfTextures(new GLTFLoader()).parseAsync(buf, '');
     if (this.disposed) return;
     const model = gltf.scene;
     model.scale.setScalar(MONSTER_SCALE);

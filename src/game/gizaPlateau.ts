@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { configureSafeGltfTextures } from './safeGltfLoader';
 
 /**
  * Giza plateau: the user's photogrammetry scan (public/models/giza-plateau.glb) with the real
@@ -65,7 +66,7 @@ export function buildGizaPlateau(scene: THREE.Scene, anisotropy: number): GizaPl
   let disposed = false;
   const aniso = Math.max(1, Math.min(16, Math.round(anisotropy)));
 
-  const ready = new GLTFLoader()
+  const ready = configureSafeGltfTextures(new GLTFLoader())
     .loadAsync(`${import.meta.env.BASE_URL}models/giza-plateau.glb`)
     .then((gltf) => {
       if (disposed) return;

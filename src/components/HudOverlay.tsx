@@ -444,27 +444,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <div className="space-y-1 mt-1.5" dir="ltr">
             <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="RPM">
               <div
-                className="h-full rounded-full transition-[width] duration-75"
+                className="h-full w-full origin-left rounded-full transition-transform duration-75 will-change-transform"
                 style={{
-                  width: `${rpmPct}%`,
+                  transform: `scaleX(${Math.max(0, Math.min(1, rpmPct / 100))})`,
                   background: 'linear-gradient(90deg, #38bdf8, #facc15, #ef4444)',
                 }}
               />
             </div>
             <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="Nitro">
               <div
-                className="h-full rounded-full transition-[width] duration-75"
+                className="h-full w-full origin-left rounded-full transition-transform duration-75 will-change-transform"
                 style={{
-                  width: `${Math.max(0, Math.min(100, hud.nitro))}%`,
+                  transform: `scaleX(${Math.max(0, Math.min(1, hud.nitro / 100))})`,
                   background: 'linear-gradient(90deg, #2563eb, #38bdf8)',
                 }}
               />
             </div>
             <div className="h-1 bg-white/15 rounded-full overflow-hidden" title="Fuel">
               <div
-                className="h-full rounded-full transition-[width] duration-150"
+                className="h-full w-full origin-left rounded-full transition-transform duration-150 will-change-transform"
                 style={{
-                  width: `${Math.max(0, Math.min(100, hud.fuel))}%`,
+                  transform: `scaleX(${Math.max(0, Math.min(1, hud.fuel / 100))})`,
                   background:
                     hud.fuel <= 18
                       ? 'linear-gradient(90deg, #dc2626, #f97316)'

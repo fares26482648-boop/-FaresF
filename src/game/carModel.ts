@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { configureSafeGltfTextures } from './safeGltfLoader';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -50,7 +51,7 @@ let activePreloadCount = 0;
 
 function getLoader(): GLTFLoader {
   if (!sharedLoader) {
-    sharedLoader = new GLTFLoader();
+    sharedLoader = configureSafeGltfTextures(new GLTFLoader());
     const draco = new DRACOLoader();
     draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
     sharedLoader.setDRACOLoader(draco);
