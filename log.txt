@@ -1,0 +1,3 @@
+ENGINE READY
+SETUP finale {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 9s
+CAPTURED finale 174 frames in 1319s speed 0 -> 0
