@@ -1,0 +1,5 @@
+ENGINE READY
+SETUP drift {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED drift 72 frames in 198s speed 37.5 -> 9.7
+SETUP night {"n":401,"x":-39935,"z":0,"heading":-1.5707963267948966} 8s
+CAPTURED night 66 frames in 157s speed 39.4 -> 51.7
