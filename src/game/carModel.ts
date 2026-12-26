@@ -1619,7 +1619,10 @@ function carveWheelArches(
     w.suspPivot.position.y = w.tireContactLift ?? ((w.actualRadius ?? w.baseY) - w.baseY);
     w.suspPivot.rotation.z = 0;
     w.spinGroup.rotation.x = 0;
-    w.steerPivot.rotation.y = 0;
+    // Front wheels are carved at straight-ahead and at both steering locks so the tire never swings into the arch.
+    const steerSet = w.isFront ? [0, 0.5, -0.5] : [0];
+    for (const steerAng of steerSet) {
+    w.steerPivot.rotation.y = steerAng;
     w.steerPivot.updateMatrixWorld(true);
     inv.copy(w.suspPivot.matrixWorld).invert();
 
@@ -1700,7 +1703,8 @@ function carveWheelArches(
           bm.geometry.computeBoundingSphere();
         }
       }
-      w.archGap = Number.isFinite(gap) ? Math.min(gap, 0.12) : 0.12;
+      if (steerAng === 0) w.archGap = Number.isFinite(gap) ? Math.min(gap, 0.12) : 0.12;
+    }
     }
     w.suspPivot.position.x = saved.px;
     w.suspPivot.position.y = saved.py;
