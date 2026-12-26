@@ -56,6 +56,7 @@ import { MonsterSystem, type MonsterFrame } from './monster';
 import {
   getCarTargetLength,
   preloadCarModels,
+  setGlbTextureCap,
   prioritizeCarModel,
   waitForCarModelReady,
 } from './carModel';
@@ -1079,6 +1080,7 @@ export class FaresRacingEngine {
         ? Math.min(maxGpuTex, lowEnd ? 1024 : 2048)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
+    setGlbTextureCap(mobile ? (lowEnd ? 1024 : 2048) : 0);
     // Keep procedural textures crisp (1.0) on all real GPUs to prevent blurry lines, dials, and tarmac.
     const texScale = this.isSoftwareGl ? 0.5 : 1.0;
     setTextureDetailScale(texScale);
