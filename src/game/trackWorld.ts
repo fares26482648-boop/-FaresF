@@ -253,8 +253,14 @@ async function mergeStaticCityMeshes(
     parts.forEach((c) => c.dispose());
     if (!geo) return;
     geo.computeBoundingBox();
+    const ctr = new THREE.Vector3();
+    (geo.boundingBox as THREE.Box3).getCenter(ctr);
+    geo.translate(-ctr.x, -ctr.y, -ctr.z);
+    geo.computeBoundingBox();
     geo.computeBoundingSphere();
     const out = new THREE.Mesh(geo, g.material);
+    out.position.copy(ctr);
+    out.updateMatrix();
     out.name = `hk_static_${key.split('#').slice(1, 3).join('_')}`;
     out.castShadow = g.cast;
     out.receiveShadow = g.recv;
@@ -948,11 +954,11 @@ async function buildHongKongWorld(
         maxZ: allBounds.max.z,
       };
 
-  // Everything that is raycast for road/ceiling probing stays an individual mesh; the rest is merged per chunk.
-  const raycastMeshes = new Set<THREE.Object3D>();
-  surfaceGrid.forEach((bucket) => bucket.forEach((m) => raycastMeshes.add(m)));
+  // Static scenery is merged per material/chunk for rendering. The original meshes that road/ceiling probes
+  // raycast (surfaceGrid) are only detached from the scene graph: they keep their final matrixWorld and
+  // geometry, and Raycaster ignores visibility/parenting, so physics sampling is byte-for-byte unchanged.
   try {
-    const stats = await mergeStaticCityMeshes(city, root, raycastMeshes, sharedGeometries);
+    const stats = await mergeStaticCityMeshes(city, root, new Set<THREE.Object3D>(), sharedGeometries);
     root.userData.hkMerge = stats;
   } catch (err) {
     console.warn('Hong Kong static mesh merge skipped:', err);
