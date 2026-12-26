@@ -890,6 +890,7 @@ export class FaresRacingEngine {
     );
     try {
       await engine.initAsync(initialCarId, initialColor, onProgress, isAborted);
+      (window as unknown as { __fr?: unknown }).__fr = engine;
       return engine;
     } catch (error) {
       // Release the WebGL context and partially-created world when startup fails.

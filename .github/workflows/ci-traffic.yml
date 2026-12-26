@@ -1,0 +1,28 @@
+name: Traffic check
+on:
+  push:
+    branches: [ci-traffic]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: mkdir -p /tmp/out && npm install --no-audit --no-fund
+      - run: |
+          mkdir -p /tmp/h && cd /tmp/h && npm init -y >/dev/null && npm i playwright@1.55.0 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          npx vite --port 4173 --strictPort --host 127.0.0.1 &
+          sleep 15
+          cp ci/*.cjs /tmp/h/ && cd /tmp/h && (CARS=chevrolet_camaro_1le,lotus_exige_cup_380_2017,aston_martin_vantage_gte_2018,toyota_hiace_microbus,renault_megane_grand_tour_2009 node clip.cjs 2>&1 | tee /tmp/out/log.txt)
+      - if: always()
+        run: |
+          cd /tmp/out && git init -q && git checkout -q -b ci-results && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "results for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" ci-results
