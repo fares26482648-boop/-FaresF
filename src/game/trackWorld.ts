@@ -980,18 +980,33 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     metalness: 0.02,
     envMapIntensity: 0.55,
   });
-  const asphaltMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: 0.90,
-    metalness: 0.02,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.72,
-    envMapIntensity: 0.72,
-  });
-  const asphaltShaderUniforms = attachAsphaltRealismShader(asphaltMaterial, true);
+  const isCoarsePhoneEarly =
+    typeof window !== 'undefined' &&
+    Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches ||
+        (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820)
+    );
+  const asphaltMaterial: THREE.MeshStandardMaterial = isCoarsePhoneEarly
+    ? new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.90,
+        metalness: 0.02,
+        envMapIntensity: 0.45,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.90,
+        metalness: 0.02,
+        clearcoat: 0.06,
+        clearcoatRoughness: 0.72,
+        envMapIntensity: 0.72,
+      });
+  const asphaltShaderUniforms = isCoarsePhoneEarly
+    ? null
+    : attachAsphaltRealismShader(asphaltMaterial, true);
   let highwayRoadTime = 0;
-  // High-resolution 1024x1024 procedural PBR asphalt (albedo + normal + roughness)
-  const aSize = 1024;
+  // Procedural PBR asphalt: 1024x1024 on desktop, lightweight 512x512 on phones (4x faster load & lower VRAM)
+  const aSize = isCoarsePhoneEarly ? 512 : 1024;
   const asphaltCanvas = document.createElement('canvas');
   asphaltCanvas.width = aSize;
   asphaltCanvas.height = aSize;
@@ -1000,7 +1015,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltRoughCanvas.width = aSize;
   asphaltRoughCanvas.height = aSize;
   const asphaltRoughCtx = asphaltRoughCanvas.getContext('2d');
-  const asphaltHeightData = new Uint8Array(aSize * aSize);
+  const asphaltHeightData = new Uint8Array(isCoarsePhoneEarly ? 1 : aSize * aSize);
 
   if (asphaltCtx && asphaltRoughCtx) {
     asphaltCtx.fillStyle = '#32363a';
@@ -1011,13 +1026,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
     // Subtle longitudinal tarmac tonal variation so the straight feels organic
     let seed = 80421;
-    for (let bi = 0; bi < 48; bi++) {
+    const blobCount = isCoarsePhoneEarly ? 20 : 48;
+    for (let bi = 0; bi < blobCount; bi++) {
       seed = (seed * 1664525 + 1013904223) | 0;
       const bx = (seed >>> 16) & (aSize - 1);
       seed = (seed * 1664525 + 1013904223) | 0;
       const by = (seed >>> 16) & (aSize - 1);
-      const br = 70 + ((seed >>> 8) & 127);
-      const bg = asphaltCtx.createRadialGradient(bx, by, 8, bx, by, br);
+      const br = (isCoarsePhoneEarly ? 35 : 70) + ((seed >>> 8) & (isCoarsePhoneEarly ? 63 : 127));
+      const bg = asphaltCtx.createRadialGradient(bx, by, 4, bx, by, br);
       const darker = (bi & 1) === 0;
       bg.addColorStop(0, darker ? 'rgba(20,23,27,0.18)' : 'rgba(66,70,76,0.14)');
       bg.addColorStop(1, 'rgba(46,50,54,0)');
@@ -1025,8 +1041,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       asphaltCtx.fillRect(bx - br, by - br, br * 2, br * 2);
     }
 
-    // Crisp mineral aggregate grain (quartz, basalt, tar flecks) into both albedo and height
-    for (let i = 0; i < 110000; i++) {
+    // Crisp mineral aggregate grain (quartz, basalt, tar flecks)
+    const fleckCount = isCoarsePhoneEarly ? 16000 : 110000;
+    for (let i = 0; i < fleckCount; i++) {
       seed = (seed * 1664525 + 1013904223) | 0;
       const x = (seed >>> 16) & (aSize - 1);
       seed = (seed * 1664525 + 1013904223) | 0;
@@ -1039,7 +1056,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const h = 1 + ((seed >>> 1) & 1);
       asphaltCtx.fillStyle = `rgba(${shade},${shade + 1},${shade + 3},${alpha})`;
       asphaltCtx.fillRect(x, y, w, h);
-      asphaltHeightData[y * aSize + x] = Math.max(40, Math.min(220, 100 + v * 2));
+      if (!isCoarsePhoneEarly) {
+        asphaltHeightData[y * aSize + x] = Math.max(40, Math.min(220, 100 + v * 2));
+      }
     }
 
     // Polished tire-track wear lanes: richer tonal & roughness separation for simulator tarmac realism
@@ -1087,24 +1106,26 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
   }
 
-  // Convert micro-aggregate height buffer into a crisp tileable normal map
-  const normalBuf = new Uint8Array(aSize * aSize * 4);
-  const strength = 1.12;
-  for (let y = 0; y < aSize; y++) {
-    const y0 = (y - 1 + aSize) & (aSize - 1);
-    const y1 = (y + 1) & (aSize - 1);
-    for (let x = 0; x < aSize; x++) {
-      const x0 = (x - 1 + aSize) & (aSize - 1);
-      const x1 = (x + 1) & (aSize - 1);
-      const dx = ((asphaltHeightData[y * aSize + x1] - asphaltHeightData[y * aSize + x0]) / 255) * strength;
-      const dy = ((asphaltHeightData[y1 * aSize + x] - asphaltHeightData[y0 * aSize + x]) / 255) * strength;
-      const nz = 1.0;
-      const invLen = 1.0 / Math.hypot(dx, dy, nz);
-      const idx = (y * aSize + x) * 4;
-      normalBuf[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
-      normalBuf[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
-      normalBuf[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
-      normalBuf[idx + 3] = 255;
+  // Convert micro-aggregate height buffer into a crisp tileable normal map (desktop only; saves huge load & GPU cost on mobile)
+  const normalBuf = isCoarsePhoneEarly ? new Uint8Array([128, 128, 255, 255]) : new Uint8Array(aSize * aSize * 4);
+  if (!isCoarsePhoneEarly) {
+    const strength = 1.12;
+    for (let y = 0; y < aSize; y++) {
+      const y0 = (y - 1 + aSize) & (aSize - 1);
+      const y1 = (y + 1) & (aSize - 1);
+      for (let x = 0; x < aSize; x++) {
+        const x0 = (x - 1 + aSize) & (aSize - 1);
+        const x1 = (x + 1) & (aSize - 1);
+        const dx = ((asphaltHeightData[y * aSize + x1] - asphaltHeightData[y * aSize + x0]) / 255) * strength;
+        const dy = ((asphaltHeightData[y1 * aSize + x] - asphaltHeightData[y0 * aSize + x]) / 255) * strength;
+        const nz = 1.0;
+        const invLen = 1.0 / Math.hypot(dx, dy, nz);
+        const idx = (y * aSize + x) * 4;
+        normalBuf[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+        normalBuf[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+        normalBuf[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+        normalBuf[idx + 3] = 255;
+      }
     }
   }
 
@@ -1112,17 +1133,22 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltTexture.colorSpace = THREE.SRGBColorSpace;
   asphaltTexture.wrapS = THREE.RepeatWrapping;
   asphaltTexture.wrapT = THREE.RepeatWrapping;
-  // Crisp ~24m tile along each 2000m section (~43 px/m stone aggregate, never stretched into blur!)
+  // Crisp ~24m tile along each 2000m section
   asphaltTexture.repeat.set(84, 2);
-  asphaltTexture.anisotropy = 8;
+  asphaltTexture.anisotropy = isCoarsePhoneEarly ? 2 : 8;
 
-  const asphaltNormalMap = new THREE.DataTexture(normalBuf, aSize, aSize, THREE.RGBAFormat);
+  const asphaltNormalMap = new THREE.DataTexture(
+    normalBuf,
+    isCoarsePhoneEarly ? 1 : aSize,
+    isCoarsePhoneEarly ? 1 : aSize,
+    THREE.RGBAFormat
+  );
   asphaltNormalMap.wrapS = THREE.RepeatWrapping;
   asphaltNormalMap.wrapT = THREE.RepeatWrapping;
   asphaltNormalMap.repeat.set(84, 2);
-  asphaltNormalMap.anisotropy = 8;
-  asphaltNormalMap.generateMipmaps = true;
-  asphaltNormalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  asphaltNormalMap.anisotropy = isCoarsePhoneEarly ? 1 : 8;
+  asphaltNormalMap.generateMipmaps = !isCoarsePhoneEarly;
+  asphaltNormalMap.minFilter = isCoarsePhoneEarly ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   asphaltNormalMap.magFilter = THREE.LinearFilter;
   asphaltNormalMap.needsUpdate = true;
 
@@ -1130,12 +1156,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltRoughnessMap.wrapS = THREE.RepeatWrapping;
   asphaltRoughnessMap.wrapT = THREE.RepeatWrapping;
   asphaltRoughnessMap.repeat.set(84, 2);
-  asphaltRoughnessMap.anisotropy = 8;
+  asphaltRoughnessMap.anisotropy = isCoarsePhoneEarly ? 1 : 8;
 
   asphaltMaterial.map = asphaltTexture;
-  asphaltMaterial.normalMap = asphaltNormalMap;
-  asphaltMaterial.normalScale.set(1.05, 1.05);
-  asphaltMaterial.roughnessMap = asphaltRoughnessMap;
+  if (!isCoarsePhoneEarly) {
+    asphaltMaterial.normalMap = asphaltNormalMap;
+    asphaltMaterial.normalScale.set(1.05, 1.05);
+    asphaltMaterial.roughnessMap = asphaltRoughnessMap;
+  }
   let lastAppliedWetness = -1;
 
   // Procedural 512x512 ground texture (urban coastal rock/concrete plaza on HK; dry sunlit aggregate on straight)
@@ -1767,8 +1795,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   );
 
   const buildingManagedTextures = new Set<THREE.Texture>();
-  const isCoarsePhone = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-  const initialBuildingAniso = isCoarsePhone ? 8 : 16;
+  const isCoarsePhone = isCoarsePhoneEarly;
+  const initialBuildingAniso = isCoarsePhone ? 2 : 16;
 
   onProgress?.(46, 'تم تحميل ملفات المباني، جاري إصلاح مواضعها وتحسينها...');
   for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
@@ -2300,18 +2328,26 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       metalness: 0.04,
       envMapIntensity: 0.78,
     });
-    const hkWaterMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      map: hkWaterTex,
-      normalMap: hkWaterNormalTex,
-      normalScale: new THREE.Vector2(0.68, 0.68),
-      roughness: 0.09,
-      metalness: 0.62,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.09,
-      ior: 1.333,
-      envMapIntensity: 1.9,
-    });
+    const hkWaterMat = isCoarsePhone
+      ? new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: hkWaterTex,
+          roughness: 0.16,
+          metalness: 0.48,
+          envMapIntensity: 0.9,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          map: hkWaterTex,
+          normalMap: hkWaterNormalTex,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughness: 0.09,
+          metalness: 0.62,
+          clearcoat: 0.65,
+          clearcoatRoughness: 0.09,
+          ior: 1.333,
+          envMapIntensity: 1.9,
+        });
     const peakMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -2986,7 +3022,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       return (hkSkySeed >>> 0) / 4294967296;
     };
 
-    const towersPerSec = isCoarsePhone ? 24 : 34;
+    const towersPerSec = isCoarsePhone ? 14 : 34;
     for (let si = 0; si < sectionCount; si++) {
       const sEntry = sectionGroups[si];
       if (!sEntry) continue;
@@ -3207,12 +3243,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hongKongAssetMissing,
     setDrawDistance: (distance) => {
       const drawRadius = typeof distance === 'number'
-        ? Math.max(1800, distance)
+        ? Math.max(1100, distance)
         : isCoarsePhone
-          ? (distance === 'short' ? 2600 : distance === 'medium' ? 3800 : 5400)
+          ? (distance === 'short' ? 1100 : distance === 'medium' ? 1800 : 2800)
           : (distance === 'short' ? 3600 : distance === 'medium' ? 6800 : 11500);
-      const sectionCutoff = drawRadius + sectionLength + 1200;
-      const microCutoff = isCoarsePhone ? 1600 : 2200;
+      const sectionCutoff = drawRadius + sectionLength + (isCoarsePhone ? 300 : 1200);
+      const microCutoff = isCoarsePhone ? 650 : 2200;
       for (let i = 0; i < sectionGroups.length; i++) {
         const s = sectionGroups[i];
         if (!s) continue;
@@ -3223,7 +3259,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
       for (let i = 0; i < buildingInstances.length; i++) {
         const b = buildingInstances[i];
-        b.group.visible = Math.abs(b.x - lastBuildingPlayerX) <= drawRadius + 400;
+        b.group.visible = Math.abs(b.x - lastBuildingPlayerX) <= drawRadius + (isCoarsePhone ? 150 : 400);
       }
       activeBuildingDrawRadius = drawRadius;
     },
@@ -3255,7 +3291,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         // Glass skyscrapers reflect sunlight by day and glow warmly with lit offices at dusk/night
         hkTowerMatRef.emissiveIntensity = 0.14 + gb * 0.44 + nb * 1.48;
       }
-      if (isHongKong) {
+      if (isHongKong && asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
         const curWet = Math.max(0, lastAppliedWetness);
         asphaltMaterial.clearcoat = 0.06 + curWet * 0.82 + lampOn * 0.08;
         asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - curWet * 0.66 - lampOn * 0.08);
@@ -3303,23 +3339,27 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
       highwayRoadTime += dt;
       const w = Math.max(0, Math.min(1, wetness));
-      asphaltShaderUniforms.uWet.value = w;
-      asphaltShaderUniforms.uTime.value = highwayRoadTime;
+      if (asphaltShaderUniforms) {
+        asphaltShaderUniforms.uWet.value = w;
+        asphaltShaderUniforms.uTime.value = highwayRoadTime;
+      }
       if (Math.abs(w - lastAppliedWetness) > 0.02) {
         lastAppliedWetness = w;
         const base = isHongKong ? 0.86 : 1.0;
         const shade = base - w * 0.34;
         asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
         asphaltMaterial.roughness = 0.90 - w * 0.76;
-        asphaltMaterial.clearcoat = 0.06 + w * 0.82;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - w * 0.66);
+        if (asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
+          asphaltMaterial.clearcoat = 0.06 + w * 0.82;
+          asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - w * 0.66);
+        }
         asphaltMaterial.envMapIntensity = 0.72 + w * 1.15;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
         lastBuildingPlayerX = px;
-        const sectionCutoff = activeBuildingDrawRadius + sectionLength + 1200;
-        const microCutoff = isCoarsePhone ? 1600 : 2200;
+        const sectionCutoff = activeBuildingDrawRadius + sectionLength + (isCoarsePhone ? 300 : 1200);
+        const microCutoff = isCoarsePhone ? 650 : 2200;
         for (let i = 0; i < sectionGroups.length; i++) {
           const s = sectionGroups[i];
           if (!s) continue;
@@ -3330,7 +3370,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
             for (let m = 0; m < s.micro.length; m++) s.micro[m].visible = showMicro;
           }
         }
-        const bCutoff = activeBuildingDrawRadius + 400;
+        const bCutoff = activeBuildingDrawRadius + (isCoarsePhone ? 150 : 400);
         for (let i = 0; i < buildingInstances.length; i++) {
           const b = buildingInstances[i];
           b.group.visible = Math.abs(b.x - px) <= bCutoff;

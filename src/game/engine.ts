@@ -448,9 +448,11 @@ export class FaresRacingEngine {
   private static readonly IS_PHONE_HINT =
     typeof window !== 'undefined' &&
     Boolean(
-      window.matchMedia('(pointer: coarse)').matches &&
-        (Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 640 ||
-          Math.max(window.innerWidth || 0, window.innerHeight || 0) <= 1080)
+      (window.matchMedia('(pointer: coarse)').matches &&
+        (Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820 ||
+          Math.max(window.innerWidth || 0, window.innerHeight || 0) <= 1400)) ||
+        (navigator.maxTouchPoints > 0 &&
+          Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820)
     );
   private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 110 : 620;
   private rainIntensity = 0;
@@ -1054,7 +1056,8 @@ export class FaresRacingEngine {
         this.envTexByMode = createTimeOfDayEnvironments(this.renderer);
         this.activeEnvMode = 'day';
         this.envTex = this.envTexByMode.day;
-        this.scene.environment = this.settings.reflections ? this.envTex : null;
+        this.scene.environment =
+          this.settings.reflections && !this.isMobileViewport() ? this.envTex : null;
       } catch {
         this.envTexByMode = null;
         this.envTex = null;
@@ -1114,7 +1117,7 @@ export class FaresRacingEngine {
     this.scene.background = new THREE.Color(0x9bd3ff);
     this.scene.fog = new THREE.Fog(0x9bd3ff, 2800, 14500);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
-    this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra'), !lowEnd);
+    this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra'), !mobile && !lowEnd);
     this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
@@ -1530,6 +1533,7 @@ export class FaresRacingEngine {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
+      lightweightPaint: mobile,
       dashboardCluster: this.dashCluster,
       rimFinish: this.playerRimFinish,
       upgrades: this.playerUpgrades,
@@ -1770,8 +1774,8 @@ export class FaresRacingEngine {
     const maxDim = Math.max(window.innerWidth || 0, window.innerHeight || 0);
     // Catch ALL phones in portrait AND landscape (including large 960–1100px+ phones like iPhone Pro Max / Ultra).
     const compactTouchScreen =
-      (navigator.maxTouchPoints > 0 || isCoarse) &&
-      (isCoarse && (minDim <= 640 || maxDim <= 1080));
+      (isCoarse && (minDim <= 820 || maxDim <= 1400)) ||
+      (navigator.maxTouchPoints > 0 && minDim <= 820);
     const value = compactTouchScreen || this.isLowEndDevice();
     this.mobileViewportCache = { value, at: now };
     return value;
@@ -1985,20 +1989,21 @@ export class FaresRacingEngine {
     }
     this.renderer.domElement.style.filter = '';
 
-    // Car & environment reflections
+    // Keep car-only metallic envMap on phones while disabling scene-wide PMREM IBL on buildings/roads/water
+    const carEnv = this.settings.reflections ? this.envTex : null;
     if (this.scene && this.envTex) {
-      this.scene.environment = this.settings.reflections ? this.envTex : null;
+      this.scene.environment = mobileViewport ? null : carEnv;
     }
     if (this.carAssets) {
-      setSharedCarEnvMap(this.carAssets, this.settings.reflections ? this.envTex : null);
+      setSharedCarEnvMap(this.carAssets, carEnv);
     }
-    this.skySystem?.setQuality(!this.isSoftwareGl && !mobileViewport && !lowEnd && (q === 'high' || q === 'ultra'), !lowEnd);
+    this.skySystem?.setQuality(!this.isSoftwareGl && !mobileViewport && !lowEnd && (q === 'high' || q === 'ultra'), !mobileViewport && !lowEnd);
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
       // Match camera far plane tightly to draw distance + fog so phones never waste fill-rate on unseen geometry.
       const targetFar = this.isMobileViewport()
-        ? (lowEnd || this.adaptiveLevel >= 2 ? 2900 : this.adaptiveLevel === 1 ? 3400 : 3900)
+        ? (lowEnd || this.adaptiveLevel >= 2 ? 2200 : this.adaptiveLevel === 1 ? 2600 : 3000)
         : (effDraw === 'short'
           ? 4400
           : effDraw === 'medium'
@@ -2105,14 +2110,17 @@ export class FaresRacingEngine {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
+    const isMobEnv = this.isMobileViewport();
     // Swap baked HDR sky/neon environment map automatically across Day / Golden Hour / Night
     if (this.envTexByMode) {
       const nextMode: EnvTimeMode = nb > 0.52 ? 'night' : gb > 0.34 ? 'golden' : 'day';
       if (nextMode !== this.activeEnvMode) {
         this.activeEnvMode = nextMode;
         this.envTex = this.envTexByMode[nextMode];
-        if (this.settings.reflections) {
+        if (this.settings.reflections && !isMobEnv) {
           this.scene.environment = this.envTex;
+        } else if (isMobEnv) {
+          this.scene.environment = null;
         }
         if (this.carAssets) {
           setSharedCarEnvMap(this.carAssets, this.settings.reflections ? this.envTex : null);
@@ -2120,12 +2128,11 @@ export class FaresRacingEngine {
       }
     }
 
-    const isMobEnv = this.isMobileViewport();
     // Clean, balanced environment reflection strength without double-amplification noise
     this.scene.environmentIntensity = 0.88 * db + 0.82 * gb + 0.62 * nb;
     this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.06 : 1.04) + nb * 0.18 + gb * 0.08);
     {
-      const env = this.scene.environment as THREE.Texture | null;
+      const env = (this.settings.reflections ? this.envTex : null) as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
@@ -2286,6 +2293,7 @@ export class FaresRacingEngine {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
+      lightweightPaint: this.isMobileViewport(),
       dashboardCluster: this.dashCluster,
       rimFinish,
       upgrades: this.playerUpgrades,
@@ -4632,13 +4640,9 @@ export class FaresRacingEngine {
     // - Smooth steering response time: 0.12s–0.25s with gradual return-to-center & zero abrupt jumps
     const DEG = Math.PI / 180;
     const isCamaroOrSport = isRwdSport || isHyperAero;
-    const steerLowRad = (isLongBusCar ? 33 : isThreeWheelCar ? 35 : isAwd4x4 ? 31 : isCamaroOrSport ? 30 : 30) * DEG;
-    const steerHighRad = (isLongBusCar ? 3.8 : isThreeWheelCar ? 6.5 : isAwd4x4 ? 5.0 : isCamaroOrSport ? 4.0 : 4.4) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 17 : isThreeWheelCar ? 19 : isAwd4x4 ? 19 : isCamaroOrSport ? 20 : 19;
-    const steerTauIn = isLongBusCar ? 0.23 : isThreeWheelCar ? 0.14 : isAwd4x4 ? 0.18 : isCamaroOrSport ? 0.12 : 0.15;
-    const steerTauReturn = isLongBusCar ? 0.22 : isThreeWheelCar ? 0.14 : isAwd4x4 ? 0.17 : isCamaroOrSport ? 0.11 : 0.14;
-    const maxSteerRateIn = 1 / Math.max(0.12, steerTauIn * 1.35);
-    const maxSteerRateReturn = 1 / Math.max(0.10, steerTauReturn * 1.10);
+    const steerLowRad = (isLongBusCar ? 33 : isThreeWheelCar ? 35 : isAwd4x4 ? 32 : isCamaroOrSport ? 32 : 31) * DEG;
+    const steerHighRad = (isLongBusCar ? 4.2 : isThreeWheelCar ? 6.8 : isAwd4x4 ? 5.6 : isCamaroOrSport ? 5.2 : 5.0) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 18 : isThreeWheelCar ? 20 : isAwd4x4 ? 20 : isCamaroOrSport ? 22 : 21;
 
     const driftFactor = effSpec.driftBias;
     // Fixed internal physics cadence capped at 4 substeps on mobile to prevent CPU spikes while staying identical across refresh rates.
@@ -4650,20 +4654,15 @@ export class FaresRacingEngine {
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Stage 1: Rate-limited steering input (completely removes sudden keyboard tap jumps!)
-      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steerInputFiltered) || rawTargetSteer * this.steerInputFiltered < 0;
-      const maxRate = hb ? maxSteerRateIn * 1.25 : returningInput ? maxSteerRateReturn : maxSteerRateIn;
-      const highSpeedCalm = 1 + Math.min(0.55, Math.max(0, sSpeed - 28) / 85);
-      const maxDeltaIn = (maxRate / highSpeedCalm) * subDt;
-      const inputErr = rawTargetSteer - this.steerInputFiltered;
-      this.steerInputFiltered += THREE.MathUtils.clamp(inputErr, -maxDeltaIn, maxDeltaIn);
-
-      // Stage 2: Smooth exponential steering actuator matching class response time (0.12s–0.25s)
-      const returningRack = Math.abs(this.steerInputFiltered) < Math.abs(this.steer);
-      const activeTau = (hb ? steerTauIn * 0.85 : returningRack ? steerTauReturn : steerTauIn) * highSpeedCalm;
-      const steerAlpha = 1 - Math.exp(-subDt / Math.max(0.08, activeTau * 0.48));
-      this.steer += (this.steerInputFiltered - this.steer) * steerAlpha;
-      if (Math.abs(rawTargetSteer) < 0.005 && Math.abs(this.steerInputFiltered) < 0.004 && Math.abs(this.steer) < 0.004) {
+      // Responsive single-stage steering rack: crisp turn-in with fast self-centering on release (zero sluggish drift lag!)
+      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
+      const steerResp = hb ? 14.0 : returningInput ? 16.5 : 10.5;
+      const maxSteerRate = (hb ? 11.0 : returningInput ? 14.0 : 8.5) * (isLongBusCar ? 0.72 : 1.0);
+      const maxDelta = maxSteerRate * subDt;
+      this.steerInputFiltered = rawTargetSteer;
+      const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
+      this.steer += THREE.MathUtils.clamp(nextSteer - this.steer, -maxDelta, maxDelta);
+      if (Math.abs(rawTargetSteer) < 0.005 && Math.abs(this.steer) < 0.006) {
         this.steerInputFiltered = 0;
         this.steer = 0;
       }
@@ -4672,10 +4671,10 @@ export class FaresRacingEngine {
       const totalNormalN = massKg * 9.81 * THREE.MathUtils.clamp(this.wheelLoadScale * sDownforce, 0.36, 1.85);
 
       // Single-source-of-truth Ackermann front wheel angle capped by physical lateral G so high-speed steering stays planted & predictable
-      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.55));
-      const maxLatGSteer = avgSurfaceMu * 0.94;
+      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.45));
+      const maxLatGSteer = avgSurfaceMu * 1.0;
       const physicsSteerCap =
-        sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.028 : 1.0;
+        sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.022 : 1.0;
       const counterSteerRoom = this.steer * vl < -0.5 ? Math.min(0.08, Math.abs(vl) * 0.011) : 0;
       const maxSteerRad =
         Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.0)) +
@@ -4762,9 +4761,9 @@ export class FaresRacingEngine {
           const loadSensMu = Math.pow(loadRatio, -0.075);
 
           // Surface friction & pressure-calibrated Pacejka lateral curve
-          // Wider rear tire balance (1.10x) produces authentic, planted neutral-to-slight-understeer stability.
+          // Wider rear tire balance (1.14x) produces authentic, planted neutral-to-slight-understeer stability.
           const wIsSand = this.wheelSurfaceIsSand[wi];
-          let muEff = this.wheelSurfaceMu[wi] * loadSensMu * (w.isFront ? 1.0 : 1.10);
+          let muEff = this.wheelSurfaceMu[wi] * loadSensMu * (w.isFront ? 1.0 : 1.14);
           if (!w.isFront && hb && sSpeed > 0.5) {
             muEff *= THREE.MathUtils.clamp(0.44 / driftFactor, 0.28, 0.50);
           }
@@ -4777,11 +4776,11 @@ export class FaresRacingEngine {
           const fyMax = muEff * fzWheel * circleFrac;
 
           // Exact slip angle with low-speed denominator stabilization
-          const vDenom = Math.max(2.6, Math.abs(vtFwd));
+          const vDenom = Math.max(2.4, Math.abs(vtFwd));
           const slipAng = Math.atan2(vtLat, vDenom);
           const absSlip = Math.min(1.38, Math.abs(slipAng));
           // High cornering stiffness with progressive plateau (zero sudden cliff drop/ice-skating)
-          const pB = (wIsSand > 0.5 ? 6.5 : wetness > 0.15 ? 9.5 : isRwdSport ? 12.2 : 11.4) * pressureStiffMult;
+          const pB = (wIsSand > 0.5 ? 7.5 : wetness > 0.15 ? 11.2 : isRwdSport ? 14.0 : 13.0) * pressureStiffMult;
           const pC = wIsSand > 0.5 ? 1.32 : 1.30;
           const pE = wIsSand > 0.5 ? -0.42 : -0.35;
           const bx = pB * absSlip;
@@ -4822,20 +4821,26 @@ export class FaresRacingEngine {
         vl += dVl;
         this.yawRate += dYaw;
         // Progressive aerodynamic/ESP yaw stability keeps normal driving rock-solid while freeing handbrake drifts
-        const highSpeedStab = hb ? 0.85 : 1.0 + Math.min(1.6, sSpeed * 0.018);
+        const highSpeedStab = hb ? 0.85 : 1.6 + Math.min(2.4, sSpeed * 0.025);
         this.yawRate *= Math.exp(-subDt * highSpeedStab);
         if (!hb) {
-          const maxRealYaw = Math.max(0.28, (avgSurfaceMu * 1.18 * 9.81) / Math.max(5, Math.abs(this.vf)));
-          if (Math.abs(this.yawRate) > maxRealYaw) {
-            this.yawRate *= Math.exp(-subDt * 6.5);
+          // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
+          const maxRealYaw = Math.max(0.10, (avgSurfaceMu * 1.05 * 9.81) / Math.max(5, sSpeed));
+          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -maxRealYaw, maxRealYaw);
+          // Active electronic stability control (ESC) plants tires firmly in the direction of steering
+          const escLatDamp = onSandInit ? 2.4 : wetness > 0.15 ? 4.8 : 6.8;
+          vl *= Math.exp(-subDt * escLatDamp);
+          if (Math.abs(rawTargetSteer) < 0.02) {
+            vl *= Math.exp(-subDt * 6.5);
+            this.yawRate *= Math.exp(-subDt * 7.5);
+          }
+          // Cap lateral slip velocity tightly on paved asphalt so normal cornering never skates sideways
+          if (!onSandInit && sSpeed > 4) {
+            const maxSlipSpeed = sSpeed * (wetness > 0.15 ? 0.07 : 0.048);
+            vl = THREE.MathUtils.clamp(vl, -maxSlipSpeed, maxSlipSpeed);
           }
         } else {
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -1.85, 1.85);
-        }
-        // Natural caster self-aligning centering when steering wheel is released
-        if (!hb && Math.abs(rawTargetSteer) < 0.02) {
-          vl *= Math.exp(-subDt * 3.2);
-          this.yawRate *= Math.exp(-subDt * 3.5);
         }
 
         // Mild forward/lateral induced cornering drag from front tire slip angle
@@ -7462,8 +7467,8 @@ export class FaresRacingEngine {
     const largeDriftBoost = Math.abs(camDiff) > 0.65 ? (Math.abs(camDiff) - 0.65) * 3.8 : 0;
     const camFollowRate =
       this.camMode === 2
-        ? 11.0 + largeDriftBoost
-        : (this.camMode === 1 ? 5.4 : 4.9) + largeDriftBoost;
+        ? 13.5 + largeDriftBoost
+        : (this.camMode === 1 ? 7.8 : 7.2) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
 
     const csh = Math.sin(this.camHeading);

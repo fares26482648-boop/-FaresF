@@ -2007,7 +2007,8 @@ export default function App() {
     const minViewportDim = Math.min(window.innerWidth || 0, window.innerHeight || 0);
     const maxViewportDim = Math.max(window.innerWidth || 0, window.innerHeight || 0);
     const isPhoneScreen =
-      isCoarsePointer && (minViewportDim <= 640 || maxViewportDim <= 1080);
+      (isCoarsePointer && (minViewportDim <= 820 || maxViewportDim <= 1400)) ||
+      (navigator.maxTouchPoints > 0 && minViewportDim <= 820);
     const deviceMem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0);
     const cpuCores = navigator.hardwareConcurrency || 8;
     const ultraWeakDevice =
