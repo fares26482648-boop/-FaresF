@@ -6050,6 +6050,30 @@ export class FaresRacingEngine {
       }
     }
 
+    // Arch clearance: the sprung body must never dive/roll down onto an installed tire. Using the free arch gap
+    // measured at load time, raise the body just enough whenever pitch + roll + heave + wheel bump travel would
+    // close that gap (the tire can never pass through the fender; normal driving stays untouched).
+    {
+      const tilt = this.playerCar.bodyTiltGroup;
+      const rideBase = pBodyLift;
+      const relY = tilt.position.y - rideBase;
+      let need = 0;
+      if (this.airHeight <= 0.08) {
+        for (let idx = 0; idx < pWheels.length; idx++) {
+          const aw = pWheels[idx];
+          if (aw.archGap === undefined) continue;
+          const bodyDy = relY - aw.zLocal * this.pitch + aw.xLocal * this.roll;
+          const closing = -bodyDy + Math.max(0, this.suspOffsets[idx] ?? 0);
+          const over = closing - aw.archGap;
+          if (over > need) need = over;
+        }
+      }
+      const prevLift = (this.playerCar.group.userData._archLift as number | undefined) ?? 0;
+      const nextLift = THREE.MathUtils.damp(prevLift, Math.min(0.1, need), need > prevLift ? 40 : 10, dt);
+      this.playerCar.group.userData._archLift = nextLift;
+      if (nextLift > 0.0005) tilt.position.y += nextLift;
+    }
+
     // Transfer tall-curb bump-stop excess & unilateral unevenness smoothly into the sprung chassis
     if (this.airHeight <= 0.08 && pWheels.length > 0) {
       const invW = 1 / pWheels.length;

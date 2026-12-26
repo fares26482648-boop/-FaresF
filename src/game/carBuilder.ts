@@ -38,6 +38,8 @@ export interface WheelAssembly {
   zLocal: number;
   actualRadius?: number;
   tireContactLift?: number;
+  /** Free radial distance (car-local units) between the tire tread and the arch roof, measured at load time. */
+  archGap?: number;
   contactPatch?: THREE.Mesh;
   isFront: boolean;
   side: -1 | 1;
