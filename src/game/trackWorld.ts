@@ -180,6 +180,105 @@ if (uWet > 0.04) {
   return uniforms;
 }
 
+/**
+ * Draw-call reduction for the Hong Kong GLB: the city is ~2800 separate static meshes, which is the main
+ * CPU/driver bottleneck on phones. Opaque static scenery that shares a material is baked (world space) into
+ * one mesh per ~160 m map chunk. Frustum culling still works per chunk, materials are the very same objects
+ * (day/night/wet updates keep working), and anything that is raycast for road probing, hidden, transparent,
+ * mirrored, skinned or huge is left exactly as it was. Visual output is identical.
+ */
+async function mergeStaticCityMeshes(
+  city: THREE.Object3D,
+  root: THREE.Group,
+  keep: ReadonlySet<THREE.Object3D>,
+  sharedGeometries: THREE.BufferGeometry[]
+): Promise<{ before: number; after: number; merged: number }> {
+  const { mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
+  const CHUNK = 160;
+  const MAX_SPAN = 160;
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  const groups = new Map<string, { material: THREE.Material; meshes: THREE.Mesh[]; cast: boolean; recv: boolean; order: number }>();
+  let before = 0;
+  city.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    before++;
+    if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+    if (!mesh.visible || keep.has(mesh) || mesh.userData.hkBoundaryMarker) return;
+    let vis = true;
+    for (let p: THREE.Object3D | null = mesh.parent; p; p = p.parent) { if (!p.visible) { vis = false; break; } }
+    if (!vis || Array.isArray(mesh.material) || !mesh.material) return;
+    const mat = mesh.material as THREE.Material;
+    if (mat.transparent || (mat as THREE.ShaderMaterial).isShaderMaterial || mat.blending !== THREE.NormalBlending) return;
+    const geo = mesh.geometry;
+    if (!geo || geo.groups.length > 0 || geo.morphAttributes.position || mesh.matrixWorld.determinant() <= 0) return;
+    const pos = geo.getAttribute('position');
+    if (!pos || (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || !(pos.array instanceof Float32Array)) return;
+    let attrSig = geo.index ? 'i' : 'n';
+    for (const name of Object.keys(geo.attributes).sort()) {
+      const a = geo.attributes[name];
+      if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || !(a.array instanceof Float32Array) || a.normalized) return;
+      attrSig += `|${name}:${a.itemSize}`;
+    }
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    box.copy(geo.boundingBox as THREE.Box3).applyMatrix4(mesh.matrixWorld);
+    if (box.isEmpty()) return;
+    box.getSize(size);
+    if (Math.max(size.x, size.z) > MAX_SPAN) return;
+    const cx = Math.floor((box.min.x + box.max.x) / 2 / CHUNK);
+    const cz = Math.floor((box.min.z + box.max.z) / 2 / CHUNK);
+    const key = `${mat.uuid}#${cx}#${cz}#${attrSig}#${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}#${mesh.renderOrder}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { material: mat, meshes: [], cast: mesh.castShadow, recv: mesh.receiveShadow, order: mesh.renderOrder };
+      groups.set(key, g);
+    }
+    g.meshes.push(mesh);
+  });
+
+  let merged = 0;
+  const removed = new Set<THREE.Mesh>();
+  const created: THREE.BufferGeometry[] = [];
+  groups.forEach((g, key) => {
+    if (g.meshes.length < 2) return;
+    const parts = g.meshes.map((m) => {
+      const c = m.geometry.clone();
+      c.applyMatrix4(m.matrixWorld);
+      return c;
+    });
+    let geo: THREE.BufferGeometry | null = null;
+    try { geo = mergeGeometries(parts, false); } catch { geo = null; }
+    parts.forEach((c) => c.dispose());
+    if (!geo) return;
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    const out = new THREE.Mesh(geo, g.material);
+    out.name = `hk_static_${key.split('#').slice(1, 3).join('_')}`;
+    out.castShadow = g.cast;
+    out.receiveShadow = g.recv;
+    out.renderOrder = g.order;
+    out.frustumCulled = true;
+    root.add(out);
+    g.meshes.forEach((m) => { m.parent?.remove(m); removed.add(m); });
+    created.push(geo);
+    merged++;
+  });
+
+  if (removed.size > 0) {
+    const stillUsed = new Set<THREE.BufferGeometry>();
+    root.traverse((obj) => { const m = obj as THREE.Mesh; if (m.isMesh && m.geometry) stillUsed.add(m.geometry); });
+    for (let i = sharedGeometries.length - 1; i >= 0; i--) {
+      if (!stillUsed.has(sharedGeometries[i])) { sharedGeometries[i].dispose(); sharedGeometries.splice(i, 1); }
+    }
+    sharedGeometries.push(...created);
+  }
+  let after = 0;
+  root.traverse((obj) => { if ((obj as THREE.Mesh).isMesh) after++; });
+  return { before, after, merged };
+}
+
 async function buildHongKongWorld(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
@@ -849,6 +948,15 @@ async function buildHongKongWorld(
         maxZ: allBounds.max.z,
       };
 
+  // Everything that is raycast for road/ceiling probing stays an individual mesh; the rest is merged per chunk.
+  const raycastMeshes = new Set<THREE.Object3D>();
+  surfaceGrid.forEach((bucket) => bucket.forEach((m) => raycastMeshes.add(m)));
+  try {
+    const stats = await mergeStaticCityMeshes(city, root, raycastMeshes, sharedGeometries);
+    root.userData.hkMerge = stats;
+  } catch (err) {
+    console.warn('Hong Kong static mesh merge skipped:', err);
+  }
   root.updateMatrixWorld(true);
   root.traverse((obj) => { obj.matrixAutoUpdate = false; });
   onProgress?.(98, 'اكتمل تجهيز خريطة هونج كونج!');
