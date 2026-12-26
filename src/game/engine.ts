@@ -802,6 +802,9 @@ export class FaresRacingEngine {
   private mobSkipNext = false;
   private mobPrevTickMs = 0;
   private static readonly RIVAL_MAP_COLORS = ['#14a8ff', '#ffc22e', '#9a5cff', '#ffffff'] as const;
+  private static readonly WALL_SPINE_FACTORS = [0.62, 0, -0.62] as const;
+  private static readonly WALL_CORNER_SIDES = [-1, 1] as const;
+  private camApexLead = 0;
   private static readonly FRIEND_MAP_COLORS = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'] as const;
 
   // Reusable math vectors & scratch objects (zero GC in loop)
@@ -1874,9 +1877,9 @@ export class FaresRacingEngine {
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale =
-      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.78;
+      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76;
     const requestedPixelRatio = Math.max(mobileViewport ? 0.85 : 1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.75 : 1.0;
+    const minPr = mobileViewport ? 0.62 : 1.0;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -3954,6 +3957,10 @@ export class FaresRacingEngine {
           } else if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
             this.applyRuntimeQualityState();
+          } else if (isMob && this.fpsEma < 36 && this.dynamicResScale > 0.64) {
+            this.dynamicResScale = 0.62;
+            this.adaptiveLevel = 2;
+            this.applyRuntimeQualityState();
           }
         }
       } else if (this.fpsEma > targetHigh) {
@@ -3962,7 +3969,11 @@ export class FaresRacingEngine {
         if (this.adaptiveFastSec >= 5.5 && this.adaptiveCooldownSec <= 0) {
           this.adaptiveFastSec = 0;
           this.adaptiveCooldownSec = 6.0;
-          if (this.adaptiveLevel > 0) {
+          if (this.adaptiveLevel > 1) {
+            this.adaptiveLevel = 1;
+            this.dynamicResScale = 0.70;
+            this.applyRuntimeQualityState();
+          } else if (this.adaptiveLevel > 0) {
             this.adaptiveLevel = 0;
             this.applyRuntimeQualityState();
           } else if (this.dynamicResScale < 0.85) {
@@ -4559,8 +4570,8 @@ export class FaresRacingEngine {
     const wheelCountPhys = Math.max(1, pWheelsPhys.length);
     const cosHPhys = Math.cos(this.heading);
     const sinHPhys = Math.sin(this.heading);
-    // Only run per-wheel road surface queries near transitions (road edge / shoulder / curb) for zero mobile overhead
-    const nearSurfaceEdge = initRoadDist >= 7.0 && initRoadDist <= 26.0;
+    // Only run per-wheel road surface queries near actual curb/shoulder transitions (10.5..20m) to eliminate wasted lane raycasts
+    const nearSurfaceEdge = initRoadDist >= 9.8 && initRoadDist <= 21.5;
     let avgSurfaceMu = 0;
     let avgSurfaceCrr = 0;
     let frontWheelCount = 0;
@@ -4645,19 +4656,20 @@ export class FaresRacingEngine {
     const steerHalfSpeedMs = isLongBusCar ? 18 : isThreeWheelCar ? 20 : isAwd4x4 ? 20 : isCamaroOrSport ? 22 : 21;
 
     const driftFactor = effSpec.driftBias;
-    // Fixed internal physics cadence capped at 4 substeps on mobile to prevent CPU spikes while staying identical across refresh rates.
+    // Fixed internal physics cadence capped at 3 substeps (1/90s) on mobile to cut CPU spikes while keeping crisp handling.
     const clampedPhysDt = Math.min(dt, 0.045);
-    const FIXED_SUB_DT = 1 / 120;
-    const subSteps = locked ? 1 : Math.min(isMob ? 4 : 6, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
+    const FIXED_SUB_DT = isMob ? 1 / 90 : 1 / 120;
+    const subSteps = locked ? 1 : Math.min(isMob ? 3 : 5, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
     const subDt = clampedPhysDt / subSteps;
     let avgAccel = a;
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Responsive single-stage steering rack: crisp turn-in with fast self-centering on release (zero sluggish drift lag!)
+      // Responsive single-stage steering rack: slightly calmer initial turn-in at high speed, razor-fast self-centering on release
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
-      const steerResp = hb ? 14.0 : returningInput ? 16.5 : 10.5;
-      const maxSteerRate = (hb ? 11.0 : returningInput ? 14.0 : 8.5) * (isLongBusCar ? 0.72 : 1.0);
+      const highSpeedCalm = sSpeed > 32 ? Math.max(0.76, 1 - (sSpeed - 32) * 0.0045) : 1.0;
+      const steerResp = hb ? 14.5 : returningInput ? 18.0 : 11.2 * highSpeedCalm;
+      const maxSteerRate = (hb ? 11.5 : returningInput ? 15.0 : 9.0 * highSpeedCalm) * (isLongBusCar ? 0.72 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -4675,7 +4687,7 @@ export class FaresRacingEngine {
       const maxLatGSteer = avgSurfaceMu * 1.0;
       const physicsSteerCap =
         sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.022 : 1.0;
-      const counterSteerRoom = this.steer * vl < -0.5 ? Math.min(0.08, Math.abs(vl) * 0.011) : 0;
+      const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.11, Math.abs(vl) * 0.015) : 0;
       const maxSteerRad =
         Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.0)) +
         counterSteerRoom;
@@ -5021,31 +5033,44 @@ export class FaresRacingEngine {
             b.obb?.heading ?? 0
           );
           if (!hit) {
-            const travel = Math.hypot(px - previousPx, pz - previousPz);
-            const sweepSteps = Math.min(512, Math.ceil(travel / 0.45));
-            const headingDelta = wrapAngle(this.heading - previousHeading);
-            for (let step = 1; step < sweepSteps; step++) {
-              const t = step / sweepSteps;
-              const sweepX = THREE.MathUtils.lerp(previousPx, px, t);
-              const sweepZ = THREE.MathUtils.lerp(previousPz, pz, t);
-              const sweepHeading = previousHeading + headingDelta * t;
-              hit = this.resolveOBB(
-                sweepX,
-                sweepZ,
-                carHalfW,
-                carHalfLen,
-                sweepHeading,
-                b.x,
-                b.z,
-                b.obb?.hw ?? b.hw,
-                b.obb?.hl ?? b.hd,
-                b.obb?.heading ?? 0
-              );
-              if (hit) {
-                px = sweepX;
-                pz = sweepZ;
-                this.heading = sweepHeading;
-                break;
+            const segDx = px - previousPx;
+            const segDz = pz - previousPz;
+            const segLenSq = segDx * segDx + segDz * segDz;
+            if (segLenSq > 0.04) {
+              const bHw = b.obb?.hw ?? b.hw;
+              const bHl = b.obb?.hl ?? b.hd;
+              const bRad = Math.hypot(bHw, bHl) + carHalfLen + 0.5;
+              const tProj = THREE.MathUtils.clamp(((b.x - previousPx) * segDx + (b.z - previousPz) * segDz) / segLenSq, 0, 1);
+              const dcx = previousPx + segDx * tProj - b.x;
+              const dcz = previousPz + segDz * tProj - b.z;
+              if (dcx * dcx + dcz * dcz <= bRad * bRad) {
+                const travel = Math.sqrt(segLenSq);
+                const sweepSteps = Math.min(24, Math.ceil(travel / 0.45));
+                const headingDelta = wrapAngle(this.heading - previousHeading);
+                for (let step = 1; step < sweepSteps; step++) {
+                  const t = step / sweepSteps;
+                  const sweepX = THREE.MathUtils.lerp(previousPx, px, t);
+                  const sweepZ = THREE.MathUtils.lerp(previousPz, pz, t);
+                  const sweepHeading = previousHeading + headingDelta * t;
+                  hit = this.resolveOBB(
+                    sweepX,
+                    sweepZ,
+                    carHalfW,
+                    carHalfLen,
+                    sweepHeading,
+                    b.x,
+                    b.z,
+                    bHw,
+                    bHl,
+                    b.obb?.heading ?? 0
+                  );
+                  if (hit) {
+                    px = sweepX;
+                    pz = sweepZ;
+                    this.heading = sweepHeading;
+                    break;
+                  }
+                }
               }
             }
           }
@@ -5086,7 +5111,8 @@ export class FaresRacingEngine {
       const headingDeltaWall = wrapAngle(this.heading - previousHeading);
       const travelWall = Math.hypot(px - previousPx, pz - previousPz);
       const wallSteps = travelWall > 0.35 ? Math.min(24, Math.ceil(travelWall / 0.40)) : 1;
-      const spineOffs = [carHalfLen * 0.62, 0, -carHalfLen * 0.62];
+      const spineFactors = FaresRacingEngine.WALL_SPINE_FACTORS;
+      const cornerSides = FaresRacingEngine.WALL_CORNER_SIDES;
       let curX = previousPx;
       let curZ = previousPz;
       for (let ws = 1; ws <= wallSteps; ws++) {
@@ -5102,7 +5128,9 @@ export class FaresRacingEngine {
         let pushedZ = stepZ;
         let hitAny = false;
         for (let pass = 0; pass < 3; pass++) {
-          for (const off of spineOffs) {
+          let passHit = false;
+          for (let si = 0; si < 3; si++) {
+            const off = carHalfLen * spineFactors[si];
             const w = this.city.wallHit(
               pushedX + shx * off,
               pushedZ + shz * off,
@@ -5113,6 +5141,7 @@ export class FaresRacingEngine {
             );
             if (!w) continue;
             hitAny = true;
+            passHit = true;
             pushedX += w.nx * w.pen;
             pushedZ += w.nz * w.pen;
             const imp = this.applyStaticImpact(
@@ -5140,7 +5169,8 @@ export class FaresRacingEngine {
             }
           }
           // Front bumper corner probes prevent sharp diagonal nose entry into building corners or tunnel walls
-          for (const side of [-1, 1] as const) {
+          for (let ci = 0; ci < 2; ci++) {
+            const side = cornerSides[ci];
             const cOffF = carHalfLen * 0.78;
             const cOffR = side * carHalfW * 0.56;
             const cRad = carHalfW * 0.44;
@@ -5156,6 +5186,7 @@ export class FaresRacingEngine {
             );
             if (!w) continue;
             hitAny = true;
+            passHit = true;
             pushedX += w.nx * w.pen;
             pushedZ += w.nz * w.pen;
             const imp = this.applyStaticImpact(
@@ -5172,6 +5203,7 @@ export class FaresRacingEngine {
               bestImpactNz = w.nz;
             }
           }
+          if (!passHit) break;
         }
         curX = pushedX;
         curZ = pushedZ;
@@ -5660,7 +5692,7 @@ export class FaresRacingEngine {
     const aeroStiffMult = 1 + Math.max(0, this.aeroSquat) * 3.8;
     const longG = a / 9.81;
     const latG = (this.vf * this.yawRate) / 9.81;
-    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.0085 : 0;
+    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.0085 * Math.min(1, sv / 8) : 0;
     const nitroSquat = nt && this.airHeight <= 0.08 ? 0.022 : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.032;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.072;
@@ -5749,7 +5781,7 @@ export class FaresRacingEngine {
     // Skip entirely on steep tilts where trim updates are suppressed to avoid wasted GLB vertex scans.
     this.groundTrimTimer -= dt;
     if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
-      this.groundTrimTimer = this.isMobileViewport() ? 0.32 : 0.18;
+      this.groundTrimTimer = this.isMobileViewport() ? 0.85 : 0.45;
       // Skip ground trimming on ANY incline/ramp so slope transitions never pump groundTrim upward!
       const steepTilt = Math.abs(this.dunePitch) > 0.035 || Math.abs(this.duneRoll) > 0.04 || Math.abs(this.groundVySmooth) > 0.35;
       if (!steepTilt) {
@@ -7423,8 +7455,9 @@ export class FaresRacingEngine {
     // with unchanged models, materials, lighting, and camera quality.
     this.cityMaintenanceTimer += dt;
     if (this.cityMaintenanceTimer >= 0.1) {
-      this.cityMaintenanceTimer %= 0.1;
-      this.city.update(dt, now, reflectionStrength, px, pz, this.roadWetness);
+      const cityDt = this.cityMaintenanceTimer;
+      this.cityMaintenanceTimer = 0;
+      this.city.update(cityDt, now, reflectionStrength, px, pz, this.roadWetness);
       this.skidMarks.setWetness(this.roadWetness);
     }
     this.updateMonster(dt, px, pz);
@@ -7461,15 +7494,20 @@ export class FaresRacingEngine {
     }
 
     // Camera choreography (3 primary modes: 0 Chase, 1 Close-up Detail, 2 Interior Cockpit)
-    // Calm heading follow prevents sharp camera rotation on steering taps while tracking corners smoothly.
-    const desiredCamHdg = this.heading;
+    // Gently blend toward velocity angle during handbrake drifts so the player always sees cleanly into the corner exit.
+    const driftBlend = hb && sv > 8 ? THREE.MathUtils.clamp(Math.abs(vl) / 14, 0, 0.35) : 0;
+    const velHeading = driftBlend > 0.01 ? Math.atan2(-this.vx, -this.vz) : this.heading;
+    const desiredCamHdg = driftBlend > 0.01 ? wrapAngle(this.heading + wrapAngle(velHeading - this.heading) * driftBlend) : this.heading;
     const camDiff = wrapAngle(desiredCamHdg - this.camHeading);
-    const largeDriftBoost = Math.abs(camDiff) > 0.65 ? (Math.abs(camDiff) - 0.65) * 3.8 : 0;
+    const largeDriftBoost = Math.abs(camDiff) > 0.55 ? (Math.abs(camDiff) - 0.55) * 4.0 : 0;
     const camFollowRate =
       this.camMode === 2
-        ? 13.5 + largeDriftBoost
-        : (this.camMode === 1 ? 7.8 : 7.2) + largeDriftBoost;
+        ? 14.5 + largeDriftBoost
+        : (this.camMode === 1 ? 8.6 : 8.0) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
+    // Subtle smoothed corner apex look-ahead in rear chase views for natural, crisp turn readability.
+    const targetApexLead = this.camMode === 2 ? 0 : this.steer * Math.min(1, sv / 26) * (this.camMode === 1 ? 0.32 : 0.62);
+    this.camApexLead = THREE.MathUtils.damp(this.camApexLead, targetApexLead, 5.2, dt);
 
     const csh = Math.sin(this.camHeading);
     const cch = Math.cos(this.camHeading);
@@ -7549,17 +7587,18 @@ export class FaresRacingEngine {
       // Slope-aware lift keeps the road ahead completely clear over climbs and drops
       const slopeCamOffset = THREE.MathUtils.clamp(-Math.sin(this.camSlopePitch) * d * 0.56, -0.55, 0.92);
       const slopeLookOffset = THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * lookAhead * 0.85, -0.75, 0.90);
-      // Both camera position AND look point use smoothed camHeading so steering taps never whip the view
+      // Both camera position AND look point use smoothed camHeading + gentle apex lead so turns read effortlessly
+      const apexOffset = this.camApexLead;
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift + slopeCamOffset;
       targetCamZ = pz + cch * d - csh * latOffset;
-      lookX = px - csh * lookAhead - cch * latOffset * 1.4;
+      lookX = px - csh * lookAhead + cch * (apexOffset - latOffset * 1.4);
       lookY =
         this.visualRideY +
         smoothAirY * 0.82 +
         realRoofH * (isCloseDetail ? (isPortrait ? 0.42 : 0.50) : isPortrait ? 0.38 : 0.48) +
         slopeLookOffset;
-      lookZ = pz - cch * lookAhead + csh * latOffset * 1.4;
+      lookZ = pz - cch * lookAhead - csh * (apexOffset - latOffset * 1.4);
     };
 
     if (this.camMode === 0) {
@@ -7597,8 +7636,8 @@ export class FaresRacingEngine {
       this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
     } else {
       // Smooth offset-space tracking: car keeps its exact screen size at 0 or 300 km/h while turns & bumps stay silky
-      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 28 : this.camMode === 1 ? 14 : 11));
-      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 18 : this.camMode === 1 ? 14 : 12));
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 28 : this.camMode === 1 ? 15 : 12.5));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 18 : this.camMode === 1 ? 15 : 14));
       this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
       this._camRelPos.lerp(this._v3b, positionAlpha);
       this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
@@ -7667,7 +7706,7 @@ export class FaresRacingEngine {
           let y0 = cy - 4 + oy;
           const z0 = cz + oz;
           if (y0 < groundY || oy < -5) {
-            oy = 16 + Math.random() * 6;
+            oy = 16 + ((i * 37) % 100) * 0.06;
             y0 = cy - 4 + oy;
           }
           this.rainSeeds[sIdx + 1] = oy;
