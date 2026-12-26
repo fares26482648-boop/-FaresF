@@ -60,6 +60,56 @@ function getLoader(): GLTFLoader {
   return sharedLoader;
 }
 
+// Phones have a fraction of a desktop GPU's memory bandwidth: a single 4096x4096 body atlas (+ mipmaps) is ~85 MB of VRAM
+// while a phone screen can never show more than ~2048 texels across a whole car. The engine sets this cap on phones so
+// oversized GLB textures are resampled once at load time (high-quality resize, no colour/alpha conversion).
+let glbTextureCap = 0;
+export function setGlbTextureCap(maxDim: number): void {
+  glbTextureCap = maxDim > 0 ? Math.floor(maxDim) : 0;
+}
+
+async function capGltfTextures(gltf: GLTF, cap: number): Promise<void> {
+  if (!cap || typeof createImageBitmap !== 'function') return;
+  const seen = new Set<THREE.Texture>();
+  const jobs: Promise<void>[] = [];
+  const shrink = async (tx: THREE.Texture) => {
+    const img = tx.image as (ImageBitmap | HTMLImageElement | HTMLCanvasElement | undefined);
+    if (!img) return;
+    const w = (img as ImageBitmap).width || (img as HTMLImageElement).naturalWidth || 0;
+    const h = (img as ImageBitmap).height || (img as HTMLImageElement).naturalHeight || 0;
+    if (Math.max(w, h) <= cap) return;
+    const k = cap / Math.max(w, h);
+    try {
+      const bmp = await createImageBitmap(img, {
+        resizeWidth: Math.max(1, Math.round(w * k)),
+        resizeHeight: Math.max(1, Math.round(h * k)),
+        resizeQuality: 'high',
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
+      tx.image = bmp;
+      tx.needsUpdate = true;
+    } catch {
+      /* keep the original texture if the browser cannot resample it */
+    }
+  };
+  gltf.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.material) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) {
+      for (const key in mat) {
+        const tx = (mat as unknown as Record<string, unknown>)[key];
+        if (tx instanceof THREE.Texture && !(tx as THREE.CubeTexture).isCubeTexture && !seen.has(tx)) {
+          seen.add(tx);
+          jobs.push(shrink(tx));
+        }
+      }
+    }
+  });
+  await Promise.all(jobs);
+}
+
 export function loadGlbModel(url: string): Promise<GLTF> {
   if (failedUrls.has(url)) {
     return Promise.reject(new Error(`Model previously failed to load: ${url}`));
@@ -69,7 +119,8 @@ export function loadGlbModel(url: string): Promise<GLTF> {
     const resolvedUrl = /^https?:\/\//i.test(url) ? url : `${import.meta.env.BASE_URL}${url}`;
     p = getLoader()
       .loadAsync(resolvedUrl)
-      .then((gltf) => {
+      .then(async (gltf) => {
+        await capGltfTextures(gltf, glbTextureCap);
         resolvedGltfCache.set(url, gltf);
         // Compute bounding spheres once on the canonical asset so clones inherit them
         gltf.scene.traverse((o) => {
