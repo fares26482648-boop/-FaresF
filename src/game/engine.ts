@@ -3774,7 +3774,8 @@ export class FaresRacingEngine {
     if (this.city && this.rayBudget > 0) {
       this.rayBudget--;
       const drawn = this.city.getRenderedRoadY(x, z, fallback);
-      if (drawn !== null && Math.abs(drawn - fallback) < 2.5) return drawn;
+      // Always allow downward snaps so wheels never freeze hovering above a lower deck/road; cap upward climbs to reject overhead bridges.
+      if (drawn !== null && drawn - fallback <= 3.2 && fallback - drawn <= 90) return drawn;
     }
     return fallback;
   }
@@ -4665,11 +4666,11 @@ export class FaresRacingEngine {
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Responsive single-stage steering rack: slightly calmer initial turn-in at high speed, razor-fast self-centering on release
+      // Responsive single-stage steering rack: crisp low/mid bite, calm precision at top speed, instant centering on release
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
       const highSpeedCalm = sSpeed > 32 ? Math.max(0.76, 1 - (sSpeed - 32) * 0.0045) : 1.0;
-      const steerResp = hb ? 14.5 : returningInput ? 18.0 : 11.2 * highSpeedCalm;
-      const maxSteerRate = (hb ? 11.5 : returningInput ? 15.0 : 9.0 * highSpeedCalm) * (isLongBusCar ? 0.72 : 1.0);
+      const steerResp = hb ? 15.5 : returningInput ? 20.0 : 13.5 * highSpeedCalm;
+      const maxSteerRate = (hb ? 12.5 : returningInput ? 16.5 : 10.5 * highSpeedCalm) * (isLongBusCar ? 0.72 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -5322,59 +5323,58 @@ export class FaresRacingEngine {
 
     this.rayBudget = 18;
     let sampledRideY = this.visualRideY;
-    if (currSurface && currSurface.distance <= 1.35) {
+    if (currSurface && currSurface.distance <= 24) {
       sampledRideY = currSurface.y;
     } else if (this.city && this.rayBudget > 0) {
       this.rayBudget--;
       const drawn = this.city.getRenderedRoadY(px, pz, this.visualRideY);
-      if (drawn !== null && Math.abs(drawn - this.visualRideY) < 2.5) {
+      // Accept any downward snap cleanly so the car never freezes suspended in midair; cap upward snap to ignore overhead bridges.
+      if (drawn !== null && drawn - this.visualRideY <= 3.2 && this.visualRideY - drawn <= 90) {
         sampledRideY = drawn;
       }
     }
-    // ~15–30 Hz: compare sampled road height with the drawn road mesh ONLY on flat sections
-    // and tightly clamp the correction so steep bridges/ramps never hover the car into the air.
+    // ~15–30 Hz: compare sampled road height with drawn road mesh ONLY on flat sections.
+    // Strictly downward-only (max 0.0) so calibration can NEVER lift the car up off the asphalt!
     this.roadCalibFrame = (this.roadCalibFrame + 1) % 2;
     const flatForCalib = Math.abs(this.dunePitch) < 0.04 && Math.abs(this.duneRoll) < 0.04 && !this.wasAirborne;
     if (this.roadCalibFrame === 0 && this.city && flatForCalib) {
       const drawnY = this.city.getRenderedRoadY(px, pz, sampledRideY);
       if (drawnY !== null && Math.abs(drawnY - sampledRideY) < 0.65) {
-        const clampedCalib = THREE.MathUtils.clamp(drawnY - sampledRideY, -0.32, 0.18);
+        const clampedCalib = THREE.MathUtils.clamp(drawnY - sampledRideY, -0.35, 0.0);
         this.roadCalib = THREE.MathUtils.damp(this.roadCalib, clampedCalib, 14, dt * 2);
       }
     } else if (!flatForCalib) {
       // Decay calibration toward zero on ramps/inclines so tyres sit flush on the actual mesh
-      this.roadCalib = THREE.MathUtils.damp(this.roadCalib, 0, 10, dt);
+      this.roadCalib = THREE.MathUtils.damp(this.roadCalib, 0, 12, dt);
     }
     const rideBaseY = sampledRideY + this.roadCalib;
     this.prevRideBaseY = rideBaseY;
-    // Allow smooth, responsive tracking over steep ramps, bridges & hills while rejecting seam pops.
-    const maxRideStep = THREE.MathUtils.clamp(sv * dt * 0.85 + 0.10, 0.16, 1.85);
+    // Allow faster downward tracking so tires NEVER hang above descents, ramps, or drops!
+    const maxRideUp = THREE.MathUtils.clamp(sv * dt * 0.85 + 0.12, 0.18, 1.85);
+    const maxRideDown = THREE.MathUtils.clamp(sv * dt * 1.45 + 0.35, 0.45, 4.5);
     const prevGroundY = this.visualRideY;
     const prevAbsY = prevGroundY + this.airHeight;
     const stableRideTarget = THREE.MathUtils.clamp(
       rideBaseY,
-      this.visualRideY - maxRideStep,
-      this.visualRideY + maxRideStep
+      this.visualRideY - maxRideDown,
+      this.visualRideY + maxRideUp
     );
-    // Adaptive road tracking: gently absorbs tiny seam steps between road chunks (<0.14m) to kill jitter,
-    // while keeping crisp planted contact across real ramps, bridges, and slopes.
+    // Firm, glued road tracking: snaps rapidly downward on drops/ramps while staying silk-smooth across tiny hairline seams.
+    const goingDown = stableRideTarget < this.visualRideY;
     const rideDeltaAbs = Math.abs(stableRideTarget - this.visualRideY);
-    const rideDampRate = rideDeltaAbs < 0.14 ? 22 : 48;
+    const rideDampRate = goingDown ? 68 : rideDeltaAbs < 0.12 ? 28 : 54;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, rideDampRate, dt);
 
-    // Real Earth gravity (9.81 m/s²). Ground-effect aero suction decays exponentially with
-    // height off the asphalt so airborne jumps arc naturally instead of feeling glued down.
+    // Weighted Earth gravity (slightly crisper 1.18x when genuinely airborne so jumps land solidly with real car mass, zero balloon float).
     const massScale = Math.max(0.55, effSpec.massKg / 1500);
     const airbrakeAeroBonus = brk && sv > 20 && !this.wasAirborne && this.playerCar.activeWing ? 1.32 : 1.0;
     const slopeNormalCos = Math.max(0.75, Math.cos(this.dunePitch) * Math.cos(this.duneRoll));
-    // Maintain aerodynamic downforce softly at low clearance so cars stay planted across normal inclines/crests
     const groundProximityAero = this.wasAirborne ? Math.exp(-this.airHeight * 0.55) : 1.0;
     const aeroDownforceAccel = aeroDownforceAtSpeed(sv) * airbrakeAeroBonus * slopeNormalCos * groundProximityAero;
-    const wingAirDownforce = this.wasAirborne ? Math.min(3.8, aeroDownforceAtSpeed(sv) * 0.42 * Math.max(0, Math.cos(this.dunePitch))) : 0;
-    // Mass-scaled quadratic aerodynamic vertical drag (lighter cars resist air slightly more; heavy SUVs slice cleanly).
+    const wingAirDownforce = this.wasAirborne ? Math.min(4.8, aeroDownforceAtSpeed(sv) * 0.55 * Math.max(0, Math.cos(this.dunePitch))) : 0;
     const vertDragCoeff = 0.018 / massScale;
     const airDragVert = this.wasAirborne ? vertDragCoeff * this.airVelY * Math.abs(this.airVelY) : 0;
-    const GRAV = this.thrown ? 9.81 : 9.81 + wingAirDownforce + aeroDownforceAccel * (this.wasAirborne ? 0.55 : 1.0);
+    const GRAV = this.thrown ? 9.81 : 11.6 + wingAirDownforce + aeroDownforceAccel * (this.wasAirborne ? 0.65 : 1.0);
     const gDt = Math.max(dt, 1e-3);
     const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -22, 22);
     const prevGroundVy = this.groundVySmooth;
@@ -5449,28 +5449,25 @@ export class FaresRacingEngine {
 
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * (GRAV + airDragVert) * dt * dt;
-    // Prevent false airborne lift on ordinary ramps, bridge seams, and gentle inclines:
-    // require BOTH genuine clearance above the road AND a real convex crest dropping away beneath the car.
-    const crestThreshold = 0.24 + Math.min(0.28, sv * 0.0045);
+    // Keep tires firmly glued onto normal roads, bridges, and ramps; only go airborne on genuine high-speed big drops or monster throws.
+    const crestThreshold = 0.52 + Math.min(0.32, sv * 0.005);
     const roadDroppingAway =
-      groundPitchRate < -0.22 || rawGroundVy < this.groundVySmooth - 1.8 || (this.groundVySmooth > 5.0 && groundPitch < -0.02);
+      groundPitchRate < -0.65 || rawGroundVy < this.groundVySmooth - 5.0 || (this.groundVySmooth > 7.5 && groundPitch < -0.06);
     if (!this.wasAirborne) {
-      if (sv > 14.0 && roadDroppingAway && ballisticY > groundY + crestThreshold) {
+      if (this.thrown || (sv > 26.0 && roadDroppingAway && ballisticY > groundY + crestThreshold)) {
         this.wasAirborne = true;
-        this.airPeakHeight = ballisticY - groundY;
+        this.airPeakHeight = Math.max(0, ballisticY - groundY);
         this.airVelY = Math.min(this.airVelY, this.groundVySmooth) - GRAV * dt;
-        this.airHeight = ballisticY - groundY;
-        // Inherit realistic ramp curvature angular rate ONLY — never inject artificial skyward nose-up boost!
-        this.airPitchVel = THREE.MathUtils.clamp(groundPitchRate * 0.36, -0.85, 0.32);
-        this.airRollVel = THREE.MathUtils.clamp(groundRollRate * 0.42 - this.roll * 0.65, -0.85, 0.85);
-        // Subtle weightless gravity-release lift on the chase camera for genuine jump crests
-        this.camHeaveVel += Math.min(1.15, Math.max(0.16, this.airVelY * 0.14));
+        this.airHeight = Math.max(0, ballisticY - groundY);
+        this.airPitchVel = THREE.MathUtils.clamp(groundPitchRate * 0.30, -0.80, 0.25);
+        this.airRollVel = THREE.MathUtils.clamp(groundRollRate * 0.36 - this.roll * 0.65, -0.80, 0.80);
+        this.camHeaveVel += Math.min(0.95, Math.max(0.12, this.airVelY * 0.12));
       } else {
         this.airHeight = 0;
         this.airPeakHeight = 0;
         this.airPitchVel = 0;
         this.airRollVel = 0;
-        // Keep vertical momentum bounded smoothly so entering/leaving an incline never launches upward unexpectedly
+        // Clamp vertical momentum tightly so road crests never launch or float the car off the tarmac.
         this.airVelY = THREE.MathUtils.clamp(this.groundVySmooth, -14, 14);
       }
     } else {
@@ -5696,35 +5693,35 @@ export class FaresRacingEngine {
     const nitroSquat = nt && this.airHeight <= 0.08 ? 0.022 : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.032;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.072;
-    const maxPitchBody = isLongBus ? 0.018 : isSportOrTrack ? 0.032 : effSpec.isBedouin4x4 ? 0.052 : 0.038;
-    const maxRollBody = isLongBus ? 0.028 : isSportOrTrack ? 0.042 : effSpec.isBedouin4x4 ? 0.068 : 0.052;
+    const maxPitchBody = isLongBus ? 0.024 : isSportOrTrack ? 0.042 : effSpec.isBedouin4x4 ? 0.064 : 0.048;
+    const maxRollBody = isLongBus ? 0.036 : isSportOrTrack ? 0.054 : effSpec.isBedouin4x4 ? 0.082 : 0.064;
     const targetPitch =
       this.airHeight > 0.14
         ? 0 // Rigid-body dunePitch handles true airborne attitude; let body springs relax cleanly!
         : THREE.MathUtils.clamp(
-            (longG * 0.034 + brakeDiveBias + this.shiftKick * 0.020 + nitroSquat * 0.42 + slopePitchLean * 0.40) * pitchScale,
+            (longG * 0.048 + brakeDiveBias * 1.45 + this.shiftKick * 0.028 + nitroSquat * 0.56 + slopePitchLean * 0.40) * pitchScale,
             -maxPitchBody,
             maxPitchBody
           );
-    const latForce = latG * 0.044 + vl * 0.0036 + this.steer * Math.min(1, sv / 24) * 0.013;
+    const latForce = latG * 0.058 + vl * 0.0042 + this.steer * Math.min(1, sv / 24) * 0.016;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
         : THREE.MathUtils.clamp((-latForce + slopeRollLean * 0.48) * rollScale + revRockRoll * 0.45, -maxRollBody, maxRollBody);
 
-    // Asymmetric damper valving: smoother compression, firmer rebound to prevent floaty bouncing.
-    const kPitch = 62 * stiffScale * aeroStiffMult;
+    // Asymmetric damper valving: crisp compression, firmer rebound to give authentic weighty car body motion.
+    const kPitch = 68 * stiffScale * aeroStiffMult;
     const pitchMovingTowardTarget = (targetPitch - this.pitch) * this.pitchVel > 0;
-    const cPitch = 2 * (pitchMovingTowardTarget ? 0.82 : 0.94) * Math.sqrt(kPitch);
+    const cPitch = 2 * (pitchMovingTowardTarget ? 0.78 : 0.94) * Math.sqrt(kPitch);
     this.pitchVel += ((targetPitch - this.pitch) * kPitch - this.pitchVel * cPitch) * dt;
-    this.pitchVel = THREE.MathUtils.clamp(this.pitchVel, -2.4, 2.4);
+    this.pitchVel = THREE.MathUtils.clamp(this.pitchVel, -2.6, 2.6);
     this.pitch = THREE.MathUtils.clamp(this.pitch + this.pitchVel * dt, -maxPitchBody * 1.12, maxPitchBody * 1.12);
 
-    const kRoll = 66 * stiffScale * aeroStiffMult;
+    const kRoll = 72 * stiffScale * aeroStiffMult;
     const rollMovingTowardTarget = (targetRoll - this.roll) * this.rollVel > 0;
-    const cRoll = 2 * (rollMovingTowardTarget ? 0.84 : 0.96) * Math.sqrt(kRoll);
+    const cRoll = 2 * (rollMovingTowardTarget ? 0.80 : 0.96) * Math.sqrt(kRoll);
     this.rollVel += ((targetRoll - this.roll) * kRoll - this.rollVel * cRoll) * dt;
-    this.rollVel = THREE.MathUtils.clamp(this.rollVel, -2.6, 2.6);
+    this.rollVel = THREE.MathUtils.clamp(this.rollVel, -2.8, 2.8);
     this.roll = THREE.MathUtils.clamp(this.roll + this.rollVel * dt, -maxRollBody * 1.12, maxRollBody * 1.12);
 
     // Delayed rear-axle kick after passing over a speed bump (rear lifts -> tail up, nose dips slightly: -pitchVel)
@@ -5759,11 +5756,11 @@ export class FaresRacingEngine {
     this.heaveVel += (-this.heave * kHeave + bumpStopForce - this.heaveVel * cHeave) * dt;
     this.heaveVel = THREE.MathUtils.clamp(this.heaveVel, -3.2, 3.2);
     this.heave = THREE.MathUtils.clamp(this.heave + this.heaveVel * dt, minHeave, maxHeave);
-    // Critically damped vertical camera lag gives authentic gravity/weight feel on landings & crests (zero jitter).
-    const kCamHeave = 72;
-    const cCamHeave = 2 * 0.90 * Math.sqrt(kCamHeave);
+    // Tight, grounded vertical camera tracking keeps the car anchored firmly to the road while preserving impact weight.
+    const kCamHeave = 98;
+    const cCamHeave = 2 * 0.92 * Math.sqrt(kCamHeave);
     this.camHeaveVel += (-this.camHeaveLag * kCamHeave - this.camHeaveVel * cCamHeave) * dt;
-    this.camHeaveLag = THREE.MathUtils.clamp(this.camHeaveLag + this.camHeaveVel * dt, -0.20, 0.20);
+    this.camHeaveLag = THREE.MathUtils.clamp(this.camHeaveLag + this.camHeaveVel * dt, -0.12, 0.12);
     // Dedicated critically damped speed-bump micro-impulse (completely silent on flat asphalt)
     const kCamBump = 115;
     const cCamBump = 2 * 0.88 * Math.sqrt(kCamBump);
@@ -5782,8 +5779,13 @@ export class FaresRacingEngine {
     this.groundTrimTimer -= dt;
     if (this.groundTrimTimer <= 0 && this.airHeight <= 0.08 && this.playerCar.wheels.length > 0) {
       this.groundTrimTimer = this.isMobileViewport() ? 0.85 : 0.45;
-      // Skip ground trimming on ANY incline/ramp so slope transitions never pump groundTrim upward!
-      const steepTilt = Math.abs(this.dunePitch) > 0.035 || Math.abs(this.duneRoll) > 0.04 || Math.abs(this.groundVySmooth) > 0.35;
+      // Measure strictly when completely flat and upright so chassis pitch/roll never inflates wheel AABB and floats the car!
+      const steepTilt =
+        Math.abs(this.dunePitch) > 0.025 ||
+        Math.abs(this.duneRoll) > 0.025 ||
+        Math.abs(this.pitch) > 0.025 ||
+        Math.abs(this.roll) > 0.025 ||
+        Math.abs(this.groundVySmooth) > 0.35;
       if (!steepTilt) {
         let gapSum = 0;
         let gapN = 0;
@@ -5793,7 +5795,6 @@ export class FaresRacingEngine {
           let cached = this.wheelRadiusCache.get(w.spinGroup);
           w.spinGroup.getWorldPosition(this.trimVec);
           if (!cached || cached.childCount !== childCount) {
-            // Measure radius strictly with rotation zeroed so spinning/steered wheels never inflate AABB by sqrt(2)
             const savedRx = w.spinGroup.rotation.x;
             const savedRy = w.steerPivot.rotation.y;
             const savedRz = w.suspPivot.rotation.z;
@@ -5816,8 +5817,7 @@ export class FaresRacingEngine {
             if (this.trimBox.isEmpty()) continue;
             const measured = Math.max(0.05, this.trimVec.y - this.trimBox.min.y);
             const fallbackR = (w.actualRadius || this.playerSpec.wheelRadius || 0.34) * CAR_SCALE;
-            // Clamp against pathological GLB bounds (e.g. rotated node corners)
-            const radius = Math.min(measured, fallbackR * 1.18);
+            const radius = Math.min(measured, fallbackR * 1.12);
             cached = { childCount, radius };
             this.wheelRadiusCache.set(w.spinGroup, cached);
           }
@@ -5831,26 +5831,27 @@ export class FaresRacingEngine {
         if (gapN > 0) {
           const gap = gapSum / gapN;
           if (Math.abs(gap) < 0.28) {
-            const nextTrim = THREE.MathUtils.clamp(this.groundTrim - gap, -0.16, 0.06);
-            this.groundTrim = THREE.MathUtils.damp(this.groundTrim, nextTrim, 12, dt);
+            // Strictly downward-only with a subtle -0.014m loaded-tire contact press so wheels NEVER float above the tarmac.
+            const targetTrim = THREE.MathUtils.clamp(this.groundTrim - gap - 0.014, -0.14, 0.0);
+            this.groundTrim = THREE.MathUtils.damp(this.groundTrim, targetTrim, 16, dt);
           }
         }
       } else {
-        // Gently neutralize any positive hover offset when entering a ramp/slope
-        this.groundTrim = THREE.MathUtils.damp(this.groundTrim, Math.min(0, this.groundTrim), 12, dt);
+        this.groundTrim = THREE.MathUtils.damp(this.groundTrim, Math.min(-0.012, this.groundTrim), 14, dt);
       }
     }
-    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + this.groundTrim, pz);
+    this.playerCar.group.position.set(px, this.visualRideY + this.airHeight + Math.min(0, this.groundTrim), pz);
     this.playerCar.group.rotation.order = 'YXZ';
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
     if (this.contactShadowMesh && this.contactShadowMesh.visible && this.contactShadowMat) {
       const { len: csLen, width: csW } = this.getActiveCarBounds();
-      this.contactShadowMesh.position.set(px, this.visualRideY + 0.03, pz);
+      // Place contact shadow flush right on top of the road surface so the car visually anchors solidly into the asphalt.
+      this.contactShadowMesh.position.set(px, this.visualRideY + 0.009, pz);
       this.contactShadowMesh.rotation.y = this.heading;
       const lift = Math.max(0, this.airHeight);
       const liftScale = 1 + Math.min(0.58, lift * 0.16);
       const squatDarken = Math.max(0, this.aeroSquat) * 1.4;
-      const baseShadowOpacity = Math.min(0.88, (this.renderer.shadowMap.enabled ? 0.36 : 0.80) + squatDarken);
+      const baseShadowOpacity = Math.min(0.92, (this.renderer.shadowMap.enabled ? 0.56 : 0.86) + squatDarken);
       this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
       this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.42));
     }
@@ -6010,7 +6011,7 @@ export class FaresRacingEngine {
       const wx = px + (w.xLocal * cosH + w.zLocal * sinH) * CAR_SCALE;
       const wz = pz + (-w.xLocal * sinH + w.zLocal * cosH) * CAR_SCALE;
       const maxUpSusp = effSpec.isBedouin4x4 ? 0.055 : isSportOrTrack ? 0.022 : 0.030;
-      const maxDownSusp = effSpec.isBedouin4x4 ? -0.155 : isSportOrTrack ? -0.095 : -0.120;
+      const maxDownSusp = effSpec.isBedouin4x4 ? -0.120 : isSportOrTrack ? -0.072 : -0.092;
       let curbDelta = 0;
       if (this.airHeight > 0.08) {
         // Wheels droop smoothly below the fenders under gravity (long-travel 4x4 droops deepest).
@@ -6093,8 +6094,9 @@ export class FaresRacingEngine {
         suspensionRest + maxUpSusp
       );
       if (w.contactPatch) {
-        // Keep contact patch flush on the exact local road surface under this tire (zero float/sink).
-        w.contactPatch.position.y = -w.baseY + fit + 0.008 + curbDelta - (this.airHeight * 0.96) * invCarScale;
+        // Keep contact patch flush right on top of the local road surface under this tire (compensates for downward groundTrim).
+        const appliedTrim = Math.min(0, this.groundTrim);
+        w.contactPatch.position.y = -w.baseY + fit + 0.006 + curbDelta - (this.airHeight * 0.96 + appliedTrim) * invCarScale;
         w.contactPatch.visible = this.airHeight < 1.8;
         // Anisotropic contact-patch squash driven by real per-wheel load, tire pressure & gravity:
         // lower pressure widens the footprint, loaded outside tires flatten wider in corners.
@@ -7635,9 +7637,9 @@ export class FaresRacingEngine {
       this._camRelLook.lerp(this._v3b, glideAlpha);
       this._v3CamLook.set(px + this._camRelLook.x, this.visualRideY + this._camRelLook.y, pz + this._camRelLook.z);
     } else {
-      // Smooth offset-space tracking: car keeps its exact screen size at 0 or 300 km/h while turns & bumps stay silky
-      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 28 : this.camMode === 1 ? 15 : 12.5));
-      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 18 : this.camMode === 1 ? 15 : 14));
+      // Tight, grounded offset-space tracking: car feels firmly locked onto the asphalt while turns & bumps stay silky
+      const positionAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 28 : this.camMode === 1 ? 16 : 14));
+      const lookAlpha = 1 - Math.exp(-dt * (this.camMode === 2 ? 18 : this.camMode === 1 ? 16 : 15));
       this._v3b.set(targetCamX - px, targetCamY - this.visualRideY, targetCamZ - pz);
       this._camRelPos.lerp(this._v3b, positionAlpha);
       this.cam.position.set(px + this._camRelPos.x, this.visualRideY + this._camRelPos.y, pz + this._camRelPos.z);
