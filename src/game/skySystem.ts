@@ -92,7 +92,7 @@ const KEYFRAMES: SkyKeyframe[] = [
     cloudMid: new THREE.Color(0xeef7ff),
     cloudBase: new THREE.Color(0x84a5cb),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xb2dfff),
+    fogColor: new THREE.Color(0x90b9df),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(240, 265, -185).normalize(),
@@ -111,7 +111,7 @@ const KEYFRAMES: SkyKeyframe[] = [
     cloudMid: new THREE.Color(0xf0f8ff),
     cloudBase: new THREE.Color(0x83a4cb),
     cloudRim: new THREE.Color(0xffffff),
-    fogColor: new THREE.Color(0xaddcff),
+    fogColor: new THREE.Color(0x8db6dc),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(60, 420, -170).normalize(),
@@ -130,7 +130,7 @@ const KEYFRAMES: SkyKeyframe[] = [
     cloudMid: new THREE.Color(0xe0eeff),
     cloudBase: new THREE.Color(0x7a99bf),
     cloudRim: new THREE.Color(0xffe1a0),
-    fogColor: new THREE.Color(0xa8daff),
+    fogColor: new THREE.Color(0x95b8dc),
     starVisibility: 0.0,
     moonMode: 0.0,
     sunDir: new THREE.Vector3(-220, 255, -205).normalize(),
@@ -229,7 +229,10 @@ const SKY_DOME_VERT = `
     vLocalDir = normalize(position);
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
+    vec4 clipPos = projectionMatrix * viewMatrix * wp;
+    // Clamp inside clip far plane so tightened mobile camera far planes never clip the sky dome.
+    clipPos.z = clipPos.w * 0.999;
+    gl_Position = clipPos;
   }
 `;
 
@@ -246,6 +249,7 @@ const SKY_DOME_FRAG = `
   uniform vec3 uCirrusShade;
   uniform float uStarVis;
   uniform float uMoonMode;
+  uniform float uGolden;
   uniform sampler2D uPhoto;
   uniform float uPhotoMix;
 
@@ -340,13 +344,96 @@ const SKY_DOME_FRAG = `
       sky += starLayer(dir, 175.0, 0.942) * starMask * 1.05;
     }
 
-    // Smoothly cross-faded Sun / Moon Disc + Multi-Layer Atmospheric Corona
+    // Base sky dome with user's photographed sky seamlessly mirrored 360° and drifting gently over time
+    float photoCloudMask = 0.0;
+    if (uPhotoMix > 0.001) {
+      float az = atan(dir.z, dir.x) / 6.2831853 + 0.5;
+      float cloudDrift = uTime * 0.0045;
+      float elevV = clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996);
+      vec2 photoUv = vec2(az * 2.0 + cloudDrift, elevV);
+      vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
+
+      // Mirror-fold photo U into [0..1] to smoothly remove the static baked-in sun & lens flare
+      // so the real moving sun (uSunDir) is the only sun in the sky.
+      float uMod = mod(photoUv.x, 2.0);
+      float rawU = uMod <= 1.0 ? uMod : 2.0 - uMod;
+      vec2 rawUv = vec2(rawU, elevV);
+
+      vec2 sunImgUv = vec2(0.7862, 0.6890);
+      vec2 dSun = (rawUv - sunImgUv) * vec2(1.7768, 1.0);
+      float sunImgDist = length(dSun);
+
+      vec2 flareDir = normalize(vec2(0.290, 0.325) * vec2(1.7768, 1.0));
+      float flareProj = dot(dSun, flareDir);
+      float flarePerp = length(dSun - flareDir * flareProj);
+      float flareBand =
+        (1.0 - smoothstep(0.018, 0.068, flarePerp)) *
+        smoothstep(-0.36, -0.25, flareProj) *
+        (1.0 - smoothstep(0.19, 0.30, flareProj));
+
+      vec3 cleanBlue = mix(vec3(0.165, 0.494, 0.816), vec3(0.125, 0.404, 0.718), smoothstep(0.40, 0.70, rawUv.y));
+      cleanBlue = mix(cleanBlue, vec3(0.082, 0.322, 0.635), smoothstep(0.70, 0.95, rawUv.y));
+      float texLum = dot(cloudSky, vec3(0.299, 0.587, 0.114));
+      float sunMask = 1.0 - smoothstep(0.085, 0.255, sunImgDist);
+      float flareLift = smoothstep(0.36, 0.70, texLum);
+      cloudSky = mix(cloudSky, cleanBlue, clamp(max(sunMask, flareBand * flareLift), 0.0, 1.0));
+
+      // Subtle golden-hour warmth near sunrise / sunset while keeping daytime blues crisp and faithful
+      float warmAmt = uGolden * (1.0 - smoothstep(0.0, 0.55, h)) * 0.38;
+      cloudSky = mix(cloudSky, cloudSky * vec3(1.18, 0.96, 0.74) + uSunGlow * 0.12, warmAmt);
+
+      // Detect white/grey clouds vs clear blue sky so the moving sun softens naturally behind clouds
+      float blueLead = cloudSky.b - cloudSky.r;
+      photoCloudMask = (1.0 - smoothstep(0.14, 0.42, blueLead)) * smoothstep(0.25, 0.55, texLum);
+
+      // Blend cleanly below the horizon into soft sky horizon fog color
+      if (y < 0.02) {
+        cloudSky = mix(uHorizon, cloudSky, smoothstep(-0.18, 0.02, y));
+      }
+
+      sky = mix(sky, cloudSky, uPhotoMix);
+    }
+
+    // Subtle secondary high-altitude wispy cirrus drifting on a separate wind vector for parallax depth
+    if (y > 0.025) {
+      vec2 skyUv = dir.xz / (y + 0.18);
+      vec2 wind = vec2(uTime * 0.015, uTime * 0.006);
+      vec2 q = skyUv * vec2(0.85, 1.45) + wind;
+      float wisps = noise2(q * 1.4) * 0.65 + noise2(q * 2.8 + vec2(3.1, -1.7)) * 0.35;
+
+      float cirrusDensity = smoothstep(0.54, 0.84, wisps);
+      float elevFade = smoothstep(0.025, 0.22, y) * (1.0 - smoothstep(0.88, 1.0, y) * 0.22);
+      cirrusDensity *= elevFade * mix(mix(0.26, 0.16, uPhotoMix), 0.20, uMoonMode);
+
+      float lightMix = clamp(0.35 + 0.65 * pow(sunDot, 1.35), 0.0, 1.0);
+      vec3 cirrusCol = mix(uCirrusShade, uCirrusLit, lightMix);
+
+      sky = mix(sky, cirrusCol, clamp(cirrusDensity, 0.0, 0.72));
+    }
+
+    // Dynamic moving Sun disc + subtle starburst rays + corona rendered OVER the drifting sky photo
     vec3 sunSky = sky;
     if (uMoonMode < 0.999 && y > -0.04) {
-      float sunDisc = smoothstep(0.99928, 0.99974, sunDot);
-      float corona = pow(sunDot, 9.0) * 0.42 + pow(sunDot, 48.0) * 0.88 + pow(sunDot, 240.0) * 1.35;
-      sunSky = sky + (uSunCore * sunDisc * 3.25 + uSunGlow * corona * 0.78) * smoothstep(-0.03, 0.08, y);
+      float cloudOcclude = mix(1.0, 0.36, photoCloudMask * uPhotoMix);
+      float horizonVis = smoothstep(-0.03, 0.08, y);
+
+      // Compute radial starburst rays oriented around the moving sun vector (NaN-safe on mobile GLSL)
+      vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir));
+      vec3 sunUp = normalize(cross(uSunDir, sunRight));
+      vec3 dVec = dir - uSunDir * sunDot;
+      float dLen = length(dVec);
+      float ang = dLen > 0.0001 ? atan(dot(dVec, sunUp), dot(dVec, sunRight)) : 0.0;
+      float rays = pow(abs(cos(ang * 7.0 + uTime * 0.03)), 18.0) * 0.55 + pow(abs(cos(ang * 12.0 - uTime * 0.02)), 26.0) * 0.35;
+      float rayFalloff = pow(sunDot, 18.0) * (1.0 - smoothstep(0.99935, 0.99985, sunDot)) * 0.65;
+
+      float sunDisc = smoothstep(0.99920, 0.99972, sunDot);
+      float corona = pow(sunDot, 10.0) * 0.28 + pow(sunDot, 54.0) * 0.68 + pow(sunDot, 220.0) * 1.15;
+      vec3 sunEnergy =
+        uSunCore * sunDisc * 2.4 * cloudOcclude +
+        uSunGlow * (corona * 0.72 + rays * rayFalloff * 1.05) * mix(1.0, 0.58, photoCloudMask * uPhotoMix);
+      sunSky = sky + sunEnergy * horizonVis;
     }
+
     vec3 moonSky = sky;
     if (uMoonMode > 0.001 && y > -0.04) {
       float moonDisc = smoothstep(0.99915, 0.99965, sunDot);
@@ -356,38 +443,6 @@ const SKY_DOME_FRAG = `
     }
 
     sky = mix(sunSky, moonSky, uMoonMode);
-
-    // Layer 1: Lightweight high-altitude wispy cirrus veil
-    if (y > 0.025) {
-      vec2 skyUv = dir.xz / (y + 0.18);
-      vec2 wind = vec2(uTime * 0.012, uTime * 0.005);
-      vec2 q = skyUv * vec2(0.85, 1.45) + wind;
-      float wisps = noise2(q * 1.4) * 0.65 + noise2(q * 2.8 + vec2(3.1, -1.7)) * 0.35;
-
-      float cirrusDensity = smoothstep(0.50, 0.80, wisps);
-      float elevFade = smoothstep(0.025, 0.22, y) * (1.0 - smoothstep(0.88, 1.0, y) * 0.22);
-      cirrusDensity *= elevFade * mix(0.28, 0.20, uMoonMode);
-
-      float lightMix = clamp(0.35 + 0.65 * pow(sunDot, 1.35), 0.0, 1.0);
-      vec3 cirrusCol = mix(uCirrusShade, uCirrusLit, lightMix);
-
-      sky = mix(sky, cirrusCol, clamp(cirrusDensity, 0.0, 0.85));
-    }
-
-    // Photographed daytime sky (Poly Haven "quarry_03", CC0)
-    if (uPhotoMix > 0.001) {
-      vec2 photoUv = vec2(atan(dir.z, dir.x) / 6.2831853 + 0.5 + uTime * 0.0006, clamp(asin(clamp(y, -1.0, 1.0)) / 1.5707963, 0.004, 0.996));
-      vec3 cloudSky = linearToOutputTexel(texture2D(uPhoto, photoUv)).rgb;
-      cloudSky = clamp((cloudSky - 0.52) * 1.16 + 0.52, 0.0, 1.0);
-      float photoLum = dot(cloudSky, vec3(0.299, 0.587, 0.114));
-      cloudSky = mix(vec3(photoLum), cloudSky, 1.28);
-      cloudSky.b = min(1.0, cloudSky.b * 1.045);
-      cloudSky.g = min(1.0, cloudSky.g * 1.018);
-      vec3 horizonTint = mix(vec3(0.12, 0.30, 0.62), vec3(0.62, 0.20, 0.48), 0.5 + 0.5 * sin(uTime * 0.025));
-      float horizonAmount = (1.0 - smoothstep(0.02, 0.58, y)) * 0.075;
-      cloudSky = mix(cloudSky, horizonTint, horizonAmount);
-      sky = mix(sky, cloudSky, uPhotoMix);
-    }
 
     gl_FragColor = vec4(sky, 1.0);
   }
@@ -584,12 +639,14 @@ export class SkyCloudSystem {
         uCirrusShade: { value: pal.cirrusShade.clone() },
         uStarVis: { value: pal.starVisibility },
         uMoonMode: { value: pal.moonMode },
+        uGolden: { value: 0 },
         uPhoto: { value: null },
         uPhotoMix: { value: 0 },
       },
       vertexShader: SKY_DOME_VERT,
       fragmentShader: SKY_DOME_FRAG,
       side: THREE.BackSide,
+      depthTest: false,
       depthWrite: false,
       fog: false,
     });
@@ -687,15 +744,23 @@ export class SkyCloudSystem {
   private showClouds = true;
 
   private loadPhotoSky() {
-    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}sky/day.jpg`, (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      this.photo = tex;
-      this.skyMat.uniforms.uPhoto.value = tex;
-    });
+    new THREE.TextureLoader().load(
+      `${import.meta.env.BASE_URL}assets/aistudio/12a37481-bc2e-4457-99c4-15eda59f5955_42c5549c.png`,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.MirroredRepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        this.photo = tex;
+        this.skyMat.uniforms.uPhoto.value = tex;
+      },
+      undefined,
+      (err) => {
+        console.warn('Custom sky photo failed to load, using procedural sky:', err);
+      }
+    );
   }
 
   public setDayCycle(phase01: number): DayCycleState {
@@ -753,6 +818,7 @@ export class SkyCloudSystem {
     this.cycleState.nightBlend = nightBlend;
     this.cycleState.goldenBlend = Math.min(1, sunriseGlow + sunsetGlow);
     this.cycleState.moonMode = moonMode;
+    this.skyMat.uniforms.uGolden.value = this.cycleState.goldenBlend;
     return this.cycleState;
   }
 
@@ -768,14 +834,13 @@ export class SkyCloudSystem {
     this.puffMat.uniforms.uTime.value = elapsedSec;
     this.puffMat.uniforms.uCamPos.value.copy(camPos);
 
-    // The photo is a daytime sky: fade back to the drawn sky for dawn, dusk and night
+    // Show the user's deep-blue daytime sky vividly across both maps; smoothly fade to dawn/dusk/night skies.
     const { nightBlend, goldenBlend } = this.cycleState;
-    // Keep a portion of the procedural atmosphere visible beneath the real sky photo,
-    // giving daytime skies richer blue gradients while retaining photographic clouds.
-    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.35, 0.9)) * 0.72 : 0;
+    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.45, 0.95)) * 0.94 : 0;
     this.skyMat.uniforms.uPhotoMix.value = mix;
-    this.puffMat.uniforms.uFade.value = 1 - mix;
-    this.cloudMesh.visible = this.showClouds && mix < 0.98;
+    // Keep soft foreground drifting volumetric clouds lightly layered on desktop while mobile uses the drifting sky photo.
+    this.puffMat.uniforms.uFade.value = THREE.MathUtils.lerp(1.0, 0.34, mix);
+    this.cloudMesh.visible = this.showClouds;
   }
 
   public dispose() {
