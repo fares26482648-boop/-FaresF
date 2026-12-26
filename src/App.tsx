@@ -2025,24 +2025,24 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    // Mobile-first high-realism preset: keep baked HDR reflections, crisp lighting, and
-    // tight car-grounded shadows on capable phones while avoiding heavy multi-pass desktop bloom/composer.
+    // Mobile-first smooth preset: keep baked HDR car reflections & crisp lighting while removing
+    // expensive real-time shadow maps, oversized textures, and disabling adaptive resolution lock.
     const mobileSafeSettings: GraphicsSettings = isPhoneScreen || ultraWeakDevice
       ? {
-          ...getGraphicsPresetOverrides('high'),
-          quality: ultraWeakDevice ? 'medium' : 'high',
-          shadowQuality: ultraWeakDevice ? 'off' : 'low',
+          ...getGraphicsPresetOverrides(ultraWeakDevice ? 'low' : 'medium'),
+          quality: ultraWeakDevice ? 'low' : 'medium',
+          shadowQuality: 'off',
           reflectionQuality: 'medium',
-          lightingQuality: 'high',
-          textureQuality: ultraWeakDevice ? 'medium' : 'high',
+          lightingQuality: 'low',
+          textureQuality: ultraWeakDevice ? 'low' : 'medium',
           trafficDensity: 'low',
-          drawDistance: ultraWeakDevice ? 'short' : 'medium',
+          drawDistance: 'short',
           targetFps: 60,
-          adaptiveQuality: false,
+          adaptiveQuality: true,
           motionBlur: false,
           reflections: true,
           ambientOcclusion: false,
-          shadows: !ultraWeakDevice,
+          shadows: false,
           weatherMode: initialPrefs.current.settings.weatherMode,
           steeringUi: initialPrefs.current.settings.steeringUi,
         }

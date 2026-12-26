@@ -452,7 +452,7 @@ export class FaresRacingEngine {
         (Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 640 ||
           Math.max(window.innerWidth || 0, window.innerHeight || 0) <= 1080)
     );
-  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 180 : 620;
+  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 110 : 620;
   private rainIntensity = 0;
   private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
@@ -461,12 +461,12 @@ export class FaresRacingEngine {
   private sandMat: THREE.PointsMaterial | null = null;
   private sandPosAttr: THREE.BufferAttribute | null = null;
   private sandSeeds: Float32Array | null = null;
-  private readonly sandCount = FaresRacingEngine.IS_PHONE_HINT ? 84 : 260;
+  private readonly sandCount = FaresRacingEngine.IS_PHONE_HINT ? 48 : 260;
   private sandIntensity = 0;
   private sandClumpMesh: THREE.InstancedMesh | null = null;
   private sandClumpGeo: THREE.BufferGeometry | null = null;
   private sandClumpMat: THREE.MeshStandardMaterial | null = null;
-  private readonly sandClumpCount = FaresRacingEngine.IS_PHONE_HINT ? 44 : 160;
+  private readonly sandClumpCount = FaresRacingEngine.IS_PHONE_HINT ? 24 : 160;
   private sandClumpPos = new Float32Array(this.sandClumpCount * 3);
   private sandClumpVel = new Float32Array(this.sandClumpCount * 3);
   private sandClumpLife = new Float32Array(this.sandClumpCount);
@@ -644,7 +644,7 @@ export class FaresRacingEngine {
   private windPosAttr: THREE.BufferAttribute | null = null;
   private windMat: THREE.LineBasicMaterial | null = null;
   private windSeeds: Float32Array = new Float32Array(0);
-  private readonly windCount = FaresRacingEngine.IS_PHONE_HINT ? 18 : 46;
+  private readonly windCount = FaresRacingEngine.IS_PHONE_HINT ? 10 : 46;
 
   // Near-miss combo tracking
   private lastNearMissAt = -5;
@@ -918,8 +918,8 @@ export class FaresRacingEngine {
 
     try {
       this.renderer = new THREE.WebGLRenderer({
-        // Hardware MSAA runs in on-chip tile RAM on mobile GPUs — sharp edges at near-zero cost.
-        antialias: true,
+        // Disable expensive hardware MSAA on phones to eliminate GPU tile-resolve lag and overheating.
+        antialias: !FaresRacingEngine.IS_PHONE_HINT,
         powerPreference: 'high-performance',
         failIfMajorPerformanceCaveat: false,
       });
@@ -1076,7 +1076,7 @@ export class FaresRacingEngine {
     const qInit = this.settings.quality;
     setMaxTextureSize(
       mobile
-        ? Math.min(maxGpuTex, lowEnd ? 1024 : 2048)
+        ? Math.min(maxGpuTex, lowEnd ? 512 : 1024)
         : Math.min(maxGpuTex, tq === 'low' ? 1024 : tq === 'medium' ? 1536 : 2048)
     );
     // Keep procedural textures crisp (1.0) on all real GPUs to prevent blurry lines, dials, and tarmac.
@@ -1114,8 +1114,8 @@ export class FaresRacingEngine {
     this.scene.background = new THREE.Color(0x9bd3ff);
     this.scene.fog = new THREE.Fog(0x9bd3ff, 2800, 14500);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
-    this.skySystem.setQuality(!this.isSoftwareGl && !lowEnd && (mobile || qInit === 'high' || qInit === 'ultra'), true);
-    this.skyPlane = lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
+    this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra'), !lowEnd);
+    this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
     onProgress?.(42, 'جاري تحميل خريطة السباق...');
@@ -1736,7 +1736,7 @@ export class FaresRacingEngine {
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
     // Grazing-angle sharpness (road lines & asphalt grain) costs almost nothing at 8x on modern phones.
-    if (this.isMobileViewport()) return Math.min(8, this.anisotropy);
+    if (this.isMobileViewport()) return Math.min(this.isLowEndDevice() ? 2 : 4, this.anisotropy);
     const tq = this.settings.textureQuality;
     if (tq === 'low') return Math.min(8, this.anisotropy);
     return this.anisotropy;
@@ -1864,15 +1864,15 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Crisp Retina-grade cap on phones while eliminating wasteful 2.0x–3.0x overdraw spikes
-    const mobilePixelCap = lowEnd ? 1.35 : 1.75;
+    // Keep mobile crisp while cutting wasteful 2x-3x fill-rate overdraw that causes frame drops.
+    const mobilePixelCap = lowEnd ? 1.0 : 1.25;
     const desktopPixelCap =
       q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale =
-      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
-    const requestedPixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = 1.0;
+      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.78;
+    const requestedPixelRatio = Math.max(mobileViewport ? 0.85 : 1, Math.min(window.devicePixelRatio || 1, pixelCap));
+    const minPr = mobileViewport ? 0.75 : 1.0;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -1908,11 +1908,11 @@ export class FaresRacingEngine {
     const nextPr = this.computeTargetPixelRatio(mobileViewport, viewWidth, viewHeight);
     this.renderer.setPixelRatio(nextPr);
 
-    // Crisp tight PCFShadowMap sun shadows on desktop AND capable phones (only cars cast shadows in the tight frustum).
+    // Use crisp grounded contactShadowMesh + wheel contact patches on phones instead of heavy real-time shadow maps.
     const lowEnd = this.isLowEndDevice();
     const wantShadows =
       !this.isSoftwareGl &&
-      (!mobileViewport || (!lowEnd && this.adaptiveLevel === 0)) &&
+      !mobileViewport &&
       this.settings.shadows &&
       this.settings.shadowQuality !== 'off' &&
       this.adaptiveLevel < 2 &&
@@ -1992,7 +1992,7 @@ export class FaresRacingEngine {
     if (this.carAssets) {
       setSharedCarEnvMap(this.carAssets, this.settings.reflections ? this.envTex : null);
     }
-    this.skySystem?.setQuality(!this.isSoftwareGl && !lowEnd && (mobileViewport || q === 'high' || q === 'ultra'), true);
+    this.skySystem?.setQuality(!this.isSoftwareGl && !mobileViewport && !lowEnd && (q === 'high' || q === 'ultra'), !lowEnd);
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
@@ -3896,12 +3896,11 @@ export class FaresRacingEngine {
     // Match the selected refresh target instead of letting a 60 FPS setting
     const isMob = this.isMobileViewport();
     const effectiveTargetFps = isMob ? Math.min(this.settings.targetFps, 60) : this.settings.targetFps;
-    // Steady frame pacing without alternating-frame toggle judder:
-    // on 90/120Hz phones, 13.8ms smoothly caps at ~60 FPS while never skipping native 60Hz VSync ticks (15.5-17.5ms).
+    // Let native VSync pace 60/90/120Hz phones smoothly without uneven skip-frame judder.
     const minFrameMs =
-      effectiveTargetFps === 30 ? 31.0 :
+      effectiveTargetFps === 30 ? 31.5 :
       effectiveTargetFps === 120 ? 7.2 :
-      isMob ? 13.8 : 0;
+      0;
     if (!this.isSoftwareGl && minFrameMs > 0 && nowMs - this.lastRenderMs < minFrameMs) {
       this.frameId = requestAnimationFrame(this.tick);
       return;
@@ -3929,20 +3928,20 @@ export class FaresRacingEngine {
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
     this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.08 : 0.06);
     if (this.adaptiveCooldownSec > 0) this.adaptiveCooldownSec -= dt;
-    if (!this.isSoftwareGl && this.settings.adaptiveQuality && this.elapsedSec > 4.0 && !this.showroomMode && !this.photoMode) {
-      const targetMin = effectiveTargetFps === 30 ? 25 : 42;
+    if (!this.isSoftwareGl && this.settings.adaptiveQuality && this.elapsedSec > (isMob ? 2.0 : 4.0) && !this.showroomMode && !this.photoMode) {
+      const targetMin = effectiveTargetFps === 30 ? 25 : isMob ? 46 : 42;
       const targetHigh = effectiveTargetFps === 30 ? 29 : 56;
       if (this.fpsEma < targetMin) {
         this.adaptiveSlowSec += dt;
         this.adaptiveFastSec = 0;
-        if (this.adaptiveSlowSec >= 2.2 && this.adaptiveCooldownSec <= 0) {
+        if (this.adaptiveSlowSec >= (isMob ? 1.2 : 2.2) && this.adaptiveCooldownSec <= 0) {
           this.adaptiveSlowSec = 0;
-          this.adaptiveCooldownSec = 6.0;
+          this.adaptiveCooldownSec = isMob ? 3.5 : 6.0;
           if (this.dynamicResScale > 0.87) {
-            this.dynamicResScale = 0.86;
+            this.dynamicResScale = 0.84;
             this.applyDynamicPixelRatio();
-          } else if (this.dynamicResScale > 0.75) {
-            this.dynamicResScale = 0.74;
+          } else if (this.dynamicResScale > 0.72) {
+            this.dynamicResScale = 0.70;
             this.applyDynamicPixelRatio();
           } else if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
@@ -4402,10 +4401,10 @@ export class FaresRacingEngine {
     }
     // Weight impact on stopping distance: heavier vehicles carry far more kinetic momentum under braking
     const massBrakeScale = THREE.MathUtils.clamp(Math.pow(1550 / Math.max(320, effSpec.massKg), 0.16), 0.72, 1.12);
-    // High-speed wet aquaplaning factor (smoothly softens grip above ~105 km/h on soaked roads)
+    // High-speed wet aquaplaning factor (mild, controllable softening rather than ice-skating)
     const aquaplaneLoss =
-      wetness > 0.12 && sv > 28
-        ? Math.min(isAwd4x4 ? 0.11 : 0.22, ((sv - 28) / 48) * wetness * (isAwd4x4 ? 0.12 : 0.24))
+      wetness > 0.15 && sv > 32
+        ? Math.min(isAwd4x4 ? 0.06 : 0.12, ((sv - 32) / 55) * wetness * (isAwd4x4 ? 0.07 : 0.14))
         : 0;
 
     // Longitudinal acceleration driven by Torque Curve, Gear Ratios, Power-to-Weight, Rev Limiter & Surface Traction
@@ -4505,10 +4504,10 @@ export class FaresRacingEngine {
     }
     const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 95, -1, 1);
     const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.18) * this.wheelSensitivity;
-    // Suppress tiny road-crown pull during straight driving so steering stays calm and dead-center
+    // Dead-center straight driving on asphalt so roads never pull the car sideways
     const camberSteerPull =
-      !isAirborneNow && sv > 5 && Math.abs(sinSlopeRoll) > 0.045
-        ? THREE.MathUtils.clamp(-sinSlopeRoll * 0.10, -0.035, 0.035)
+      !isAirborneNow && onSandInit && sv > 5 && Math.abs(sinSlopeRoll) > 0.06
+        ? THREE.MathUtils.clamp(-sinSlopeRoll * 0.08, -0.025, 0.025)
         : 0;
     const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel + camberSteerPull, -1, 1);
 
@@ -4545,8 +4544,8 @@ export class FaresRacingEngine {
       ? 0.76
       : 0.56;
     const gravelBaseMu = Math.min(0.92, sandBaseMu + 0.16);
-    const wetPenalty = 1 - wetness * (isAwd4x4 ? 0.20 : 0.34) - aquaplaneLoss;
-    const wetAsphaltMu = Math.max(0.56, dryAsphaltMu * wetPenalty);
+    const wetPenalty = 1 - wetness * (isAwd4x4 ? 0.14 : 0.22) - aquaplaneLoss;
+    const wetAsphaltMu = Math.max(0.72, dryAsphaltMu * wetPenalty);
 
     const pWheelsPhys = this.playerCar.wheels;
     const wheelCountPhys = Math.max(1, pWheelsPhys.length);
@@ -4633,20 +4632,19 @@ export class FaresRacingEngine {
     // - Smooth steering response time: 0.12s–0.25s with gradual return-to-center & zero abrupt jumps
     const DEG = Math.PI / 180;
     const isCamaroOrSport = isRwdSport || isHyperAero;
-    const steerLowRad = (isLongBusCar ? 33 : isThreeWheelCar ? 36 : isAwd4x4 ? 32 : isCamaroOrSport ? 30 : 31) * DEG;
-    const steerHighRad = (isLongBusCar ? 5.2 : isThreeWheelCar ? 9.5 : isAwd4x4 ? 7.5 : isCamaroOrSport ? 6.0 : 6.5) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 20 : isThreeWheelCar ? 22 : isAwd4x4 ? 22 : isCamaroOrSport ? 25 : 23;
-    const steerTauIn = isLongBusCar ? 0.25 : isThreeWheelCar ? 0.15 : isAwd4x4 ? 0.21 : isCamaroOrSport ? 0.12 : 0.16;
-    const steerTauReturn = isLongBusCar ? 0.26 : isThreeWheelCar ? 0.17 : isAwd4x4 ? 0.23 : isCamaroOrSport ? 0.14 : 0.18;
-    const maxSteerRateIn = 1 / Math.max(0.14, steerTauIn * 1.45);
-    const maxSteerRateReturn = 1 / Math.max(0.14, steerTauReturn * 1.25);
+    const steerLowRad = (isLongBusCar ? 33 : isThreeWheelCar ? 35 : isAwd4x4 ? 31 : isCamaroOrSport ? 30 : 30) * DEG;
+    const steerHighRad = (isLongBusCar ? 3.8 : isThreeWheelCar ? 6.5 : isAwd4x4 ? 5.0 : isCamaroOrSport ? 4.0 : 4.4) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 17 : isThreeWheelCar ? 19 : isAwd4x4 ? 19 : isCamaroOrSport ? 20 : 19;
+    const steerTauIn = isLongBusCar ? 0.23 : isThreeWheelCar ? 0.14 : isAwd4x4 ? 0.18 : isCamaroOrSport ? 0.12 : 0.15;
+    const steerTauReturn = isLongBusCar ? 0.22 : isThreeWheelCar ? 0.14 : isAwd4x4 ? 0.17 : isCamaroOrSport ? 0.11 : 0.14;
+    const maxSteerRateIn = 1 / Math.max(0.12, steerTauIn * 1.35);
+    const maxSteerRateReturn = 1 / Math.max(0.10, steerTauReturn * 1.10);
 
     const driftFactor = effSpec.driftBias;
-    // Fixed 60 Hz base physics cadence (subdivided cleanly to 120 Hz internal steps for stiff dry tires)
-    // so vehicle handling stays identical whether rendering at 30, 60, 90, 120, or 144 Hz.
-    const clampedPhysDt = Math.min(dt, 0.05);
+    // Fixed internal physics cadence capped at 4 substeps on mobile to prevent CPU spikes while staying identical across refresh rates.
+    const clampedPhysDt = Math.min(dt, 0.045);
     const FIXED_SUB_DT = 1 / 120;
-    const subSteps = locked ? 1 : Math.min(6, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
+    const subSteps = locked ? 1 : Math.min(isMob ? 4 : 6, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
     const subDt = clampedPhysDt / subSteps;
     let avgAccel = a;
 
@@ -4673,10 +4671,15 @@ export class FaresRacingEngine {
       const sDownforce = 1.0 + aeroDownforceAtSpeed(sSpeed) / 9.81;
       const totalNormalN = massKg * 9.81 * THREE.MathUtils.clamp(this.wheelLoadScale * sDownforce, 0.36, 1.85);
 
-      // Single-source-of-truth physical front wheel steering angle (30° low speed -> 5°–9.5° high speed + Ackermann)
-      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.45));
-      const counterSteerRoom = this.steer * vl < -0.5 ? Math.min(0.06, Math.abs(vl) * 0.009) : 0;
-      const maxSteerRad = steerHighRad + (steerLowRad - steerHighRad) * speedBlend + counterSteerRoom;
+      // Single-source-of-truth Ackermann front wheel angle capped by physical lateral G so high-speed steering stays planted & predictable
+      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.55));
+      const maxLatGSteer = avgSurfaceMu * 0.94;
+      const physicsSteerCap =
+        sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.028 : 1.0;
+      const counterSteerRoom = this.steer * vl < -0.5 ? Math.min(0.08, Math.abs(vl) * 0.011) : 0;
+      const maxSteerRad =
+        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.0)) +
+        counterSteerRoom;
       const baseSteerRad = this.steer * maxSteerRad;
       const absTanBase = Math.abs(Math.tan(baseSteerRad));
       const ackFactor = (trackWidthPhys * 0.5) / wheelBasePhys;
@@ -4684,12 +4687,12 @@ export class FaresRacingEngine {
       const outerSteerRad = absTanBase > 0.002 ? Math.atan(absTanBase / (1 + ackFactor * absTanBase)) : 0;
       const steerSign = Math.sign(baseSteerRad);
 
-      // Dynamic weight transfer across front/rear and left/right wheel contact patches
-      const slopeWeightShift = sinSlopePitch * 0.42;
+      // Dynamic weight transfer across front/rear and left/right wheel contact patches (48/52 planted rear bias)
+      const slopeWeightShift = sinSlopePitch * 0.36;
       const frontLoadFrac = THREE.MathUtils.clamp(
-        0.50 - (this.prevAccel * cgHeightPhys) / (9.81 * wheelBasePhys * 0.65) - slopeWeightShift,
-        0.16,
-        0.84
+        0.48 - (this.prevAccel * cgHeightPhys) / (9.81 * wheelBasePhys * 0.85) - slopeWeightShift,
+        0.24,
+        0.74
       );
       const rearLoadFrac = 1.0 - frontLoadFrac;
       const latAccelEst = this.vf * this.yawRate;
@@ -4759,27 +4762,28 @@ export class FaresRacingEngine {
           const loadSensMu = Math.pow(loadRatio, -0.075);
 
           // Surface friction & pressure-calibrated Pacejka lateral curve
+          // Wider rear tire balance (1.10x) produces authentic, planted neutral-to-slight-understeer stability.
           const wIsSand = this.wheelSurfaceIsSand[wi];
-          let muEff = this.wheelSurfaceMu[wi] * loadSensMu;
+          let muEff = this.wheelSurfaceMu[wi] * loadSensMu * (w.isFront ? 1.0 : 1.10);
           if (!w.isFront && hb && sSpeed > 0.5) {
-            muEff *= THREE.MathUtils.clamp(0.30 / driftFactor, 0.18, 0.42);
+            muEff *= THREE.MathUtils.clamp(0.44 / driftFactor, 0.28, 0.50);
           }
           const isDrivenW = isAwd4x4 ? true : isFwdCar ? w.isFront : !w.isFront;
           if (isDrivenW) driveTracWeight += this.wheelPatchLoads[wi] * muEff;
 
-          // Combined-slip traction circle: heavy braking/accel shares tire grip between Fx and Fy
+          // Combined-slip traction circle softened under throttle so accelerating through corners never causes instant spinouts
           const wheelLongShare = (w.isFront ? frontLongShare : rearLongShare) * longLoadRatio;
-          const circleFrac = Math.max(0.24, Math.sqrt(Math.max(0.04, 1.0 - Math.min(0.92, wheelLongShare * wheelLongShare))));
+          const circleFrac = Math.max(0.66, Math.sqrt(Math.max(0.35, 1.0 - Math.min(0.56, Math.pow(wheelLongShare * 0.62, 2)))));
           const fyMax = muEff * fzWheel * circleFrac;
 
           // Exact slip angle with low-speed denominator stabilization
-          const vDenom = Math.max(2.8, Math.abs(vtFwd));
+          const vDenom = Math.max(2.6, Math.abs(vtFwd));
           const slipAng = Math.atan2(vtLat, vDenom);
           const absSlip = Math.min(1.38, Math.abs(slipAng));
-          // Stiff, crisp dry asphalt curve vs progressive, gentler wet & sand breakaway
-          const pB = (wIsSand > 0.5 ? 5.8 : wetness > 0.15 ? 7.8 : isRwdSport ? 10.6 : 9.6) * pressureStiffMult;
-          const pC = wIsSand > 0.5 ? 1.38 : 1.48;
-          const pE = wIsSand > 0.5 ? -0.35 : 0.22;
+          // High cornering stiffness with progressive plateau (zero sudden cliff drop/ice-skating)
+          const pB = (wIsSand > 0.5 ? 6.5 : wetness > 0.15 ? 9.5 : isRwdSport ? 12.2 : 11.4) * pressureStiffMult;
+          const pC = wIsSand > 0.5 ? 1.32 : 1.30;
+          const pE = wIsSand > 0.5 ? -0.42 : -0.35;
           const bx = pB * absSlip;
           const pacejkaNorm = Math.sin(pC * Math.atan(bx - pE * (bx - Math.atan(bx))));
           const phi = Math.min(1.0, Math.abs(pacejkaNorm));
@@ -4788,7 +4792,7 @@ export class FaresRacingEngine {
           // tR = (cos δ, -sin δ) -> Fc_lat = Ft_lat * cos δ, Fc_fwd = -Ft_lat * sin δ (retarding cornering drag)
           const ftLat = -Math.sign(vtLat) * fyMax * phi;
           const fcLat = ftLat * cosD;
-          const fcFwd = -ftLat * sinD * 0.42;
+          const fcFwd = -ftLat * sinD * 0.55;
 
           // Store approximate slip ratio for visual smoke/skids & spin response
           this.wheelSlipRatio[wi] = THREE.MathUtils.clamp(
@@ -4807,22 +4811,41 @@ export class FaresRacingEngine {
           sumCaYaw += cAlpha * zi * zi * cosD * cosD;
         }
 
-        // Semi-implicit integration of tire contact forces (prevents dry-tire oscillation & endless sideways sliding!)
-        const stabLat = Math.min(4.8, (sumCaLat * 0.62 / massKg) * subDt);
-        const stabYaw = Math.min(4.8, (sumCaYaw * 0.62 / yawInertia) * subDt);
-        const dVl = ((sumFy / massKg) * subDt) / (1 + stabLat);
+        // True Newton-Euler body-frame integration with Coriolis/centripetal coupling (-vf * yawRate)
+        // fixes the phantom sideways sliding into turns and produces authentic planted cornering grip.
+        const prevVfStep = this.vf;
+        const prevYawStep = this.yawRate;
+        const stabLat = Math.min(6.0, (sumCaLat * 0.72 / massKg) * subDt);
+        const stabYaw = Math.min(6.0, (sumCaYaw * 0.72 / yawInertia) * subDt);
+        const dVl = ((sumFy / massKg - prevVfStep * prevYawStep) * subDt) / (1 + stabLat);
         const dYaw = ((sumMz / yawInertia) * subDt) / (1 + stabYaw);
         vl += dVl;
         this.yawRate += dYaw;
-        // Progressive high-speed yaw stability keeps the car rock-solid at top speed (200–350+ km/h)
-        const highSpeedStab = hb ? 1.2 : 2.8 + sSpeed * 0.048 + Math.max(0, sSpeed - 45) * 0.032;
+        // Progressive aerodynamic/ESP yaw stability keeps normal driving rock-solid while freeing handbrake drifts
+        const highSpeedStab = hb ? 0.85 : 1.0 + Math.min(1.6, sSpeed * 0.018);
         this.yawRate *= Math.exp(-subDt * highSpeedStab);
-        this.yawRate = THREE.MathUtils.clamp(this.yawRate, -3.1, 3.1);
+        if (!hb) {
+          const maxRealYaw = Math.max(0.28, (avgSurfaceMu * 1.18 * 9.81) / Math.max(5, Math.abs(this.vf)));
+          if (Math.abs(this.yawRate) > maxRealYaw) {
+            this.yawRate *= Math.exp(-subDt * 6.5);
+          }
+        } else {
+          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -1.85, 1.85);
+        }
+        // Natural caster self-aligning centering when steering wheel is released
+        if (!hb && Math.abs(rawTargetSteer) < 0.02) {
+          vl *= Math.exp(-subDt * 3.2);
+          this.yawRate *= Math.exp(-subDt * 3.5);
+        }
 
         // Mild forward/lateral induced cornering drag from front tire slip angle
         sumFx /= massKg;
       } else {
-        // Airborne: tires leave the road, only mild aerodynamic yaw/roll persistence remains
+        // Airborne: conserve world velocity momentum through body-frame rotation
+        const prevVfAir = this.vf;
+        const prevVlAir = vl;
+        vl -= prevVfAir * this.yawRate * subDt;
+        this.vf += prevVlAir * this.yawRate * subDt;
         this.yawRate *= Math.exp(-subDt * 2.4);
         for (let wi = 0; wi < wheelCountPhys; wi++) {
           this.wheelSteerAngles[wi] = pWheelsPhys[wi].isFront ? baseSteerRad : 0;
@@ -4867,7 +4890,9 @@ export class FaresRacingEngine {
       }
       avgAccel = stepA;
       this.prevAccel = THREE.MathUtils.damp(this.prevAccel, stepA, 13, subDt);
-      this.vf += stepA * subDt;
+      // Couple +vl * yawRate into forward velocity so cornering conserves kinetic energy realistically.
+      const cornerEnergyCouple = isAirborneNow ? 0 : sumFx + vl * this.yawRate;
+      this.vf += (stepA + cornerEnergyCouple) * subDt;
       if (this.vf < -13.0) this.vf = -13.0;
 
       // ── Anti-Continuous-Side-Slip Static Friction Lock ──
@@ -7374,16 +7399,16 @@ export class FaresRacingEngine {
       });
     }
 
-    // Everyone else: stand on the road surface; skip per-wheel raycasts on distant cars to prevent mobile CPU spikes
+    // Everyone else: stand on the road surface; skip per-wheel raycasts on mobile & distant cars for zero CPU spikes
     for (let i = 0; i < this.rivals.length; i++) {
       const rPos = this.rivals[i].car.group.position;
       const distSq = (rPos.x - px) * (rPos.x - px) + (rPos.z - pz) * (rPos.z - pz);
-      this.seatCar(this.rivals[i].car, dt, distSq < 4225);
+      this.seatCar(this.rivals[i].car, dt, !isMob && distSq < 4225);
     }
     this.remoteRacers.forEach((entry) => {
       const fPos = entry.car.group.position;
       const distSq = (fPos.x - px) * (fPos.x - px) + (fPos.z - pz) * (fPos.z - pz);
-      this.seatCar(entry.car, dt, distSq < 4225);
+      this.seatCar(entry.car, dt, !isMob && distSq < 4225);
     });
 
     // City update & Sun follow (texel-snapped when shadows are active to prevent shadow shimmer)
@@ -7437,8 +7462,8 @@ export class FaresRacingEngine {
     const largeDriftBoost = Math.abs(camDiff) > 0.65 ? (Math.abs(camDiff) - 0.65) * 3.8 : 0;
     const camFollowRate =
       this.camMode === 2
-        ? 9.5 + largeDriftBoost
-        : (this.camMode === 1 ? 3.4 : 2.9) + largeDriftBoost;
+        ? 11.0 + largeDriftBoost
+        : (this.camMode === 1 ? 5.4 : 4.9) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
 
     const csh = Math.sin(this.camHeading);
@@ -7716,8 +7741,8 @@ export class FaresRacingEngine {
 
     const perfNow = performance.now();
 
-    // Draw minimap (~20fps throttle to keep CPU overhead minimal)
-    if (this.minimapCtx && perfNow - this.lastMinimapDraw > (this.isMobileViewport() ? 140 : 48)) {
+    // Draw minimap (~6fps on mobile, ~20fps desktop) to keep CPU overhead minimal
+    if (this.minimapCtx && perfNow - this.lastMinimapDraw > (isMob ? 175 : 48)) {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
@@ -7804,8 +7829,8 @@ export class FaresRacingEngine {
       mg.restore();
     }
 
-    // Emit HUD state at ~20fps to keep React lightweight and zero-stutter
-    if (perfNow - this.lastHudEmit > (this.isMobileViewport() ? 125 : 80)) {
+    // Emit HUD state at a steady relaxed cadence on mobile to keep React lightweight and zero-stutter
+    if (perfNow - this.lastHudEmit > (isMob ? 145 : 80)) {
       this.lastHudEmit = perfNow;
       const distName = this.city.nameAr;
       const speedLimitKmh = 120;
