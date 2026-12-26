@@ -1576,6 +1576,141 @@ function getSharedWheelMaterial(
   return m;
 }
 
+
+/**
+ * Stops tires from poking through the body. For every wheel (posed at its real ride height) the body
+ * vertices that lie inside the tire's swept cylinder are pushed radially out to the tire radius plus a small
+ * clearance, i.e. the wheel arch is "re-cut" around the wheel that is actually installed. Only vertices that
+ * really penetrate move; brake parts are ignored. Geometry is cloned first so cached GLTFs stay untouched.
+ * The free arch gap that remains is stored per wheel so the suspension can keep the body from diving into it.
+ */
+function carveWheelArches(
+  root: THREE.Object3D,
+  wheels: WheelAssembly[],
+  disposableGeos: THREE.BufferGeometry[],
+  clearance = 0.018
+): void {
+  const SKIP = /caliper|rotor|brake|disc|disk/i;
+  root.updateMatrixWorld(true);
+  const wheelNodes = new Set<THREE.Object3D>();
+  for (const w of wheels) w.steerPivot.traverse((o) => wheelNodes.add(o));
+  const bodyMeshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible || wheelNodes.has(m) || !m.geometry) return;
+    if (SKIP.test(m.name) || SKIP.test(m.parent?.name ?? '')) return;
+    if (!m.geometry.getAttribute('position')) return;
+    bodyMeshes.push(m);
+  });
+  const cloned = new Set<THREE.Mesh>();
+  const inv = new THREE.Matrix4();
+  const rel = new THREE.Matrix4();
+  const back = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const zone = new THREE.Box3();
+
+  for (const w of wheels) {
+    const saved = {
+      px: w.suspPivot.position.x, py: w.suspPivot.position.y, rz: w.suspPivot.rotation.z,
+      sx: w.spinGroup.rotation.x, sy: w.steerPivot.rotation.y,
+    };
+    w.suspPivot.position.x = 0;
+    w.suspPivot.position.y = w.tireContactLift ?? ((w.actualRadius ?? w.baseY) - w.baseY);
+    w.suspPivot.rotation.z = 0;
+    w.spinGroup.rotation.x = 0;
+    w.steerPivot.rotation.y = 0;
+    w.steerPivot.updateMatrixWorld(true);
+    inv.copy(w.suspPivot.matrixWorld).invert();
+
+    let R = 0;
+    w.spinGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.visible || m === w.blurDisc || m === w.contactPatch || !m.geometry) return;
+      const pos = m.geometry.getAttribute('position');
+      if (!pos) return;
+      rel.multiplyMatrices(inv, m.matrixWorld);
+      const st = Math.max(1, Math.floor(pos.count / 3000));
+      for (let i = 0; i < pos.count; i += st) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+        const r = Math.hypot(v.y, v.z);
+        if (r > R) R = r;
+      }
+    });
+    let tx0 = Infinity;
+    let tx1 = -Infinity;
+    w.spinGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.visible || m === w.blurDisc || m === w.contactPatch || !m.geometry) return;
+      const pos = m.geometry.getAttribute('position');
+      if (!pos) return;
+      rel.multiplyMatrices(inv, m.matrixWorld);
+      const st = Math.max(1, Math.floor(pos.count / 3000));
+      for (let i = 0; i < pos.count; i += st) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+        if (Math.hypot(v.y, v.z) > 0.93 * R) {
+          if (v.x < tx0) tx0 = v.x;
+          if (v.x > tx1) tx1 = v.x;
+        }
+      }
+    });
+    if (R > 0.05 && Number.isFinite(tx0) && Number.isFinite(tx1)) {
+      const rimR = 0.56 * R;
+      const target = R + clearance;
+      const xa = tx0 - 0.004;
+      const xb = tx1 + 0.004;
+      zone.min.set(xa, -R - 0.2, -R - 0.2);
+      zone.max.set(xb, R + 0.2, R + 0.2);
+      let gap = Infinity;
+      for (const bm of bodyMeshes) {
+        const geo = bm.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        rel.multiplyMatrices(inv, bm.matrixWorld);
+        box.copy(geo.boundingBox as THREE.Box3).applyMatrix4(rel);
+        if (!box.intersectsBox(zone)) continue;
+        let pos = geo.getAttribute('position') as THREE.BufferAttribute;
+        let changed = false;
+        back.copy(rel).invert();
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+          if (v.x < xa || v.x > xb || v.y < -R * 0.55) continue;
+          const r = Math.hypot(v.y, v.z);
+          if (r < rimR) continue;
+          if (r < target) {
+            if (!changed && !cloned.has(bm)) {
+              bm.geometry = geo.clone();
+              disposableGeos.push(bm.geometry);
+              cloned.add(bm);
+              pos = bm.geometry.getAttribute('position') as THREE.BufferAttribute;
+            }
+            const k = target / Math.max(r, 1e-4);
+            v.y *= k;
+            v.z *= k;
+            v.applyMatrix4(back);
+            pos.setXYZ(i, v.x, v.y, v.z);
+            changed = true;
+            gap = Math.min(gap, clearance);
+          } else if (v.y > 0.1 * R && r - R < gap) {
+            gap = r - R;
+          }
+        }
+        if (changed) {
+          pos.needsUpdate = true;
+          bm.geometry.computeBoundingBox();
+          bm.geometry.computeBoundingSphere();
+        }
+      }
+      w.archGap = Number.isFinite(gap) ? Math.min(gap, 0.12) : 0.12;
+    }
+    w.suspPivot.position.x = saved.px;
+    w.suspPivot.position.y = saved.py;
+    w.suspPivot.rotation.z = saved.rz;
+    w.spinGroup.rotation.x = saved.sx;
+    w.steerPivot.rotation.y = saved.sy;
+    w.steerPivot.updateMatrixWorld(true);
+  }
+}
+
 function buildHighDetailWheelUpgrade(
   slot: ExtractedWheelSlot,
   wheel: WheelAssembly,
@@ -5321,6 +5456,11 @@ export function attachCarModel(
           }
         }
         root.userData._bodyGroundLift = liftCount > 0 ? liftSum / liftCount : 0;
+        try {
+          carveWheelArches(root, wheels, disposableGeos);
+        } catch (err) {
+          console.warn('Wheel arch clearance pass skipped:', err);
+        }
 
         bodyTiltGroup.rotation.set(savedRx, savedRy, savedRz);
         bodyTiltGroup.position.y = savedY;
