@@ -4199,11 +4199,10 @@ export class FaresRacingEngine {
         ? 0.0
         : this.settings.weatherMode === 'sandstorm'
         ? 1.0
-        : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'rain'
-          ? 0.0
-          : weatherCycle >= 202
-            ? 0.88
-            : 0.0;
+        : // Automatic weather no longer produces sandstorms: both maps are city/highway (Hong Kong, straight
+          // road) where yellow wind-blown sand specks floating in the air looked like glowing orbs at night.
+          // A sandstorm now only happens when the player explicitly selects that weather mode.
+          0.0;
     this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 1.4, dt);
     this.sandIntensity = THREE.MathUtils.damp(this.sandIntensity, targetSand, 1.2, dt);
     if (this.lightningFlash > 0) {
@@ -6500,15 +6499,16 @@ export class FaresRacingEngine {
     // High-Speed 3D Wind Streaks
     if (this.windLines && this.windPosAttr && this.windMat) {
       const speedKmhNow = sv * 3.6;
+      // Subtle speed cue only: bright full-length lines at normal speeds read as floating wires.
       const windAlpha = nt
-        ? 0.52
-        : THREE.MathUtils.clamp((speedKmhNow - 115) / 145, 0, 0.38);
+        ? 0.3
+        : THREE.MathUtils.clamp((speedKmhNow - 170) / 260, 0, 0.14);
       this.windLines.visible = windAlpha > 0.02 && !this.showroomMode;
       if (this.windLines.visible) {
         this.windMat.opacity = windAlpha;
         this.windMat.color.setHex(nt ? 0x7dd3fc : 0xe2f3ff);
         const wArr = this.windPosAttr.array as Float32Array;
-        const streakLen = 2.4 + (nt ? 4.2 : (speedKmhNow / 260) * 3.5);
+        const streakLen = 1.6 + (nt ? 3.2 : (speedKmhNow / 260) * 2.4);
         for (let i = 0; i < this.windCount; i++) {
           let zRel = this.windSeeds[i * 3 + 2] + (sv * dt * 1.45);
           if (zRel > 22) zRel -= 44;

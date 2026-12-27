@@ -1578,6 +1578,47 @@ function getSharedWheelMaterial(
 
 
 /**
+ * The procedural cockpit camera anchor is placed from the spec's cabin profile, which does not always match the
+ * real GLB body: on some cars the eye point ended up inside the roof/headliner shell. Find the lowest body vertex
+ * above the driver's head and keep the eye point a little below it.
+ */
+function fitCockpitAnchorToBody(bodyTiltGroup: THREE.Object3D, wheels: WheelAssembly[]): void {
+  const anchor = bodyTiltGroup.getObjectByName('CockpitCameraAnchor');
+  if (!anchor) return;
+  const seatY = (anchor.userData.seatY as number | undefined) ?? anchor.position.y - 0.72;
+  bodyTiltGroup.updateMatrixWorld(true);
+  const wheelNodes = new Set<THREE.Object3D>();
+  for (const w of wheels) w.steerPivot.traverse((o) => wheelNodes.add(o));
+  const inv = new THREE.Matrix4().copy(bodyTiltGroup.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  let roofMin = Infinity;
+  const headMinY = seatY + 0.38;
+  bodyTiltGroup.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry || wheelNodes.has(m)) return;
+    for (let p: THREE.Object3D | null = m; p && p !== bodyTiltGroup; p = p.parent) {
+      if (p.name === 'ProceduralInteriorCockpit') return;
+    }
+    const pos = m.geometry.getAttribute('position');
+    if (!pos) return;
+    rel.multiplyMatrices(inv, m.matrixWorld);
+    const stride = Math.max(1, Math.floor(pos.count / 6000));
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+      if (v.y > headMinY && Math.abs(v.x - anchor.position.x) < 0.26 && Math.abs(v.z - anchor.position.z) < 0.4) {
+        if (v.y < roofMin) roofMin = v.y;
+      }
+    }
+  });
+  if (!Number.isFinite(roofMin)) return;
+  const maxEyeY = roofMin - 0.1;
+  if (anchor.position.y > maxEyeY) {
+    anchor.position.y = Math.max(seatY + 0.34, maxEyeY);
+  }
+}
+
+/**
  * Stops tires from poking through the body. For every wheel (posed at its real ride height) the body
  * vertices that lie inside the tire's swept cylinder are pushed radially out to the tire radius plus a small
  * clearance, i.e. the wheel arch is "re-cut" around the wheel that is actually installed. Only vertices that
@@ -5460,6 +5501,11 @@ export function attachCarModel(
           }
         }
         root.userData._bodyGroundLift = liftCount > 0 ? liftSum / liftCount : 0;
+        try {
+          fitCockpitAnchorToBody(bodyTiltGroup, wheels);
+        } catch (err) {
+          console.warn('Cockpit eye-point fit skipped:', err);
+        }
         try {
           carveWheelArches(root, wheels, disposableGeos);
         } catch (err) {

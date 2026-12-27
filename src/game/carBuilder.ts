@@ -501,10 +501,10 @@ export function buildDetailedCar(
       leatherMat
     );
     const topStripe = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.036, 0.056, 0.056)),
+      trackGeo(new THREE.BoxGeometry(0.014, 0.034, 0.02)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 }))
     );
-    topStripe.position.set(0, 0.185, 0);
+    topStripe.position.set(0, 0.185, 0.0);
     const steeringHub = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.065, 16)),
       dashMat
@@ -556,6 +556,8 @@ export function buildDetailedCar(
 
   // Place the interior camera at the driver's eye point, looking forward through the windshield.
   cockpitAnchor.position.set(driverX, Math.min(cabinTopY - 0.22, seatY + 0.72), driverZ - 0.06);
+  cockpitAnchor.name = 'CockpitCameraAnchor';
+  cockpitAnchor.userData.seatY = seatY;
   bodyTiltGroup.add(cockpitAnchor);
 
   // 4 physical WheelAssembly rigs populated by GLB wheel nodes in attachCarModel
