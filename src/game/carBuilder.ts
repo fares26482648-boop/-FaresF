@@ -962,7 +962,7 @@ export function buildDetailedCar(
       for (const pool of headGroundPools) pool.visible = showPools;
     },
     setInteriorView: (active: boolean) => {
-      cockpitGroup.visible = active && Boolean(opts.detailedInterior);
+      cockpitGroup.visible = active && Boolean(opts.detailedInterior) && !model.hasOwnInterior?.();
       model.setInteriorView(active);
     },
     setRainWetness: (wetness: number) => {

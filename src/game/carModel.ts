@@ -5030,6 +5030,10 @@ export function attachCarModel(
   };
   enrichPaintSaturation(paint.value);
   const tailGlow = { value: 0.18 };
+  // Interior-camera cut-out: in cockpit view the single-mesh Camaro body has no real glass, so everything
+  // closer than this radius (world units) to the camera (roof, windshield, pillars) is discarded.
+  const eyeCut = { value: 0 };
+  let hasOwnInterior = false;
   const paintMaterials: THREE.MeshStandardMaterial[] = [];
   const tailMaterials: THREE.MeshStandardMaterial[] = [];
   const tireMaterials: THREE.MeshStandardMaterial[] = [];
@@ -5199,18 +5203,20 @@ export function attachCarModel(
                 opacity: 1.0,
                 depthWrite: true,
               });
-              bodyMat.customProgramCacheKey = () => 'camaro-body-v1';
+              bodyMat.customProgramCacheKey = () => 'camaro-body-v2';
               disposableMats.push(bodyMat);
 
               bodyMat.onBeforeCompile = (shader) => {
                 shader.uniforms.uPaint = paint;
                 shader.uniforms.uTailGlow = tailGlow;
+                shader.uniforms.uEyeCut = eyeCut;
                 shader.fragmentShader =
-                  'uniform vec3 uPaint;\nuniform float uTailGlow;\n' +
+                  'uniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n' +
                   shader.fragmentShader
                     .replace(
                       '#include <map_fragment>',
-                      `#include <map_fragment>
+                      `if (uEyeCut > 0.0 && length(vViewPosition) < uEyeCut) discard;
+                       #include <map_fragment>
                        float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
                        diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.44, 0.0, 1.3), paintArea);`
                     )
@@ -5502,6 +5508,20 @@ export function attachCarModel(
         }
         root.userData._bodyGroundLift = liftCount > 0 ? liftSum / liftCount : 0;
         try {
+          // Several GLBs ship a complete modelled interior (dash, wheel, seats). The procedural cockpit would
+          // then overlap it with big flat boxes, so the camera view uses the model's own interior instead.
+          root.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh || !m.geometry || !/interior|_int_|dashboard|cockpit/i.test(m.name)) return;
+            for (let p: THREE.Object3D | null = m; p && p !== root; p = p.parent) {
+              if (p.name === 'ProceduralInteriorCockpit') return;
+            }
+            if ((m.geometry.getAttribute('position')?.count ?? 0) > 300) hasOwnInterior = true;
+          });
+        } catch {
+          hasOwnInterior = false;
+        }
+        try {
           fitCockpitAnchorToBody(bodyTiltGroup, wheels);
         } catch (err) {
           console.warn('Cockpit eye-point fit skipped:', err);
@@ -5571,9 +5591,11 @@ export function attachCarModel(
       dust = d;
       applySurfaceSheen();
     },
-    setInteriorView: (_active: boolean) => {
-      // Never hide the GLB car model; hood/cowl camera sits cleanly above the front deck.
+    setInteriorView: (active: boolean) => {
+      // The GLB body is never hidden; the camera sits at the driver's eye point.
+      eyeCut.value = active && !hasOwnInterior ? 1.45 : 0;
     },
+    hasOwnInterior: () => hasOwnInterior,
     dispose: () => {
       disposed = true;
       cleanupProxy();
