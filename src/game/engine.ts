@@ -4851,6 +4851,7 @@ export class FaresRacingEngine {
           const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 45) * 0.02, 0.5, 1);
           const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
           this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 9.0)) * assistW;
+          (this as unknown as { _dbg?: number[] })._dbg = [kinYaw, gripYaw, targetYaw, assistW, avgSurfaceMu, baseSteerRad, this.yawRate];
         }
         if (!hb) {
           // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
