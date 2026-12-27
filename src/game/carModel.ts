@@ -5034,6 +5034,7 @@ export function attachCarModel(
   // closer than this radius (world units) to the camera (roof, windshield, pillars) is discarded.
   const eyeCut = { value: 0 };
   let hasOwnInterior = false;
+  const interiorGlassMeshes: THREE.Mesh[] = [];
   const paintMaterials: THREE.MeshStandardMaterial[] = [];
   const tailMaterials: THREE.MeshStandardMaterial[] = [];
   const tireMaterials: THREE.MeshStandardMaterial[] = [];
@@ -5522,7 +5523,16 @@ export function attachCarModel(
           hasOwnInterior = false;
         }
         try {
-          fitCockpitAnchorToBody(bodyTiltGroup, wheels);
+          if (!hasOwnInterior) fitCockpitAnchorToBody(bodyTiltGroup, wheels);
+          else {
+            // Dark tinted glass layers are opaque black from inside; hide them while the interior camera is active.
+            root.traverse((o) => {
+              const m = o as THREE.Mesh;
+              if (m.isMesh && /glass|window/i.test(m.name) && !/mirror|badg|_int_|interior/i.test(m.name)) {
+                interiorGlassMeshes.push(m);
+              }
+            });
+          }
         } catch (err) {
           console.warn('Cockpit eye-point fit skipped:', err);
         }
@@ -5594,6 +5604,7 @@ export function attachCarModel(
     setInteriorView: (active: boolean) => {
       // The GLB body is never hidden; the camera sits at the driver's eye point.
       eyeCut.value = active && !hasOwnInterior ? 1.45 : 0;
+      for (const g of interiorGlassMeshes) g.visible = !active;
     },
     hasOwnInterior: () => hasOwnInterior,
     dispose: () => {
