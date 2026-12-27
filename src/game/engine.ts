@@ -723,7 +723,7 @@ export class FaresRacingEngine {
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
   /** 0..1 strength of the yaw-response assist that makes steering follow the wheel angle quickly. */
-  private steerAssist = 0.65;
+  private steerAssist = 0.78;
   private rearBumpTimer = 0;
   private rearBumpJolt = 0;
   private camHeading = 0;
