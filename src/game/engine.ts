@@ -4654,9 +4654,9 @@ export class FaresRacingEngine {
     // - Smooth steering response time: 0.12s–0.25s with gradual return-to-center & zero abrupt jumps
     const DEG = Math.PI / 180;
     const isCamaroOrSport = isRwdSport || isHyperAero;
-    const steerLowRad = (isLongBusCar ? 35 : isThreeWheelCar ? 37 : isAwd4x4 ? 35 : isCamaroOrSport ? 36 : 34) * DEG;
-    const steerHighRad = (isLongBusCar ? 4.8 : isThreeWheelCar ? 7.2 : isAwd4x4 ? 6.2 : isCamaroOrSport ? 6.4 : 5.8) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 20 : isThreeWheelCar ? 22 : isAwd4x4 ? 23 : isCamaroOrSport ? 25 : 24;
+    const steerLowRad = (isLongBusCar ? 38 : isThreeWheelCar ? 40 : isAwd4x4 ? 39 : isCamaroOrSport ? 40 : 38) * DEG;
+    const steerHighRad = (isLongBusCar ? 5.4 : isThreeWheelCar ? 8.0 : isAwd4x4 ? 7.0 : isCamaroOrSport ? 7.4 : 6.8) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 23 : isThreeWheelCar ? 25 : isAwd4x4 ? 27 : isCamaroOrSport ? 29 : 28;
 
     const driftFactor = effSpec.driftBias;
     // Fixed internal physics cadence capped at 3 substeps (1/90s) on mobile to cut CPU spikes while keeping crisp handling.
@@ -4671,8 +4671,8 @@ export class FaresRacingEngine {
       // Responsive single-stage steering rack: crisp low/mid bite, calm precision at top speed, instant centering on release
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
       const highSpeedCalm = sSpeed > 32 ? Math.max(0.76, 1 - (sSpeed - 32) * 0.0045) : 1.0;
-      const steerResp = hb ? 18.0 : returningInput ? 23.0 : 17.0 * highSpeedCalm;
-      const maxSteerRate = (hb ? 15.0 : returningInput ? 20.0 : 14.0 * highSpeedCalm) * (isLongBusCar ? 0.78 : 1.0);
+      const steerResp = hb ? 20.0 : returningInput ? 26.0 : 22.0 * highSpeedCalm;
+      const maxSteerRate = (hb ? 17.0 : returningInput ? 24.0 : 19.0 * highSpeedCalm) * (isLongBusCar ? 0.84 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -4692,7 +4692,7 @@ export class FaresRacingEngine {
         sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.022 : 1.0;
       const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.11, Math.abs(vl) * 0.015) : 0;
       const maxSteerRad =
-        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.0)) +
+        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.18)) +
         counterSteerRoom;
       const baseSteerRad = this.steer * maxSteerRad;
       const absTanBase = Math.abs(Math.tan(baseSteerRad));
