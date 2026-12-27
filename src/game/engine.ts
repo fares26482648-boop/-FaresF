@@ -4840,18 +4840,21 @@ export class FaresRacingEngine {
         // Progressive aerodynamic/ESP yaw stability keeps normal driving rock-solid while freeing handbrake drifts
         const highSpeedStab = hb ? 0.85 : 1.6 + Math.min(2.4, sSpeed * 0.025);
         this.yawRate *= Math.exp(-subDt * highSpeedStab);
+        // Steering-response assist: pull the yaw rate toward the kinematic (Ackermann) value the front wheels are
+        // actually pointing at, limited by what the tires can grip. A real car reaches that yaw rate within
+        // ~0.1-0.15 s; without this the sim tires fought the turn (the lateral-slip clamp below kept the body from
+        // taking the side-slip a turning car needs), so corners felt slow and heavily understeery.
+        let kinRef = 0;
         if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
-          // Steering-response assist: pull the yaw rate toward the kinematic (Ackermann) value the front wheels are
-          // actually pointing at, limited by what the tires can grip. A real car reaches that yaw rate within
-          // ~0.1-0.15 s; without this the sim tires needed a big slip angle first and corners felt slow/understeery.
           const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
           const gripYaw = (avgSurfaceMu * 0.9 * 9.81) / Math.max(3, sSpeed);
           const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
-          const slideFrac = THREE.MathUtils.clamp(Math.abs(vl) / Math.max(1.5, sSpeed * 0.1), 0, 1);
+          // Sliding = deviation of the body side-slip from the no-slip (kinematic) value, not side-slip itself
+          const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
           const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 45) * 0.02, 0.5, 1);
           const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
-          this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 9.0)) * assistW;
-          (this as unknown as { _dbg?: number[] })._dbg = [kinYaw, gripYaw, targetYaw, assistW, avgSurfaceMu, baseSteerRad, this.yawRate];
+          this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 10.0)) * assistW;
+          if (this.vf > 0.5) kinRef = this.yawRate * rearZMean * Math.min(1, assistW * 1.6);
         }
         if (!hb) {
           // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
@@ -4859,14 +4862,15 @@ export class FaresRacingEngine {
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -maxRealYaw, maxRealYaw);
           // Active electronic stability control (ESC) plants tires firmly in the direction of steering
           const escLatDamp = onSandInit ? 2.4 : wetness > 0.15 ? 4.8 : 6.8;
-          vl *= Math.exp(-subDt * escLatDamp);
+          // ESC settles the side-slip onto the kinematic value while steering (0 when driving straight)
+          vl = kinRef + (vl - kinRef) * Math.exp(-subDt * escLatDamp);
           if (Math.abs(rawTargetSteer) < 0.02) {
             vl *= Math.exp(-subDt * 6.5);
             this.yawRate *= Math.exp(-subDt * 7.5);
           }
           // Cap lateral slip velocity tightly on paved asphalt so normal cornering never skates sideways
           if (!onSandInit && sSpeed > 4) {
-            const maxSlipSpeed = sSpeed * (wetness > 0.15 ? 0.07 : 0.048);
+            const maxSlipSpeed = Math.max(sSpeed * (wetness > 0.15 ? 0.07 : 0.048), Math.min(Math.abs(kinRef) * 1.25, sSpeed * 0.35));
             vl = THREE.MathUtils.clamp(vl, -maxSlipSpeed, maxSlipSpeed);
           }
         } else {
