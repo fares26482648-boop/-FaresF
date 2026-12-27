@@ -253,7 +253,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     const ang =
       (Math.atan2(clientX - (r.left + r.width / 2), -(clientY - (r.top + r.height / 2))) * 180) /
       Math.PI;
-    const deadzone = Math.abs(ang) < 4 ? 0 : ang;
+    const responsiveAngle = ang * 1.25;
+    const deadzone = Math.abs(responsiveAngle) < 3 ? 0 : responsiveAngle;
     const clamped = Math.max(-110, Math.min(110, deadzone));
     setWheelRot(clamped);
     onInput({ wheelAngle: clamped });
