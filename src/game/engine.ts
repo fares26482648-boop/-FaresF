@@ -722,6 +722,8 @@ export class FaresRacingEngine {
   private camSlopePitch = 0;
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
+  /** 0..1 strength of the yaw-response assist that makes steering follow the wheel angle quickly. */
+  private steerAssist = 0.65;
   private rearBumpTimer = 0;
   private rearBumpJolt = 0;
   private camHeading = 0;
@@ -4524,8 +4526,8 @@ export class FaresRacingEngine {
       this.inputs.wheelAngle *= Math.exp(-dt * 8.5);
       if (Math.abs(this.inputs.wheelAngle) < 0.35) this.inputs.wheelAngle = 0;
     }
-    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 95, -1, 1);
-    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.18) * this.wheelSensitivity;
+    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 70, -1, 1);
+    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.08) * this.wheelSensitivity;
     // Dead-center straight driving on asphalt so roads never pull the car sideways
     const camberSteerPull =
       !isAirborneNow && onSandInit && sv > 5 && Math.abs(sinSlopeRoll) > 0.06
@@ -4838,6 +4840,18 @@ export class FaresRacingEngine {
         // Progressive aerodynamic/ESP yaw stability keeps normal driving rock-solid while freeing handbrake drifts
         const highSpeedStab = hb ? 0.85 : 1.6 + Math.min(2.4, sSpeed * 0.025);
         this.yawRate *= Math.exp(-subDt * highSpeedStab);
+        if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
+          // Steering-response assist: pull the yaw rate toward the kinematic (Ackermann) value the front wheels are
+          // actually pointing at, limited by what the tires can grip. A real car reaches that yaw rate within
+          // ~0.1-0.15 s; without this the sim tires needed a big slip angle first and corners felt slow/understeery.
+          const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
+          const gripYaw = (avgSurfaceMu * 0.9 * 9.81) / Math.max(3, sSpeed);
+          const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
+          const slideFrac = THREE.MathUtils.clamp(Math.abs(vl) / Math.max(1.5, sSpeed * 0.1), 0, 1);
+          const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 45) * 0.02, 0.5, 1);
+          const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
+          this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 9.0)) * assistW;
+        }
         if (!hb) {
           // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
           const maxRealYaw = Math.max(0.10, (avgSurfaceMu * 1.05 * 9.81) / Math.max(5, sSpeed));
