@@ -4847,11 +4847,11 @@ export class FaresRacingEngine {
         let kinRef = 0;
         if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
           const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
-          const gripYaw = (avgSurfaceMu * 0.9 * 9.81) / Math.max(3, sSpeed);
+          const gripYaw = (avgSurfaceMu * 0.8 * 9.81) / Math.max(3, sSpeed);
           const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
           // Sliding = deviation of the body side-slip from the no-slip (kinematic) value, not side-slip itself
           const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
-          const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 45) * 0.02, 0.5, 1);
+          const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 35) * 0.02, 0.5, 1);
           const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
           this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 10.0)) * assistW;
           if (this.vf > 0.5) kinRef = this.yawRate * rearZMean * Math.min(1, assistW * 1.6);
