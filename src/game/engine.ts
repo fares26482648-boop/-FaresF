@@ -2148,7 +2148,9 @@ export class FaresRacingEngine {
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
-      this.traffic?.cars.forEach((tc) => syncCarEnvironment(tc.car.group, env, this.carEnvLevel));
+      this.traffic?.cars.forEach((tc) => {
+        if (tc.car) syncCarEnvironment(tc.car.group, env, this.carEnvLevel);
+      });
     }
     const mobileExpBoost = isMobEnv ? 1.04 : 1.0;
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.01 : this.settings.quality === 'high' ? 1.00 : 0.98) * mobileExpBoost;
@@ -4687,8 +4689,8 @@ export class FaresRacingEngine {
     const DEG = Math.PI / 180;
     const isCamaroOrSport = isRwdSport || isHyperAero;
     const steerLowRad = (isLongBusCar ? 38 : isThreeWheelCar ? 40 : isAwd4x4 ? 39 : isCamaroOrSport ? 40 : 38) * DEG;
-    const steerHighRad = (isLongBusCar ? 5.4 : isThreeWheelCar ? 8.0 : isAwd4x4 ? 7.0 : isCamaroOrSport ? 7.4 : 6.8) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 23 : isThreeWheelCar ? 25 : isAwd4x4 ? 27 : isCamaroOrSport ? 29 : 28;
+    const steerHighRad = (isLongBusCar ? 6.6 : isThreeWheelCar ? 9.6 : isAwd4x4 ? 8.6 : isCamaroOrSport ? 9.2 : 8.4) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 27 : isThreeWheelCar ? 29 : isAwd4x4 ? 31 : isCamaroOrSport ? 33 : 32;
 
     const driftFactor = effSpec.driftBias;
     // Fixed internal physics cadence capped at 3 substeps (1/90s) on mobile to cut CPU spikes while keeping crisp handling.
@@ -4719,12 +4721,12 @@ export class FaresRacingEngine {
 
       // Single-source-of-truth Ackermann front wheel angle capped by physical lateral G so high-speed steering stays planted & predictable
       const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.45));
-      const maxLatGSteer = avgSurfaceMu * 1.0;
+      const maxLatGSteer = avgSurfaceMu * 1.3;
       const physicsSteerCap =
         sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.022 : 1.0;
       const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.11, Math.abs(vl) * 0.015) : 0;
       const maxSteerRad =
-        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.18)) +
+        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.5)) +
         counterSteerRoom;
       const baseSteerRad = this.steer * maxSteerRad;
       const absTanBase = Math.abs(Math.tan(baseSteerRad));
@@ -4877,7 +4879,7 @@ export class FaresRacingEngine {
         let kinRef = 0;
         if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
           const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
-          const gripYaw = (avgSurfaceMu * 0.92 * 9.81) / Math.max(3, sSpeed);
+          const gripYaw = (avgSurfaceMu * 1.15 * 9.81) / Math.max(3, sSpeed);
           const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
           // Sliding = deviation of the body side-slip from the no-slip (kinematic) value, not side-slip itself
           const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
@@ -4888,7 +4890,7 @@ export class FaresRacingEngine {
         }
         if (!hb) {
           // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
-          const maxRealYaw = Math.max(0.10, (avgSurfaceMu * 1.05 * 9.81) / Math.max(5, sSpeed));
+          const maxRealYaw = Math.max(0.10, (avgSurfaceMu * 1.3 * 9.81) / Math.max(5, sSpeed));
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -maxRealYaw, maxRealYaw);
           // Active electronic stability control (ESC) plants tires firmly in the direction of steering
           const escLatDamp = onSandInit ? 2.4 : wetness > 0.15 ? 4.8 : 6.8;
@@ -5305,9 +5307,9 @@ export class FaresRacingEngine {
     // Challengeable traffic cars are solid: both bodies get shoved, the player takes the crash.
     if (this.traffic && this.traffic.cars.length > 0) {
       for (const tc of this.traffic.cars) {
-        if (!tc.placed || !tc.car.group.visible) continue;
+        if (!tc.placed || !tc.shown) continue;
         if (Math.abs(px - tc.x) > 9 || Math.abs(pz - tc.z) > 9) continue;
-        const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, tc.x, tc.z, tc.halfW, tc.halfLen, tc.car.group.rotation.y);
+        const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, tc.x, tc.z, tc.halfW, tc.halfLen, tc.heading);
         if (!hit) continue;
         px += hit.nx * hit.pen;
         pz += hit.nz * hit.pen;

@@ -18,6 +18,10 @@ const RACE_LENGTH_M = 2500;
 const CHALLENGE_BEHIND_M = 14;
 const CHALLENGE_AHEAD_M = 70;
 const CHALLENGE_LATERAL_M = 20;
+/** The crowd lives in a window around the player: [-RECYCLE_BEHIND, RECYCLE_AHEAD] along the road. */
+const SPAWN_AHEAD_MAX = 560;
+const RECYCLE_BEHIND = 200;
+const RECYCLE_AHEAD = 680;
 
 type Persona = 'cruiser' | 'weaver' | 'speedster' | 'prankster' | 'oncoming';
 
@@ -62,7 +66,15 @@ export interface TrafficPlayer {
 }
 
 export interface TrafficCar {
-  car: BuiltCar;
+  /** Full detailed model; only exists while the car is near the player (see lodDistance / maxFullModels). */
+  car: BuiltCar | null;
+  /** Cheap stand-in shown for far cars (3 meshes). */
+  proxy: THREE.Group;
+  proxyBody: THREE.Mesh;
+  proxyTail: THREE.Mesh;
+  colorHex: string;
+  /** True while the car is inside the draw distance (either as full model or proxy). */
+  shown: boolean;
   spec: CarSpec;
   halfW: number;
   halfLen: number;
@@ -157,6 +169,13 @@ export class TrafficSystem {
   private hintCooldown = 0;
   private disposed = false;
   private gateTex: THREE.CanvasTexture | null = null;
+  private paintMats = new Map<string, THREE.MeshStandardMaterial>();
+  private boxGeo: THREE.BoxGeometry | null = null;
+  private glassMat: THREE.MeshStandardMaterial | null = null;
+  private skirtMat: THREE.MeshStandardMaterial | null = null;
+  private tailOffMat: THREE.MeshBasicMaterial | null = null;
+  private tailOnMat: THREE.MeshBasicMaterial | null = null;
+  private modelTimer = 0;
 
   constructor(private host: TrafficHost) {
     const shuffled = [...CARS_CATALOG].sort(() => Math.random() - 0.5);
@@ -170,13 +189,108 @@ export class TrafficSystem {
   private desiredCount(): number {
     const mobile = this.host.isMobile();
     const d = this.host.density();
-    // Each GLB car is ~45 draw calls, so phones get a much smaller pool than desktops.
-    if (mobile) return d === 'low' ? 3 : d === 'high' ? 5 : 4;
-    return d === 'low' ? 5 : d === 'high' ? 11 : 8;
+    // The road is meant to feel packed. Only the nearest cars use the detailed model (~45 draw calls each); everything
+    // further away is a 3-mesh stand-in, so the pool size is cheap and the detailed-model budget is what scales.
+    if (mobile) return 50;
+    return d === 'high' ? 60 : 50;
+  }
+
+  /** Cars closer than this get the detailed model. */
+  private lodDistance(): number {
+    const d = this.host.density();
+    if (this.host.isMobile()) return d === 'high' ? 120 : d === 'medium' ? 105 : 90;
+    return d === 'low' ? 150 : d === 'medium' ? 190 : 230;
+  }
+
+  /** Upper bound for simultaneously alive detailed models. */
+  private maxFullModels(): number {
+    const d = this.host.density();
+    if (this.host.isMobile()) return d === 'high' ? 8 : d === 'medium' ? 7 : 6;
+    return d === 'low' ? 12 : d === 'medium' ? 16 : 20;
   }
 
   private drawDistance(): number {
-    return this.host.isMobile() ? 420 : 900;
+    return this.host.isMobile() ? 520 : 1000;
+  }
+
+  private paintMat(hex: string): THREE.MeshStandardMaterial {
+    let m = this.paintMats.get(hex);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.38, metalness: 0.55 });
+      this.paintMats.set(hex, m);
+    }
+    return m;
+  }
+
+  /** Three-mesh stand-in with the same footprint, height and colour as the detailed car. */
+  private buildProxy(spec: CarSpec, colorHex: string): { proxy: THREE.Group; body: THREE.Mesh; tail: THREE.Mesh } {
+    if (!this.boxGeo) {
+      this.boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      this.glassMat = new THREE.MeshStandardMaterial({ color: 0x0b0f14, roughness: 0.12, metalness: 0.8 });
+      this.skirtMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9, metalness: 0 });
+      this.tailOffMat = new THREE.MeshBasicMaterial({ color: 0x5a0808 });
+      this.tailOnMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
+    }
+    const len = getCarTargetLength(spec) * CAR_SCALE;
+    const wid = spec.width * CAR_SCALE * 0.96;
+    const id = spec.id;
+    const hM =
+      id.includes('brisbane') ? 3.1 : id.includes('ambulance') ? 2.5 : id.includes('hiace') ? 2.1 : id.includes('jeep') ? 1.9
+      : id.includes('tuktuk') ? 1.7 : id.includes('megane') ? 1.5 : id.includes('lotus') ? 1.15 : id.includes('aston') ? 1.25 : 1.32;
+    const h = hM * CAR_SCALE;
+    const boxy = id.includes('brisbane') || id.includes('ambulance') || id.includes('hiace') || id.includes('tuktuk');
+    const g = new THREE.Group();
+    // Dark skirt that reads as the wheels / underbody from a distance.
+    const skirt = new THREE.Mesh(this.boxGeo, this.skirtMat!);
+    skirt.scale.set(wid * 0.94, h * 0.22, len * 0.86);
+    skirt.position.set(0, h * 0.11, 0);
+    const body = new THREE.Mesh(this.boxGeo, this.paintMat(colorHex));
+    body.scale.set(wid, h * (boxy ? 0.78 : 0.42), len);
+    body.position.set(0, h * 0.22 + body.scale.y * 0.5, 0);
+    const cabin = new THREE.Mesh(this.boxGeo, boxy ? this.paintMat(colorHex) : this.glassMat!);
+    if (boxy) {
+      // Tall vehicles: a dark glass band instead of a separate cabin.
+      cabin.material = this.glassMat!;
+      cabin.scale.set(wid * 1.01, h * 0.2, len * 0.8);
+      cabin.position.set(0, h * 0.62, 0);
+    } else {
+      cabin.scale.set(wid * 0.84, h * 0.34, len * 0.5);
+      cabin.position.set(0, h * 0.22 + body.scale.y + cabin.scale.y * 0.5 - 0.02, len * 0.04);
+    }
+    // Tail-light strip on the back (local +Z is the rear: cars drive towards -Z).
+    const tail = new THREE.Mesh(this.boxGeo, this.tailOffMat!);
+    tail.scale.set(wid * 0.86, h * 0.07, 0.12);
+    tail.position.set(0, h * 0.22 + body.scale.y * 0.78, len * 0.5 + 0.02);
+    for (const m of [skirt, body, cabin, tail]) {
+      m.castShadow = false;
+      m.receiveShadow = false;
+      g.add(m);
+    }
+    return { proxy: g, body, tail };
+  }
+
+  /** Builds the detailed model for a car that came close to the player. */
+  private ensureModel(t: TrafficCar) {
+    if (t.car) return;
+    const car = this.host.buildCar(t.spec, t.colorHex);
+    if (this.host.isMobile()) {
+      // No shadow casting for traffic on phones: it would roughly double the draw calls per car.
+      car.group.traverse((o) => {
+        o.castShadow = false;
+      });
+    }
+    car.group.visible = false;
+    car.group.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
+    car.group.rotation.y = t.heading;
+    this.host.scene.add(car.group);
+    t.car = car;
+  }
+
+  private releaseModel(t: TrafficCar) {
+    if (!t.car) return;
+    this.host.scene.remove(t.car.group);
+    t.car.dispose();
+    t.car = null;
   }
 
   private spawnCar(): TrafficCar {
@@ -184,17 +298,16 @@ export class TrafficSystem {
     this.nextModel++;
     const palette = spec.palette && spec.palette.length > 0 ? spec.palette : [{ name: '', hex: spec.defaultColor }];
     const colorHex = palette[Math.floor(Math.random() * palette.length)].hex;
-    const car = this.host.buildCar(spec, colorHex);
-    car.group.visible = false;
-    if (this.host.isMobile()) {
-      // No shadow casting for traffic on phones: it would roughly double the draw calls per car.
-      car.group.traverse((o) => {
-        o.castShadow = false;
-      });
-    }
-    this.host.scene.add(car.group);
+    const { proxy, body, tail } = this.buildProxy(spec, colorHex);
+    proxy.visible = false;
+    this.host.scene.add(proxy);
     const entry: TrafficCar = {
-      car,
+      car: null,
+      proxy,
+      proxyBody: body,
+      proxyTail: tail,
+      colorHex,
+      shown: false,
       spec,
       halfW: spec.width * 0.62 * CAR_SCALE,
       halfLen: Math.max(1.4, getCarTargetLength(spec) * 0.48 * CAR_SCALE),
@@ -253,10 +366,10 @@ export class TrafficSystem {
     // Avoid spawning on top of another car in the same lane.
     for (let tries = 0; tries < 6; tries++) {
       const clash = this.cars.some(
-        (o) => o !== t && o.placed && Math.abs(o.x - x) < 45 && Math.abs(o.z - laneZ) < 4.5
+        (o) => o !== t && o.placed && Math.abs(o.x - x) < 26 && Math.abs(o.z - laneZ) < 4.5
       );
       if (!clash) break;
-      x += fwdSign * rand(40, 90);
+      x += fwdSign * rand(24, 60);
     }
     t.x = THREE.MathUtils.clamp(x, -39800, 39800);
     t.z = laneZ;
@@ -265,9 +378,15 @@ export class TrafficSystem {
     t.velX = t.dir * t.speed;
     t.velZ = 0;
     t.placed = true;
-    t.car.group.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
-    t.car.group.rotation.y = t.heading;
-    t.car.group.visible = true;
+    t.proxy.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
+    t.proxy.rotation.y = t.heading;
+    t.shown = true;
+    t.proxy.visible = !t.car;
+    if (t.car) {
+      t.car.group.position.copy(t.proxy.position);
+      t.car.group.rotation.y = t.heading;
+      t.car.group.visible = true;
+    }
   }
 
   private fwdSign(p: TrafficPlayer): 1 | -1 {
@@ -282,7 +401,7 @@ export class TrafficSystem {
     for (let i = 0; i < n; i++) {
       const t = this.cars[i];
       // Mostly ahead so the road looks alive straight away, a couple around/behind for overtakes.
-      const along = i < 2 ? -rand(60, 220) : rand(90, 700);
+      const along = i < 4 ? -rand(40, 170) : rand(40, SPAWN_AHEAD_MAX);
       this.place(t, p, along, fs);
     }
   }
@@ -290,21 +409,27 @@ export class TrafficSystem {
   public update(dt: number, p: TrafficPlayer, active: boolean) {
     if (this.disposed) return;
     if (!active) {
-      for (const t of this.cars) t.car.group.visible = false;
+      for (const t of this.cars) {
+        t.shown = false;
+        t.proxy.visible = false;
+        if (t.car) t.car.group.visible = false;
+      }
       if (this.race) this.endRace(false, true);
       return;
     }
     this.clock += dt;
     this.targetCount = this.desiredCount();
 
-    // Staggered pool construction: one car every ~0.4 s so building GLB cars never hitches a frame.
+    // Proxies are cheap: the whole crowd appears within about a second. Detailed models come later (see below).
     this.buildTimer -= dt;
     if (this.cars.length < this.targetCount && this.buildTimer <= 0) {
-      this.buildTimer = 0.4;
-      const t = this.spawnCar();
-      this.cars.push(t);
-      const fs = this.fwdSign(p);
-      this.place(t, p, this.cars.length <= 2 ? -rand(60, 200) : rand(120, 650), fs);
+      this.buildTimer = 0.02;
+      for (let k = 0; k < 4 && this.cars.length < this.targetCount; k++) {
+        const t = this.spawnCar();
+        this.cars.push(t);
+        const fs = this.fwdSign(p);
+        this.place(t, p, this.cars.length <= 4 ? -rand(40, 170) : rand(40, SPAWN_AHEAD_MAX), fs);
+      }
     }
     // Shrink when the density setting is lowered.
     while (this.cars.length > this.targetCount && this.cars.length > 0 && !(this.race && this.race.rival === this.cars[this.cars.length - 1])) {
@@ -320,7 +445,11 @@ export class TrafficSystem {
 
     const fs = this.fwdSign(p);
     const drawDist = this.drawDistance();
+    const lodDist = this.lodDistance();
     const dtc = Math.min(dt, 0.05);
+    let bestNeed: TrafficCar | null = null;
+    let bestNeedDist = 1e9;
+    const farModels: TrafficCar[] = [];
 
     for (let i = 0; i < this.cars.length; i++) {
       const t = this.cars[i];
@@ -331,10 +460,10 @@ export class TrafficSystem {
       // Recycle cars the player has left far behind (or that fell too far ahead) – never the active rival.
       const along = (t.x - p.x) * fs;
       if (!isRival) {
-        if (along < -320 || along > 1250) {
+        if (along < -RECYCLE_BEHIND || along > RECYCLE_AHEAD) {
           // Speedsters sometimes come screaming up from behind instead of appearing in front.
           const fromBehind = Math.random() < 0.22;
-          this.place(t, p, fromBehind ? -rand(130, 260) : rand(520, 950), fs);
+          this.place(t, p, fromBehind ? -rand(110, 190) : rand(420, 650), fs);
           if (fromBehind) {
             t.persona = 'speedster';
             t.dir = fs;
@@ -351,13 +480,46 @@ export class TrafficSystem {
       }
 
       const dist = Math.hypot(t.x - p.x, t.z - p.z);
-      const show = dist < drawDist;
-      t.car.group.visible = show;
-      if (!show) continue;
-      t.car.group.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
-      t.car.group.rotation.y = t.heading;
-      this.animateWheels(t, dtc);
-      this.host.seat(t.car, dtc);
+      t.shown = dist < drawDist;
+      if (!t.shown) {
+        t.proxy.visible = false;
+        if (t.car) t.car.group.visible = false;
+        continue;
+      }
+      const y = this.host.roadY(t.x, t.z);
+      const full = !!t.car && dist < lodDist * 1.12;
+      if (full && t.car) {
+        t.proxy.visible = false;
+        t.car.group.visible = true;
+        t.car.group.position.set(t.x, y, t.z);
+        t.car.group.rotation.y = t.heading;
+        this.animateWheels(t, dtc);
+        this.host.seat(t.car, dtc);
+      } else {
+        if (t.car) t.car.group.visible = false;
+        t.proxy.visible = true;
+        t.proxy.position.set(t.x, y, t.z);
+        t.proxy.rotation.y = t.heading;
+        t.proxyTail.material = t.braking ? this.tailOnMat! : this.tailOffMat!;
+      }
+      if (dist < lodDist && !t.car && dist < bestNeedDist) {
+        bestNeedDist = dist;
+        bestNeed = t;
+      }
+      if (t.car && dist > lodDist * 1.6 && this.race?.rival !== t) farModels.push(t);
+    }
+
+    // Detailed models: build the nearest car that still wears its stand-in (one per ~0.22 s, never a frame hitch
+    // storm), and drop models of cars that have drifted well out of range.
+    this.modelTimer -= dtc;
+    for (const t of farModels) this.releaseModel(t);
+    if (bestNeed && this.modelTimer <= 0) {
+      let alive = 0;
+      for (const t of this.cars) if (t.car) alive++;
+      if (alive < this.maxFullModels()) {
+        this.modelTimer = 0.22;
+        this.ensureModel(bestNeed);
+      }
     }
 
     this.updateChallenge(dtc, p, fs);
@@ -425,7 +587,7 @@ export class TrafficSystem {
     const dv = THREE.MathUtils.clamp(vTarget - t.speed, -decelMax * dt, accelMax * dt);
     t.braking = dv < -1.5 * dt || t.brakeTimer > 0 || vTarget < t.speed - 1.5;
     t.speed = Math.max(0, t.speed + dv);
-    t.car.setTailGlow?.(t.braking ? 1.0 : 0.16);
+    t.car?.setTailGlow?.(t.braking ? 1.0 : 0.16);
 
     // --- Lateral behaviour -------------------------------------------------------------------------------------
     t.zTimer -= dt;
@@ -477,6 +639,7 @@ export class TrafficSystem {
   private animateWheels(t: TrafficCar, dt: number) {
     const fwd = t.speed * dt;
     const steerTarget = THREE.MathUtils.clamp(t.zVel * t.dir * 0.05, -0.4, 0.4);
+    if (!t.car) return;
     const wheels = t.car.wheels;
     for (let wi = 0; wi < wheels.length; wi++) {
       const w = wheels[wi];
@@ -493,7 +656,7 @@ export class TrafficSystem {
   // ---------------------------------------------------------------------------------------------------------------
 
   private challengeable(t: TrafficCar, p: TrafficPlayer, fs: 1 | -1): boolean {
-    if (!t.placed || !t.car.group.visible) return false;
+    if (!t.placed || !t.shown) return false;
     if (t.dir !== fs || t.persona === 'oncoming') return false;
     const along = (t.x - p.x) * fs;
     if (along < -CHALLENGE_BEHIND_M || along > CHALLENGE_AHEAD_M) return false;
@@ -744,8 +907,8 @@ export class TrafficSystem {
   // ---------------------------------------------------------------------------------------------------------------
 
   private disposeCar(t: TrafficCar) {
-    this.host.scene.remove(t.car.group);
-    t.car.dispose();
+    this.releaseModel(t);
+    this.host.scene.remove(t.proxy);
   }
 
   public dispose() {
@@ -755,5 +918,13 @@ export class TrafficSystem {
     this.cars = [];
     this.gateTex?.dispose();
     this.gateTex = null;
+    this.paintMats.forEach((m) => m.dispose());
+    this.paintMats.clear();
+    this.boxGeo?.dispose();
+    this.glassMat?.dispose();
+    this.skirtMat?.dispose();
+    this.tailOffMat?.dispose();
+    this.tailOnMat?.dispose();
+    this.boxGeo = null;
   }
 }
