@@ -170,12 +170,13 @@ export class TrafficSystem {
   private desiredCount(): number {
     const mobile = this.host.isMobile();
     const d = this.host.density();
-    const base = d === 'low' ? 5 : d === 'high' ? 11 : 8;
-    return mobile ? Math.min(base, 6) : base;
+    // Each GLB car is ~45 draw calls, so phones get a much smaller pool than desktops.
+    if (mobile) return d === 'low' ? 3 : d === 'high' ? 5 : 4;
+    return d === 'low' ? 5 : d === 'high' ? 11 : 8;
   }
 
   private drawDistance(): number {
-    return this.host.isMobile() ? 620 : 900;
+    return this.host.isMobile() ? 420 : 900;
   }
 
   private spawnCar(): TrafficCar {
@@ -185,6 +186,12 @@ export class TrafficSystem {
     const colorHex = palette[Math.floor(Math.random() * palette.length)].hex;
     const car = this.host.buildCar(spec, colorHex);
     car.group.visible = false;
+    if (this.host.isMobile()) {
+      // No shadow casting for traffic on phones: it would roughly double the draw calls per car.
+      car.group.traverse((o) => {
+        o.castShadow = false;
+      });
+    }
     this.host.scene.add(car.group);
     const entry: TrafficCar = {
       car,
