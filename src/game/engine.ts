@@ -4674,8 +4674,8 @@ export class FaresRacingEngine {
       // Responsive single-stage steering rack: crisp low/mid bite, calm precision at top speed, instant centering on release
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
       const highSpeedCalm = sSpeed > 32 ? Math.max(0.76, 1 - (sSpeed - 32) * 0.0045) : 1.0;
-      const steerResp = hb ? 20.0 : returningInput ? 26.0 : 22.0 * highSpeedCalm;
-      const maxSteerRate = (hb ? 17.0 : returningInput ? 24.0 : 19.0 * highSpeedCalm) * (isLongBusCar ? 0.84 : 1.0);
+      const steerResp = hb ? 20.0 : returningInput ? 32.0 : 32.0 * highSpeedCalm;
+      const maxSteerRate = (hb ? 17.0 : returningInput ? 30.0 : 28.0 * highSpeedCalm) * (isLongBusCar ? 0.84 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -4848,7 +4848,7 @@ export class FaresRacingEngine {
         let kinRef = 0;
         if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
           const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
-          const gripYaw = (avgSurfaceMu * 0.8 * 9.81) / Math.max(3, sSpeed);
+          const gripYaw = (avgSurfaceMu * 0.92 * 9.81) / Math.max(3, sSpeed);
           const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
           // Sliding = deviation of the body side-slip from the no-slip (kinematic) value, not side-slip itself
           const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
