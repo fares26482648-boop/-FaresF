@@ -723,7 +723,9 @@ export class FaresRacingEngine {
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
   /** 0..1 strength of the yaw-response assist that makes steering follow the wheel angle quickly. */
-  private steerAssist = 0.78;
+  // Strength of the grip-limited yaw-response assist. Measured: >=3 lets every car reach its tyre-grip lateral G at full
+  // lock (0.78 left Aston/Jeep ~25% short, 6 gives no further gain). Per-substep gain is clamped below.
+  private steerAssist = 3.0;
   private rearBumpTimer = 0;
   private rearBumpJolt = 0;
   private camHeading = 0;
@@ -4852,7 +4854,7 @@ export class FaresRacingEngine {
           const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
           const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 35) * 0.02, 0.5, 1);
           const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
-          this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-subDt * 10.0)) * assistW;
+          this.yawRate += (targetYaw - this.yawRate) * Math.min(0.6, (1 - Math.exp(-subDt * 10.0)) * assistW);
           if (this.vf > 0.5) kinRef = this.yawRate * rearZMean * Math.min(1, assistW * 1.6);
         }
         if (!hb) {
