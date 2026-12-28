@@ -53,6 +53,7 @@ import {
 } from './trackWorld';
 import { DEFAULT_RACE_MAP_ID, type RaceMapId } from './raceMaps';
 import { MonsterSystem, type MonsterFrame } from './monster';
+import { TrafficSystem } from './traffic';
 import {
   getCarTargetLength,
   preloadCarModels,
@@ -537,6 +538,8 @@ export class FaresRacingEngine {
   private roomBetEgp = 1;
   private roomShowcaseActive = false;
   private remoteRacers = new Map<string, RemoteRacerEntry>();
+  /** Mischievous challengeable traffic (straight road map only). */
+  private traffic: TrafficSystem | null = null;
   private onMultiplayerFinish?: (finishTimeMs: number) => void;
   private lobbyPreviewKey = '';
   private lobbyPreviewCarSpecId = '';
@@ -2145,6 +2148,7 @@ export class FaresRacingEngine {
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
       for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
       this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
+      this.traffic?.cars.forEach((tc) => syncCarEnvironment(tc.car.group, env, this.carEnvLevel));
     }
     const mobileExpBoost = isMobEnv ? 1.04 : 1.0;
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.01 : this.settings.quality === 'high' ? 1.00 : 0.98) * mobileExpBoost;
@@ -2556,6 +2560,7 @@ export class FaresRacingEngine {
   public honkHorn() {
     this.audio.init();
     this.audio.playHorn(true, this.playerSpec.hornType || 'sport');
+    this.traffic?.playerHonk();
   }
 
   private syncShadowAutoUpdate() {
@@ -2778,7 +2783,31 @@ export class FaresRacingEngine {
 
   /** Ambient traffic disabled: maps contain only the player's selected car. */
   private rebuildAmbientTraffic() {
-    // Ambient traffic system is fully removed; this remains as a no-op for map lifecycle hooks.
+    // Traffic exists only on the straight race road; every other map keeps just the player's car.
+    this.traffic?.dispose();
+    this.traffic = null;
+    if (this.city?.mapId !== 'practice' || this.destroyed) return;
+    this.traffic = new TrafficSystem({
+      scene: this.scene,
+      buildCar: (spec, colorHex) => {
+        const car = buildCarWithoutSceneLighting(spec, this.carAssets, {
+          colorHex,
+          detailedInterior: false,
+          withLights: false,
+          lightweightPaint: true,
+          onReady: this.compileObjectShadersAsync,
+        });
+        car.setEnvMap(this.scene.environment);
+        return car;
+      },
+      seat: (car, dt) => this.seatCar(car, dt, false),
+      roadY: (x, z) => this.roadElevationAt(x, z, 0) + this.groundTrim,
+      say: (msg, ms) => this.say(msg, ms),
+      earn: (amount, reason) => this.onEarnEgp?.(amount, reason),
+      xp: (amount) => this.onXpGain?.(amount),
+      isMobile: () => this.isMobileViewport(),
+      density: () => this.settings.trafficDensity,
+    });
   }
 
   public startFreeDrive(): void {
@@ -5273,6 +5302,30 @@ export class FaresRacingEngine {
       });
     }
 
+    // Challengeable traffic cars are solid: both bodies get shoved, the player takes the crash.
+    if (this.traffic && this.traffic.cars.length > 0) {
+      for (const tc of this.traffic.cars) {
+        if (!tc.placed || !tc.car.group.visible) continue;
+        if (Math.abs(px - tc.x) > 9 || Math.abs(pz - tc.z) > 9) continue;
+        const hit = this.resolveOBB(px, pz, carHalfW, carHalfLen, this.heading, tc.x, tc.z, tc.halfW, tc.halfLen, tc.car.group.rotation.y);
+        if (!hit) continue;
+        px += hit.nx * hit.pen;
+        pz += hit.nz * hit.pen;
+        const relVn = (this.vx - tc.velX) * hit.nx + (this.vz - tc.velZ) * hit.nz;
+        if (relVn < 0) {
+          this.vx -= hit.nx * relVn * 1.25;
+          this.vz -= hit.nz * relVn * 1.25;
+          // The traffic car gets bumped too: a sideways shove and a moment of confusion.
+          tc.zVel -= hit.nz * relVn * 0.6;
+          tc.speed = Math.max(0, tc.speed + hit.nx * relVn * tc.dir * 0.35);
+          tc.stunTimer = 0.9;
+          if (Math.abs(relVn) > 3.5) {
+            this.crash(Math.min(1.3, Math.abs(relVn) / 34 + 0.25), (px + tc.x) * 0.5, (pz + tc.z) * 0.5);
+          }
+        }
+      }
+    }
+
     // Lamp collisions (ground level only; skip while cruising overhead on كوبري الدائري)
     if (this.visualRideY < 3.2) {
       let lampRes = this.city.checkLampHit(px, pz, sv, this.vx, this.vz, (s) => this.crash(s, px, pz));
@@ -7485,6 +7538,21 @@ export class FaresRacingEngine {
       });
     }
 
+    if (this.traffic) {
+      const trafficActive =
+        !this.multiplayerActive &&
+        !this.roomShowcaseActive &&
+        !this.showroomMode &&
+        !this.photoMode &&
+        this.raceStatus === 'free' &&
+        !this.activeMission;
+      this.traffic.update(
+        dt,
+        { x: px, z: pz, vx: this.vx, vz: this.vz, heading: this.heading, speed: this.vf },
+        trafficActive
+      );
+    }
+
     // Everyone else: stand on the road surface; skip per-wheel raycasts on mobile & distant cars for zero CPU spikes
     for (let i = 0; i < this.rivals.length; i++) {
       const rPos = this.rivals[i].car.group.position;
@@ -8018,7 +8086,8 @@ export class FaresRacingEngine {
   }
 
   public dispose() {
-    // Ambient traffic system has been removed.
+    this.traffic?.dispose();
+    this.traffic = null;
     this.monster?.dispose();
     this.monster = null;
     this.audio.stopMonsterAudio();
