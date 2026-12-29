@@ -161,20 +161,21 @@ if (uWet > 0.04) {
   float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
   diffuseColor.rgb += vec3(0.012, 0.016, 0.022) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
 }
-diffuseColor.rgb *= clamp(1.0 + asphWeather - asphPatch - asphTrackWear * 0.12 - asphJoint, 0.72, 1.16);
-diffuseColor.rgb *= mix(1.0, 0.76, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
-diffuseColor.rgb *= mix(1.0, 0.78, asphPuddleMask);`
+diffuseColor.rgb *= clamp(0.95 + asphWeather - asphPatch - asphTrackWear * 0.14 - asphJoint, 0.68, 1.14);
+diffuseColor.rgb *= mix(1.0, 0.74, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
+diffuseColor.rgb *= mix(1.0, 0.76, asphPuddleMask);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-float rWeather = (asphMacro - 0.5) * 0.09 + (asphMed - 0.5) * 0.06 + (asphMicro - 0.5) * 0.07;
-roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.35 - asphTrackWear * 0.16 * (1.0 - uWet * 0.6) - asphJoint * 0.45, 0.04, 0.98);
+float rWeather = (asphMacro - 0.5) * 0.10 + (asphMed - 0.5) * 0.07 + (asphMicro - 0.5) * 0.08;
+// Subtle rubberized dry-daylight sheen along worn wheel tracks & aggregate micro-contrast
+roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.38 - asphTrackWear * 0.22 * (1.0 - uWet * 0.55) - asphJoint * 0.45, 0.04, 0.96);
 if (uWet > 0.04) {
-  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.48, asphDampBorder * 0.72);
-  roughnessFactor = mix(roughnessFactor, 0.024, asphPuddleMask);
-  // Subtle sky-mirror sheen on standing rain puddles for stronger wet-asphalt reflection feel
-  diffuseColor.rgb += vec3(0.032, 0.046, 0.068) * asphPuddleMask * uWet;
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.46, asphDampBorder * 0.74);
+  roughnessFactor = mix(roughnessFactor, 0.022, asphPuddleMask);
+  // Crisp sky-mirror sheen on standing rain puddles for stronger wet-asphalt reflection feel
+  diffuseColor.rgb += vec3(0.036, 0.052, 0.076) * asphPuddleMask * uWet;
 }`
       );
   };
