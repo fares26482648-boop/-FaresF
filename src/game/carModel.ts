@@ -2113,20 +2113,23 @@ function hardenAndCloneGlbMaterial(
     const isRedGlass = /red_glass/i.test(name);
     const isLightGlass = /light_glass/i.test(name);
     if (!lightweight && !isRedGlass && !isLightGlass && windowTint) {
-      mat.opacity = windowTint === 'limo' ? 0.72 : windowTint === 'clear' ? 0.24 : 0.44;
-      if (windowTint === 'limo') mat.color.setHex(0x0d121a);
+      mat.opacity = windowTint === 'limo' ? 0.72 : windowTint === 'clear' ? 0.22 : 0.40;
+      if (windowTint === 'limo') mat.color.setHex(0x0b1018);
+      else if (windowTint === 'clear') mat.color.setHex(0xdcebf0);
+      else mat.color.setHex(0x283846);
     } else {
-      mat.opacity = Math.min(Math.max(mat.opacity || 0.38, 0.30), 0.54);
+      mat.opacity = Math.min(Math.max(mat.opacity || 0.36, 0.26), 0.50);
     }
-    // Authentic laminated automotive glass: crisp Fresnel sky/horizon reflections without milky blowout
-    mat.roughness = lightweight ? 0.10 : 0.03;
-    mat.metalness = isRedGlass ? 0.12 : 0.06;
+    // Authentic laminated automotive glass: crisp Fresnel sky/horizon reflections with natural interior visibility
+    mat.roughness = lightweight ? 0.09 : 0.024;
+    mat.metalness = isRedGlass ? 0.14 : 0.05;
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.02;
-      if ('reflectivity' in phys) phys.reflectivity = 0.88;
+      phys.clearcoatRoughness = 0.016;
+      if ('reflectivity' in phys) phys.reflectivity = 0.84;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.90;
     }
-    phys.envMapIntensity = lightweight ? 0.78 : isRedGlass ? 1.35 : 1.62;
+    phys.envMapIntensity = lightweight ? 0.78 : isRedGlass ? 1.38 : 1.54;
     if ('ior' in phys && !lightweight) phys.ior = 1.52;
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;

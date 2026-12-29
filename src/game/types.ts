@@ -91,7 +91,7 @@ export interface CarSpec {
   preserveOriginalMaterials?: boolean;
 }
 
-export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
+export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'extreme';
 export type ShadowQuality = 'off' | 'low' | 'high';
 export type ReflectionQuality = 'off' | 'medium' | 'high';
 export type LightingQuality = 'low' | 'high' | 'ultra';
@@ -184,17 +184,17 @@ export function getGraphicsPresetOverrides(
       shadows: false,
     };
   }
-  if (quality === 'high' || quality === 'ultra') {
+  if (quality === 'high' || quality === 'ultra' || quality === 'extreme') {
     return {
       quality,
       shadowQuality: 'high',
       reflectionQuality: 'high',
-      lightingQuality: quality === 'ultra' ? 'ultra' : 'high',
+      lightingQuality: quality === 'high' ? 'high' : 'ultra',
       textureQuality: 'high',
       trafficDensity: 'high',
       drawDistance: 'far',
       targetFps: 60,
-      adaptiveQuality: true,
+      adaptiveQuality: quality !== 'extreme',
       reflections: true,
       shadows: true,
     };

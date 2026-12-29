@@ -1141,7 +1141,7 @@ export class FaresRacingEngine {
     // Zero distance fog across all maps so roads, buildings, and skylines stay razor-clear
     this.scene.fog = null;
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
-    this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra'), !mobile && !lowEnd);
+    this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra' || qInit === 'extreme'), !mobile && !lowEnd);
     this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
@@ -1979,7 +1979,7 @@ export class FaresRacingEngine {
     // Lock render resolution at crisp full target scale so nothing ever downscales into blur.
     const mobilePixelCap = lowEnd ? 1.25 : 1.75;
     const desktopPixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.75 : 1.5;
+      q === 'extreme' ? 2.0 : q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.75 : 1.5;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const requestedPixelRatio = Math.max(1.0, Math.min(window.devicePixelRatio || 1, pixelCap));
     return Math.min(requestedPixelRatio, pixelCap, hardwarePixelRatioCap);
@@ -2040,14 +2040,15 @@ export class FaresRacingEngine {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
         const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
-        // Tight-frustum 2048 on desktop High/Ultra delivers crisp car shadows at 4x lower fill-rate than 4096
+        // Tight-frustum 2048 on High/Ultra, crisp 4096 on Extreme Realism when hardware supports it
         const targetMapSize =
-          !mobileViewport && (q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
-            ? 2048
-            : 1024;
-        // Extra-tight mobile frustum (±16) gives ultra-sharp car grounding shadows on phones at 1024 resolution
-        // Wide enough ortho box to cast grounded shadows under both player cars AND nearby buildings/poles
-        const ortho = mobileViewport ? 24 : q === 'ultra' && targetMapSize >= 2048 ? 44 : targetMapSize >= 2048 ? 38 : 30;
+          !mobileViewport && q === 'extreme' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
+            ? 4096
+            : !mobileViewport && (q === 'extreme' || q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
+              ? 2048
+              : 1024;
+        // Extra-tight mobile frustum (±24) gives sharp car grounding shadows; wide desktop box covers nearby buildings/poles
+        const ortho = mobileViewport ? 24 : q === 'extreme' && targetMapSize >= 4096 ? 54 : q === 'ultra' && targetMapSize >= 2048 ? 44 : targetMapSize >= 2048 ? 38 : 30;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 840) {
           sc.left = -ortho;
@@ -2073,11 +2074,11 @@ export class FaresRacingEngine {
       }
     }
 
-    // Keep CAS sharpening, pure color grading & MSAA active across desktop Medium/High/Ultra (even at adaptiveLevel 1).
+    // Keep CAS sharpening, pure color grading & MSAA active across desktop Medium/High/Ultra/Extreme (even at adaptiveLevel 1).
     const shouldCompose =
       !this.isSoftwareGl &&
       !mobileViewport &&
-      (q === 'medium' || q === 'high' || q === 'ultra') &&
+      (q === 'medium' || q === 'high' || q === 'ultra' || q === 'extreme') &&
       this.adaptiveLevel <= 1;
     if (shouldCompose && !this.composer) {
       this.setupComposer(viewWidth, viewHeight);
@@ -2087,7 +2088,7 @@ export class FaresRacingEngine {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
       if (this.clarityPass) {
-        this.clarityPass.uniforms.uSharpness.value = q === 'ultra' ? 0.94 : 0.82;
+        this.clarityPass.uniforms.uSharpness.value = q === 'extreme' ? 1.0 : q === 'ultra' ? 0.94 : 0.82;
         this.clarityPass.uniforms.uResolution.value.set(
           Math.max(1, Math.floor(viewWidth * nextPr)),
           Math.max(1, Math.floor(viewHeight * nextPr))
@@ -2111,7 +2112,7 @@ export class FaresRacingEngine {
     if (this.carAssets) {
       setSharedCarEnvMap(this.carAssets, carEnv);
     }
-    this.skySystem?.setQuality(!this.isSoftwareGl && !mobileViewport && !lowEnd && (q === 'high' || q === 'ultra'), !mobileViewport && !lowEnd);
+    this.skySystem?.setQuality(!this.isSoftwareGl && !mobileViewport && !lowEnd && (q === 'high' || q === 'ultra' || q === 'extreme'), !mobileViewport && !lowEnd);
 
     const effDraw = this.getEffectiveDrawDistance();
     if (this.cam) {
@@ -2122,9 +2123,11 @@ export class FaresRacingEngine {
           ? 4400
           : effDraw === 'medium'
             ? 7800
-            : this.settings.quality === 'ultra'
-              ? 14000
-              : 12000);
+            : this.settings.quality === 'extreme'
+              ? 16000
+              : this.settings.quality === 'ultra'
+                ? 14000
+                : 12000);
       if (Math.abs(this.cam.far - targetFar) > 10) {
         this.cam.far = targetFar;
         this.cam.updateProjectionMatrix();
@@ -2261,7 +2264,7 @@ export class FaresRacingEngine {
       }
     }
     const mobileExpBoost = isMobEnv ? 1.05 : 1.0;
-    const qualityExposure = (this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 1.02 : 1.00) * mobileExpBoost;
+    const qualityExposure = (this.settings.quality === 'extreme' ? 1.04 : this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 1.02 : 1.00) * mobileExpBoost;
     this.renderer.toneMappingExposure =
       qualityExposure * (1.02 * db + 1.04 * gb + 1.07 * nb);
     // Disable Gaussian bloom blur across all weather & times of day for crystal-clear visuals
@@ -4784,7 +4787,7 @@ export class FaresRacingEngine {
         // Packed dirt / gravel shoulder
         const tDirt = (wd - 14.5) / 5.5;
         wMu = gravelBaseMu * pressureGripSand * (1 - tDirt) + sandBaseMu * pressureGripSand * tDirt;
-        wCrr = (isAwd4x4 ? 0.042 : 0.058 + tDirt * 0.045) * pressureCrrMult;
+        wCrr = (isAwd4x4 ? 0.042 + tDirt * 0.024 : 0.058 + tDirt * 0.045) * pressureCrrMult;
         wIsSand = 0.65;
       } else {
         // Deep desert sand / dunes
@@ -4837,12 +4840,12 @@ export class FaresRacingEngine {
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Fast, direct steering rack: instant turn-in on left/right press and rapid snap back/direction switch
+      // Calibrated steering rack: ~0.09–0.10s progressive turn-in with instant counter-steer switching & high-speed calm
       const switchingDir = rawTargetSteer * this.steer < -0.01;
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || switchingDir;
-      const highSpeedCalm = sSpeed > 45 ? Math.max(0.74, 1 - (sSpeed - 45) * 0.004) : 1.0;
-      const steerResp = hb ? 28.0 : switchingDir ? 58.0 : returningInput ? 48.0 : 42.0 * highSpeedCalm;
-      const maxSteerRate = (hb ? 26.0 : switchingDir ? 54.0 : returningInput ? 46.0 : 38.0 * highSpeedCalm) * (isLongBusCar ? 0.85 : 1.0);
+      const highSpeedCalm = sSpeed > 40 ? Math.max(0.70, 1 - (sSpeed - 40) * 0.0044) : 1.0;
+      const steerResp = hb ? 28.0 : switchingDir ? 54.0 : returningInput ? 44.0 : 34.0 * highSpeedCalm;
+      const maxSteerRate = (hb ? 26.0 : switchingDir ? 50.0 : returningInput ? 42.0 : 32.0 * highSpeedCalm) * (isLongBusCar ? 0.85 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -5020,7 +5023,9 @@ export class FaresRacingEngine {
           const releasingOrCounter =
             Math.abs(rawTargetSteer) < 0.04 ||
             rawTargetSteer * this.yawRate * dirSign < -0.02;
-          const yawFollowRate = releasingOrCounter ? 20.0 : 14.5;
+          // Surface-coupled yaw follow: crisp on dry tarmac, organically progressive on wet roads & loose desert sand
+          const surfaceYawResp = onSandInit ? (isAwd4x4 ? 11.4 : 9.4) : wetness > 0.15 ? 11.8 : 15.4;
+          const yawFollowRate = releasingOrCounter ? 20.5 : surfaceYawResp;
           this.yawRate += (desiredYaw - this.yawRate) * (1 - Math.exp(-subDt * yawFollowRate));
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw * 1.16, clampedMaxYaw * 1.16);
 
@@ -8082,7 +8087,7 @@ export class FaresRacingEngine {
     }
 
     // Update atmospheric sky dome, drifting volumetric clouds & flying jet
-    this.skySystem.update(now, this.cam.position);
+    this.skySystem.update(now, this.cam.position, this.rainIntensity, this.sandIntensity);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
 
     // Refresh mobile shadow map adaptively (skip redundant passes while completely parked)

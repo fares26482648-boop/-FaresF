@@ -14,6 +14,7 @@ const _rootInv = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _dirMesh = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _disp = new THREE.Vector3();
 const _origV = new THREE.Vector3();
@@ -96,7 +97,7 @@ export function dentCar(
     _fromRoot.copy(_toRoot).invert();
     const meshScale = Math.max(1e-4, _toRoot.getMaxScaleOnAxis());
     const maxMesh = maxLocal / meshScale;
-    const dirMesh = _dir.clone().transformDirection(_fromRoot);
+    _dirMesh.copy(_dir).transformDirection(_fromRoot);
     let changed = false;
 
     for (let i = 0; i < gp.count; i++) {
@@ -126,10 +127,14 @@ export function dentCar(
       gp.setXYZ(i, _p.x, _p.y, _p.z);
       if (gn) {
         _n.fromBufferAttribute(gn, i);
-        _n.x += (-dirMesh.x * 0.5 + Math.sin(_p.y * 31.0) * 0.28) * f;
-        _n.y += (-dirMesh.y * 0.5 + Math.cos(_p.z * 27.0) * 0.28) * f;
-        _n.z += (-dirMesh.z * 0.5 + Math.sin(_p.x * 29.0) * 0.28) * f;
-        _n.normalize();
+        _n.x += (-_dirMesh.x * 0.5 + Math.sin(_p.y * 31.0) * 0.28) * f;
+        _n.y += (-_dirMesh.y * 0.5 + Math.cos(_p.z * 27.0) * 0.28) * f;
+        _n.z += (-_dirMesh.z * 0.5 + Math.sin(_p.x * 29.0) * 0.28) * f;
+        if (_n.lengthSq() > 1e-6) {
+          _n.normalize();
+        } else {
+          _n.set(0, 1, 0);
+        }
         gn.setXYZ(i, _n.x, _n.y, _n.z);
       }
       changed = true;

@@ -252,6 +252,8 @@ const SKY_DOME_FRAG = `
   uniform float uGolden;
   uniform sampler2D uPhoto;
   uniform float uPhotoMix;
+  uniform float uRainOvercast;
+  uniform float uSandHaze;
 
   varying vec3 vLocalDir;
   varying vec3 vWorldPos;
@@ -443,6 +445,19 @@ const SKY_DOME_FRAG = `
     }
 
     sky = mix(sunSky, moonSky, uMoonMode);
+
+    // Dynamic weather atmosphere: storm cloud slate overcast during rain & ochre desert haze during sandstorms
+    if (uRainOvercast > 0.01) {
+      float stormLuma = dot(sky, vec3(0.299, 0.587, 0.114));
+      vec3 stormDeck = mix(vec3(0.20, 0.25, 0.31), vec3(0.05, 0.07, 0.11), uMoonMode);
+      vec3 overcastCol = mix(vec3(stormLuma * 0.72), stormDeck, 0.62);
+      sky = mix(sky, overcastCol, clamp(uRainOvercast * (0.48 + 0.30 * (1.0 - h)), 0.0, 0.80));
+    }
+    if (uSandHaze > 0.01) {
+      vec3 dustHorizon = mix(vec3(0.76, 0.56, 0.35), vec3(0.22, 0.16, 0.11), uMoonMode);
+      float dustMask = clamp(uSandHaze * (0.36 + 0.64 * pow(1.0 - h, 1.85)), 0.0, 0.90);
+      sky = mix(sky, dustHorizon, dustMask);
+    }
 
     gl_FragColor = vec4(sky, 1.0);
   }
@@ -640,6 +655,8 @@ export class SkyCloudSystem {
         uGolden: { value: 0 },
         uPhoto: { value: null },
         uPhotoMix: { value: 0 },
+        uRainOvercast: { value: 0 },
+        uSandHaze: { value: 0 },
       },
       vertexShader: SKY_DOME_VERT,
       fragmentShader: SKY_DOME_FRAG,
@@ -826,15 +843,23 @@ export class SkyCloudSystem {
     this.cloudMesh.visible = showClouds;
   }
 
-  public update(elapsedSec: number, camPos: THREE.Vector3) {
+  public update(elapsedSec: number, camPos: THREE.Vector3, rainIntensity = 0, sandIntensity = 0) {
     this.skyMesh.position.set(camPos.x, 0, camPos.z);
     this.skyMat.uniforms.uTime.value = elapsedSec;
+    this.skyMat.uniforms.uRainOvercast.value = THREE.MathUtils.clamp(rainIntensity, 0, 1);
+    this.skyMat.uniforms.uSandHaze.value = THREE.MathUtils.clamp(sandIntensity, 0, 1);
     this.puffMat.uniforms.uTime.value = elapsedSec;
     this.puffMat.uniforms.uCamPos.value.copy(camPos);
 
-    // Show the user's deep-blue daytime sky vividly across both maps; smoothly fade to dawn/dusk/night skies.
+    // Show the user's deep-blue daytime sky vividly across both maps; fade naturally in dusk, night, rain, or sandstorms.
     const { nightBlend, goldenBlend } = this.cycleState;
-    const mix = this.photo ? (1 - nightBlend) * (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.45, 0.95)) * 0.94 : 0;
+    const weatherFade = Math.max(rainIntensity * 0.68, sandIntensity * 0.85);
+    const mix = this.photo
+      ? (1 - nightBlend) *
+        (1 - THREE.MathUtils.smoothstep(goldenBlend, 0.45, 0.95)) *
+        Math.max(0.15, 1 - weatherFade) *
+        0.94
+      : 0;
     this.skyMat.uniforms.uPhotoMix.value = mix;
     // Keep soft foreground drifting volumetric clouds lightly layered on desktop while mobile uses the drifting sky photo.
     this.puffMat.uniforms.uFade.value = THREE.MathUtils.lerp(1.0, 0.34, mix);

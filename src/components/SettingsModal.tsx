@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import {
   ControlSettings,
   GraphicsSettings,
+  getGraphicsPresetOverrides,
 } from '../game/types';
 import { FullScreenShell } from './FullScreenShell';
 import {
@@ -50,14 +51,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
       onClose={onClose}
       ariaLabel="إعدادات اللعبة"
     >
-      <div className="w-full max-w-lg mx-auto mt-4 sm:mt-10 rounded-2xl border border-sky-400/30 bg-[#07121f]/80 backdrop-blur-md p-6 sm:p-8 text-center space-y-3 shadow-2xl">
-        <div className="text-4xl">✨</div>
-        <div className="text-base sm:text-lg font-black text-white">أعلى جودة رسومية مفعّلة تلقائياً</div>
-        <p className="text-xs sm:text-sm leading-6 text-slate-200">
-          تم إلغاء خانات تغيير الجرافيك وباقي الخيارات. اللعبة تضبط الجودة تلقائياً على أعلى إعداد متاح مع حماية الأداء.
-        </p>
-        <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-right">
-          <div className="text-xs font-bold text-white mb-1.5">🌦️ الطقس (في القيادة الحرة)</div>
+      <div className="w-full max-w-lg mx-auto mt-4 sm:mt-8 rounded-2xl border border-sky-400/25 bg-[#07121f]/85 backdrop-blur-md p-5 sm:p-7 text-center space-y-4 shadow-2xl">
+        <div className="space-y-1">
+          <div className="text-base sm:text-lg font-black text-white">إعدادات الرسوم والأداء</div>
+          <p className="text-xs leading-5 text-slate-300">
+            اختر مستوى الجودة المناسب لجهازك. وضع الواقعية الخارقة يفعّل أعلى دقة للظلال والانعكاسات ومدى الرؤية.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-right space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white">جودة الرسوم</span>
+            <span className="text-[11px] font-semibold text-sky-300">
+              {settings.quality === 'extreme'
+                ? 'واقعية خارقة'
+                : settings.quality === 'ultra'
+                  ? 'فائق'
+                  : settings.quality === 'high'
+                    ? 'عالي'
+                    : settings.quality === 'medium'
+                      ? 'متوسط'
+                      : 'منخفض'}
+            </span>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {([
+              ['low', 'منخفض'],
+              ['medium', 'متوسط'],
+              ['high', 'عالي'],
+              ['ultra', 'فائق'],
+              ['extreme', 'خارقة'],
+            ] as const).map(([preset, label]) => {
+              const active = settings.quality === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    const overrides = getGraphicsPresetOverrides(preset);
+                    onChange({
+                      ...settings,
+                      ...overrides,
+                    });
+                  }}
+                  className={`rounded-lg px-1 py-2 text-[10px] sm:text-[11px] font-bold cursor-pointer border transition-colors whitespace-nowrap ${
+                    active
+                      ? preset === 'extreme'
+                        ? 'bg-amber-500 border-amber-200 text-[#07121f]'
+                        : 'bg-sky-500 border-sky-200 text-white'
+                      : 'bg-black/30 border-white/10 text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <label className="flex items-center justify-between gap-3 pt-1.5 border-t border-white/10 text-xs text-slate-200 cursor-pointer">
+            <span>حماية الأداء التلقائية (تخفيف الحمل عند هبوط الفريمات)</span>
+            <input
+              type="checkbox"
+              checked={settings.adaptiveQuality}
+              onChange={(e) => onChange({ ...settings, adaptiveQuality: e.target.checked })}
+              className="w-4 h-4 accent-sky-500 shrink-0"
+            />
+          </label>
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-right">
+          <div className="text-xs font-bold text-white mb-1.5">الطقس (في القيادة الحرة)</div>
           <div className="grid grid-cols-4 gap-1.5">
             {([
               ['auto', 'تلقائي'],

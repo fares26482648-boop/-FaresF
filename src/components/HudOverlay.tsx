@@ -411,17 +411,34 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Top Right: Single Ultra-Clean Speedometer Chip */}
       <div className="hud-top-right absolute top-2 right-2 md:top-3.5 md:right-3.5 flex flex-col items-end gap-1.5">
-        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-3.5 md:py-2 min-w-[104px] sm:min-w-[122px] md:min-w-[146px]">
+        <div className="hud-surface rounded-xl md:rounded-2xl px-2.5 py-1.5 md:px-3.5 md:py-2 min-w-[112px] sm:min-w-[130px] md:min-w-[156px]">
           <div className="flex items-baseline justify-end gap-1" dir="ltr">
-            <span className="font-telemetry text-xl sm:text-2xl md:text-[32px] font-black text-white leading-none tracking-tight">
+            <span className="font-telemetry tabular-nums text-xl sm:text-2xl md:text-[32px] font-black text-white leading-none tracking-tight">
               {String(hud.speedKmh).padStart(3, '0')}
             </span>
             <span className="text-[8px] md:text-[10px] font-semibold text-sky-300/90">KM/H</span>
           </div>
 
           <div className="flex items-center justify-between gap-2 text-[9px] md:text-[11px] mt-1 text-slate-200 whitespace-nowrap">
-            <span className="font-telemetry font-bold text-white">{hud.gear}</span>
-            <span aria-hidden="true" className="text-white/30">·</span>
+            <div className="flex items-center gap-1" dir="ltr">
+              <span
+                className={`font-telemetry tabular-nums font-bold ${
+                  rpmPct >= 92 ? 'text-rose-400' : 'text-white'
+                }`}
+              >
+                {hud.gear}
+              </span>
+              <span aria-hidden="true" className="text-white/25">·</span>
+              <span className="font-telemetry tabular-nums text-[8px] md:text-[9px] text-slate-300">
+                {(hud.rpm / 1000).toFixed(1)}k
+              </span>
+              {hud.absActive && (
+                <>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="font-telemetry text-[8px] font-black text-amber-300">ABS</span>
+                </>
+              )}
+            </div>
             <span className="font-bold text-amber-300 truncate">{hud.placeText}</span>
           </div>
 
@@ -432,7 +449,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 className="h-full w-full origin-left rounded-full transition-transform duration-75 will-change-transform"
                 style={{
                   transform: `scaleX(${Math.max(0, Math.min(1, rpmPct / 100))})`,
-                  background: 'linear-gradient(90deg, #38bdf8, #facc15, #ef4444)',
+                  background:
+                    rpmPct >= 92
+                      ? 'linear-gradient(90deg, #f97316, #ef4444, #fecaca)'
+                      : 'linear-gradient(90deg, #38bdf8, #facc15, #ef4444)',
                 }}
               />
             </div>

@@ -1500,24 +1500,31 @@ export async function pushLocalRaceTelemetry(
   uid: string,
   t: { x: number; y: number; z: number; heading: number; speedKmh: number; wpIndex: number }
 ): Promise<void> {
+  if (!code || !uid) return;
   try {
-    const wireX = clampNumber(t.x * MULTIPLAYER_X_WIRE_SCALE, -20000, 20000);
-    let wireY = clampNumber(t.y, -500, 5000);
-    const wireZ = clampNumber(t.z, -20000, 20000);
+    const safeX = Number.isFinite(t.x) ? t.x : 0;
+    const safeY = Number.isFinite(t.y) ? t.y : 0;
+    const safeZ = Number.isFinite(t.z) ? t.z : 0;
+    const safeHeading = Number.isFinite(t.heading) ? t.heading : 0;
+    const safeSpeed = Number.isFinite(t.speedKmh) ? t.speedKmh : 0;
+    const safeWp = Number.isFinite(t.wpIndex) ? t.wpIndex : 0;
+    const wireX = clampNumber(safeX * MULTIPLAYER_X_WIRE_SCALE, -20000, 20000);
+    let wireY = clampNumber(safeY, -500, 5000);
+    const wireZ = clampNumber(safeZ, -20000, 20000);
     // Avoid colliding with the (0, 0, 0) sentinel used for players who have not streamed yet.
     if (wireX === 0 && wireY === 0 && wireZ === 0) {
       wireY = 0.001;
     }
-    const wireHeading = clampNumber(wrapTelemetryHeading(t.heading), -20, 20);
+    const wireHeading = clampNumber(wrapTelemetryHeading(safeHeading), -20, 20);
     const wireWpIndex = Math.round(
-      clampNumber((t.wpIndex / TRACK_MAX_WP_INDEX) * 50, 0, 50)
+      clampNumber((safeWp / TRACK_MAX_WP_INDEX) * 50, 0, 50)
     );
     await updateDoc(doc(db, 'rooms', code, 'players', uid), {
       x: wireX,
       y: wireY,
       z: wireZ,
       heading: wireHeading,
-      speedKmh: clampNumber(t.speedKmh, 0, 650),
+      speedKmh: clampNumber(safeSpeed, 0, 650),
       wpIndex: wireWpIndex,
       finished: false,
       finishTimeMs: 0,
