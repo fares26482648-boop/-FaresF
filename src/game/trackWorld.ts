@@ -1212,7 +1212,8 @@ async function buildExtremeCityWorld(
     onProgress?.(72, 'جاري تجهيز خريطة المدينة الجديدة...');
   }
   if (!buffer) {
-    throw new Error('ملف خريطة المدينة extreme_car_driving_simulator_-_1.0_map.glb غير متوفر');
+    console.warn('Extreme City GLB unavailable; falling back to built-in open-world city.');
+    return null;
   }
 
   let gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
@@ -1220,7 +1221,8 @@ async function buildExtremeCityWorld(
     gltf = await loader.parseAsync(buffer, '');
   } catch (err) {
     extremeCityGlbBufferCache = null;
-    throw new Error(`تعذّر قراءة ملف خريطة المدينة: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn('Extreme City GLB failed to parse; using built-in open-world city:', err);
+    return null;
   }
 
   onProgress?.(78, 'جاري تجهيز شوارع المدينة وتصادم المباني...');
@@ -1878,6 +1880,743 @@ async function buildExtremeCityWorld(
   };
 }
 
+/**
+ * Built-in playable Open-World Free City ("مدينة القيادة الحرة") used automatically
+ * whenever extreme_car_driving_simulator_-_1.0_map.glb is absent from the repo.
+ * Features wide 4-lane asphalt avenues aligned to createMapWaypoints('extreme_city'),
+ * real bundled GLB buildings with solid collisions, central park oasis, grand mosque plaza,
+ * open drift test pad, analytical stunt jump ramps, and day/golden/night streetlight response.
+ */
+async function buildFallbackExtremeCityWorld(
+  scene: THREE.Scene,
+  onProgress?: (pct: number, stageAr: string) => void
+): Promise<TrackWorld> {
+  onProgress?.(20, 'جاري بناء شوارع المدينة الحرة...');
+  const root = new THREE.Group();
+  root.name = 'ExtremeCityFallbackWorld';
+
+  const disposedGeos: THREE.BufferGeometry[] = [];
+  const disposedMats: THREE.Material[] = [];
+  const disposedTexs: THREE.Texture[] = [];
+  const trackG = <T extends THREE.BufferGeometry>(g: T): T => {
+    disposedGeos.push(g);
+    return g;
+  };
+  const trackM = <T extends THREE.Material>(m: T): T => {
+    disposedMats.push(m);
+    return m;
+  };
+  const trackT = <T extends THREE.Texture>(t: T): T => {
+    disposedTexs.push(t);
+    return t;
+  };
+
+  // City grid aligned directly to EXTREME_CITY_CORNERS scaled by EXTREME_CITY_WIDTH_MULT (1.55) from spawn (0,0,0)
+  const X_LINES = [-288, -108, 72, 252, 433] as const;
+  const Z_LINES = [-573, -382, -191, 0] as const;
+  const OUTER_ROAD_W = 38;
+  const INNER_ROAD_W = 30;
+  const minCityX = X_LINES[0] - OUTER_ROAD_W * 0.5;
+  const maxCityX = X_LINES[X_LINES.length - 1] + OUTER_ROAD_W * 0.5;
+  const minCityZ = Z_LINES[0] - OUTER_ROAD_W * 0.5;
+  const maxCityZ = Z_LINES[Z_LINES.length - 1] + OUTER_ROAD_W * 0.5;
+  const cityW = maxCityX - minCityX;
+  const cityD = maxCityZ - minCityZ;
+  const cityCX = (minCityX + maxCityX) * 0.5;
+  const cityCZ = (minCityZ + maxCityZ) * 0.5;
+
+  const isCoarsePhone =
+    typeof window !== 'undefined' &&
+    Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches ||
+        (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820)
+    );
+
+  // Build crisp procedural asphalt texture
+  const texSize = isCoarsePhone ? 256 : 512;
+  const aCanvas = document.createElement('canvas');
+  aCanvas.width = texSize;
+  aCanvas.height = texSize;
+  const aCtx = aCanvas.getContext('2d');
+  if (aCtx) {
+    aCtx.fillStyle = '#2d3138';
+    aCtx.fillRect(0, 0, texSize, texSize);
+    let seed = 91337;
+    const count = isCoarsePhone ? 9000 : 28000;
+    for (let i = 0; i < count; i++) {
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const x = (seed >>> 16) & (texSize - 1);
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const y = (seed >>> 16) & (texSize - 1);
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const v = 30 + (seed & 44);
+      aCtx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.18)`;
+      aCtx.fillRect(x, y, 2, 2);
+    }
+  }
+  const asphaltTex = trackT(new THREE.CanvasTexture(aCanvas));
+  asphaltTex.colorSpace = THREE.SRGBColorSpace;
+  asphaltTex.wrapS = THREE.RepeatWrapping;
+  asphaltTex.wrapT = THREE.RepeatWrapping;
+  asphaltTex.repeat.set(36, 36);
+  asphaltTex.anisotropy = isCoarsePhone ? 2 : 8;
+
+  // Build grass texture for central park
+  const gCanvas = document.createElement('canvas');
+  gCanvas.width = 256;
+  gCanvas.height = 256;
+  const gCtx = gCanvas.getContext('2d');
+  if (gCtx) {
+    gCtx.fillStyle = '#2d5a34';
+    gCtx.fillRect(0, 0, 256, 256);
+    let seed = 44219;
+    for (let i = 0; i < 12000; i++) {
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const x = (seed >>> 16) & 255;
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const y = (seed >>> 16) & 255;
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const shade = 34 + (seed & 31);
+      gCtx.fillStyle = `rgba(${shade},${shade + 48},${shade + 8},0.22)`;
+      gCtx.fillRect(x, y, 3, 3);
+    }
+  }
+  const grassTex = trackT(new THREE.CanvasTexture(gCanvas));
+  grassTex.colorSpace = THREE.SRGBColorSpace;
+  grassTex.wrapS = THREE.RepeatWrapping;
+  grassTex.wrapT = THREE.RepeatWrapping;
+  grassTex.repeat.set(10, 10);
+
+  // Build procedural lit-window building facade texture for fallback architectural towers
+  const wCanvas = document.createElement('canvas');
+  wCanvas.width = 256;
+  wCanvas.height = 256;
+  const wCtx = wCanvas.getContext('2d');
+  if (wCtx) {
+    wCtx.fillStyle = '#243040';
+    wCtx.fillRect(0, 0, 256, 256);
+    for (let row = 0; row < 16; row++) {
+      for (let col = 0; col < 8; col++) {
+        const lit = ((row * 7 + col * 13) % 5) < 2;
+        wCtx.fillStyle = lit ? '#a8c8e8' : '#16202c';
+        wCtx.fillRect(col * 32 + 5, row * 16 + 3, 22, 10);
+      }
+    }
+  }
+  const windowTex = trackT(new THREE.CanvasTexture(wCanvas));
+  windowTex.colorSpace = THREE.SRGBColorSpace;
+  windowTex.wrapS = THREE.RepeatWrapping;
+  windowTex.wrapT = THREE.RepeatWrapping;
+
+  const asphaltMat = trackM(
+    isCoarsePhone
+      ? new THREE.MeshStandardMaterial({
+          map: asphaltTex,
+          color: 0xffffff,
+          roughness: 0.90,
+          metalness: 0.02,
+          envMapIntensity: 0.45,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          map: asphaltTex,
+          color: 0xffffff,
+          roughness: 0.88,
+          metalness: 0.03,
+          clearcoat: 0.08,
+          clearcoatRoughness: 0.65,
+          envMapIntensity: 0.78,
+        })
+  );
+  const asphaltUniforms = isCoarsePhone ? null : attachAsphaltRealismShader(asphaltMat, false);
+
+  const skirtMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b4248,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.3,
+    })
+  );
+  const sidewalkMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x9aa0a8,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.4,
+    })
+  );
+  const curbMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd2da,
+      roughness: 0.82,
+      metalness: 0.02,
+    })
+  );
+  const laneWhiteMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xeaf0f6,
+      roughness: 0.62,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  const laneYellowMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4c430,
+      roughness: 0.60,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  const grassMat = trackM(
+    new THREE.MeshStandardMaterial({
+      map: grassTex,
+      color: 0xffffff,
+      roughness: 0.96,
+      metalness: 0.0,
+    })
+  );
+  const marblePlazaMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xe4ddd0,
+      roughness: 0.56,
+      metalness: 0.06,
+    })
+  );
+  const lampPoleMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x374151,
+      roughness: 0.45,
+      metalness: 0.72,
+    })
+  );
+  const lampBulbMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff3d1,
+      emissive: 0xffd27a,
+      emissiveIntensity: 0.15,
+      roughness: 0.2,
+    })
+  );
+  const rampMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.52,
+      metalness: 0.15,
+    })
+  );
+  const barrierMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.72,
+      metalness: 0.2,
+    })
+  );
+
+  // Outer ground skirt so edges never show sky void
+  const skirt = new THREE.Mesh(trackG(new THREE.PlaneGeometry(5200, 5200).rotateX(-Math.PI / 2)), skirtMat);
+  skirt.position.set(cityCX, -0.14, cityCZ);
+  skirt.receiveShadow = true;
+  root.add(skirt);
+
+  // Continuous drivable city asphalt deck at y = 0
+  const deck = new THREE.Mesh(trackG(new THREE.PlaneGeometry(cityW + 40, cityD + 40).rotateX(-Math.PI / 2)), asphaltMat);
+  deck.position.set(cityCX, 0, cityCZ);
+  deck.receiveShadow = true;
+  root.add(deck);
+
+  // Crisp avenue center double-yellow lines & dashed white lane markers
+  const dashGeoX = trackG(new THREE.PlaneGeometry(5.5, 0.26).rotateX(-Math.PI / 2));
+  const dashGeoZ = trackG(new THREE.PlaneGeometry(0.26, 5.5).rotateX(-Math.PI / 2));
+  const markingMatricesY: THREE.Matrix4[] = [];
+  const markingMatricesW: THREE.Matrix4[] = [];
+  const tmpM = new THREE.Matrix4();
+
+  for (let zi = 0; zi < Z_LINES.length; zi++) {
+    const z = Z_LINES[zi];
+    const rw = zi === 0 || zi === Z_LINES.length - 1 ? OUTER_ROAD_W : INNER_ROAD_W;
+    const lineGeo = trackG(new THREE.PlaneGeometry(cityW - 8, 0.24).rotateX(-Math.PI / 2));
+    for (const off of [-0.38, 0.38]) {
+      const m = new THREE.Mesh(lineGeo, laneYellowMat);
+      m.position.set(cityCX, 0.015, z + off);
+      root.add(m);
+    }
+    const laneOffsets = rw > 34 ? [-rw * 0.24, rw * 0.24] : [-rw * 0.26, rw * 0.26];
+    for (let x = minCityX + 24; x < maxCityX - 24; x += 14) {
+      for (const lo of laneOffsets) {
+        tmpM.makeTranslation(x, 0.015, z + lo);
+        markingMatricesW.push(tmpM.clone());
+      }
+    }
+  }
+  const markingMatricesWZ: THREE.Matrix4[] = [];
+  for (let xi = 0; xi < X_LINES.length; xi++) {
+    const x = X_LINES[xi];
+    const rw = xi === 0 || xi === X_LINES.length - 1 ? OUTER_ROAD_W : INNER_ROAD_W;
+    const lineGeo = trackG(new THREE.PlaneGeometry(0.24, cityD - 8).rotateX(-Math.PI / 2));
+    for (const off of [-0.38, 0.38]) {
+      const m = new THREE.Mesh(lineGeo, laneYellowMat);
+      m.position.set(x + off, 0.015, cityCZ);
+      root.add(m);
+    }
+    const laneOffsets = rw > 34 ? [-rw * 0.24, rw * 0.24] : [-rw * 0.26, rw * 0.26];
+    for (let z = minCityZ + 24; z < maxCityZ - 24; z += 14) {
+      for (const lo of laneOffsets) {
+        tmpM.makeTranslation(x + lo, 0.015, z);
+        markingMatricesWZ.push(tmpM.clone());
+      }
+    }
+  }
+  if (markingMatricesW.length > 0) {
+    const inst = new THREE.InstancedMesh(dashGeoX, laneWhiteMat, markingMatricesW.length);
+    markingMatricesW.forEach((mtx, i) => inst.setMatrixAt(i, mtx));
+    inst.instanceMatrix.needsUpdate = true;
+    root.add(inst);
+  }
+  if (markingMatricesWZ.length > 0) {
+    const inst = new THREE.InstancedMesh(dashGeoZ, laneWhiteMat, markingMatricesWZ.length);
+    markingMatricesWZ.forEach((mtx, i) => inst.setMatrixAt(i, mtx));
+    inst.instanceMatrix.needsUpdate = true;
+    root.add(inst);
+  }
+  void markingMatricesY;
+
+  // Low perimeter concrete barriers around city boundary
+  const wallBoxes: SolidBox[] = [];
+  const addSolidBox = (x: number, z: number, hw: number, hd: number, h: number) => {
+    wallBoxes.push({ x, z, hw, hd, h });
+  };
+  const bHalf = 1.2;
+  const bHeight = 1.35;
+  const northBar = new THREE.Mesh(trackG(new THREE.BoxGeometry(cityW + 40, bHeight, bHalf * 2)), barrierMat);
+  northBar.position.set(cityCX, bHeight * 0.5, minCityZ - 18);
+  const southBar = new THREE.Mesh(trackG(new THREE.BoxGeometry(cityW + 40, bHeight, bHalf * 2)), barrierMat);
+  southBar.position.set(cityCX, bHeight * 0.5, maxCityZ + 18);
+  const westBar = new THREE.Mesh(trackG(new THREE.BoxGeometry(bHalf * 2, bHeight, cityD + 40)), barrierMat);
+  westBar.position.set(minCityX - 18, bHeight * 0.5, cityCZ);
+  const eastBar = new THREE.Mesh(trackG(new THREE.BoxGeometry(bHalf * 2, bHeight, cityD + 40)), barrierMat);
+  eastBar.position.set(maxCityX + 18, bHeight * 0.5, cityCZ);
+  root.add(northBar, southBar, westBar, eastBar);
+
+  // Analytical stunt jump ramps placed along wide straight avenues & drift arena
+  interface RampDef { x: number; z: number; halfW: number; halfL: number; axis: 'x' | 'z'; dir: 1 | -1; height: number }
+  const ramps: RampDef[] = [
+    { x: 162, z: -10, halfW: 5.5, halfL: 16, axis: 'x', dir: 1, height: 3.1 },
+    { x: -18, z: -116, halfW: 6.0, halfL: 14, axis: 'x', dir: 1, height: 2.8 },
+    { x: 252, z: -286, halfW: 5.5, halfL: 16, axis: 'z', dir: -1, height: 3.2 },
+    { x: -108, z: -286, halfW: 5.5, halfL: 16, axis: 'z', dir: 1, height: 3.0 },
+  ];
+  for (const r of ramps) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-r.halfL, 0);
+    shape.lineTo(r.halfL, 0);
+    if (r.dir === 1) {
+      shape.lineTo(r.halfL, r.height);
+    } else {
+      shape.lineTo(-r.halfL, r.height);
+    }
+    shape.closePath();
+    const rGeo = trackG(new THREE.ExtrudeGeometry(shape, { depth: r.halfW * 2, bevelEnabled: false }));
+    rGeo.translate(0, 0, -r.halfW);
+    if (r.axis === 'z') rGeo.rotateY(-Math.PI / 2);
+    const rMesh = new THREE.Mesh(rGeo, rampMat);
+    rMesh.position.set(r.x, 0, r.z);
+    rMesh.castShadow = !isCoarsePhone;
+    rMesh.receiveShadow = true;
+    root.add(rMesh);
+  }
+
+  // Streetlights along all avenues (poles + warm lamps glowing at night)
+  const poleGeo = trackG(new THREE.CylinderGeometry(0.14, 0.22, 8.2, 8));
+  const armGeo = trackG(new THREE.BoxGeometry(2.6, 0.16, 0.16));
+  const bulbGeo = trackG(new THREE.BoxGeometry(0.85, 0.18, 0.34));
+  const lampPoles: THREE.Matrix4[] = [];
+  const lampArms: THREE.Matrix4[] = [];
+  const lampBulbs: THREE.Matrix4[] = [];
+  const pushLamp = (x: number, z: number, rotY: number) => {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    lampPoles.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 4.1, z), q, new THREE.Vector3(1, 1, 1)));
+    const armOff = new THREE.Vector3(1.2, 8.1, 0).applyQuaternion(q);
+    lampArms.push(new THREE.Matrix4().compose(new THREE.Vector3(x + armOff.x, armOff.y, z + armOff.z), q, new THREE.Vector3(1, 1, 1)));
+    const bulbOff = new THREE.Vector3(2.2, 7.98, 0).applyQuaternion(q);
+    lampBulbs.push(new THREE.Matrix4().compose(new THREE.Vector3(x + bulbOff.x, bulbOff.y, z + bulbOff.z), q, new THREE.Vector3(1, 1, 1)));
+  };
+  for (let zi = 0; zi < Z_LINES.length; zi++) {
+    const z = Z_LINES[zi];
+    const hw = (zi === 0 || zi === Z_LINES.length - 1 ? OUTER_ROAD_W : INNER_ROAD_W) * 0.5 + 1.4;
+    for (let x = minCityX + 42; x <= maxCityX - 42; x += 68) {
+      pushLamp(x, z - hw, -Math.PI / 2);
+      pushLamp(x + 34, z + hw, Math.PI / 2);
+    }
+  }
+  const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, lampPoles.length);
+  const armInst = new THREE.InstancedMesh(armGeo, lampPoleMat, lampArms.length);
+  const bulbInst = new THREE.InstancedMesh(bulbGeo, lampBulbMat, lampBulbs.length);
+  for (let i = 0; i < lampPoles.length; i++) {
+    poleInst.setMatrixAt(i, lampPoles[i]);
+    armInst.setMatrixAt(i, lampArms[i]);
+    bulbInst.setMatrixAt(i, lampBulbs[i]);
+  }
+  poleInst.instanceMatrix.needsUpdate = true;
+  armInst.instanceMatrix.needsUpdate = true;
+  bulbInst.instanceMatrix.needsUpdate = true;
+  root.add(poleInst, armInst, bulbInst);
+
+  // Load verified bundled 3D building GLBs in parallel (gracefully fallback to architectural glass towers if any fail)
+  onProgress?.(45, 'جاري تحميل مباني المدينة الحرة...');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const glbLoader = configureSafeGltfTextures(new GLTFLoader());
+  const assetBase = resolveAssetBase('assets');
+  const modelsBase = resolveAssetBase('models');
+
+  interface BuildingTemplate { scene: THREE.Group; baseW: number; baseD: number; baseH: number }
+  const loadTemplate = async (url: string, targetH: number): Promise<BuildingTemplate | null> => {
+    try {
+      const gltf = await glbLoader.loadAsync(url);
+      const wrap = new THREE.Group();
+      const child = gltf.scene;
+      child.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(child);
+      if (box.isEmpty()) return null;
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const scale = targetH / Math.max(size.y, 0.5);
+      child.scale.setScalar(scale);
+      child.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      child.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = !isCoarsePhone;
+        m.receiveShadow = true;
+        if (m.material && !Array.isArray(m.material)) {
+          const std = m.material as THREE.MeshStandardMaterial;
+          if (!std.transparent && !(std.alphaTest > 0)) std.side = THREE.FrontSide;
+          if ('envMapIntensity' in std) std.envMapIntensity = 0.72;
+        }
+      });
+      wrap.add(child);
+      return { scene: wrap, baseW: Math.max(8, size.x * scale), baseD: Math.max(8, size.z * scale), baseH: targetH };
+    } catch {
+      return null;
+    }
+  };
+
+  const [tplBrick, tplApt, tplPanelka, tplRealistic, tplChicago, tplBrooklyn, tplMosque] = await Promise.all([
+    loadTemplate(new URL('brick-building.glb', modelsBase).href, 28),
+    loadTemplate(new URL('building_apartment_13.glb', assetBase).href, 32),
+    loadTemplate(new URL('panelka.glb', assetBase).href, 36),
+    loadTemplate(new URL('realistic_building.glb', assetBase).href, 42),
+    loadTemplate(new URL('chicago_buildings.glb', assetBase).href, 46),
+    loadTemplate(new URL('brooklyn_street_building_low_poly.glb', assetBase).href, 22),
+    loadTemplate(new URL('mosque-grand.glb', modelsBase).href, 24),
+  ]);
+  const buildingPool = [tplBrick, tplApt, tplPanelka, tplRealistic, tplChicago, tplBrooklyn].filter(
+    (t): t is BuildingTemplate => t !== null
+  );
+
+  // Fallback procedural tower builder (in case any GLB fails)
+  const towerColors = [0x334155, 0x475569, 0x3b4d63, 0x52525b, 0x2c3e50];
+  const towerMats = towerColors.map((c) =>
+    trackM(
+      new THREE.MeshStandardMaterial({
+        color: c,
+        map: windowTex,
+        emissive: 0xffd27a,
+        emissiveMap: windowTex,
+        emissiveIntensity: 0.04,
+        roughness: 0.35,
+        metalness: 0.45,
+      })
+    )
+  );
+
+  onProgress?.(78, 'جاري تجهيز الأحياء والحديقة المركزية وحلبة الدريفت...');
+
+  // Populate the 4x3 city blocks cleanly between avenue edges
+  let blockSeed = 7731;
+  const nextRand = () => {
+    blockSeed = (blockSeed * 1664525 + 1013904223) | 0;
+    return ((blockSeed >>> 0) % 10000) / 10000;
+  };
+
+  for (let row = 0; row < Z_LINES.length - 1; row++) {
+    const zNorthRoad = Z_LINES[row];
+    const zSouthRoad = Z_LINES[row + 1];
+    const nHalf = row === 0 ? OUTER_ROAD_W * 0.5 : INNER_ROAD_W * 0.5;
+    const sHalf = row + 1 === Z_LINES.length - 1 ? OUTER_ROAD_W * 0.5 : INNER_ROAD_W * 0.5;
+    const bMinZ = zNorthRoad + nHalf + 1.5;
+    const bMaxZ = zSouthRoad - sHalf - 1.5;
+    const bD = bMaxZ - bMinZ;
+    const bCZ = (bMinZ + bMaxZ) * 0.5;
+
+    for (let col = 0; col < X_LINES.length - 1; col++) {
+      const xWestRoad = X_LINES[col];
+      const xEastRoad = X_LINES[col + 1];
+      const wHalf = col === 0 ? OUTER_ROAD_W * 0.5 : INNER_ROAD_W * 0.5;
+      const eHalf = col + 1 === X_LINES.length - 1 ? OUTER_ROAD_W * 0.5 : INNER_ROAD_W * 0.5;
+      const bMinX = xWestRoad + wHalf + 1.5;
+      const bMaxX = xEastRoad - eHalf - 1.5;
+      const bW = bMaxX - bMinX;
+      const bCX = (bMinX + bMaxX) * 0.5;
+
+      // Block (row 2, col 1): Open Drift & Stunt Test Arena right near spawn!
+      if (row === 2 && col === 1) {
+        const pad = new THREE.Mesh(trackG(new THREE.PlaneGeometry(bW, bD).rotateX(-Math.PI / 2)), asphaltMat);
+        pad.position.set(bCX, 0.02, bCZ);
+        pad.receiveShadow = true;
+        root.add(pad);
+        for (const rRing of [18, 34, 50]) {
+          const ring = new THREE.Mesh(trackG(new THREE.RingGeometry(rRing - 0.55, rRing + 0.55, 64).rotateX(-Math.PI / 2)), rRing === 34 ? laneYellowMat : laneWhiteMat);
+          ring.position.set(bCX, 0.04, bCZ);
+          root.add(ring);
+        }
+        continue;
+      }
+
+      // Block (row 1, col 1): Central Park Oasis with palm/shade trees & circular fountain plaza
+      if (row === 1 && col === 1) {
+        const lawn = new THREE.Mesh(trackG(new THREE.BoxGeometry(bW, 0.14, bD)), grassMat);
+        lawn.position.set(bCX, 0.02, bCZ);
+        lawn.receiveShadow = true;
+        root.add(lawn);
+        const plaza = new THREE.Mesh(trackG(new THREE.CylinderGeometry(20, 20.5, 0.22, 36)), marblePlazaMat);
+        plaza.position.set(bCX, 0.06, bCZ);
+        root.add(plaza);
+        const fountain = new THREE.Mesh(trackG(new THREE.CylinderGeometry(7.2, 8.0, 1.35, 28)), curbMat);
+        fountain.position.set(bCX, 0.72, bCZ);
+        const water = new THREE.Mesh(
+          trackG(new THREE.CylinderGeometry(6.4, 6.4, 0.15, 24)),
+          trackM(new THREE.MeshPhysicalMaterial({ color: 0x1ca3ec, roughness: 0.06, metalness: 0.1, clearcoat: 1.0 }))
+        );
+        water.position.set(bCX, 1.38, bCZ);
+        root.add(fountain, water);
+        addSolidBox(bCX, bCZ, 8.0, 8.0, 2.0);
+
+        const trunkMat = trackM(new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.92 }));
+        const leafMat = trackM(new THREE.MeshStandardMaterial({ color: 0x2d6a32, roughness: 0.85 }));
+        const trunkGeo = trackG(new THREE.CylinderGeometry(0.32, 0.48, 6.5, 8));
+        const crownGeo = trackG(new THREE.DodecahedronGeometry(3.8, 1));
+        for (const [tx, tz] of [
+          [-38, -42], [38, -42], [-38, 42], [38, 42],
+          [-46, 0], [46, 0], [0, -48], [0, 48],
+          [-26, -24], [26, -24], [-26, 24], [26, 24],
+        ] as const) {
+          const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+          trunk.position.set(bCX + tx, 3.25, bCZ + tz);
+          const crown = new THREE.Mesh(crownGeo, leafMat);
+          crown.position.set(bCX + tx, 7.6, bCZ + tz);
+          crown.scale.set(1.15, 0.72, 1.15);
+          root.add(trunk, crown);
+          addSolidBox(bCX + tx, bCZ + tz, 0.8, 0.8, 7.0);
+        }
+        continue;
+      }
+
+      // Block (row 1, col 2): Grand Mosque Courtyard Landmark
+      if (row === 1 && col === 2 && tplMosque) {
+        const apron = new THREE.Mesh(trackG(new THREE.BoxGeometry(bW, 0.16, bD)), marblePlazaMat);
+        apron.position.set(bCX, 0.03, bCZ);
+        apron.receiveShadow = true;
+        root.add(apron);
+        const m = tplMosque.scene.clone(true);
+        const fit = Math.min((bW - 22) / tplMosque.baseW, (bD - 22) / tplMosque.baseD, 1.25);
+        m.scale.setScalar(fit);
+        m.position.set(bCX, 0.11, bCZ);
+        m.rotation.y = -Math.PI / 2;
+        root.add(m);
+        addSolidBox(bCX, bCZ, (tplMosque.baseD * fit) * 0.44, (tplMosque.baseW * fit) * 0.44, tplMosque.baseH * fit);
+        continue;
+      }
+
+      // Standard Urban City Block with raised sidewalk apron & 4 real 3D buildings
+      const sidewalk = new THREE.Mesh(trackG(new THREE.BoxGeometry(bW, 0.18, bD)), sidewalkMat);
+      sidewalk.position.set(bCX, 0.02, bCZ);
+      sidewalk.receiveShadow = true;
+      root.add(sidewalk);
+
+      const slots: [number, number, number][] = [
+        [bCX - bW * 0.25, bCZ - bD * 0.25, 0],
+        [bCX + bW * 0.25, bCZ - bD * 0.25, Math.PI / 2],
+        [bCX - bW * 0.25, bCZ + bD * 0.25, -Math.PI / 2],
+        [bCX + bW * 0.25, bCZ + bD * 0.25, Math.PI],
+      ];
+      for (const [sx, sz, rotY] of slots) {
+        const maxFootW = bW * 0.41;
+        const maxFootD = bD * 0.41;
+        if (buildingPool.length > 0 && nextRand() > 0.12) {
+          const tpl = buildingPool[Math.floor(nextRand() * buildingPool.length)];
+          const bClone = tpl.scene.clone(true);
+          const fit = Math.min(maxFootW / tpl.baseW, maxFootD / tpl.baseD, 1.35);
+          bClone.scale.setScalar(fit);
+          bClone.position.set(sx, 0.11, sz);
+          bClone.rotation.y = rotY;
+          root.add(bClone);
+          const rotSwapped = Math.abs(Math.sin(rotY)) > 0.5;
+          const hw = ((rotSwapped ? tpl.baseD : tpl.baseW) * fit) * 0.46;
+          const hd = ((rotSwapped ? tpl.baseW : tpl.baseD) * fit) * 0.46;
+          addSolidBox(sx, sz, hw, hd, tpl.baseH * fit);
+        } else {
+          const tw = maxFootW * (0.68 + nextRand() * 0.24);
+          const td = maxFootD * (0.68 + nextRand() * 0.24);
+          const th = 22 + nextRand() * 44;
+          const mat = towerMats[Math.floor(nextRand() * towerMats.length)];
+          const tower = new THREE.Mesh(trackG(new THREE.BoxGeometry(tw, th, td)), mat);
+          tower.position.set(sx, th * 0.5 + 0.11, sz);
+          tower.castShadow = !isCoarsePhone;
+          tower.receiveShadow = true;
+          root.add(tower);
+          addSolidBox(sx, sz, tw * 0.5, td * 0.5, th);
+        }
+      }
+    }
+  }
+
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const sampleRoadY = (x: number, z: number): number | null => {
+    if (x < minCityX - 24 || x > maxCityX + 24 || z < minCityZ - 24 || z > maxCityZ + 24) {
+      return null;
+    }
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
+      if (r.axis === 'x') {
+        const dx = x - r.x;
+        const dz = z - r.z;
+        if (Math.abs(dx) <= r.halfL && Math.abs(dz) <= r.halfW) {
+          const t = r.dir === 1 ? (dx + r.halfL) / (r.halfL * 2) : (r.halfL - dx) / (r.halfL * 2);
+          return Math.max(0, t * r.height);
+        }
+      } else {
+        const dx = x - r.x;
+        const dz = z - r.z;
+        if (Math.abs(dz) <= r.halfL && Math.abs(dx) <= r.halfW) {
+          const t = r.dir === 1 ? (dz + r.halfL) / (r.halfL * 2) : (r.halfL - dz) / (r.halfL * 2);
+          return Math.max(0, t * r.height);
+        }
+      }
+    }
+    return 0;
+  };
+
+  const wallHit: NonNullable<TrackWorld['wallHit']> = (x, z, r, yBottom) => {
+    if (yBottom > 55) return null;
+    // Outer perimeter containment
+    if (x - r < minCityX - 16.5) return { nx: 1, nz: 0, pen: (minCityX - 16.5) - (x - r) };
+    if (x + r > maxCityX + 16.5) return { nx: -1, nz: 0, pen: (x + r) - (maxCityX + 16.5) };
+    if (z - r < minCityZ - 16.5) return { nx: 0, nz: 1, pen: (minCityZ - 16.5) - (z - r) };
+    if (z + r > maxCityZ + 16.5) return { nx: 0, nz: -1, pen: (z + r) - (maxCityZ + 16.5) };
+    for (let i = 0; i < wallBoxes.length; i++) {
+      const b = wallBoxes[i];
+      if (yBottom > b.h) continue;
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const ox = b.hw + r - Math.abs(dx);
+      if (ox <= 0) continue;
+      const oz = b.hd + r - Math.abs(dz);
+      if (oz <= 0) continue;
+      if (ox < oz) {
+        return { nx: dx >= 0 ? 1 : -1, nz: 0, pen: ox };
+      }
+      return { nx: 0, nz: dz >= 0 ? 1 : -1, pen: oz };
+    }
+    return null;
+  };
+
+  const edgeOut = { d: 0, nx: 0, nz: 0 };
+  const playAreaEdge: NonNullable<TrackWorld['playAreaEdge']> = (x, z) => {
+    let dx = 0;
+    let dz = 0;
+    if (x < minCityX - 14) dx = x - (minCityX - 14);
+    else if (x > maxCityX + 14) dx = x - (maxCityX + 14);
+    if (z < minCityZ - 14) dz = z - (minCityZ - 14);
+    else if (z > maxCityZ + 14) dz = z - (maxCityZ + 14);
+    const rawD = Math.hypot(dx, dz);
+    edgeOut.d = rawD > 0 ? rawD + 120 : 0;
+    edgeOut.nx = rawD > 1e-6 ? dx / rawD : 0;
+    edgeOut.nz = rawD > 1e-6 ? dz / rawD : 0;
+    return edgeOut;
+  };
+
+  const waypoints = createMapWaypoints('extreme_city').map((wp) => ({
+    x: wp.x,
+    y: 0,
+    z: wp.z,
+  }));
+  const firstWp = waypoints[0] ?? { x: 0, y: 0, z: 0 };
+  const secondWp = waypoints[1] ?? { x: 1, y: 0, z: 0 };
+  const startHeading = Math.atan2(-(secondWp.x - firstWp.x), -(secondWp.z - firstWp.z));
+
+  let lastWet = -1;
+  let lastRoadTime = 0;
+
+  onProgress?.(98, 'اكتمل تجهيز المدينة الحرة!');
+  return {
+    mapId: 'extreme_city',
+    nameAr: 'مدينة القيادة الحرة',
+    waypoints,
+    getRoadSurfaceAt: (x, z) => {
+      const y = sampleRoadY(x, z);
+      return y !== null ? { distance: 0, y } : null;
+    },
+    getRenderedRoadY: (x, z) => sampleRoadY(x, z),
+    startHeading,
+    distanceLabelAr: '2.6 كم',
+    bounds: { minX: minCityX - 20, maxX: maxCityX + 20, minZ: minCityZ - 20, maxZ: maxCityZ + 20 },
+    playAreaEdge,
+    fuelStations: [],
+    checkpoints: [],
+    solids: {},
+    speedBumps: [],
+    challengeGates: [],
+    ready: Promise.resolve(),
+    wallHit,
+    setDrawDistance: () => {},
+    setDayNightState: (nightBlend = 0, goldenBlend = 0) => {
+      const nb = Math.max(0, Math.min(1, nightBlend));
+      const gb = Math.max(0, Math.min(1, goldenBlend)) * (1 - nb);
+      lampBulbMat.emissiveIntensity = 0.15 + nb * 3.4 + gb * 0.8;
+      for (const tm of towerMats) {
+        tm.emissiveIntensity = 0.04 + nb * 1.15 + gb * 0.25;
+      }
+      const tr = 1 - nb * 0.52 + gb * 0.06;
+      const tg = 1 - nb * 0.48 - gb * 0.08;
+      const tb = 1 - nb * 0.34 - gb * 0.20;
+      skirtMat.color.setRGB(0.23 * tr, 0.26 * tg, 0.28 * tb);
+      sidewalkMat.color.setRGB(0.60 * tr, 0.63 * tg, 0.66 * tb);
+    },
+    setTextureAnisotropy: (aniso) => {
+      const a = Math.max(1, Math.min(16, Math.round(aniso)));
+      asphaltTex.anisotropy = a;
+      grassTex.anisotropy = a;
+      windowTex.anisotropy = a;
+    },
+    update: (dt, _now, _refl, _px, _pz, roadWetness = 0) => {
+      lastRoadTime += Math.min(0.1, Math.max(0, dt));
+      const wet = Math.max(0, Math.min(1, roadWetness));
+      if (asphaltUniforms) {
+        asphaltUniforms.uWet.value = wet;
+        asphaltUniforms.uTime.value = lastRoadTime;
+      }
+      if (Math.abs(wet - lastWet) > 0.015) {
+        lastWet = wet;
+        asphaltMat.roughness = 0.88 * (1 - wet * 0.68);
+        asphaltMat.envMapIntensity = 0.78 + wet * 1.15;
+      }
+    },
+    prewarm: () => {},
+    checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
+    dispose: () => {
+      scene.remove(root);
+      disposedGeos.forEach((g) => g.dispose());
+      disposedMats.forEach((m) => m.dispose());
+      disposedTexs.forEach((t) => t.dispose());
+    },
+  };
+}
+
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
   let hongKongAssetMissing = false;
   if (mapId === 'hongkong') {
@@ -1888,6 +2627,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   if (mapId === 'extreme_city') {
     const ecWorld = await buildExtremeCityWorld(scene, onProgress);
     if (ecWorld) return ecWorld;
+    return await buildFallbackExtremeCityWorld(scene, onProgress);
   }
   const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();
