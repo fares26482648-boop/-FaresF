@@ -4551,12 +4551,12 @@ export class FaresRacingEngine {
       this.reverseHoldTimer = 0;
     }
 
-    // Steering rack target (gradual self-centering & zero sudden jumps from keyboard arrows or wheel release)
+    // Steering rack target (crisp self-centering & direct proportional feel for both buttons and wheel)
     if (!this.inputs.wheelDragging) {
-      this.inputs.wheelAngle *= Math.exp(-dt * 8.5);
+      this.inputs.wheelAngle *= Math.exp(-dt * 12.5);
       if (Math.abs(this.inputs.wheelAngle) < 0.35) this.inputs.wheelAngle = 0;
     }
-    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 70, -1, 1);
+    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 62, -1, 1);
     const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.08) * this.wheelSensitivity;
     // Dead-center straight driving on asphalt so roads never pull the car sideways
     const camberSteerPull =
@@ -4670,25 +4670,30 @@ export class FaresRacingEngine {
     avgSurfaceMu /= wheelCountPhys;
     avgSurfaceCrr /= wheelCountPhys;
 
+    // Normalize geometry back to real-world meters (CAR_SCALE only scales the 3D mesh)
+    // so rotational inertia and yaw dynamics aren't made sluggish by the 1.62x visual scale.
     const frontZMean = frontWheelCount > 0 ? frontZSum / frontWheelCount : -1.8;
     const rearZMean = rearWheelCount > 0 ? rearZSum / rearWheelCount : 1.8;
-    const wheelBasePhys = Math.max(1.8, rearZMean - frontZMean);
-    const trackWidthPhys = Math.max(1.2, maxTrackHalf * 2);
+    const wheelBasePhys = Math.max(1.75, (rearZMean - frontZMean) / CAR_SCALE);
+    const trackWidthPhys = Math.max(1.2, (maxTrackHalf * 2) / CAR_SCALE);
     const cgHeightPhys = isHyperAero ? 0.44 : isRwdSport ? 0.48 : isAwd4x4 ? 0.72 : isLongBusCar ? 1.05 : isThreeWheelCar ? 0.68 : 0.56;
     const massKg = Math.max(320, effSpec.massKg);
     const refWheelLoadN = (massKg * 9.81) / wheelCountPhys;
-    // Effective yaw moment of inertia scaled by vehicle mass & wheelbase
-    const yawInertia = massKg * (isLongBusCar ? 0.22 : isAwd4x4 ? 0.175 : 0.145) * wheelBasePhys * wheelBasePhys;
+    // Snappy yaw moment of inertia tuned for agile street cornering
+    const yawInertia = massKg * (isLongBusCar ? 0.16 : isAwd4x4 ? 0.13 : 0.105) * wheelBasePhys * wheelBasePhys;
 
-    // Per-class steering calibration (Camaro/sports vs Jeep 4x4 vs Bus/Truck vs Tuk-Tuk vs Sedan):
-    // - Low-speed max wheel angle: ~30°–36°
-    // - High-speed max wheel angle: ~5.2°–9.5° (prevents twitching & spinouts at 200+ km/h)
-    // - Smooth steering response time: 0.12s–0.25s with gradual return-to-center & zero abrupt jumps
+    // Per-class agile street steering calibration:
+    // High turn-in lock at low/mid speeds and generous sweep authority at highway speeds
     const DEG = Math.PI / 180;
     const isCamaroOrSport = isRwdSport || isHyperAero;
-    const steerLowRad = (isLongBusCar ? 38 : isThreeWheelCar ? 40 : isAwd4x4 ? 39 : isCamaroOrSport ? 40 : 38) * DEG;
-    const steerHighRad = (isLongBusCar ? 5.4 : isThreeWheelCar ? 8.0 : isAwd4x4 ? 7.0 : isCamaroOrSport ? 7.4 : 6.8) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 23 : isThreeWheelCar ? 25 : isAwd4x4 ? 27 : isCamaroOrSport ? 29 : 28;
+    const steerLowRad = (isLongBusCar ? 38 : isThreeWheelCar ? 45 : isAwd4x4 ? 42 : isCamaroOrSport ? 44 : 42) * DEG;
+    const steerHighRad = (isLongBusCar ? 11.5 : isThreeWheelCar ? 15.0 : isAwd4x4 ? 13.5 : isCamaroOrSport ? 16.0 : 14.0) * DEG;
+    const steerHalfSpeedMs = isLongBusCar ? 32 : isThreeWheelCar ? 36 : isAwd4x4 ? 38 : isCamaroOrSport ? 42 : 39;
+
+    // Unified handling agility multiplier per car class + garage handling upgrade
+    const handlingStageBonus = 1 + (this.playerUpgrades.handlingStage ?? 0) * 0.06;
+    const classAgility = isLongBusCar ? 0.84 : isThreeWheelCar ? 1.18 : isAwd4x4 ? 1.02 : isCamaroOrSport ? 1.14 : 1.06;
+    const handlingAgility = THREE.MathUtils.clamp((0.80 + effSpec.handling * 0.24) * classAgility * handlingStageBonus, 0.78, 1.38);
 
     const driftFactor = effSpec.driftBias;
     // Fixed internal physics cadence capped at 3 substeps (1/90s) on mobile to cut CPU spikes while keeping crisp handling.
@@ -4700,11 +4705,12 @@ export class FaresRacingEngine {
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Responsive single-stage steering rack: crisp low/mid bite, calm precision at top speed, instant centering on release
-      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || rawTargetSteer * this.steer < 0;
-      const highSpeedCalm = sSpeed > 32 ? Math.max(0.76, 1 - (sSpeed - 32) * 0.0045) : 1.0;
-      const steerResp = hb ? 20.0 : returningInput ? 32.0 : 32.0 * highSpeedCalm;
-      const maxSteerRate = (hb ? 17.0 : returningInput ? 30.0 : 28.0 * highSpeedCalm) * (isLongBusCar ? 0.84 : 1.0);
+      // Fast, direct steering rack: instant turn-in on left/right press and rapid snap back/direction switch
+      const switchingDir = rawTargetSteer * this.steer < -0.01;
+      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || switchingDir;
+      const highSpeedCalm = sSpeed > 45 ? Math.max(0.74, 1 - (sSpeed - 45) * 0.004) : 1.0;
+      const steerResp = hb ? 28.0 : switchingDir ? 58.0 : returningInput ? 48.0 : 42.0 * highSpeedCalm;
+      const maxSteerRate = (hb ? 26.0 : switchingDir ? 54.0 : returningInput ? 46.0 : 38.0 * highSpeedCalm) * (isLongBusCar ? 0.85 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -4717,15 +4723,10 @@ export class FaresRacingEngine {
       const sDownforce = 1.0 + aeroDownforceAtSpeed(sSpeed) / 9.81;
       const totalNormalN = massKg * 9.81 * THREE.MathUtils.clamp(this.wheelLoadScale * sDownforce, 0.36, 1.85);
 
-      // Single-source-of-truth Ackermann front wheel angle capped by physical lateral G so high-speed steering stays planted & predictable
-      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.45));
-      const maxLatGSteer = avgSurfaceMu * 1.0;
-      const physicsSteerCap =
-        sSpeed > 10 ? (wheelBasePhys * maxLatGSteer * 9.81) / (sSpeed * sSpeed) + 0.022 : 1.0;
-      const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.11, Math.abs(vl) * 0.015) : 0;
-      const maxSteerRad =
-        Math.min(steerHighRad + (steerLowRad - steerHighRad) * speedBlend, physicsSteerCap * (hb ? 1.65 : 1.18)) +
-        counterSteerRoom;
+      // Speed-sensitive Ackermann steering angle (no choking cap that locks the wheels at street speeds!)
+      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.25));
+      const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.14, Math.abs(vl) * 0.018) : 0;
+      const maxSteerRad = steerHighRad + (steerLowRad - steerHighRad) * speedBlend + counterSteerRoom;
       const baseSteerRad = this.steer * maxSteerRad;
       const absTanBase = Math.abs(Math.tan(baseSteerRad));
       const ackFactor = (trackWidthPhys * 0.5) / wheelBasePhys;
@@ -4766,8 +4767,8 @@ export class FaresRacingEngine {
         // Real traction-loss drifting ONLY: never artificially slash rear grip just because steer + gas are pressed!
         for (let wi = 0; wi < wheelCountPhys; wi++) {
           const w = pWheelsPhys[wi];
-          const xi = w.xLocal * CAR_SCALE;
-          const zi = w.zLocal * CAR_SCALE;
+          const xi = w.xLocal;
+          const zi = w.zLocal;
 
           // Compute exact Ackermann angle for this wheel (+ = turned RIGHT, - = turned LEFT)
           let delta = 0;
@@ -4857,8 +4858,8 @@ export class FaresRacingEngine {
           sumCaYaw += cAlpha * zi * zi * cosD * cosD;
         }
 
-        // True Newton-Euler body-frame integration with Coriolis/centripetal coupling (-vf * yawRate)
-        // fixes the phantom sideways sliding into turns and produces authentic planted cornering grip.
+        // True Newton-Euler body-frame integration combined with a street-racing yaw controller:
+        // gives instant, sharp left/right street turning and rock-solid stability without plowing or spinouts.
         const prevVfStep = this.vf;
         const prevYawStep = this.yawRate;
         const stabLat = Math.min(6.0, (sumCaLat * 0.72 / massKg) * subDt);
@@ -4867,44 +4868,53 @@ export class FaresRacingEngine {
         const dYaw = ((sumMz / yawInertia) * subDt) / (1 + stabYaw);
         vl += dVl;
         this.yawRate += dYaw;
-        // Progressive aerodynamic/ESP yaw stability keeps normal driving rock-solid while freeing handbrake drifts
-        const highSpeedStab = hb ? 0.85 : 1.6 + Math.min(2.4, sSpeed * 0.025);
-        this.yawRate *= Math.exp(-subDt * highSpeedStab);
-        // Steering-response assist: pull the yaw rate toward the kinematic (Ackermann) value the front wheels are
-        // actually pointing at, limited by what the tires can grip. A real car reaches that yaw rate within
-        // ~0.1-0.15 s; without this the sim tires fought the turn (the lateral-slip clamp below kept the body from
-        // taking the side-slip a turning car needs), so corners felt slow and heavily understeery.
-        let kinRef = 0;
-        if (!hb && this.steerAssist > 0 && sSpeed > 1.2 && Math.abs(this.steer) > 0.02) {
-          const kinYaw = (this.vf * Math.tan(baseSteerRad)) / wheelBasePhys;
-          const gripYaw = (avgSurfaceMu * 0.92 * 9.81) / Math.max(3, sSpeed);
-          const targetYaw = THREE.MathUtils.clamp(kinYaw, -gripYaw, gripYaw);
-          // Sliding = deviation of the body side-slip from the no-slip (kinematic) value, not side-slip itself
-          const slideFrac = THREE.MathUtils.clamp(Math.abs(vl - this.yawRate * rearZMean) / Math.max(1.5, sSpeed * 0.12), 0, 1);
-          const highSpeedEase = THREE.MathUtils.clamp(1 - (sSpeed - 35) * 0.02, 0.5, 1);
-          const assistW = this.steerAssist * (1 - slideFrac) * highSpeedEase * (onSandInit ? 0.6 : 1);
-          this.yawRate += (targetYaw - this.yawRate) * Math.min(0.6, (1 - Math.exp(-subDt * 10.0)) * assistW);
-          if (this.vf > 0.5) kinRef = this.yawRate * rearZMean * Math.min(1, assistW * 1.6);
-        }
+
+        // Street-tuned yaw curve: super crisp 90° turns in city streets & smooth responsive sweeps on highways
+        const dirSign = this.vf >= 0 ? 1 : -1;
+        const lowSpeedRamp = THREE.MathUtils.clamp(sSpeed / 3.8, 0, 1);
+        const surfaceTurnMult = onSandInit ? (isAwd4x4 ? 0.96 : 0.78) : wetness > 0.15 ? 0.90 : 1.0;
+        const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.18 : 1.0;
+        const maxTurnYaw =
+          (2.25 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.021);
+        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.72 * handlingAgility, 2.35 * handlingAgility);
+
         if (!hb) {
-          // Strict physical yaw ceiling (no high-speed floor!) prevents ultra-fast driving from sliding sideways
-          const maxRealYaw = Math.max(0.10, (avgSurfaceMu * 1.05 * 9.81) / Math.max(5, sSpeed));
-          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -maxRealYaw, maxRealYaw);
-          // Active electronic stability control (ESC) plants tires firmly in the direction of steering
-          const escLatDamp = onSandInit ? 2.4 : wetness > 0.15 ? 4.8 : 6.8;
-          // ESC settles the side-slip onto the kinematic value while steering (0 when driving straight)
-          vl = kinRef + (vl - kinRef) * Math.exp(-subDt * escLatDamp);
-          if (Math.abs(rawTargetSteer) < 0.02) {
-            vl *= Math.exp(-subDt * 6.5);
-            this.yawRate *= Math.exp(-subDt * 7.5);
+          const desiredYaw = this.steer * clampedMaxYaw * lowSpeedRamp * dirSign;
+          const releasingOrCounter =
+            Math.abs(rawTargetSteer) < 0.04 ||
+            rawTargetSteer * this.yawRate * dirSign < -0.02;
+          const yawFollowRate = releasingOrCounter ? 22.0 : 16.5;
+          this.yawRate += (desiredYaw - this.yawRate) * (1 - Math.exp(-subDt * yawFollowRate));
+          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw, clampedMaxYaw);
+
+          // High-grip lateral vector alignment: car immediately travels in the direction the nose turns!
+          // Small natural slip feel on wet/sand keeps surfaces distinct without ever losing control.
+          const alignDamp = onSandInit ? (isAwd4x4 ? 7.5 : 4.8) : wetness > 0.15 ? 8.8 : 13.5;
+          const slipBias =
+            Math.abs(this.steer) > 0.45 && sSpeed > 14
+              ? -this.steer * Math.min(onSandInit ? 2.4 : wetness > 0.15 ? 1.1 : 0.45, sSpeed * (onSandInit ? 0.065 : wetness > 0.15 ? 0.028 : 0.012)) * dirSign
+              : 0;
+          vl = slipBias + (vl - slipBias) * Math.exp(-subDt * alignDamp);
+          if (Math.abs(rawTargetSteer) < 0.02 && Math.abs(this.steer) < 0.04) {
+            vl *= Math.exp(-subDt * 14.0);
+            this.yawRate *= Math.exp(-subDt * 16.0);
           }
-          // Cap lateral slip velocity tightly on paved asphalt so normal cornering never skates sideways
+          // Prevent unwanted sideways ice-skating on dry asphalt
           if (!onSandInit && sSpeed > 4) {
-            const maxSlipSpeed = Math.max(sSpeed * (wetness > 0.15 ? 0.07 : 0.048), Math.min(Math.abs(kinRef) * 1.25, sSpeed * 0.35));
-            vl = THREE.MathUtils.clamp(vl, -maxSlipSpeed, maxSlipSpeed);
+            const maxGripSlip = Math.max(0.6, sSpeed * (wetness > 0.15 ? 0.085 : 0.055));
+            vl = THREE.MathUtils.clamp(vl, -maxGripSlip, maxGripSlip);
           }
         } else {
-          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -1.85, 1.85);
+          // Handbrake drift mode: controllable wide powerslide with extra rotation authority
+          const driftYawMax = Math.min(3.15, clampedMaxYaw * 1.48);
+          const driftTargetYaw = this.steer * driftYawMax * THREE.MathUtils.clamp(sSpeed / 3.2, 0, 1) * dirSign;
+          this.yawRate += (driftTargetYaw - this.yawRate) * (1 - Math.exp(-subDt * 12.0));
+          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -driftYawMax, driftYawMax);
+          vl *= Math.exp(-subDt * 2.1);
+          if (sSpeed > 4) {
+            const maxDriftSlip = Math.max(4.5, sSpeed * 0.44);
+            vl = THREE.MathUtils.clamp(vl, -maxDriftSlip, maxDriftSlip);
+          }
         }
 
         // Mild forward/lateral induced cornering drag from front tire slip angle
@@ -4928,7 +4938,8 @@ export class FaresRacingEngine {
 
       // Physical aerodynamic drag (0.5 * rho * CdA * v^2 / m) + rolling resistance (Crr * g * cos(slope))
       // + gear-coupled engine braking + contact-patch cornering tire scrub
-      const cornerScrub = isAirborneNow ? 0 : Math.abs(vl) * 0.34 + Math.max(0, -sumFx) * 0.65;
+      // Light cornering tire scrub so fast street turns stay fluid without stalling the car
+      const cornerScrub = isAirborneNow ? 0 : Math.min(2.6, Math.abs(vl) * 0.16 + Math.max(0, -sumFx) * 0.22);
       const gearBrakeMult = 0.85 + (activeGearRatio / topRatio) * 0.32;
       const downhillHoldExtra = sinSlopePitch < -0.04 ? 1.28 : 1.0;
       const engineBrake =
@@ -4959,8 +4970,8 @@ export class FaresRacingEngine {
       }
       avgAccel = stepA;
       this.prevAccel = THREE.MathUtils.damp(this.prevAccel, stepA, 13, subDt);
-      // Couple +vl * yawRate into forward velocity so cornering conserves kinetic energy realistically.
-      const cornerEnergyCouple = isAirborneNow ? 0 : sumFx + vl * this.yawRate;
+      // Light energy coupling for natural corner feel without violent speed loss during sharp turns
+      const cornerEnergyCouple = isAirborneNow ? 0 : sumFx * 0.28 + Math.min(0, vl * this.yawRate * 0.15);
       this.vf += (stepA + cornerEnergyCouple) * subDt;
       if (this.vf < -13.0) this.vf = -13.0;
 
@@ -6067,7 +6078,7 @@ export class FaresRacingEngine {
           : THREE.MathUtils.clamp((latG * 0.006 + vl * 0.0005) * pressureFlexInv * (isLoadedOuter ? 1.15 : 0.7), -0.008, 0.008)
         : 0;
       w.suspPivot.position.x = THREE.MathUtils.damp(w.suspPivot.position.x, tireFlexX, 22, dt);
-      const physSteerAngle = this.wheelSteerAngles[idx] ?? 0;
+      const physSteerAngle = THREE.MathUtils.clamp(this.wheelSteerAngles[idx] ?? 0, -0.68, 0.68);
       if (w.isFront) {
         const steerVisual = -physSteerAngle;
         w.steerPivot.rotation.y = steerVisual;
@@ -7619,12 +7630,12 @@ export class FaresRacingEngine {
     const largeDriftBoost = Math.abs(camDiff) > 0.55 ? (Math.abs(camDiff) - 0.55) * 4.0 : 0;
     const camFollowRate =
       this.camMode === 2
-        ? 14.5 + largeDriftBoost
-        : (this.camMode === 1 ? 8.6 : 8.0) + largeDriftBoost;
+        ? 18.0 + largeDriftBoost
+        : (this.camMode === 1 ? 12.5 : 11.5) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
-    // Subtle smoothed corner apex look-ahead in rear chase views for natural, crisp turn readability.
-    const targetApexLead = this.camMode === 2 ? 0 : this.steer * Math.min(1, sv / 26) * (this.camMode === 1 ? 0.32 : 0.62);
-    this.camApexLead = THREE.MathUtils.damp(this.camApexLead, targetApexLead, 5.2, dt);
+    // Responsive corner apex look-ahead in rear chase views for clear turn readability.
+    const targetApexLead = this.camMode === 2 ? 0 : this.steer * Math.min(1, sv / 22) * (this.camMode === 1 ? 0.45 : 0.85);
+    this.camApexLead = THREE.MathUtils.damp(this.camApexLead, targetApexLead, 6.8, dt);
 
     const csh = Math.sin(this.camHeading);
     const cch = Math.cos(this.camHeading);
