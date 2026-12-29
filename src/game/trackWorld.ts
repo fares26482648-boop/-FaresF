@@ -3891,18 +3891,20 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkTowerBumpTex.anisotropy = initialBuildingAniso;
     hkManagedTextures.push(hkTowerDiffuseTex, hkTowerEmissiveTex, hkTowerRoughTex, hkTowerBumpTex);
 
+    // Refined facade PBR: clearer glass reflections while keeping the window grid readable.
+    // Conservative values avoid a large shader/performance cost on mobile.
     const hkTowerMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: hkTowerDiffuseTex,
       roughnessMap: hkTowerRoughTex,
       bumpMap: hkTowerBumpTex,
-      bumpScale: 0.14,
+      bumpScale: 0.10,
       emissive: 0xe6f4ff,
       emissiveMap: hkTowerEmissiveTex,
       emissiveIntensity: 0.12,
-      roughness: 0.78,
-      metalness: 0.58,
-      envMapIntensity: 1.32,
+      roughness: 0.54,
+      metalness: 0.42,
+      envMapIntensity: 1.58,
     });
     hkTowerMatRef = hkTowerMat;
     const hkTowerPodiumMat = new THREE.MeshStandardMaterial({
