@@ -95,6 +95,21 @@ export interface TrafficCar {
   blinkerRight: THREE.Mesh[];
   blinkerLeftMat: THREE.MeshBasicMaterial;
   blinkerRightMat: THREE.MeshBasicMaterial;
+  // Living-world chassis suspension & lighting state
+  bodyPitch: number;
+  bodyPitchVel: number;
+  bodyRoll: number;
+  bodyRollVel: number;
+  bodyHeave: number;
+  bodyHeaveVel: number;
+  roadPitch: number;
+  prevZVel: number;
+  prevHeading: number;
+  headingRate: number;
+  tailGlowNow: number;
+  startleCooldown: number;
+  beamApplied: number;
+  massClassRoll: number;
 }
 
 interface RaceState {
@@ -250,6 +265,29 @@ export class TrafficSystem {
       blinkerRight,
       blinkerLeftMat,
       blinkerRightMat,
+      bodyPitch: 0,
+      bodyPitchVel: 0,
+      bodyRoll: 0,
+      bodyRollVel: 0,
+      bodyHeave: 0,
+      bodyHeaveVel: 0,
+      roadPitch: 0,
+      prevZVel: 0,
+      prevHeading: -Math.PI / 2,
+      headingRate: 0,
+      tailGlowNow: 0.14,
+      startleCooldown: 0,
+      beamApplied: -1,
+      massClassRoll:
+        spec.wheelCount === 3
+          ? 1.38
+          : spec.isBedouin4x4 || spec.id.includes('ambulance') || spec.id.includes('hiace')
+            ? 1.24
+            : (spec.wheelCount ?? 4) >= 6
+              ? 0.85
+              : spec.maxSpeedKmh >= 280
+                ? 0.72
+                : 1.0,
     };
     return entry;
   }
@@ -297,9 +335,24 @@ export class TrafficSystem {
     t.heading = t.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
     t.velX = t.dir * t.speed;
     t.velZ = 0;
+    t.prevZVel = 0;
+    t.prevHeading = t.heading;
+    t.headingRate = 0;
+    t.bodyPitch = 0;
+    t.bodyPitchVel = 0;
+    t.bodyRoll = 0;
+    t.bodyRollVel = 0;
+    t.bodyHeave = 0;
+    t.bodyHeaveVel = 0;
+    t.roadPitch = 0;
+    t.tailGlowNow = 0.14;
+    t.startleCooldown = 0;
     t.placed = true;
     t.car.group.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
-    t.car.group.rotation.y = t.heading;
+    t.car.group.rotation.order = 'YXZ';
+    t.car.group.rotation.set(0, t.heading, 0);
+    t.car.bodyTiltGroup.rotation.set(0, 0, 0);
+    t.car.bodyTiltGroup.position.y = 0;
     t.car.group.visible = true;
   }
 
@@ -320,7 +373,7 @@ export class TrafficSystem {
     }
   }
 
-  public update(dt: number, p: TrafficPlayer, active: boolean) {
+  public update(dt: number, p: TrafficPlayer, active: boolean, beamFactor = 0) {
     if (this.disposed) return;
     if (!active) {
       for (const t of this.cars) t.car.group.visible = false;
@@ -374,6 +427,7 @@ export class TrafficSystem {
             t.z = LANES_Z[Math.floor(Math.random() * LANES_Z.length)] * (fs === 1 ? 1 : -1);
             t.zTarget = t.z;
             t.heading = fs === 1 ? -Math.PI / 2 : Math.PI / 2;
+            t.prevHeading = t.heading;
             t.baseSpeed = Math.max(t.baseSpeed, Math.abs(p.speed) + rand(8, 20));
             t.baseSpeed = Math.min(t.baseSpeed, (t.spec.maxSpeedKmh * 0.85) / 3.6);
             t.speed = t.baseSpeed;
@@ -387,8 +441,34 @@ export class TrafficSystem {
       const show = dist < drawDist;
       t.car.group.visible = show;
       if (!show) continue;
-      t.car.group.position.set(t.x, this.host.roadY(t.x, t.z), t.z);
-      t.car.group.rotation.y = t.heading;
+      const groundY = this.host.roadY(t.x, t.z);
+      // Sample road grade along car's forward axis so traffic tracks climbs/descents cleanly
+      const probe = Math.min(2.6, t.halfLen * 0.85);
+      const fY = this.host.roadY(t.x + t.dir * probe, t.z);
+      const rY = this.host.roadY(t.x - t.dir * probe, t.z);
+      const wantRoadPitch = THREE.MathUtils.clamp(Math.atan2(fY - rY, probe * 2), -0.30, 0.30);
+      t.roadPitch = THREE.MathUtils.damp(t.roadPitch, wantRoadPitch, 14, dtc);
+
+      t.car.group.position.set(t.x, groundY, t.z);
+      t.car.group.rotation.order = 'YXZ';
+      t.car.group.rotation.set(t.roadPitch, t.heading, 0);
+      // Apply 2nd-order sprung body dive, squat, roll & expansion-joint heave
+      t.car.bodyTiltGroup.rotation.x = t.bodyPitch;
+      t.car.bodyTiltGroup.rotation.z = t.bodyRoll;
+      const roadRipple =
+        t.speed > 4
+          ? Math.sin(t.x * 0.19 + t.phase * 0.4) * 0.0045 * Math.min(1, t.speed / 22) +
+            Math.pow(Math.max(0, Math.sin(t.x * 0.095 + t.phase)), 24) * 0.009 * Math.min(1, t.speed / 25)
+          : 0;
+      t.car.bodyTiltGroup.position.y = t.bodyHeave + roadRipple;
+
+      // Keep traffic headlights automatically matched to dusk/night/rain
+      const clampedBeam = THREE.MathUtils.clamp(beamFactor, 0, 1);
+      if (Math.abs(clampedBeam - t.beamApplied) > 0.04) {
+        t.beamApplied = clampedBeam;
+        t.car.setNightBeamIntensity(clampedBeam);
+      }
+
       this.animateWheels(t, dtc);
       this.host.seat(t.car, dtc);
     }
@@ -402,6 +482,7 @@ export class TrafficSystem {
     t.stunTimer = Math.max(0, t.stunTimer - dt);
     t.brakeTimer = Math.max(0, t.brakeTimer - dt);
     t.burstTimer = Math.max(0, t.burstTimer - dt);
+    t.startleCooldown = Math.max(0, t.startleCooldown - dt);
 
     // --- Longitudinal target ---------------------------------------------------------------------------------
     let vTarget: number;
@@ -470,12 +551,29 @@ export class TrafficSystem {
     }
     if (t.stunTimer > 0) vTarget = Math.min(vTarget, 5);
 
+    // Living-world near-miss reaction: when a fast player blows past closely, react with a subtle nudge & brake tap
+    if (!isRival && t.startleCooldown <= 0 && Math.abs(p.speed) > 34) {
+      const dxP = Math.abs(p.x - t.x);
+      const dzP = p.z - t.z;
+      if (dxP < 7.5 && Math.abs(dzP) > 1.8 && Math.abs(dzP) < 5.4) {
+        t.startleCooldown = 2.6;
+        const awaySign = dzP > 0 ? -1 : 1;
+        t.zVel += awaySign * 1.15;
+        t.bodyRollVel += awaySign * t.dir * 0.48;
+        t.bodyHeaveVel -= 0.14;
+        if (Math.random() < 0.55) t.brakeTimer = Math.max(t.brakeTimer, 0.35);
+      }
+    }
+
     const accelMax = Math.min(9, Math.max(3.2, t.spec.accelRate * 0.75)) * (1 - THREE.MathUtils.clamp(t.speed / Math.max(30, t.spec.maxSpeedKmh / 3.6), 0, 0.92));
     const decelMax = t.brakeTimer > 0 || (lead && leadGap < 10) ? 16 : 9;
     const dv = THREE.MathUtils.clamp(vTarget - t.speed, -decelMax * dt, accelMax * dt);
-    t.braking = dv < -1.5 * dt || t.brakeTimer > 0 || vTarget < t.speed - 1.5;
+    const longAccel = dt > 1e-4 ? dv / dt : 0;
+    t.braking = longAccel < -1.3 || t.brakeTimer > 0 || vTarget < t.speed - 1.8;
     t.speed = Math.max(0, t.speed + dv);
-    t.car.setTailGlow?.(t.braking ? 1.0 : 0.16);
+    const wantTailGlow = t.braking ? (longAccel < -5 ? 1.0 : 0.78) : longAccel < -0.4 ? 0.38 : 0.14;
+    t.tailGlowNow = THREE.MathUtils.damp(t.tailGlowNow, wantTailGlow, 14, dt);
+    t.car.setTailGlow?.(t.tailGlowNow);
 
     // --- Lateral behaviour with turn-signal anticipation -----------------------------------------------------
     t.zTimer -= dt;
@@ -505,10 +603,11 @@ export class TrafficSystem {
       t.signalDir = 0;
     }
 
-    // Blink amber signal lamps cleanly at ~2.6 Hz
-    const blinkOn = Math.sin(this.clock * 16.5 + t.phase) > 0.0;
-    const leftActive = t.signalDir === -1 && blinkOn;
-    const rightActive = t.signalDir === 1 && blinkOn;
+    // Blink amber signal lamps cleanly at ~2.6 Hz (or double-blink hazards while stunned after a bump!)
+    const hazardActive = t.stunTimer > 0.15;
+    const blinkOn = Math.sin(this.clock * (hazardActive ? 22.0 : 16.5) + t.phase) > 0.0;
+    const leftActive = (hazardActive || t.signalDir === -1) && blinkOn;
+    const rightActive = (hazardActive || t.signalDir === 1) && blinkOn;
     t.blinkerLeftMat.opacity = leftActive ? 0.96 : 0;
     t.blinkerRightMat.opacity = rightActive ? 0.96 : 0;
     for (let bi = 0; bi < t.blinkerLeft.length; bi++) {
@@ -520,7 +619,9 @@ export class TrafficSystem {
 
     const maxLat = def.maxLatSpeed * (isRival ? 1.3 : 1) * THREE.MathUtils.clamp(1.25 - t.speed / 80, 0.35, 1);
     const wantVz = THREE.MathUtils.clamp((t.zTarget - t.z) * 1.5, -maxLat, maxLat);
+    t.prevZVel = t.zVel;
     t.zVel += (wantVz - t.zVel) * (1 - Math.exp(-dt * 3.2));
+    const latAccel = dt > 1e-4 ? (t.zVel - t.prevZVel) / dt : 0;
     t.z += t.zVel * dt;
     if (Math.abs(t.z) > ROAD_HALF_WIDTH) {
       t.z = Math.sign(t.z) * ROAD_HALF_WIDTH;
@@ -534,8 +635,27 @@ export class TrafficSystem {
     t.x += t.dir * t.speed * dt;
     t.velX = t.dir * t.speed;
     t.velZ = t.zVel;
+    t.prevHeading = t.heading;
     const wantHdg = t.speed > 2 ? Math.atan2(-t.velX, -t.velZ) : t.heading;
     t.heading = wrapPi(t.heading + wrapPi(wantHdg - t.heading) * (1 - Math.exp(-dt * 8)));
+    t.headingRate = dt > 1e-4 ? wrapPi(t.heading - t.prevHeading) / dt : 0;
+
+    // 2nd-order damped chassis springs: brake dive, accel squat, lane-change lean & impact wobble
+    const targetPitch = THREE.MathUtils.clamp((longAccel / 9.81) * 0.068 * t.massClassRoll, -0.072, 0.056);
+    const latForce = latAccel * t.dir * 0.011 + t.headingRate * Math.min(1, t.speed / 28) * 0.042;
+    const targetRoll = THREE.MathUtils.clamp(-latForce * t.massClassRoll, -0.082, 0.082);
+    const kP = 42;
+    const cP = 2 * 0.72 * Math.sqrt(kP);
+    t.bodyPitchVel += ((targetPitch - t.bodyPitch) * kP - t.bodyPitchVel * cP) * dt;
+    t.bodyPitch = THREE.MathUtils.clamp(t.bodyPitch + t.bodyPitchVel * dt, -0.095, 0.085);
+    const kR = 46;
+    const cR = 2 * 0.70 * Math.sqrt(kR);
+    t.bodyRollVel += ((targetRoll - t.bodyRoll) * kR - t.bodyRollVel * cR) * dt;
+    t.bodyRoll = THREE.MathUtils.clamp(t.bodyRoll + t.bodyRollVel * dt, -0.105, 0.105);
+    const kH = 84;
+    const cH = 2 * 0.78 * Math.sqrt(kH);
+    t.bodyHeaveVel += (-t.bodyHeave * kH - t.bodyHeaveVel * cH) * dt;
+    t.bodyHeave = THREE.MathUtils.clamp(t.bodyHeave + t.bodyHeaveVel * dt, -0.055, 0.075);
   }
 
   private isLaneSafe(t: TrafficCar, targetZ: number, p: TrafficPlayer): boolean {
@@ -580,7 +700,8 @@ export class TrafficSystem {
 
   private animateWheels(t: TrafficCar, dt: number) {
     const fwd = t.speed * dt;
-    const steerTarget = THREE.MathUtils.clamp(t.zVel * t.dir * 0.05, -0.4, 0.4);
+    // Lead steering slightly with yaw rate so front tires carve naturally into lane changes
+    const steerTarget = THREE.MathUtils.clamp(t.zVel * t.dir * 0.048 - t.headingRate * 0.20, -0.46, 0.46);
     const wheels = t.car.wheels;
     for (let wi = 0; wi < wheels.length; wi++) {
       const w = wheels[wi];
@@ -588,7 +709,7 @@ export class TrafficSystem {
       w.spinGroup.rotation.x = (w.spinGroup.rotation.x - fwd / effWr) % (Math.PI * 2);
       w.blurDisc.visible = false;
       w.blurMat.opacity = 0;
-      if (w.isFront) w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 10, dt);
+      if (w.isFront) w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 12, dt);
     }
   }
 

@@ -2873,7 +2873,7 @@ export class FaresRacingEngine {
         return car;
       },
       seat: (car, dt) => this.seatCar(car, dt, false),
-      roadY: (x, z) => this.roadElevationAt(x, z, 0) + this.groundTrim,
+      roadY: (x, z) => this.roadElevationAt(x, z, 0),
       say: (msg, ms) => this.say(msg, ms),
       earn: (amount, reason) => this.onEarnEgp?.(amount, reason),
       xp: (amount) => this.onXpGain?.(amount),
@@ -5436,12 +5436,24 @@ export class FaresRacingEngine {
         pz += hit.nz * hit.pen;
         const relVn = (this.vx - tc.velX) * hit.nx + (this.vz - tc.velZ) * hit.nz;
         if (relVn < 0) {
-          this.vx -= hit.nx * relVn * 1.25;
-          this.vz -= hit.nz * relVn * 1.25;
-          // The traffic car gets bumped too: a sideways shove and a moment of confusion.
-          tc.zVel -= hit.nz * relVn * 0.6;
-          tc.speed = Math.max(0, tc.speed + hit.nx * relVn * tc.dir * 0.35);
-          tc.stunTimer = 0.9;
+          // Mass-aware impulse transfer: heavy trucks/buses stand firm while lighter cars get shoved & rock visibly
+          const mPlayer = Math.max(300, effSpec.massKg);
+          const mTraffic = Math.max(300, tc.spec.massKg);
+          const invSum = 1 / (mPlayer + mTraffic);
+          const playerShare = mTraffic * invSum;
+          const trafficShare = mPlayer * invSum;
+          const impulse = -relVn * 1.48;
+          this.vx += hit.nx * impulse * playerShare;
+          this.vz += hit.nz * impulse * playerShare;
+          this.pitchVel -= Math.min(0.95, Math.abs(relVn) * 0.045) * (hit.nx * fx + hit.nz * fz);
+          this.rollVel += Math.min(0.85, Math.abs(relVn) * 0.042) * (hit.nx * Math.cos(this.heading) - hit.nz * Math.sin(this.heading));
+          // The traffic car gets physically shoved and rocks realistically on its springs.
+          tc.zVel -= hit.nz * impulse * trafficShare * 0.85;
+          tc.speed = Math.max(0, tc.speed + hit.nx * impulse * trafficShare * tc.dir * 0.55);
+          tc.bodyRollVel += THREE.MathUtils.clamp(-hit.nz * relVn * trafficShare * 0.24 * tc.dir, -2.1, 2.1);
+          tc.bodyPitchVel += THREE.MathUtils.clamp(hit.nx * relVn * trafficShare * 0.16 * tc.dir, -1.6, 1.6);
+          tc.bodyHeaveVel += Math.min(1.1, Math.abs(relVn) * trafficShare * 0.085);
+          tc.stunTimer = 1.2;
           if (Math.abs(relVn) > 3.5) {
             this.crash(Math.min(1.3, Math.abs(relVn) / 34 + 0.25), (px + tc.x) * 0.5, (pz + tc.z) * 0.5);
           }
@@ -5873,13 +5885,13 @@ export class FaresRacingEngine {
     // Subtle idle engine vibration & standstill rev torque rock on chassis
     const isEv = effSpec.engineType === 'ev_metro';
     const isRoughEngine = effSpec.engineType === 'tuktuk_2s' || effSpec.engineType === 'diesel_turbo';
-    const idleVibAmp = isEv ? 0.0 : isRoughEngine ? 0.0020 : 0.0007;
+    const idleVibAmp = isEv ? 0.0 : isRoughEngine ? 0.0026 : 0.0009;
     const idleVibY =
       sv < 7 && this.airHeight <= 0.05
         ? Math.sin(now * (isRoughEngine ? 34 : 46)) * idleVibAmp * (1 - sv / 7)
         : 0;
     const revRockRoll =
-      !isEv && sv < 2.5 && gas ? Math.sin(now * 20) * 0.005 + 0.011 : 0;
+      !isEv && sv < 2.5 && gas ? Math.sin(now * 20) * 0.006 + 0.013 : 0;
 
     // 2nd-order asymmetrically damped harmonic springs driven by TRUE longitudinal & lateral G-forces.
     // Right-hand rule (+X right, -Z forward): +pitch = nose UP (accel squat), -pitch = nose DOWN (brake dive).
@@ -5887,26 +5899,29 @@ export class FaresRacingEngine {
     const aeroStiffMult = 1 + Math.max(0, this.aeroSquat) * 3.8;
     const longG = a / 9.81;
     const latG = (this.vf * this.yawRate) / 9.81;
-    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.0145 * Math.min(1, sv / 8) : 0;
-    const nitroSquat = nt && this.airHeight <= 0.08 ? 0.032 : 0;
+    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.0155 * Math.min(1, sv / 8) : 0;
+    const liftOffDive = !gas && !brk && this.vf > 9 && this.airHeight <= 0.08 ? -Math.min(0.0095, sv * 0.00018) : 0;
+    const shiftNod = this.shiftCutTimer > 0 && this.airHeight <= 0.08 ? -0.016 : 0;
+    const nitroSquat = nt && this.airHeight <= 0.08 ? 0.036 : 0;
+    const highSpdBreath = sv > 42 && this.airHeight <= 0.08 ? Math.sin(now * 3.1) * 0.0032 * Math.min(1, (sv - 42) / 36) : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.038;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.082;
-    const maxPitchBody = isLongBus ? 0.032 : isSportOrTrack ? 0.056 : effSpec.isBedouin4x4 ? 0.082 : 0.064;
-    const maxRollBody = isLongBus ? 0.044 : isSportOrTrack ? 0.068 : effSpec.isBedouin4x4 ? 0.102 : 0.080;
+    const maxPitchBody = isLongBus ? 0.034 : isSportOrTrack ? 0.058 : effSpec.isBedouin4x4 ? 0.086 : 0.068;
+    const maxRollBody = isLongBus ? 0.046 : isSportOrTrack ? 0.070 : effSpec.isBedouin4x4 ? 0.106 : 0.084;
     const targetPitch =
       this.airHeight > 0.14
         ? 0 // Rigid-body dunePitch handles true airborne attitude; let body springs relax cleanly!
         : THREE.MathUtils.clamp(
-            (longG * 0.062 + brakeDiveBias * 1.65 + this.shiftKick * 0.034 + nitroSquat * 0.68 + slopePitchLean * 0.45) * pitchScale,
+            (longG * 0.064 + brakeDiveBias * 1.65 + liftOffDive + shiftNod + this.shiftKick * 0.038 + nitroSquat * 0.72 + slopePitchLean * 0.45) * pitchScale,
             -maxPitchBody,
             maxPitchBody
           );
     const clampedLatG = THREE.MathUtils.clamp(latG, -2.4, 2.4);
-    const latForce = clampedLatG * 0.048 + vl * 0.0052 + this.steer * Math.min(1, sv / 22) * 0.022;
+    const latForce = clampedLatG * 0.050 + vl * 0.0054 + this.steer * Math.min(1, sv / 22) * 0.024;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
-        : THREE.MathUtils.clamp((-latForce + slopeRollLean * 0.52) * rollScale + revRockRoll * 0.45, -maxRollBody, maxRollBody);
+        : THREE.MathUtils.clamp((-latForce + slopeRollLean * 0.52) * rollScale + revRockRoll * 0.45 + highSpdBreath, -maxRollBody, maxRollBody);
 
     // Asymmetric damper valving: crisp compression, firmer rebound to give authentic weighty car body motion.
     const kPitch = 64 * stiffScale * aeroStiffMult;
@@ -7710,10 +7725,16 @@ export class FaresRacingEngine {
         !this.photoMode &&
         this.raceStatus === 'free' &&
         !this.activeMission;
+      const trafficBeam = THREE.MathUtils.clamp(
+        this.dayCycleNightBlend * 1.0 + this.dayCycleGoldenBlend * 0.45 + this.rainIntensity * 0.5,
+        0,
+        1
+      );
       this.traffic.update(
         dt,
         { x: px, z: pz, vx: this.vx, vz: this.vz, heading: this.heading, speed: this.vf },
-        trafficActive
+        trafficActive,
+        trafficBeam
       );
     }
 
@@ -7808,58 +7829,58 @@ export class FaresRacingEngine {
     const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
     const tallFovBoost =
       this.camMode === 0
-        ? Math.min(6, tallExtra * 3.5)
+        ? Math.min(6, tallExtra * 2.6)
         : this.camMode === 1
-          ? Math.min(4, tallExtra * 2.4)
+          ? Math.min(5, tallExtra * 2.4)
           : 0;
     // Fixed FOV across all 3 driving modes: speed, acceleration, and nitro never zoom out or shrink the car.
+    // Tuned for a low-slung, hero-scale GTA 6 chase lens where the car dominates the lower-center frame.
     const baseFov =
       (this.camMode === 0
         ? isMpCountdown
           ? isPortrait
-            ? 62
-            : 50
+            ? 64
+            : 52
           : this.multiplayerActive
             ? isPortrait
-              ? 58
-              : 46
+              ? 64
+              : 49
             : isPortrait
-              ? 54
-              : 42
+              ? 63
+              : 48
         : this.camMode === 1
           ? isPortrait
-            ? 55
-            : 44
+            ? 65
+            : 50
           : 72) + tallFovBoost;
 
     const computeRearCameraPose = (isCloseDetail: boolean) => {
       const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
-      const distFromRearH = (realW * 0.5) / tanH;
-      const distFromRearV = (realRoofH * 0.72 + Math.max(0, tallExtra * 0.18)) / tanV;
-      const dMin = realLen * 0.5 + Math.max(distFromRearH, distFromRearV) * 0.50;
-      const dBase =
-        (isMpCountdown ? 9.8 : this.multiplayerActive ? 3.5 : 2.45) +
-        (isPortrait ? 0.30 : 0) +
-        lenExtra * 0.28 +
-        tallExtra * 0.62;
-      const chaseD = isMpCountdown ? Math.max(dBase, dMin) : Math.max(dBase * 0.62, dMin) * 1.06;
-      // Zero speed/acceleration pullback: car keeps the exact same size on screen at rest, launch, or top speed.
-      const d = isCloseDetail
-        ? Math.max(realLen * 0.56 + 1.15, chaseD * 0.76)
-        : chaseD;
-      const minClearLift = isCloseDetail
-        ? realRoofH + 0.54 + Math.min(0.45, tallExtra * 0.30)
-        : realRoofH + 0.88 + Math.min(0.65, tallExtra * 0.42);
-      const baseLift =
-        (isCloseDetail ? 1.48 : isMpCountdown ? 3.45 : this.multiplayerActive ? 1.95 : 1.62) +
-        (isPortrait ? (isCloseDetail ? 0.32 : 0.42) : 0) +
-        tallExtra * (isCloseDetail ? 0.75 : 0.92);
-      const camLift = Math.max(baseLift, minClearLift);
+      // Fit rear bumper cleanly across both portrait phones and widescreen monitors while maximizing car scale.
+      const bFitH = (realW * (isCloseDetail ? 0.54 : 0.60)) / tanH;
+      const bFitV = (realRoofH * (isCloseDetail ? 0.74 : 0.85)) / tanV;
+      const bDist = Math.max(
+        isCloseDetail ? 2.85 : isMpCountdown ? 5.8 : 3.45,
+        bFitH,
+        Math.min(bFitV, realRoofH * 2.2)
+      );
+      const d = realLen * 0.5 + bDist + (isMpCountdown ? 1.8 : 0);
+      // Low GTA 6 camera height: flush near the roofline on coupes/sedans, gently clearing tall SUV/van/bus roofs.
+      const roofClearance =
+        tallExtra <= 0.55
+          ? isCloseDetail
+            ? -0.14
+            : 0.04
+          : (isCloseDetail ? 0.04 : 0.14) + Math.min(0.28, (tallExtra - 0.55) * 0.10);
+      const camLift = Math.max(
+        1.38,
+        realRoofH + roofClearance + (isPortrait ? 0.14 : 0) + (isMpCountdown ? 0.95 : 0)
+      );
       const lookAhead =
-        (isCloseDetail ? 3.2 : isMpCountdown ? 2.8 : 4.2) +
-        tallExtra * (isCloseDetail ? 0.90 : 1.20) +
-        lenExtra * (isCloseDetail ? 0.08 : 0.12);
+        (isCloseDetail ? 9.5 : isMpCountdown ? 4.2 : 11.5) +
+        tallExtra * (isCloseDetail ? 0.95 : 1.1) +
+        lenExtra * (isCloseDetail ? 0.08 : 0.10);
       // Very gentle real lateral slip offset only (never driven by raw steering taps)
       const latOffset = THREE.MathUtils.clamp(-vl * (isCloseDetail ? 0.0004 : 0.0006), -0.025, 0.025);
       // Heavy low-pass vertical decoupling + subtle calculated speed-bump impulse (zero flat-road jitter)
@@ -7867,7 +7888,7 @@ export class FaresRacingEngine {
       const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag * 0.38 + bumpY;
       // Slope-aware lift keeps the road ahead completely clear over climbs and drops
       const slopeCamOffset = THREE.MathUtils.clamp(-Math.sin(this.camSlopePitch) * d * 0.56, -0.55, 0.92);
-      const slopeLookOffset = THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * lookAhead * 0.85, -0.75, 0.90);
+      const slopeLookOffset = THREE.MathUtils.clamp(Math.sin(this.camSlopePitch) * lookAhead * 0.72, -0.75, 0.90);
       // Both camera position AND look point use smoothed camHeading + gentle apex lead so turns read effortlessly
       const apexOffset = this.camApexLead;
       targetCamX = px + csh * d + cch * latOffset;
@@ -7877,7 +7898,8 @@ export class FaresRacingEngine {
       lookY =
         this.visualRideY +
         smoothAirY * 0.82 +
-        realRoofH * (isCloseDetail ? (isPortrait ? 0.42 : 0.50) : isPortrait ? 0.38 : 0.48) +
+        realRoofH * (isCloseDetail ? 0.44 : 0.48) +
+        (isPortrait ? 0.08 : 0) +
         slopeLookOffset;
       lookZ = pz - cch * lookAhead - csh * (apexOffset - latOffset * 1.4);
     };
