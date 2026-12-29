@@ -2307,17 +2307,17 @@ function hardenAndCloneGlbMaterial(
     // Mirror-grade automotive chrome & brushed stainless exhaust tips
     const isExhaust = /exhaust|pipe/i.test(name);
     mat.metalness = isExhaust ? 0.96 : 1.0;
-    mat.roughness = lightweight ? 0.16 : isExhaust ? 0.16 : 0.045;
+    mat.roughness = lightweight ? 0.16 : isExhaust ? 0.14 : 0.038;
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : isExhaust ? 0.25 : 0.55;
-      phys.clearcoatRoughness = 0.025;
+      phys.clearcoat = lightweight ? 0 : isExhaust ? 0.32 : 0.65;
+      phys.clearcoatRoughness = 0.02;
     }
-    mat.envMapIntensity = lightweight ? 1.0 : isExhaust ? 1.48 : 1.78;
+    mat.envMapIntensity = lightweight ? 1.0 : isExhaust ? 1.56 : 1.88;
   } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
     // Preserve Jeep's original livery & decals with deep showroom metallic clearcoat
-    const r = lightweight ? 0.24 : 0.13;
-    const envI = lightweight ? 0.85 : 1.52;
-    mat.metalness = 0.56;
+    const r = lightweight ? 0.24 : 0.115;
+    const envI = lightweight ? 0.85 : 1.62;
+    mat.metalness = 0.58;
     mat.roughness = r;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal) {
       mat.normalMap = assets.paintFlakeNormal;
@@ -2325,14 +2325,15 @@ function hardenAndCloneGlbMaterial(
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.03;
-      if ('ior' in phys && !lightweight) phys.ior = 1.52;
-      if ('reflectivity' in phys) phys.reflectivity = 0.72;
+      phys.clearcoatRoughness = 0.024;
+      if ('ior' in phys && !lightweight) phys.ior = 1.54;
+      if ('reflectivity' in phys) phys.reflectivity = 0.78;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.92;
       phys.envMapIntensity = envI;
     } else {
       mat.envMapIntensity = envI;
     }
-    recordBasePaint(r, lightweight ? 0 : 1.0, 0.03, envI);
+    recordBasePaint(r, lightweight ? 0 : 1.0, 0.024, envI);
     paintMaterials.push(mat);
   } else if (/^exterior_seg[123]?(?:_|$)/i.test(name)) {
     // Brisbane bus exterior: crisp glossy automotive fleet lacquer preserving original colors
@@ -2364,30 +2365,30 @@ function hardenAndCloneGlbMaterial(
         ? 0.22
         : 0.28
       : isLotusSpec
-        ? 0.10
+        ? 0.09
         : isAstonSpec
-          ? 0.13
+          ? 0.115
           : isAmbulanceSpec
-            ? 0.18
+            ? 0.165
             : isMeganeSpec
-              ? 0.20
-              : 0.17;
-    const m = isLotusSpec ? 0.74 : isAstonSpec ? 0.44 : isAmbulanceSpec ? 0.24 : isMeganeSpec ? 0.28 : 0.36;
-    const cc = lightweight ? 0 : isHeroMetal ? 1.0 : isAmbulanceSpec ? 0.96 : isMeganeSpec ? 0.90 : 0.94;
-    const ccr = isLotusSpec ? 0.02 : isAstonSpec ? 0.024 : isAmbulanceSpec ? 0.035 : isMeganeSpec ? 0.04 : 0.042;
+              ? 0.185
+              : 0.16;
+    const m = isLotusSpec ? 0.76 : isAstonSpec ? 0.48 : isAmbulanceSpec ? 0.26 : isMeganeSpec ? 0.30 : 0.38;
+    const cc = lightweight ? 0 : isHeroMetal ? 1.0 : isAmbulanceSpec ? 0.96 : isMeganeSpec ? 0.92 : 0.95;
+    const ccr = isLotusSpec ? 0.016 : isAstonSpec ? 0.020 : isAmbulanceSpec ? 0.030 : isMeganeSpec ? 0.034 : 0.036;
     const envI = lightweight
       ? isHeroMetal
         ? 0.95
         : 0.80
       : isLotusSpec
-        ? 1.65
+        ? 1.76
         : isAstonSpec
-          ? 1.55
+          ? 1.66
           : isAmbulanceSpec
-            ? 1.40
+            ? 1.48
             : isMeganeSpec
-              ? 1.32
-              : 1.38;
+              ? 1.40
+              : 1.46;
     mat.metalness = m;
     mat.roughness = r;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isMeganeSpec) {
@@ -2397,8 +2398,9 @@ function hardenAndCloneGlbMaterial(
     if ('clearcoat' in phys) {
       phys.clearcoat = cc;
       phys.clearcoatRoughness = ccr;
-      if ('ior' in phys && !lightweight) phys.ior = 1.52;
-      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.78 : 0.66;
+      if ('ior' in phys && !lightweight) phys.ior = 1.54;
+      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.84 : 0.70;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isHeroMetal ? 0.95 : 0.84;
       phys.envMapIntensity = envI;
     } else {
       mat.envMapIntensity = envI;
@@ -2444,12 +2446,12 @@ function hardenAndCloneGlbMaterial(
       mat.color.copy(paint.value);
     }
     // Realistic automotive metallic paint: deep clearcoat reflection & subtle mica flake
-    const r = lightweight ? 0.24 : isTukTukTrim ? 0.18 : 0.13;
-    const cc = lightweight ? 0 : isTukTukTrim ? 0.94 : 1.0;
-    const ccr = isTukTukTrim ? 0.042 : 0.025;
-    const envI = lightweight ? 0.84 : isTukTukTrim ? 1.38 : 1.58;
+    const r = lightweight ? 0.24 : isTukTukTrim ? 0.17 : 0.115;
+    const cc = lightweight ? 0 : isTukTukTrim ? 0.95 : 1.0;
+    const ccr = isTukTukTrim ? 0.036 : 0.020;
+    const envI = lightweight ? 0.84 : isTukTukTrim ? 1.45 : 1.68;
     mat.roughness = r;
-    mat.metalness = isTukTukTrim ? 0.36 : 0.68;
+    mat.metalness = isTukTukTrim ? 0.38 : 0.70;
     if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
       mat.normalMap = assets.paintFlakeNormal;
       mat.normalScale = new THREE.Vector2(0.24, 0.24);
@@ -2457,8 +2459,9 @@ function hardenAndCloneGlbMaterial(
     if ('clearcoat' in phys) {
       phys.clearcoat = cc;
       phys.clearcoatRoughness = ccr;
-      if ('ior' in phys && !lightweight) phys.ior = 1.52;
-      if ('reflectivity' in phys) phys.reflectivity = 0.74;
+      if ('ior' in phys && !lightweight) phys.ior = 1.54;
+      if ('reflectivity' in phys) phys.reflectivity = 0.80;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isTukTukTrim ? 0.84 : 0.94;
       phys.envMapIntensity = envI;
     } else {
       mat.envMapIntensity = envI;

@@ -818,6 +818,7 @@ export class FaresRacingEngine {
   private static readonly WALL_SPINE_FACTORS = [0.62, 0, -0.62] as const;
   private static readonly WALL_CORNER_SIDES = [-1, 1] as const;
   private camApexLead = 0;
+  private camLongOffset = 0;
   private static readonly FRIEND_MAP_COLORS = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'] as const;
 
   // Reusable math vectors & scratch objects (zero GC in loop)
@@ -5929,25 +5930,27 @@ export class FaresRacingEngine {
     const aeroStiffMult = 1 + Math.max(0, this.aeroSquat) * 3.8;
     const longG = a / 9.81;
     const latG = (this.vf * this.yawRate) / 9.81;
-    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.0155 * Math.min(1, sv / 8) : 0;
-    const liftOffDive = !gas && !brk && this.vf > 9 && this.airHeight <= 0.08 ? -Math.min(0.0095, sv * 0.00018) : 0;
-    const shiftNod = this.shiftCutTimer > 0 && this.airHeight <= 0.08 ? -0.016 : 0;
-    const nitroSquat = nt && this.airHeight <= 0.08 ? 0.036 : 0;
+    const brakeDiveBias = brk && !gas && this.vf > 1.5 && this.airHeight <= 0.08 ? -this.brakePedal * 0.017 * Math.min(1, sv / 8) : 0;
+    const liftOffDive = !gas && !brk && this.vf > 9 && this.airHeight <= 0.08 ? -Math.min(0.0105, sv * 0.00020) : 0;
+    const shiftNod = this.shiftCutTimer > 0 && this.airHeight <= 0.08 ? -0.017 : 0;
+    const downshiftNod = this.downshiftBlip > 0.04 && this.airHeight <= 0.08 ? -this.downshiftBlip * 0.014 : 0;
+    const launchSquat = gas && !brk && longG > 0.25 && sv < 28 && this.airHeight <= 0.08 ? Math.min(0.016, longG * 0.014 * (1 - sv / 28)) : 0;
+    const nitroSquat = nt && this.airHeight <= 0.08 ? 0.040 : 0;
     const highSpdBreath = sv > 42 && this.airHeight <= 0.08 ? Math.sin(now * 3.1) * 0.0032 * Math.min(1, (sv - 42) / 36) : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.038;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.082;
-    const maxPitchBody = isLongBus ? 0.034 : isSportOrTrack ? 0.058 : effSpec.isBedouin4x4 ? 0.086 : 0.068;
-    const maxRollBody = isLongBus ? 0.046 : isSportOrTrack ? 0.070 : effSpec.isBedouin4x4 ? 0.106 : 0.084;
+    const maxPitchBody = isLongBus ? 0.036 : isSportOrTrack ? 0.062 : effSpec.isBedouin4x4 ? 0.090 : 0.072;
+    const maxRollBody = isLongBus ? 0.048 : isSportOrTrack ? 0.074 : effSpec.isBedouin4x4 ? 0.110 : 0.088;
     const targetPitch =
       this.airHeight > 0.14
         ? 0 // Rigid-body dunePitch handles true airborne attitude; let body springs relax cleanly!
         : THREE.MathUtils.clamp(
-            (longG * 0.064 + brakeDiveBias * 1.65 + liftOffDive + shiftNod + this.shiftKick * 0.038 + nitroSquat * 0.72 + slopePitchLean * 0.45) * pitchScale,
+            (longG * 0.068 + launchSquat + brakeDiveBias * 1.7 + liftOffDive + shiftNod + downshiftNod + this.shiftKick * 0.042 + nitroSquat * 0.74 + slopePitchLean * 0.45) * pitchScale,
             -maxPitchBody,
             maxPitchBody
           );
     const clampedLatG = THREE.MathUtils.clamp(latG, -2.4, 2.4);
-    const latForce = clampedLatG * 0.050 + vl * 0.0054 + this.steer * Math.min(1, sv / 22) * 0.024;
+    const latForce = clampedLatG * 0.054 + vl * 0.0058 + this.steer * Math.min(1, sv / 22) * 0.026;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
@@ -7758,7 +7761,8 @@ export class FaresRacingEngine {
     // Run it at 10 Hz instead of every render frame; the scene itself still renders every frame
     // with unchanged models, materials, lighting, and camera quality.
     this.cityMaintenanceTimer += dt;
-    if (this.cityMaintenanceTimer >= 0.1) {
+    // 20 Hz on desktop keeps raindrop puddle ripples & harbor neon shimmer silky smooth; 10 Hz on mobile stays lean
+    if (this.cityMaintenanceTimer >= (isMob ? 0.1 : 0.05)) {
       const cityDt = this.cityMaintenanceTimer;
       this.cityMaintenanceTimer = 0;
       this.city.update(cityDt, now, reflectionStrength, px, pz, this.roadWetness);
@@ -7829,6 +7833,12 @@ export class FaresRacingEngine {
     const tallExtra = Math.max(0, realRoofH - 1.75);
     const isPortrait = this.cam.aspect < 0.8;
     const isMpCountdown = this.multiplayerActive && this.raceStatus === 'cd';
+    // Subtle chassis-linked longitudinal camera weight (tugs back on launch/nitro, leans in on braking; fixed FOV untouched)
+    const targetLongOffset =
+      this.camMode === 2 || isMpCountdown
+        ? 0
+        : THREE.MathUtils.clamp(this.pitch * (this.camMode === 1 ? 2.4 : 3.6) + (nt ? 0.08 : 0), -0.18, 0.28);
+    this.camLongOffset = THREE.MathUtils.damp(this.camLongOffset, targetLongOffset, 5.6, dt);
     const tallFovBoost =
       this.camMode === 0
         ? Math.min(6, tallExtra * 2.6)
@@ -7867,7 +7877,7 @@ export class FaresRacingEngine {
         bFitH,
         Math.min(bFitV, realRoofH * 2.05)
       );
-      const d = realLen * 0.5 + bDist + (isMpCountdown ? 1.8 : 0);
+      const d = realLen * 0.5 + bDist + (isMpCountdown ? 1.8 : 0) + this.camLongOffset;
       // Low GTA 6 camera height: flush near the roofline on coupes/sedans, gently clearing tall SUV/van/bus roofs.
       const roofClearance =
         tallExtra <= 0.55
@@ -7902,7 +7912,8 @@ export class FaresRacingEngine {
         smoothAirY * 0.82 +
         realRoofH * (isCloseDetail ? 0.43 : 0.47) +
         (isPortrait ? 0.08 : 0) +
-        slopeLookOffset;
+        slopeLookOffset +
+        this.camLongOffset * 0.14;
       lookZ = pz - cch * lookAhead - csh * (apexOffset - latOffset * 1.4);
     };
 

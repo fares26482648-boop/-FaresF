@@ -68,7 +68,7 @@ function attachAsphaltRealismShader(
     uWet: { value: 0 },
     uTime: { value: 0 },
   };
-  mat.customProgramCacheKey = () => `asphalt-realism-v3-${isHighway ? 'hw' : 'hk'}`;
+  mat.customProgramCacheKey = () => `asphalt-realism-v4-${isHighway ? 'hw' : 'hk'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = uniforms.uWet;
     shader.uniforms.uTime = uniforms.uTime;
@@ -103,6 +103,12 @@ float asphHash(vec2 p) {
   return fract((p.x + p.y) * p.x);
 }
 
+vec2 asphHash2(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 float asphNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -112,18 +118,47 @@ float asphNoise(vec2 p) {
     mix(asphHash(i + vec2(0.0, 1.0)), asphHash(i + vec2(1.0, 1.0)), u.x),
     u.y
   );
+}
+
+// Cheap expanding concentric raindrop splash ripple inside a tiled cell; returns (slopeX, slopeZ, ringHeight)
+vec3 asphRainRing(vec2 worldXZ, float scale, float t) {
+  vec2 g = worldXZ * scale;
+  vec2 id = floor(g);
+  vec2 f = fract(g) - 0.5;
+  vec2 h = asphHash2(id);
+  float phase = fract(t * (0.72 + h.x * 0.48) + h.y);
+  vec2 center = (h - 0.5) * 0.46;
+  vec2 d = f - center;
+  float dist = length(d) + 1e-4;
+  float radius = phase * 0.46;
+  float ring = exp(-abs(dist - radius) * 34.0) * (1.0 - phase) * smoothstep(0.0, 0.06, phase);
+  float wave = sin((dist - radius) * 62.0) * ring;
+  vec2 slope = (d / dist) * cos((dist - radius) * 62.0) * ring * 0.55;
+  return vec3(slope, wave);
 }`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-// World-space multi-scale asphalt texture: macro wear, repair patches, fine stone aggregate & tire tracks
+// World-space multi-scale asphalt: macro wear, repair patches, tar-sealed cracks, quartz aggregate & tire ruts
 float asphMacro = asphNoise(vAsphWorldPos.xz * 0.024);
 float asphMed = asphNoise(vAsphWorldPos.xz * 0.11 + vec2(13.7, 5.3));
 float asphMicro = asphNoise(vAsphWorldPos.xz * 2.6 + vec2(-4.1, 8.9));
-float asphFine = asphHash(floor(vAsphWorldPos.xz * 9.5));
-float asphWeather = (asphMacro - 0.5) * 0.15 + (asphMed - 0.5) * 0.10 + (asphMicro - 0.5) * 0.08 + (asphFine - 0.5) * 0.045;
-float asphPatch = smoothstep(0.68, 0.74, asphNoise(vAsphWorldPos.xz * 0.042 + vec2(7.2, -3.5))) * 0.075;
+float asphFine = asphHash(floor(vAsphWorldPos.xz * 10.5));
+float asphDist = length(vViewPosition);
+float asphNearFade = 1.0 - smoothstep(45.0, 195.0, asphDist);
+float asphWeather = (asphMacro - 0.5) * 0.15 + (asphMed - 0.5) * 0.10 + (asphMicro - 0.5) * 0.08 + (asphFine - 0.5) * 0.048 * asphNearFade;
+float asphPatch = smoothstep(0.68, 0.74, asphNoise(vAsphWorldPos.xz * 0.042 + vec2(7.2, -3.5))) * 0.082;
+// Branching tar-sealed bitumen crack seams across aged tarmac
+float crackFieldA = abs(asphNoise(vAsphWorldPos.xz * 0.16 + vec2(asphMed * 1.4, -asphMacro * 1.6)) - 0.5);
+float crackFieldB = abs(asphNoise(vAsphWorldPos.xz * 0.31 + vec2(-9.2, 4.7) + vec2(asphMicro * 0.08)) - 0.5);
+float crackMask = smoothstep(0.76, 0.90, asphMacro) * asphNearFade;
+float asphCrack = max(
+  smoothstep(0.015, 0.0025, crackFieldA),
+  smoothstep(0.011, 0.0020, crackFieldB) * 0.75
+) * crackMask;
+// Subtle crushed-quartz mineral sparkle on sunlit/wet close-range road grain
+float asphGlint = smoothstep(0.968, 0.999, asphHash(floor(vAsphWorldPos.xz * 22.0))) * asphNearFade;
 float asphTrackWear = 0.0;
 float asphJoint = 0.0;
 ${isHighway ? `
@@ -133,14 +168,14 @@ float dL1 = min(abs(az - 2.15), abs(az - 3.85));
 float dL2 = min(abs(az - 7.75), abs(az - 9.45));
 float dL3 = min(abs(az - 13.35), abs(az - 15.05));
 float rutDist = min(dL1, min(dL2, dL3));
-float wheelRut = smoothstep(0.95, 0.12, rutDist) * (1.0 - smoothstep(16.2, 17.8, az));
+float wheelRut = smoothstep(0.98, 0.12, rutDist) * (1.0 - smoothstep(16.2, 17.8, az));
 asphTrackWear = clamp(wheelRut * (0.72 + 0.28 * asphMacro), 0.0, 1.0);
 // Subtle transverse expansion joints every 28m break up flat straight-road monotony
 float jointCoord = fract(vAsphWorldPos.x / 28.0);
-asphJoint = smoothstep(0.012, 0.002, min(jointCoord, 1.0 - jointCoord)) * 0.14;
+asphJoint = smoothstep(0.012, 0.002, min(jointCoord, 1.0 - jointCoord)) * 0.15;
 // Gentle road-crown shading (brighter subtly at edges, grounded toward lane centers)
 float crownShade = (az / 18.0);
-asphWeather += (crownShade * crownShade - 0.25) * 0.04;
+asphWeather += (crownShade * crownShade - 0.25) * 0.045;
 ` : `
 // Hong Kong tarmac patch repairs & fine bitumen joints give GLB roads tactile surface grain
 float hkJointX = fract(vAsphWorldPos.x / 22.0);
@@ -148,34 +183,79 @@ float hkJointZ = fract(vAsphWorldPos.z / 22.0);
 asphJoint = max(
   smoothstep(0.010, 0.002, min(hkJointX, 1.0 - hkJointX)),
   smoothstep(0.010, 0.002, min(hkJointZ, 1.0 - hkJointZ))
-) * 0.075;
+) * 0.085;
 `}
+// Grazing view Fresnel factor for realistic asphalt sky-sheen and mirror-like standing puddles
+vec3 asphV = normalize(vViewPosition);
+vec3 asphUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+float asphFresnel = pow(1.0 - clamp(abs(dot(asphV, asphUpV)), 0.0, 1.0), 4.0);
 float asphPuddleMask = 0.0;
 float asphDampBorder = 0.0;
+float asphOil = 0.0;
 if (uWet > 0.04) {
-  float puddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.62 + asphMed * 0.38;
-  float puddleActive = smoothstep(0.06, 0.38, uWet);
-  float puddleThresh = 0.60 - uWet * 0.32;
-  asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.12, puddleField) * puddleActive;
-  asphDampBorder = smoothstep(puddleThresh - 0.10, puddleThresh + 0.04, puddleField) * puddleActive;
-  float rippleWave = sin(vAsphWorldPos.x * 2.6 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.8 - uTime * 2.4);
-  diffuseColor.rgb += vec3(0.012, 0.016, 0.022) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
+  float puddleField = asphNoise(vAsphWorldPos.xz * 0.055 + vec2(2.4, -7.1)) * 0.60 + asphMed * 0.40;
+  float puddleActive = smoothstep(0.05, 0.36, uWet);
+  float puddleThresh = 0.60 - uWet * 0.34;
+  asphPuddleMask = smoothstep(puddleThresh, puddleThresh + 0.11, puddleField) * puddleActive;
+  asphDampBorder = smoothstep(puddleThresh - 0.11, puddleThresh + 0.04, puddleField) * puddleActive;
+  // Subtle rainbow oil-film iridescence near damp tire tracks and puddle rims
+  asphOil = smoothstep(0.58, 0.88, asphMed) * (asphDampBorder - asphPuddleMask * 0.55) * (0.28 + 0.72 * asphTrackWear) * uWet;
+  float oilAngle = asphFresnel * 7.5 + asphMacro * 5.0 + vAsphWorldPos.x * 0.18;
+  vec3 oilTint = 0.5 + 0.5 * cos(6.2831 * (oilAngle * 0.25 + vec3(0.0, 0.33, 0.67)));
+  diffuseColor.rgb += oilTint * asphOil * 0.045;
+  // Subtle liquid ripple highlight shimmer inside puddles
+  float rippleWave = sin(vAsphWorldPos.x * 2.7 + uTime * 3.1 + asphFine * 6.2831) * cos(vAsphWorldPos.z * 2.9 - uTime * 2.5);
+  diffuseColor.rgb += vec3(0.014, 0.019, 0.028) * (0.5 + 0.5 * rippleWave) * asphPuddleMask * uWet;
 }
-diffuseColor.rgb *= clamp(0.95 + asphWeather - asphPatch - asphTrackWear * 0.14 - asphJoint, 0.68, 1.14);
-diffuseColor.rgb *= mix(1.0, 0.74, asphDampBorder * (1.0 - asphPuddleMask * 0.35));
-diffuseColor.rgb *= mix(1.0, 0.76, asphPuddleMask);`
+diffuseColor.rgb *= clamp(0.95 + asphWeather - asphPatch - asphTrackWear * 0.15 - asphJoint - asphCrack * 0.36, 0.62, 1.15);
+diffuseColor.rgb += vec3(0.075, 0.078, 0.082) * asphGlint * (0.35 + asphFresnel * 1.1) * (1.0 - asphPuddleMask * 0.82);
+diffuseColor.rgb *= mix(1.0, 0.72, asphDampBorder * (1.0 - asphPuddleMask * 0.32));
+diffuseColor.rgb *= mix(1.0, 0.71, asphPuddleMask);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
 float rWeather = (asphMacro - 0.5) * 0.10 + (asphMed - 0.5) * 0.07 + (asphMicro - 0.5) * 0.08;
-// Subtle rubberized dry-daylight sheen along worn wheel tracks & aggregate micro-contrast
-roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.38 - asphTrackWear * 0.22 * (1.0 - uWet * 0.55) - asphJoint * 0.45, 0.04, 0.96);
+// Glossy tar-sealed cracks & rubberized wheel-track polish vs crisp matte aggregate
+roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.40 - asphTrackWear * 0.26 * (1.0 - uWet * 0.55) - asphJoint * 0.46 - asphCrack * 0.48 - asphGlint * 0.30, 0.035, 0.96);
 if (uWet > 0.04) {
-  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.46, asphDampBorder * 0.74);
-  roughnessFactor = mix(roughnessFactor, 0.022, asphPuddleMask);
-  // Crisp sky-mirror sheen on standing rain puddles for stronger wet-asphalt reflection feel
-  diffuseColor.rgb += vec3(0.036, 0.052, 0.076) * asphPuddleMask * uWet;
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.42, asphDampBorder * 0.78);
+  roughnessFactor = mix(roughnessFactor, 0.016, asphPuddleMask);
+  // Crisp Fresnel sky-mirror reflection sheen across wet tarmac & standing rain puddles
+  float wetSheen = (0.28 + 0.72 * asphFresnel) * uWet;
+  diffuseColor.rgb += vec3(0.034, 0.049, 0.074) * asphPuddleMask * wetSheen;
+  diffuseColor.rgb += vec3(0.014, 0.020, 0.030) * asphDampBorder * (1.0 - asphPuddleMask) * asphFresnel * uWet;
+}`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+if (asphNearFade > 0.01) {
+  // Subtle distance-faded aggregate micro-tilt on dry road; calm liquid ripples inside standing puddles
+  vec2 dryMicroSlope = vec2(
+    (asphNoise(vAsphWorldPos.xz * 6.8 + vec2(1.7, 0.0)) - asphNoise(vAsphWorldPos.xz * 6.8 - vec2(1.7, 0.0))),
+    (asphNoise(vAsphWorldPos.xz * 6.8 + vec2(0.0, 1.7)) - asphNoise(vAsphWorldPos.xz * 6.8 - vec2(0.0, 1.7)))
+  ) * 0.055 * asphNearFade * (1.0 - asphPuddleMask * 0.92);
+  vec2 puddleSlope = vec2(0.0);
+  if (uWet > 0.05 && asphPuddleMask > 0.01) {
+    float wx = vAsphWorldPos.x;
+    float wz = vAsphWorldPos.z;
+    vec2 windRip = vec2(
+      cos(wx * 3.1 + uTime * 2.7) * 0.016 + cos((wx * 0.8 - wz * 0.6) * 5.2 - uTime * 3.6) * 0.010,
+      sin(wz * 3.4 - uTime * 2.3) * 0.016 + sin((wx * 0.6 + wz * 0.8) * 5.6 + uTime * 3.2) * 0.010
+    );
+    vec3 dropA = asphRainRing(vAsphWorldPos.xz, 0.72, uTime);
+    vec3 dropB = asphRainRing(vAsphWorldPos.xz + vec2(11.3, 7.1), 1.05, uTime + 1.37);
+    puddleSlope = (windRip + (dropA.xy * 0.055 + dropB.xy * 0.042) * smoothstep(0.18, 0.65, uWet)) * asphPuddleMask * asphNearFade * uWet;
+    // Gently flatten rough bump inside puddles so sky & neon reflections read razor-clean
+    normal = normalize(mix(normal, asphUpV, asphPuddleMask * 0.72 * uWet));
+  }
+  vec2 totalAsphSlope = dryMicroSlope + puddleSlope;
+  vec3 asphPerturbV = (viewMatrix * vec4(-totalAsphSlope.x, 0.0, -totalAsphSlope.y, 0.0)).xyz;
+  normal = normalize(normal + asphPerturbV);
+  #ifdef USE_CLEARCOAT
+    clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(-puddleSlope.x * 1.25, 0.0, -puddleSlope.y * 1.25, 0.0)).xyz);
+  #endif
 }`
       );
   };
@@ -1112,9 +1192,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         color: 0xffffff,
         roughness: 0.90,
         metalness: 0.02,
-        clearcoat: 0.06,
-        clearcoatRoughness: 0.72,
-        envMapIntensity: 0.72,
+        clearcoat: 0.09,
+        clearcoatRoughness: 0.66,
+        envMapIntensity: 0.82,
       });
   const asphaltShaderUniforms = isCoarsePhoneEarly
     ? null
@@ -3666,8 +3746,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
       if (isHongKong && asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
         const curWet = Math.max(0, lastAppliedWetness);
-        asphaltMaterial.clearcoat = 0.06 + curWet * 0.82 + lampOn * 0.08;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - curWet * 0.66 - lampOn * 0.08);
+        asphaltMaterial.clearcoat = 0.09 + curWet * 0.84 + lampOn * 0.10;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.66 - curWet * 0.61 - lampOn * 0.08);
       }
     },
     setTextureAnisotropy: (anisotropy) => {
@@ -3723,10 +3803,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
         asphaltMaterial.roughness = 0.90 - w * 0.76;
         if (asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
-          asphaltMaterial.clearcoat = 0.06 + w * 0.82;
-          asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - w * 0.66);
+          asphaltMaterial.clearcoat = 0.09 + w * 0.84;
+          asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.66 - w * 0.61);
         }
-        asphaltMaterial.envMapIntensity = 0.72 + w * 1.15;
+        asphaltMaterial.envMapIntensity = 0.82 + w * 1.24;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {

@@ -529,13 +529,15 @@ export class TrafficSystem {
     }
     const closingSpeed = lead ? Math.max(0, t.speed - lead.speed) : 0;
     const ttc = closingSpeed > 0.5 ? leadGap / closingSpeed : 99;
-    if (lead && (leadGap < 40 || ttc < 2.8)) {
-      const safeRatio = leadGap < 8 ? 0.35 : leadGap < 16 ? 0.72 : 0.92;
+    if (lead && (leadGap < 46 || ttc < 3.0)) {
+      // Smooth elastic convoy following ratio avoids abrupt speed steps behind slower traffic
+      const safeGapT = THREE.MathUtils.clamp((leadGap - 7) / 26, 0, 1);
+      const safeRatio = 0.42 + safeGapT * 0.56;
       const follow = Math.max(0, lead.speed * safeRatio);
       vTarget = Math.min(vTarget, follow);
       // Fast-closing car proactively signals and moves to an open lane to overtake.
-      if (!isRival && (leadGap < 28 || ttc < 2.6) && t.zTimer > 0.45 && t.pendingZTarget === null) {
-        t.zTimer = 0.08;
+      if (!isRival && (leadGap < 30 || ttc < 2.8) && t.zTimer > 0.40 && t.pendingZTarget === null) {
+        t.zTimer = 0.06;
       }
     }
     // Non-prankster AI avoids a much slower or stopped player sitting in their lane.
@@ -617,10 +619,13 @@ export class TrafficSystem {
       t.blinkerRight[bi].visible = rightActive;
     }
 
-    const maxLat = def.maxLatSpeed * (isRival ? 1.3 : 1) * THREE.MathUtils.clamp(1.25 - t.speed / 80, 0.35, 1);
-    const wantVz = THREE.MathUtils.clamp((t.zTarget - t.z) * 1.5, -maxLat, maxLat);
+    const maxLat = def.maxLatSpeed * (isRival ? 1.3 : 1) * THREE.MathUtils.clamp(1.22 - t.speed / 84, 0.36, 1);
+    const laneErr = t.zTarget - t.z;
+    // Soft S-curve lateral gain ramps cleanly into and out of lane changes instead of snapping
+    const latEase = THREE.MathUtils.clamp(Math.abs(laneErr) / 2.2, 0.38, 1.0);
+    const wantVz = THREE.MathUtils.clamp(laneErr * (1.28 + 0.32 * latEase), -maxLat, maxLat);
     t.prevZVel = t.zVel;
-    t.zVel += (wantVz - t.zVel) * (1 - Math.exp(-dt * 3.2));
+    t.zVel += (wantVz - t.zVel) * (1 - Math.exp(-dt * (2.6 + 0.9 * latEase)));
     const latAccel = dt > 1e-4 ? (t.zVel - t.prevZVel) / dt : 0;
     t.z += t.zVel * dt;
     if (Math.abs(t.z) > ROAD_HALF_WIDTH) {
@@ -637,13 +642,13 @@ export class TrafficSystem {
     t.velZ = t.zVel;
     t.prevHeading = t.heading;
     const wantHdg = t.speed > 2 ? Math.atan2(-t.velX, -t.velZ) : t.heading;
-    t.heading = wrapPi(t.heading + wrapPi(wantHdg - t.heading) * (1 - Math.exp(-dt * 8)));
+    t.heading = wrapPi(t.heading + wrapPi(wantHdg - t.heading) * (1 - Math.exp(-dt * 8.6)));
     t.headingRate = dt > 1e-4 ? wrapPi(t.heading - t.prevHeading) / dt : 0;
 
-    // 2nd-order damped chassis springs: brake dive, accel squat, lane-change lean & impact wobble
-    const targetPitch = THREE.MathUtils.clamp((longAccel / 9.81) * 0.068 * t.massClassRoll, -0.072, 0.056);
-    const latForce = latAccel * t.dir * 0.011 + t.headingRate * Math.min(1, t.speed / 28) * 0.042;
-    const targetRoll = THREE.MathUtils.clamp(-latForce * t.massClassRoll, -0.082, 0.082);
+    // 2nd-order damped chassis springs: brake dive, accel squat, lane-change lean, subtle tarmac breathing & impact wobble
+    const targetPitch = THREE.MathUtils.clamp((longAccel / 9.81) * 0.072 * t.massClassRoll, -0.076, 0.058);
+    const latForce = latAccel * t.dir * 0.012 + t.headingRate * Math.min(1, t.speed / 28) * 0.044;
+    const targetRoll = THREE.MathUtils.clamp(-latForce * t.massClassRoll, -0.086, 0.086);
     const kP = 42;
     const cP = 2 * 0.72 * Math.sqrt(kP);
     t.bodyPitchVel += ((targetPitch - t.bodyPitch) * kP - t.bodyPitchVel * cP) * dt;
@@ -652,9 +657,10 @@ export class TrafficSystem {
     const cR = 2 * 0.70 * Math.sqrt(kR);
     t.bodyRollVel += ((targetRoll - t.bodyRoll) * kR - t.bodyRollVel * cR) * dt;
     t.bodyRoll = THREE.MathUtils.clamp(t.bodyRoll + t.bodyRollVel * dt, -0.105, 0.105);
+    const roadBreath = Math.sin(t.phase * (5.2 + t.speed * 0.08) + t.z * 0.7) * 0.004 * Math.min(1, t.speed / 22);
     const kH = 84;
     const cH = 2 * 0.78 * Math.sqrt(kH);
-    t.bodyHeaveVel += (-t.bodyHeave * kH - t.bodyHeaveVel * cH) * dt;
+    t.bodyHeaveVel += ((roadBreath - t.bodyHeave) * kH - t.bodyHeaveVel * cH) * dt;
     t.bodyHeave = THREE.MathUtils.clamp(t.bodyHeave + t.bodyHeaveVel * dt, -0.055, 0.075);
   }
 
@@ -700,8 +706,9 @@ export class TrafficSystem {
 
   private animateWheels(t: TrafficCar, dt: number) {
     const fwd = t.speed * dt;
-    // Lead steering slightly with yaw rate so front tires carve naturally into lane changes
-    const steerTarget = THREE.MathUtils.clamp(t.zVel * t.dir * 0.048 - t.headingRate * 0.20, -0.46, 0.46);
+    // Speed-sensitive front wheel steering angle so lane changes look crisp at all speeds
+    const spdScale = THREE.MathUtils.clamp(1.15 - t.speed / 78, 0.42, 1.12);
+    const steerTarget = THREE.MathUtils.clamp((t.zVel * t.dir * 0.046 - t.headingRate * 0.19) * spdScale, -0.44, 0.44);
     const wheels = t.car.wheels;
     for (let wi = 0; wi < wheels.length; wi++) {
       const w = wheels[wi];
@@ -709,7 +716,7 @@ export class TrafficSystem {
       w.spinGroup.rotation.x = (w.spinGroup.rotation.x - fwd / effWr) % (Math.PI * 2);
       w.blurDisc.visible = false;
       w.blurMat.opacity = 0;
-      if (w.isFront) w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 12, dt);
+      if (w.isFront) w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 11, dt);
     }
   }
 
