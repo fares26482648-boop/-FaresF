@@ -3400,6 +3400,115 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     ridgeInst.computeBoundingSphere();
     ridgeInst.frustumCulled = false;
     root.add(ridgeInst);
+
+    // Second far atmospheric mountain ridge layer for deep horizon parallax
+    const farRidgeGeo = new THREE.ConeGeometry(280, 210, 8);
+    farRidgeGeo.scale(2.1, 1.0, 1.05);
+    const farRidgeMat = new THREE.MeshStandardMaterial({
+      color: 0x7b8594,
+      roughness: 0.98,
+      metalness: 0.0,
+      flatShading: true,
+    });
+    hongKongSharedGeometries.push(farRidgeGeo);
+    hongKongSharedMaterials.add(farRidgeMat);
+    const farStep = 780;
+    const farCap = Math.ceil((roadEnd - roadStart) / farStep) * 2;
+    const farRidgeInst = new THREE.InstancedMesh(farRidgeGeo, farRidgeMat, Math.max(1, farCap));
+    let frIdx = 0;
+    for (let rx = roadStart; rx < roadEnd; rx += farStep) {
+      for (const side of [-1, 1]) {
+        const sX = 0.9 + rRand() * 1.1;
+        const sY = 0.8 + rRand() * 1.4;
+        const sZ = 0.9 + rRand() * 0.7;
+        propDummy.position.set(rx + (rRand() - 0.5) * 260, 40 * sY - 22, side * (820 + rRand() * 320));
+        propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
+        propDummy.scale.set(sX, sY, sZ);
+        propDummy.updateMatrix();
+        farRidgeInst.setMatrixAt(frIdx++, propDummy.matrix);
+      }
+    }
+    farRidgeInst.count = frIdx;
+    farRidgeInst.computeBoundingSphere();
+    farRidgeInst.frustumCulled = false;
+    root.add(farRidgeInst);
+
+    // Shoulder desert rocks & scrub tufts flanking both sides behind the fence (instanced, zero collision)
+    const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x867a69, roughness: 0.95, metalness: 0.02, flatShading: true });
+    const bushGeo = new THREE.ConeGeometry(1.05, 1.5, 6);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x586b46, roughness: 0.92, metalness: 0.0, flatShading: true });
+    hongKongSharedGeometries.push(rockGeo, bushGeo);
+    hongKongSharedMaterials.add(rockMat);
+    hongKongSharedMaterials.add(bushMat);
+    const propStep = 95;
+    const propCap = Math.ceil((roadEnd - roadStart) / propStep) * 2;
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, Math.max(1, propCap));
+    const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, Math.max(1, propCap));
+    let rkIdx = 0;
+    let bshIdx = 0;
+    for (let px = roadStart + 30; px < roadEnd - 30; px += propStep) {
+      for (const side of [-1, 1]) {
+        if (rRand() < 0.78 && rkIdx < propCap) {
+          const rs = 0.7 + rRand() * 1.9;
+          propDummy.position.set(px + (rRand() - 0.5) * 40, rs * 0.42, side * (fenceZOffset + 4.5 + rRand() * 28));
+          propDummy.rotation.set(rRand() * 0.5, rRand() * Math.PI * 2, rRand() * 0.5);
+          propDummy.scale.set(rs * (1 + rRand() * 0.5), rs * (0.55 + rRand() * 0.55), rs * (1 + rRand() * 0.4));
+          propDummy.updateMatrix();
+          rockInst.setMatrixAt(rkIdx++, propDummy.matrix);
+        }
+        if (rRand() < 0.65 && bshIdx < propCap) {
+          const bs = 0.8 + rRand() * 1.4;
+          propDummy.position.set(px + (rRand() - 0.5) * 45, bs * 0.62, side * (fenceZOffset + 3.0 + rRand() * 24));
+          propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
+          propDummy.scale.set(bs, bs * (0.75 + rRand() * 0.5), bs);
+          propDummy.updateMatrix();
+          bushInst.setMatrixAt(bshIdx++, propDummy.matrix);
+        }
+      }
+    }
+    rockInst.count = rkIdx;
+    bushInst.count = bshIdx;
+    rockInst.computeBoundingSphere();
+    bushInst.computeBoundingSphere();
+    rockInst.frustumCulled = false;
+    bushInst.frustumCulled = false;
+    root.add(rockInst, bushInst);
+
+    // Reflective roadside distance delineator posts every 120 m for intense speed perception
+    const kmPostGeo = new THREE.BoxGeometry(0.16, 1.35, 0.24);
+    const kmCapGeo = new THREE.BoxGeometry(0.20, 0.26, 0.26);
+    const kmPostMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.1 });
+    const kmCapMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    hongKongSharedGeometries.push(kmPostGeo, kmCapGeo);
+    hongKongSharedMaterials.add(kmPostMat);
+    hongKongSharedMaterials.add(kmCapMat);
+    const kmStep = 120;
+    const kmCap = Math.ceil((roadEnd - roadStart) / kmStep) * 2;
+    const kmPostInst = new THREE.InstancedMesh(kmPostGeo, kmPostMat, Math.max(1, kmCap));
+    const kmCapInst = new THREE.InstancedMesh(kmCapGeo, kmCapMat, Math.max(1, kmCap));
+    let kIdx = 0;
+    for (let kx = roadStart + 80; kx < roadEnd - 80; kx += kmStep) {
+      for (const side of [-1, 1]) {
+        const z = side * (barrierOffsetZ + 0.92);
+        propDummy.position.set(kx, 0.68, z);
+        propDummy.rotation.set(0, 0, 0);
+        propDummy.scale.set(1, 1, 1);
+        propDummy.updateMatrix();
+        kmPostInst.setMatrixAt(kIdx, propDummy.matrix);
+        propDummy.position.set(kx, 1.38, z);
+        propDummy.updateMatrix();
+        kmCapInst.setMatrixAt(kIdx, propDummy.matrix);
+        kIdx++;
+      }
+    }
+    kmPostInst.count = kIdx;
+    kmCapInst.count = kIdx;
+    kmPostInst.computeBoundingSphere();
+    kmCapInst.computeBoundingSphere();
+    kmPostInst.frustumCulled = false;
+    kmCapInst.frustumCulled = false;
+    root.add(kmPostInst, kmCapInst);
   }
 
   let lastBuildingPlayerX = roadStart + 65;

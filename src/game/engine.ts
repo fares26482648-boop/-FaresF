@@ -288,6 +288,8 @@ const CLARITY_GRADE_SHADER = {
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
+    uSunPos: { value: new THREE.Vector2(0.5, 0.72) },
+    uSunVis: { value: 0.0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -306,18 +308,25 @@ const CLARITY_GRADE_SHADER = {
     uniform float uGolden;
     uniform float uNight;
     uniform float uSpeed;
+    uniform vec2 uSunPos;
+    uniform float uSunVis;
     varying vec2 vUv;
     void main() {
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
       vec2 dirFromCenter = vUv - 0.5;
       float edgeDist = length(dirFromCenter);
-      // Ultra-subtle speed-reactive lens fringe strictly at outer screen edges (>160 km/h)
-      float ca = uSpeed * smoothstep(0.32, 0.72, edgeDist) * 0.0022;
+      float edgeMask = smoothstep(0.28, 0.74, edgeDist);
+      // High-speed radial edge motion blur + subtle chromatic fringe strictly at outer screen edges
+      float blurAmt = uSpeed * edgeMask * 0.0085;
+      float ca = uSpeed * edgeMask * 0.0024;
       vec3 c;
-      if (ca > 0.0001) {
-        c.r = texture2D(tDiffuse, vUv - dirFromCenter * ca).r;
-        c.g = texture2D(tDiffuse, vUv).g;
-        c.b = texture2D(tDiffuse, vUv + dirFromCenter * ca).b;
+      if (blurAmt > 0.0002) {
+        vec3 s0 = texture2D(tDiffuse, vUv - dirFromCenter * (blurAmt * 0.45)).rgb;
+        vec3 s1 = texture2D(tDiffuse, vUv - dirFromCenter * (blurAmt * 0.90)).rgb;
+        vec3 s2 = texture2D(tDiffuse, vUv + dirFromCenter * (blurAmt * 0.35)).rgb;
+        c = texture2D(tDiffuse, vUv).rgb * 0.40 + s0 * 0.28 + s1 * 0.16 + s2 * 0.16;
+        c.r = mix(c.r, texture2D(tDiffuse, vUv - dirFromCenter * ca).r, 0.45);
+        c.b = mix(c.b, texture2D(tDiffuse, vUv + dirFromCenter * ca).b, 0.45);
       } else {
         c = texture2D(tDiffuse, vUv).rgb;
       }
@@ -370,6 +379,16 @@ const CLARITY_GRADE_SHADER = {
       float avgLum = dot(avg4, vec3(0.299, 0.587, 0.114));
       float halationAmt = smoothstep(0.84, 1.0, avgLum) * (0.016 + uNight * 0.022 + uGolden * 0.010);
       col += max(vec3(0.0), avg4 - vec3(0.80)) * halationAmt * mix(vec3(1.0, 0.97, 0.92), vec3(1.04, 0.94, 0.88), uGolden + uNight * 0.5);
+
+      // Subtle golden-hour atmospheric sun scatter / god-ray bloom when facing the low sun
+      if (uSunVis > 0.01 && uGolden > 0.04) {
+        vec2 sd = (vUv - uSunPos) * vec2(1.35, 1.0);
+        float sDist = length(sd);
+        float sAngle = atan(sd.y, sd.x);
+        float rays = 0.72 + 0.28 * sin(sAngle * 7.0 + uGolden * 2.0) * cos(sAngle * 4.0);
+        float scatter = exp(-sDist * 2.8) * rays * uSunVis * uGolden * 0.16;
+        col += vec3(1.0, 0.72, 0.38) * scatter;
+      }
 
       // Filmic highlight soft-rolloff prevents blown-out whites on paint, sand, skies, and chrome
       col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.82)) * 0.48);
@@ -845,6 +864,9 @@ export class FaresRacingEngine {
   private contactShadowMesh: THREE.Mesh | null = null;
   private contactShadowTex: THREE.CanvasTexture | null = null;
   private contactShadowMat: THREE.MeshBasicMaterial | null = null;
+  private brakeGlowMesh: THREE.Mesh | null = null;
+  private brakeGlowTex: THREE.CanvasTexture | null = null;
+  private brakeGlowMat: THREE.MeshBasicMaterial | null = null;
   private lastDayCyclePhase = -1;
   private lastDayCycleWeather = -1;
   private adaptiveSlowSec = 0;
@@ -1612,6 +1634,40 @@ export class FaresRacingEngine {
       this.contactShadowMesh.visible = true;
       this.scene.add(this.contactShadowMesh);
     }
+    if (!this.brakeGlowMesh) {
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = 256;
+      bgCanvas.height = 256;
+      const bCtx = bgCanvas.getContext('2d');
+      if (bCtx) {
+        for (const cx of [78, 178]) {
+          const rg = bCtx.createRadialGradient(cx, 118, 6, cx, 118, 86);
+          rg.addColorStop(0.0, 'rgba(255,36,28,0.88)');
+          rg.addColorStop(0.42, 'rgba(220,20,16,0.34)');
+          rg.addColorStop(1.0, 'rgba(180,0,0,0)');
+          bCtx.fillStyle = rg;
+          bCtx.fillRect(0, 0, 256, 256);
+        }
+      }
+      this.brakeGlowTex = new THREE.CanvasTexture(bgCanvas);
+      this.brakeGlowTex.colorSpace = THREE.SRGBColorSpace;
+      this.brakeGlowMat = new THREE.MeshBasicMaterial({
+        map: this.brakeGlowTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      });
+      const bgGeo = new THREE.PlaneGeometry(1, 1);
+      bgGeo.rotateX(-Math.PI / 2);
+      this.brakeGlowMesh = new THREE.Mesh(bgGeo, this.brakeGlowMat);
+      this.brakeGlowMesh.renderOrder = 2;
+      this.brakeGlowMesh.visible = false;
+      this.scene.add(this.brakeGlowMesh);
+    }
     this.updateDayNightCycle(this.dayPhase);
     this.scene.add(this.playerCar.group);
     this.startFreeDrive();
@@ -1860,7 +1916,15 @@ export class FaresRacingEngine {
       this.clarityPass.uniforms.uGolden.value = this.dayCycleGoldenBlend * (1 - this.dayCycleNightBlend);
       this.clarityPass.uniforms.uNight.value = this.dayCycleNightBlend;
       const spdKmh = Math.hypot(this.vx, this.vz) * 3.6;
-      this.clarityPass.uniforms.uSpeed.value = THREE.MathUtils.clamp((spdKmh - 150) / 170, 0, 1);
+      this.clarityPass.uniforms.uSpeed.value = THREE.MathUtils.clamp((spdKmh - 135) / 165, 0, 1);
+      // Project real sun direction into screen coordinates for golden-hour god rays
+      const sunScreen = this._v3a.copy(this.cam.position).addScaledVector(this._sunDir, 2000).project(this.cam);
+      const inFront = sunScreen.z < 1.0 && sunScreen.z > -1.0;
+      const sunX = sunScreen.x * 0.5 + 0.5;
+      const sunY = sunScreen.y * 0.5 + 0.5;
+      this.clarityPass.uniforms.uSunPos.value.set(sunX, sunY);
+      const edgeFade = inFront ? THREE.MathUtils.clamp(1.25 - Math.hypot(sunX - 0.5, sunY - 0.5) * 1.15, 0, 1) : 0;
+      this.clarityPass.uniforms.uSunVis.value = edgeFade * (1 - this.rainIntensity * 0.85) * (1 - this.dayCycleNightBlend);
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.cam);
@@ -5983,6 +6047,29 @@ export class FaresRacingEngine {
       const baseShadowOpacity = Math.min(0.92, (this.renderer.shadowMap.enabled ? 0.56 : 0.86) + squatDarken);
       this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
       this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.42));
+      if (this.brakeGlowMesh && this.brakeGlowMat) {
+        const wetBoost = 1 + this.roadWetness * 1.15;
+        const nightOrRain = Math.max(this.dayCycleNightBlend, this.rainIntensity * 0.72, this.dayCycleGoldenBlend * 0.35);
+        const brakeTarget = Math.min(
+          0.9,
+          ((brk && this.vf > 0.2 ? 0.55 : 0) + (hb ? 0.45 : 0) + nightOrRain * 0.16) *
+            wetBoost *
+            Math.exp(-lift * 0.65)
+        );
+        this.brakeGlowMat.opacity = THREE.MathUtils.damp(this.brakeGlowMat.opacity, brakeTarget, 14, dt);
+        const showGlow = this.brakeGlowMat.opacity > 0.015;
+        this.brakeGlowMesh.visible = showGlow;
+        if (showGlow) {
+          const backOff = csLen * 0.62 + 1.0;
+          this.brakeGlowMesh.position.set(
+            px - Math.sin(this.heading) * -backOff,
+            this.visualRideY + 0.014,
+            pz - Math.cos(this.heading) * -backOff
+          );
+          this.brakeGlowMesh.rotation.y = this.heading;
+          this.brakeGlowMesh.scale.set(csW * 1.85, 1, 4.2 + this.roadWetness * 2.4);
+        }
+      }
     }
     if (this.monsterCarry) {
       const c = this.monsterCarry;
@@ -6530,6 +6617,14 @@ export class FaresRacingEngine {
           const mistStrength = Math.min(0.65, (0.14 + sv / 62) * this.roadWetness);
           this.emitTireSmoke(lx, this.visualRideY + 0.06, lz, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, -rx, -rz, mistStrength, false);
           this.emitTireSmoke(rxp, this.visualRideY + 0.06, rzp, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, rx, rz, mistStrength, false);
+        }
+      } else if (onPavedRoad && this.rainIntensity < 0.08 && this.roadWetness > 0.25 && this.dayCycleNightBlend < 0.45 && sv > 10) {
+        // Subtle evaporation wisps off drying warm asphalt after rain stops
+        this.wetSprayTimer -= dt;
+        if (this.wetSprayTimer <= 0) {
+          this.wetSprayTimer = 0.11;
+          this.emitTireSmoke(lx, this.visualRideY + 0.08, lz, this.vx * 0.25, this.vz * 0.25, -rx * 0.5, -rz * 0.5, 0.18, false);
+          this.emitTireSmoke(rxp, this.visualRideY + 0.08, rzp, this.vx * 0.25, this.vz * 0.25, rx * 0.5, rz * 0.5, 0.18, false);
         }
       }
     } else {
@@ -8233,6 +8328,15 @@ export class FaresRacingEngine {
     this.contactShadowMat = null;
     this.contactShadowTex?.dispose();
     this.contactShadowTex = null;
+    if (this.brakeGlowMesh) {
+      this.scene.remove(this.brakeGlowMesh);
+      this.brakeGlowMesh.geometry.dispose();
+      this.brakeGlowMesh = null;
+    }
+    this.brakeGlowMat?.dispose();
+    this.brakeGlowMat = null;
+    this.brakeGlowTex?.dispose();
+    this.brakeGlowTex = null;
     if (this.carAssets) {
       disposeSharedCarAssets(this.carAssets);
     }
