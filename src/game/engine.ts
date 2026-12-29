@@ -281,10 +281,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.42 },
-    uContrast: { value: 1.05 },
-    uSaturation: { value: 1.08 },
-    uVignette: { value: 0.12 },
+    uSharpness: { value: 0.48 },
+    uContrast: { value: 1.07 },
+    uSaturation: { value: 1.12 },
+    uVignette: { value: 0.14 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
@@ -355,30 +355,30 @@ const CLARITY_GRADE_SHADER = {
       float curSat = maxC - minC;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       // Gentle natural vibrance keeps muted tones rich without clipping reds, blues, or bright paint
-      float vibAmt = (1.0 - smoothstep(0.08, 0.80, curSat)) * 0.12;
+      float vibAmt = (1.0 - smoothstep(0.06, 0.82, curSat)) * 0.16;
       col = mix(vec3(lum), col, uSaturation + vibAmt);
       col = max(col, vec3(0.0));
-      float shadowMask = 1.0 - smoothstep(0.05, 0.55, lum);
-      float hiMask = smoothstep(0.45, 0.96, lum);
-      // Subtle atmospheric split-toning preserving authentic car & world colors
-      vec3 dayShadow = vec3(0.985, 0.994, 1.015);
-      vec3 dayHi = vec3(1.015, 1.008, 0.992);
-      vec3 goldHi = vec3(1.06, 1.01, 0.94);
-      vec3 goldSh = vec3(0.95, 0.96, 1.04);
-      vec3 nightSh = vec3(0.91, 0.97, 1.09);
-      vec3 nightHi = vec3(1.03, 1.005, 0.985);
+      float shadowMask = 1.0 - smoothstep(0.04, 0.56, lum);
+      float hiMask = smoothstep(0.44, 0.96, lum);
+      // Natural photographic split-toning preserving authentic car & world colors
+      vec3 dayShadow = vec3(0.972, 0.992, 1.028);
+      vec3 dayHi = vec3(1.022, 1.010, 0.986);
+      vec3 goldHi = vec3(1.075, 1.012, 0.925);
+      vec3 goldSh = vec3(0.945, 0.950, 1.055);
+      vec3 nightSh = vec3(0.895, 0.965, 1.115);
+      vec3 nightHi = vec3(1.045, 1.008, 0.978);
       float dayW = max(0.0, 1.0 - uGolden - uNight);
-      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.30 * dayW);
-      col *= mix(vec3(1.0), dayHi, hiMask * 0.24 * dayW);
-      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.44);
-      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.46);
-      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.52);
-      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.30);
+      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.34 * dayW);
+      col *= mix(vec3(1.0), dayHi, hiMask * 0.28 * dayW);
+      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.48);
+      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.52);
+      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.56);
+      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.36);
 
       // Restrained optical halation strictly on peak lights & night signage (zero daylight haze)
       float avgLum = dot(avg4, vec3(0.299, 0.587, 0.114));
-      float halationAmt = smoothstep(0.84, 1.0, avgLum) * (0.016 + uNight * 0.022 + uGolden * 0.010);
-      col += max(vec3(0.0), avg4 - vec3(0.80)) * halationAmt * mix(vec3(1.0, 0.97, 0.92), vec3(1.04, 0.94, 0.88), uGolden + uNight * 0.5);
+      float halationAmt = smoothstep(0.82, 1.0, avgLum) * (0.018 + uNight * 0.026 + uGolden * 0.014);
+      col += max(vec3(0.0), avg4 - vec3(0.78)) * halationAmt * mix(vec3(1.0, 0.97, 0.92), vec3(1.05, 0.94, 0.86), uGolden + uNight * 0.5);
 
       // Subtle golden-hour atmospheric sun scatter / god-ray bloom when facing the low sun
       if (uSunVis > 0.01 && uGolden > 0.04) {
@@ -386,12 +386,12 @@ const CLARITY_GRADE_SHADER = {
         float sDist = length(sd);
         float sAngle = atan(sd.y, sd.x);
         float rays = 0.72 + 0.28 * sin(sAngle * 7.0 + uGolden * 2.0) * cos(sAngle * 4.0);
-        float scatter = exp(-sDist * 2.8) * rays * uSunVis * uGolden * 0.16;
-        col += vec3(1.0, 0.72, 0.38) * scatter;
+        float scatter = exp(-sDist * 2.6) * rays * uSunVis * uGolden * 0.20;
+        col += vec3(1.0, 0.70, 0.34) * scatter;
       }
 
       // Filmic highlight soft-rolloff prevents blown-out whites on paint, sand, skies, and chrome
-      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.82)) * 0.48);
+      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.80)) * 0.52);
 
       // Subtle cinema lens vignette framing the car & horizon without darkening the road center
       vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
@@ -847,15 +847,15 @@ export class FaresRacingEngine {
   private _v2Buf = new THREE.Vector2();
   private _sunDir = new THREE.Vector3(240, 240, -210).normalize();
   private _q1 = new THREE.Quaternion();
-  private _cDayHemiSky = new THREE.Color(0x6ec2ff);
-  private _cDayHemiGnd = new THREE.Color(0x7c6042);
-  private _cDaySun = new THREE.Color(0xfff1cf);
-  private _cGoldHemiSky = new THREE.Color(0xff8e4f);
-  private _cGoldHemiGnd = new THREE.Color(0x523228);
-  private _cGoldSun = new THREE.Color(0xff922b);
-  private _cNightHemiSky = new THREE.Color(0x285cb8);
-  private _cNightHemiGnd = new THREE.Color(0x0b1224);
-  private _cNightSun = new THREE.Color(0x8ec0ff);
+  private _cDayHemiSky = new THREE.Color(0x73c4ff);
+  private _cDayHemiGnd = new THREE.Color(0x6f573d);
+  private _cDaySun = new THREE.Color(0xfff5de);
+  private _cGoldHemiSky = new THREE.Color(0xff8b59);
+  private _cGoldHemiGnd = new THREE.Color(0x432b34);
+  private _cGoldSun = new THREE.Color(0xff8d2e);
+  private _cNightHemiSky = new THREE.Color(0x2456ad);
+  private _cNightHemiGnd = new THREE.Color(0x091020);
+  private _cNightSun = new THREE.Color(0x9ecaff);
   private _cRotorCool = new THREE.Color(0xff2a0a);
   private _cRotorHot = new THREE.Color(0xff8e2b);
   private seenBuildings = new Set<object>();
@@ -1913,18 +1913,23 @@ export class FaresRacingEngine {
     if (this.useComposer && this.composer && this.clarityPass) {
       const size = this.renderer.getDrawingBufferSize(this._v2Buf);
       this.clarityPass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
-      this.clarityPass.uniforms.uGolden.value = this.dayCycleGoldenBlend * (1 - this.dayCycleNightBlend);
+      const goldenW = this.dayCycleGoldenBlend * (1 - this.dayCycleNightBlend);
+      this.clarityPass.uniforms.uGolden.value = goldenW;
       this.clarityPass.uniforms.uNight.value = this.dayCycleNightBlend;
       const spdKmh = Math.hypot(this.vx, this.vz) * 3.6;
       this.clarityPass.uniforms.uSpeed.value = THREE.MathUtils.clamp((spdKmh - 135) / 165, 0, 1);
-      // Project real sun direction into screen coordinates for golden-hour god rays
-      const sunScreen = this._v3a.copy(this.cam.position).addScaledVector(this._sunDir, 2000).project(this.cam);
-      const inFront = sunScreen.z < 1.0 && sunScreen.z > -1.0;
-      const sunX = sunScreen.x * 0.5 + 0.5;
-      const sunY = sunScreen.y * 0.5 + 0.5;
-      this.clarityPass.uniforms.uSunPos.value.set(sunX, sunY);
-      const edgeFade = inFront ? THREE.MathUtils.clamp(1.25 - Math.hypot(sunX - 0.5, sunY - 0.5) * 1.15, 0, 1) : 0;
-      this.clarityPass.uniforms.uSunVis.value = edgeFade * (1 - this.rainIntensity * 0.85) * (1 - this.dayCycleNightBlend);
+      // Skip sun projection outside golden hour to save per-frame matrix work at midday & night
+      if (goldenW > 0.04 && this.rainIntensity < 0.92) {
+        const sunScreen = this._v3a.copy(this.cam.position).addScaledVector(this._sunDir, 2000).project(this.cam);
+        const inFront = sunScreen.z < 1.0 && sunScreen.z > -1.0;
+        const sunX = sunScreen.x * 0.5 + 0.5;
+        const sunY = sunScreen.y * 0.5 + 0.5;
+        this.clarityPass.uniforms.uSunPos.value.set(sunX, sunY);
+        const edgeFade = inFront ? THREE.MathUtils.clamp(1.25 - Math.hypot(sunX - 0.5, sunY - 0.5) * 1.15, 0, 1) : 0;
+        this.clarityPass.uniforms.uSunVis.value = edgeFade * (1 - this.rainIntensity * 0.85) * (1 - this.dayCycleNightBlend);
+      } else {
+        this.clarityPass.uniforms.uSunVis.value = 0;
+      }
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.cam);
@@ -2176,14 +2181,14 @@ export class FaresRacingEngine {
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
-    this.hemiLight.intensity = 0.92 * db + 0.78 * gb + 0.52 * nb + flashBoost * 1.1;
+    this.hemiLight.intensity = 0.86 * db + 0.74 * gb + 0.48 * nb + flashBoost * 1.1;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (2.75 * db + 2.25 * gb + 0.42 * nb) * (1 - this.rainIntensity * 0.16) + flashBoost * 1.8;
+    this.sunLight.intensity = (2.88 * db + 2.42 * gb + 0.46 * nb) * (1 - this.rainIntensity * 0.16) + flashBoost * 1.8;
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.56 * db + 0.72 * gb + 0.48 * nb;
-      this.rimLight.color.setHex(nb > 0.5 ? 0x62a6ff : gb > 0.4 ? 0xffb35c : 0x8cc8ff);
+      this.rimLight.intensity = 0.64 * db + 0.84 * gb + 0.56 * nb;
+      this.rimLight.color.setHex(nb > 0.5 ? 0x6cb0ff : gb > 0.4 ? 0xffac52 : 0x94d0ff);
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2207,9 +2212,9 @@ export class FaresRacingEngine {
       }
     }
 
-    // Clean, balanced environment reflection strength without double-amplification noise
-    this.scene.environmentIntensity = 0.88 * db + 0.82 * gb + 0.62 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.06 : 1.04) + nb * 0.18 + gb * 0.08);
+    // Rich, balanced environment reflection strength for metallic paint & wet glass without noise
+    this.scene.environmentIntensity = 0.94 * db + 0.88 * gb + 0.68 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.08 : 1.06) + nb * 0.20 + gb * 0.10);
     {
       const env = (this.settings.reflections ? this.envTex : null) as THREE.Texture | null;
       syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
@@ -2218,15 +2223,15 @@ export class FaresRacingEngine {
       this.traffic?.cars.forEach((tc) => syncCarEnvironment(tc.car.group, env, this.carEnvLevel));
     }
     const mobileExpBoost = isMobEnv ? 1.04 : 1.0;
-    const qualityExposure = (this.settings.quality === 'ultra' ? 1.01 : this.settings.quality === 'high' ? 1.00 : 0.98) * mobileExpBoost;
+    const qualityExposure = (this.settings.quality === 'ultra' ? 1.02 : this.settings.quality === 'high' ? 1.01 : 0.99) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (1.0 * db + 1.02 * gb + 1.04 * nb);
-    // Restrained bloom: clean daylight, subtle glow on headlights, brake lights & night neon only
+      qualityExposure * (1.01 * db + 1.03 * gb + 1.06 * nb);
+    // Restrained bloom: clean daylight, natural glow on headlights, brake lights & night neon
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.14 : 0.09;
-      const nightAmt = Math.max(0, (nb - 0.16) / 0.84) * 0.85;
-      const goldAmt = Math.max(0, (gb - 0.35) / 0.65) * 0.34;
-      const rainAmt = this.rainIntensity * 0.22;
+      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.10;
+      const nightAmt = Math.max(0, (nb - 0.14) / 0.86) * 0.88;
+      const goldAmt = Math.max(0, (gb - 0.32) / 0.68) * 0.38;
+      const rainAmt = this.rainIntensity * 0.24;
       const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt));
       this.bloomPass.strength = base * bloomAmt;
       this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
@@ -4060,17 +4065,18 @@ export class FaresRacingEngine {
         if (this.adaptiveSlowSec >= (isMob ? 1.2 : 2.2) && this.adaptiveCooldownSec <= 0) {
           this.adaptiveSlowSec = 0;
           this.adaptiveCooldownSec = isMob ? 3.5 : 6.0;
-          if (this.dynamicResScale > 0.87) {
-            this.dynamicResScale = 0.84;
-            this.applyDynamicPixelRatio();
-          } else if (this.dynamicResScale > 0.72) {
-            this.dynamicResScale = 0.70;
-            this.applyDynamicPixelRatio();
-          } else if (this.adaptiveLevel < 1) {
+          // Trim secondary overhead FIRST so cars and road markings stay razor-sharp before lowering resolution.
+          if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
             this.applyRuntimeQualityState();
-          } else if (isMob && this.fpsEma < 36 && this.dynamicResScale > 0.64) {
-            this.dynamicResScale = 0.62;
+          } else if (this.dynamicResScale > 0.88) {
+            this.dynamicResScale = 0.86;
+            this.applyDynamicPixelRatio();
+          } else if (this.dynamicResScale > 0.76) {
+            this.dynamicResScale = 0.74;
+            this.applyDynamicPixelRatio();
+          } else if (isMob && this.fpsEma < 36 && this.adaptiveLevel < 2) {
+            this.dynamicResScale = 0.68;
             this.adaptiveLevel = 2;
             this.applyRuntimeQualityState();
           }
@@ -4083,10 +4089,7 @@ export class FaresRacingEngine {
           this.adaptiveCooldownSec = 6.0;
           if (this.adaptiveLevel > 1) {
             this.adaptiveLevel = 1;
-            this.dynamicResScale = 0.70;
-            this.applyRuntimeQualityState();
-          } else if (this.adaptiveLevel > 0) {
-            this.adaptiveLevel = 0;
+            this.dynamicResScale = Math.max(this.dynamicResScale, 0.74);
             this.applyRuntimeQualityState();
           } else if (this.dynamicResScale < 0.85) {
             this.dynamicResScale = 0.86;
@@ -4094,6 +4097,9 @@ export class FaresRacingEngine {
           } else if (this.dynamicResScale < 0.99) {
             this.dynamicResScale = 1.0;
             this.applyDynamicPixelRatio();
+          } else if (this.adaptiveLevel > 0) {
+            this.adaptiveLevel = 0;
+            this.applyRuntimeQualityState();
           }
         }
       } else {
@@ -4348,7 +4354,7 @@ export class FaresRacingEngine {
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
     const weatherSig = this.rainIntensity + this.sandIntensity * 2 + this.lightningFlash * 3;
     if (
-      Math.abs(this.dayPhase - this.lastDayCyclePhase) > (isMob ? 0.0005 : 0.00025) ||
+      Math.abs(this.dayPhase - this.lastDayCyclePhase) > (isMob || this.adaptiveLevel > 0 ? 0.0006 : 0.0003) ||
       Math.abs(weatherSig - this.lastDayCycleWeather) > 0.015
     ) {
       this.lastDayCyclePhase = this.dayPhase;
@@ -4466,8 +4472,8 @@ export class FaresRacingEngine {
     const aeroDownforceAtSpeed = (speedMs: number) =>
       Math.min(aeroCap * aeroHandlingMult, speedMs * speedMs * aeroK * aeroHandlingMult) * groundEffectMult;
     const downforce = 1.0 + aeroDownforceAtSpeed(sv) / 9.81;
-    // Dynamic normal-force scaling: crests unload the suspension noticeably, high speed plants the tires hard.
-    const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.36, 1.78);
+    // Dynamic normal-force scaling: crests unload the suspension toward weightlessness, dips & speed plant tires hard.
+    const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.28, 1.88);
     let a = 0;
 
     // Fuel consumption curve (~110-140s full-throttle range across highways)
@@ -5551,41 +5557,41 @@ export class FaresRacingEngine {
       this.visualRideY - maxRideDown,
       this.visualRideY + maxRideUp
     );
-    // Firm, glued road tracking: snaps rapidly downward on drops/ramps while staying silk-smooth across tiny hairline seams.
+    // Suspended road tracking: drops snap fast so tires never float, while gentle seams filter smoothly.
     const goingDown = stableRideTarget < this.visualRideY;
     const rideDeltaAbs = Math.abs(stableRideTarget - this.visualRideY);
-    const rideDampRate = goingDown ? 68 : rideDeltaAbs < 0.12 ? 28 : 54;
+    const rideDampRate = goingDown ? 56 : rideDeltaAbs < 0.12 ? 24 : 44;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, rideDampRate, dt);
 
-    // Weighted Earth gravity (slightly crisper 1.18x when genuinely airborne so jumps land solidly with real car mass, zero balloon float).
+    // True Earth gravity (9.81 m/s²) + progressive ground-effect & wing downforce so jumps arc naturally and land heavy.
     const massScale = Math.max(0.55, effSpec.massKg / 1500);
-    const airbrakeAeroBonus = brk && sv > 20 && !this.wasAirborne && this.playerCar.activeWing ? 1.32 : 1.0;
-    const slopeNormalCos = Math.max(0.75, Math.cos(this.dunePitch) * Math.cos(this.duneRoll));
-    const groundProximityAero = this.wasAirborne ? Math.exp(-this.airHeight * 0.55) : 1.0;
+    const airbrakeAeroBonus = brk && sv > 20 && !this.wasAirborne && this.playerCar.activeWing ? 1.35 : 1.0;
+    const slopeNormalCos = Math.max(0.72, Math.cos(this.dunePitch) * Math.cos(this.duneRoll));
+    const groundProximityAero = this.wasAirborne ? Math.exp(-this.airHeight * 0.65) : 1.0;
     const aeroDownforceAccel = aeroDownforceAtSpeed(sv) * airbrakeAeroBonus * slopeNormalCos * groundProximityAero;
-    const wingAirDownforce = this.wasAirborne ? Math.min(4.8, aeroDownforceAtSpeed(sv) * 0.55 * Math.max(0, Math.cos(this.dunePitch))) : 0;
-    const vertDragCoeff = 0.018 / massScale;
+    const wingAirDownforce = this.wasAirborne ? Math.min(5.4, aeroDownforceAtSpeed(sv) * 0.60 * Math.max(0, Math.cos(this.dunePitch))) : 0;
+    const vertDragCoeff = 0.021 / massScale;
     const airDragVert = this.wasAirborne ? vertDragCoeff * this.airVelY * Math.abs(this.airVelY) : 0;
-    const GRAV = this.thrown ? 9.81 : 11.6 + wingAirDownforce + aeroDownforceAccel * (this.wasAirborne ? 0.65 : 1.0);
+    const GRAV = this.thrown ? 9.81 : 9.81 + wingAirDownforce + aeroDownforceAccel * (this.wasAirborne ? 0.58 : 1.0);
     const gDt = Math.max(dt, 1e-3);
     const rawGroundVy = THREE.MathUtils.clamp((this.visualRideY - prevGroundY) / gDt, -22, 22);
     const prevGroundVy = this.groundVySmooth;
     this.groundVySmooth = THREE.MathUtils.damp(this.groundVySmooth, rawGroundVy, 18, dt);
-    const groundAccelY = THREE.MathUtils.clamp((this.groundVySmooth - prevGroundVy) / gDt, -18, 18);
-    // Crests genuinely unload suspension down toward weightlessness (~0.24g); dips compress heavy (~1.88g)
+    const groundAccelY = THREE.MathUtils.clamp((this.groundVySmooth - prevGroundVy) / gDt, -19, 19);
+    // Crests genuinely unload suspension toward weightlessness (~0.16g); dips compress heavy (~1.98g)
     const targetWheelLoad = this.wasAirborne
-      ? 0.08
+      ? 0.04
       : THREE.MathUtils.clamp(
-          slopeNormalCos + (groundAccelY / 9.81) * 0.96 + (aeroDownforceAccel / 9.81) * 0.36,
-          0.24,
-          1.88
+          slopeNormalCos + (groundAccelY / 9.81) * 1.02 + (aeroDownforceAccel / 9.81) * 0.38,
+          0.16,
+          1.98
         );
-    this.wheelLoadScale = THREE.MathUtils.damp(this.wheelLoadScale, targetWheelLoad, 17, dt);
-    // Subtle chassis heave & camera G-compression when dipping sharply into the bottom of a hill/ramp
-    if (!this.wasAirborne && groundAccelY > 4.2 && sv > 14) {
-      const dipG = Math.min(1.0, (groundAccelY - 4.2) / 10.0);
-      this.heaveVel -= dipG * 0.42 * dt * 16;
-      this.camHeaveVel -= dipG * 0.32 * dt * 16;
+    this.wheelLoadScale = THREE.MathUtils.damp(this.wheelLoadScale, targetWheelLoad, 16, dt);
+    // Physical chassis heave & camera G-compression when dipping into the bottom of a hill/ramp
+    if (!this.wasAirborne && groundAccelY > 3.6 && sv > 12) {
+      const dipG = Math.min(1.0, (groundAccelY - 3.6) / 9.5);
+      this.heaveVel -= dipG * 0.52 * dt * 16;
+      this.camHeaveVel -= dipG * 0.38 * dt * 16;
     }
     const massNormG = THREE.MathUtils.clamp((effSpec.massKg - 850) / 2800, 0, 1);
     const isLongBus = (effSpec.wheelCount ?? 4) >= 6;
@@ -5641,17 +5647,17 @@ export class FaresRacingEngine {
 
     const groundY = this.visualRideY;
     const ballisticY = prevAbsY + this.airVelY * dt - 0.5 * (GRAV + airDragVert) * dt * dt;
-    // Keep tires firmly glued onto normal roads, bridges, and ramps; only go airborne on genuine high-speed big drops or monster throws.
-    const crestThreshold = 0.52 + Math.min(0.32, sv * 0.005);
+    // Natural crest liftoff: tires stay glued on normal roads, while fast steep crests/ramps catch realistic weighty airtime.
+    const crestThreshold = 0.34 + Math.min(0.24, sv * 0.004);
     const roadDroppingAway =
-      groundPitchRate < -0.65 || rawGroundVy < this.groundVySmooth - 5.0 || (this.groundVySmooth > 7.5 && groundPitch < -0.06);
+      groundPitchRate < -0.50 || rawGroundVy < this.groundVySmooth - 4.0 || (this.groundVySmooth > 6.0 && groundPitch < -0.05);
     if (!this.wasAirborne) {
-      if (this.thrown || (sv > 26.0 && roadDroppingAway && ballisticY > groundY + crestThreshold)) {
+      if (this.thrown || (sv > 22.0 && roadDroppingAway && ballisticY > groundY + crestThreshold)) {
         this.wasAirborne = true;
         this.airPeakHeight = Math.max(0, ballisticY - groundY);
         this.airVelY = Math.min(this.airVelY, this.groundVySmooth) - GRAV * dt;
         this.airHeight = Math.max(0, ballisticY - groundY);
-        this.airPitchVel = THREE.MathUtils.clamp(groundPitchRate * 0.30, -0.80, 0.25);
+        this.airPitchVel = THREE.MathUtils.clamp(groundPitchRate * 0.34, -0.88, 0.30);
         this.airRollVel = THREE.MathUtils.clamp(groundRollRate * 0.36 - this.roll * 0.65, -0.80, 0.80);
         this.camHeaveVel += Math.min(0.95, Math.max(0.12, this.airVelY * 0.12));
       } else {
@@ -5708,35 +5714,35 @@ export class FaresRacingEngine {
           const rearFirst = Math.max(0, misP);
           const flatMatch = 1 - Math.min(1, Math.abs(misP) / 0.25 + Math.abs(misR) / 0.25);
 
-          const heaveImpulse = Math.min(3.65, impactV * (0.158 + massNormG * 0.062) * (1.08 - flatMatch * 0.18));
+          const heaveImpulse = Math.min(3.95, impactV * (0.172 + massNormG * 0.068) * (1.10 - flatMatch * 0.18));
           this.heaveVel -= heaveImpulse;
-          this.camHeaveVel -= Math.min(2.95, impactV * 0.215);
+          this.camHeaveVel -= Math.min(3.25, impactV * 0.235);
           // Pitch slam-down torque rotates the airborne axle down toward the asphalt realistically.
           this.pitchVel += THREE.MathUtils.clamp(
-            -misP * 9.8 + (rearFirst - noseFirst) * impactV * 0.045 - impactV * (0.018 + massNormG * 0.009),
-            -2.1,
-            2.1
+            -misP * 10.6 + (rearFirst - noseFirst) * impactV * 0.050 - impactV * (0.020 + massNormG * 0.010),
+            -2.3,
+            2.3
           );
-          this.rollVel += THREE.MathUtils.clamp(-misR * 8.2, -1.35, 1.35);
+          this.rollVel += THREE.MathUtils.clamp(-misR * 8.6, -1.45, 1.45);
           // Asymmetric left/right landing gently jolts yaw through the steering rack.
           if (Math.abs(misR) > 0.035 && !this.thrown) {
-            this.angularVel += THREE.MathUtils.clamp(-misR * Math.min(1, impactV / 9.5) * 0.44, -0.26, 0.26);
+            this.angularVel += THREE.MathUtils.clamp(-misR * Math.min(1, impactV / 9.0) * 0.48, -0.28, 0.28);
           }
-          if (impactV > 2.0 && !this.thrown) {
-            this.audio.playSuspensionThump(Math.min(1.0, 0.24 + impactV * 0.092));
+          if (impactV > 1.8 && !this.thrown) {
+            this.audio.playSuspensionThump(Math.min(1.0, 0.26 + impactV * 0.098));
           }
           // Per-axle compression kicks (visible in front/rear wheels & suspension travel).
-          const baseKick = Math.min(1.15, impactV / 11.0);
-          this.frontLandKick = Math.max(this.frontLandKick, baseKick * (1 + noseFirst * 2.2 - rearFirst * 0.45));
-          this.rearLandKick = Math.max(this.rearLandKick, baseKick * (1 + rearFirst * 2.2 - noseFirst * 0.45));
+          const baseKick = Math.min(1.22, impactV / 10.4);
+          this.frontLandKick = Math.max(this.frontLandKick, baseKick * (1 + noseFirst * 2.3 - rearFirst * 0.45));
+          this.rearLandKick = Math.max(this.rearLandKick, baseKick * (1 + rearFirst * 2.3 - noseFirst * 0.45));
           // Elastic tire-sidewall & spring rebound bounce after big drops (less bounce when slope-matched!).
-          const bounceTrigger = 7.4 + flatMatch * 2.8;
-          if (!this.thrown && impactV > bounceTrigger && this.landKick < 0.38) {
+          const bounceTrigger = 6.6 + flatMatch * 2.6;
+          if (!this.thrown && impactV > bounceTrigger && this.landKick < 0.40) {
             this.wasAirborne = true;
-            this.airVelY = Math.min(2.95, impactV * (0.145 + (1 - flatMatch) * 0.055));
-            this.airHeight = 0.035;
-            this.airPitchVel = THREE.MathUtils.clamp(-misP * 1.65, -0.75, 0.75);
-            this.airRollVel = THREE.MathUtils.clamp(-misR * 1.4, -0.55, 0.55);
+            this.airVelY = Math.min(3.35, impactV * (0.165 + (1 - flatMatch) * 0.065));
+            this.airHeight = 0.04;
+            this.airPitchVel = THREE.MathUtils.clamp(-misP * 1.75, -0.80, 0.80);
+            this.airRollVel = THREE.MathUtils.clamp(-misR * 1.45, -0.60, 0.60);
           } else {
             this.airPitchVel = 0;
             this.airRollVel = 0;
@@ -5754,9 +5760,9 @@ export class FaresRacingEngine {
             this.emitTireSmoke(px + rxL * 0.95, gy, pz + rzL * 0.95, this.vx, this.vz, rxL, rzL, puff, false);
             this.emitTireSmoke(px - rxL * 0.95, gy, pz - rzL * 0.95, this.vx, this.vz, -rxL, -rzL, puff, false);
           }
-          if (impactV > 7.2 || (noseFirst > 0.14 && impactV > 4.6)) {
+          if (impactV > 6.4 || (noseFirst > 0.13 && impactV > 4.2)) {
             // Suspension bottoms out: nose skidplate or underbody scrapes sparks off the road!
-            const sparkOffset = noseFirst > 0.14 ? 1.45 : rearFirst > 0.14 ? -1.45 : 0;
+            const sparkOffset = noseFirst > 0.13 ? 1.45 : rearFirst > 0.13 ? -1.45 : 0;
             this.emitImpactSparks(
               px + gradeFx * sparkOffset,
               this.visualRideY + 0.12,
@@ -5790,9 +5796,9 @@ export class FaresRacingEngine {
 
     if (this.wasAirborne && this.airHeight > 0.14) {
       // Realistic rigid-body flight: natural nose-down front weight balance & restrained gyro response (zero skyward wheelie!)
-      const comPitchTorque = isHyperAero ? -0.18 : effSpec.isBedouin4x4 ? -0.52 : isFwdCar ? -0.46 : -0.34;
-      const gyroStrength = isAwd4x4 ? 0.18 : isHyperAero ? 0.14 : 0.16;
-      const gyroControl = (gas && !brk ? gyroStrength : 0) - (brk && !gas ? gyroStrength * 1.4 : 0);
+      const comPitchTorque = isHyperAero ? -0.22 : effSpec.isBedouin4x4 ? -0.58 : isFwdCar ? -0.52 : -0.36;
+      const gyroStrength = isAwd4x4 ? 0.22 : isHyperAero ? 0.16 : 0.19;
+      const gyroControl = (gas && !brk ? gyroStrength : 0) - (brk && !gas ? gyroStrength * 1.45 : 0);
       const extremeRestore = -this.dunePitch * Math.abs(this.dunePitch) * 0.95;
       const aeroPitchDamp = 1.25 + Math.min(0.85, sv / 70);
       this.airPitchVel += (comPitchTorque + gyroControl + extremeRestore - this.airPitchVel * aeroPitchDamp) * dt;
@@ -6613,7 +6619,7 @@ export class FaresRacingEngine {
         // Real water spray mist kicked up from wet asphalt puddles under tires
         this.wetSprayTimer -= dt;
         if (this.wetSprayTimer <= 0) {
-          this.wetSprayTimer = isMob ? 0.068 : 0.042;
+          this.wetSprayTimer = isMob || this.adaptiveLevel > 0 ? 0.072 : 0.042;
           const mistStrength = Math.min(0.65, (0.14 + sv / 62) * this.roadWetness);
           this.emitTireSmoke(lx, this.visualRideY + 0.06, lz, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, -rx, -rz, mistStrength, false);
           this.emitTireSmoke(rxp, this.visualRideY + 0.06, rzp, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, rx, rz, mistStrength, false);
@@ -6622,7 +6628,7 @@ export class FaresRacingEngine {
         // Subtle evaporation wisps off drying warm asphalt after rain stops
         this.wetSprayTimer -= dt;
         if (this.wetSprayTimer <= 0) {
-          this.wetSprayTimer = 0.11;
+          this.wetSprayTimer = isMob || this.adaptiveLevel > 0 ? 0.16 : 0.11;
           this.emitTireSmoke(lx, this.visualRideY + 0.08, lz, this.vx * 0.25, this.vz * 0.25, -rx * 0.5, -rz * 0.5, 0.18, false);
           this.emitTireSmoke(rxp, this.visualRideY + 0.08, rzp, this.vx * 0.25, this.vz * 0.25, rx * 0.5, rz * 0.5, 0.18, false);
         }
@@ -8044,12 +8050,13 @@ export class FaresRacingEngine {
     this.skySystem.update(now, this.cam.position);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
 
-    // Refresh mobile shadow map every 2nd frame for crisp real-time car shadows at half GPU cost
+    // Refresh mobile shadow map adaptively (skip redundant passes while completely parked)
     if (
       this.renderer.shadowMap.enabled &&
       !this.renderer.shadowMap.autoUpdate &&
       isMob &&
-      this.frameCounter - this.lastShadowUpdateFrame >= 2
+      this.frameCounter - this.lastShadowUpdateFrame >= (this.adaptiveLevel > 0 ? 3 : 2) &&
+      (sv > 0.25 || Math.abs(this.angularVel) > 0.02 || this.lastShadowUpdateFrame < 0)
     ) {
       this.lastShadowUpdateFrame = this.frameCounter;
       this.renderer.shadowMap.needsUpdate = true;
