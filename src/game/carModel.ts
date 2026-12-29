@@ -5238,27 +5238,27 @@ export function attachCarModel(
       const baseCC = typeof m.userData.__basePaintCoat === 'number' ? m.userData.__basePaintCoat : (lightweight ? 0 : 0.96);
       const baseCCR = typeof m.userData.__basePaintCoatRough === 'number' ? m.userData.__basePaintCoatRough : 0.03;
       const baseEnv = typeof m.userData.__basePaintEnv === 'number' ? m.userData.__basePaintEnv : (lightweight ? 0.85 : 1.48);
-      m.roughness = THREE.MathUtils.clamp(baseR - w * 0.05 + d * 0.26, 0.08, 0.58);
+      m.roughness = THREE.MathUtils.clamp(baseR - w * 0.065 + d * 0.26, 0.065, 0.58);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = lightweight ? Math.min(baseCC, 0.28) : Math.max(0.32, baseCC - d * 0.42 + w * 0.06);
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(baseCCR - w * 0.014 + d * 0.20, 0.014, 0.34);
-        // Preserve each car's tailored showroom reflection intensity while responding to rain & dust.
+        phys.clearcoat = lightweight ? Math.min(baseCC, 0.34) : Math.max(0.36, baseCC - d * 0.42 + w * 0.08);
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(baseCCR - w * 0.018 + d * 0.20, 0.010, 0.34);
+        // Preserve each car's tailored showroom reflection intensity while gleaming vividly when rain-soaked.
         phys.envMapIntensity = envEnabled
-          ? Math.max(0.55, baseEnv + w * 0.24 - d * (lightweight ? 0.25 : 0.52))
+          ? Math.max(0.55, baseEnv + w * 0.34 - d * (lightweight ? 0.25 : 0.52))
           : 0;
       } else {
-        m.envMapIntensity = envEnabled ? Math.max(0.55, baseEnv + w * 0.20 - d * 0.38) : 0;
+        m.envMapIntensity = envEnabled ? Math.max(0.55, baseEnv + w * 0.26 - d * 0.38) : 0;
       }
     }
     for (const tMat of tireMaterials) {
       const baseR = tMat.roughnessMap ? 0.96 : 0.88;
-      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.34 + d * 0.12, 0.44, 0.98);
-      tMat.envMapIntensity = envEnabled ? Math.max(0.18, 0.32 + w * 0.28 - d * 0.14) : 0;
+      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.42 + d * 0.12, 0.36, 0.98);
+      tMat.envMapIntensity = envEnabled ? Math.max(0.18, 0.32 + w * 0.38 - d * 0.14) : 0;
       const baseCol = tMat.userData.baseColor as THREE.Color | undefined;
       if (baseCol) {
         // Wet vulcanized rubber darkens deeply; road dust adds subtle warm-gray tint.
-        const wetDarken = 1 - w * 0.24;
+        const wetDarken = 1 - w * 0.30;
         const r = Math.min(1, baseCol.r * wetDarken + d * 0.11);
         const g = Math.min(1, baseCol.g * wetDarken + d * 0.095);
         const b = Math.min(1, baseCol.b * wetDarken + d * 0.072);

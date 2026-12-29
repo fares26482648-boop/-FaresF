@@ -178,9 +178,9 @@ export class RainGroundSystem {
   private seeded = false;
 
   constructor(private scene: THREE.Scene, mobile: boolean, anisotropy = 4) {
-    this.rippleCount = mobile ? 72 : 220;
-    this.splashCount = mobile ? 44 : 140;
-    this.mistCount = mobile ? 10 : 24;
+    this.rippleCount = mobile ? 96 : 290;
+    this.splashCount = mobile ? 60 : 195;
+    this.mistCount = mobile ? 10 : 28;
 
     // 1. Ground concentric raindrop ripples
     this.rippleTex = makeRippleTexture(anisotropy);
@@ -277,19 +277,21 @@ export class RainGroundSystem {
     const show = rainIntensity > 0.04;
     this.rippleMesh.visible = show;
     this.splashMesh.visible = show;
-    this.mistMesh.visible = false;
+    this.mistMesh.visible = show && rainIntensity > 0.16 && !lowPerfMode;
     if (!show) {
       this.seeded = false;
       return;
     }
 
-    const rBoost = Math.min(1, rainIntensity * 1.15);
-    const wetBoost = Math.max(0.28, wetness);
-    // Subtle natural cool-silver sheen under twilight/night headlights & neon (never glowing neon rings)
-    const nightGlow = 1 + nightBlend * 0.35;
-    this.rippleMat.opacity = Math.min(0.38, (0.14 + rBoost * 0.15) * wetBoost * nightGlow);
-    this.splashMat.opacity = Math.min(0.36, (0.12 + rBoost * 0.15) * nightGlow);
-    this.mistMat.opacity = 0;
+    const rBoost = Math.min(1, rainIntensity * 1.18);
+    const wetBoost = Math.max(0.32, wetness);
+    // Natural silver sheen under twilight/night headlights & neon, plus subtle road-hugging storm mist
+    const nightGlow = 1 + nightBlend * 0.42;
+    this.rippleMat.opacity = Math.min(0.46, (0.18 + rBoost * 0.20) * wetBoost * nightGlow);
+    this.splashMat.opacity = Math.min(0.44, (0.16 + rBoost * 0.20) * nightGlow);
+    this.mistMat.opacity = this.mistMesh.visible
+      ? Math.min(0.14, (rainIntensity - 0.14) * 0.16 * (0.75 + nightBlend * 0.35))
+      : 0;
 
     // Bias spawn center ahead of the car so ripples dance vividly right inside the camera view
     const leadX = Math.max(-18, Math.min(18, vx * 0.48));

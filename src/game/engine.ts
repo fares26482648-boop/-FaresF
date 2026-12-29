@@ -458,7 +458,7 @@ export class FaresRacingEngine {
         (navigator.maxTouchPoints > 0 &&
           Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820)
     );
-  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 110 : 620;
+  private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 220 : 1350;
   private rainIntensity = 0;
   private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
@@ -819,6 +819,8 @@ export class FaresRacingEngine {
   private static readonly WALL_CORNER_SIDES = [-1, 1] as const;
   private camApexLead = 0;
   private camLongOffset = 0;
+  private camLatSway = 0;
+  private prevSteerForRoll = 0;
   private static readonly FRIEND_MAP_COLORS = ['#38bdf8', '#fbbf24', '#34d399', '#e879f9'] as const;
 
   // Reusable math vectors & scratch objects (zero GC in loop)
@@ -1245,10 +1247,11 @@ export class FaresRacingEngine {
     this.rainPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.rainGeo.setAttribute('position', this.rainPosAttr);
     this.rainMat = new THREE.LineBasicMaterial({
-      color: 0xb8d0e8,
+      color: 0xd6e8ff,
       transparent: true,
       opacity: 0,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
     this.rainLines.frustumCulled = false;
@@ -4840,12 +4843,21 @@ export class FaresRacingEngine {
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
       const sSpeed = Math.abs(this.vf);
-      // Calibrated steering rack: ~0.09–0.10s progressive turn-in with instant counter-steer switching & high-speed calm
+      // Progressive real-world steering rack: smooth initial bite, crisp mid-stroke carve, instant counter-steer switching
       const switchingDir = rawTargetSteer * this.steer < -0.01;
       const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || switchingDir;
-      const highSpeedCalm = sSpeed > 40 ? Math.max(0.70, 1 - (sSpeed - 40) * 0.0044) : 1.0;
-      const steerResp = hb ? 28.0 : switchingDir ? 54.0 : returningInput ? 44.0 : 34.0 * highSpeedCalm;
-      const maxSteerRate = (hb ? 26.0 : switchingDir ? 50.0 : returningInput ? 42.0 : 32.0 * highSpeedCalm) * (isLongBusCar ? 0.85 : 1.0);
+      const highSpeedCalm = sSpeed > 38 ? Math.max(0.68, 1 - (sSpeed - 38) * 0.0046) : 1.0;
+      const initialSmooth = !returningInput && Math.abs(this.steer) < 0.22 ? 0.86 : 1.0;
+      const steerResp = hb
+        ? 30.0
+        : switchingDir
+          ? 56.0
+          : returningInput
+            ? 46.0
+            : 32.0 * highSpeedCalm * initialSmooth;
+      const maxSteerRate =
+        (hb ? 28.0 : switchingDir ? 52.0 : returningInput ? 44.0 : 30.0 * highSpeedCalm) *
+        (isLongBusCar ? 0.82 : 1.0);
       const maxDelta = maxSteerRate * subDt;
       this.steerInputFiltered = rawTargetSteer;
       const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
@@ -5944,18 +5956,23 @@ export class FaresRacingEngine {
     const highSpdBreath = sv > 42 && this.airHeight <= 0.08 ? Math.sin(now * 3.1) * 0.0032 * Math.min(1, (sv - 42) / 36) : 0;
     const slopePitchLean = Math.sin(this.dunePitch) * 0.038;
     const slopeRollLean = -Math.sin(this.duneRoll) * 0.082;
-    const maxPitchBody = isLongBus ? 0.036 : isSportOrTrack ? 0.062 : effSpec.isBedouin4x4 ? 0.090 : 0.072;
-    const maxRollBody = isLongBus ? 0.048 : isSportOrTrack ? 0.074 : effSpec.isBedouin4x4 ? 0.110 : 0.088;
+    const steerVel = dt > 1e-4 ? THREE.MathUtils.clamp((this.steer - this.prevSteerForRoll) / dt, -8, 8) : 0;
+    this.prevSteerForRoll = this.steer;
+    const cornerNoseBite = -Math.min(0.010, Math.abs(latG) * 0.0055 * Math.min(1, sv / 14));
+    const maxPitchBody = isLongBus ? 0.036 : isSportOrTrack ? 0.064 : effSpec.isBedouin4x4 ? 0.092 : 0.074;
+    const maxRollBody = isLongBus ? 0.052 : isSportOrTrack ? 0.082 : effSpec.isBedouin4x4 ? 0.120 : 0.096;
     const targetPitch =
       this.airHeight > 0.14
         ? 0 // Rigid-body dunePitch handles true airborne attitude; let body springs relax cleanly!
         : THREE.MathUtils.clamp(
-            (longG * 0.068 + launchSquat + brakeDiveBias * 1.7 + liftOffDive + shiftNod + downshiftNod + this.shiftKick * 0.042 + nitroSquat * 0.74 + slopePitchLean * 0.45) * pitchScale,
+            (longG * 0.068 + launchSquat + cornerNoseBite + brakeDiveBias * 1.7 + liftOffDive + shiftNod + downshiftNod + this.shiftKick * 0.042 + nitroSquat * 0.74 + slopePitchLean * 0.45) * pitchScale,
             -maxPitchBody,
             maxPitchBody
           );
     const clampedLatG = THREE.MathUtils.clamp(latG, -2.4, 2.4);
-    const latForce = clampedLatG * 0.054 + vl * 0.0058 + this.steer * Math.min(1, sv / 22) * 0.026;
+    // Transient roll impulse during rapid left/right lane-change flicks makes weaving feel weighty & lifelike
+    const steerFlickRoll = steerVel * Math.min(1, sv / 18) * 0.0065;
+    const latForce = clampedLatG * 0.062 + vl * 0.0068 + this.steer * Math.min(1, sv / 18) * 0.032 + steerFlickRoll;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
@@ -6668,29 +6685,39 @@ export class FaresRacingEngine {
           this.emitSandClumps(lx, this.visualRideY, lz, this.vx, this.vz, -rx, -rz, fx, fz, count, sprayPower);
           this.emitSandClumps(rxp, this.visualRideY, rzp, this.vx, this.vz, rx, rz, fx, fz, count, sprayPower);
         }
-      } else if (onPavedRoad && this.roadWetness > 0.18 && sv > 8) {
-        // Real water spray mist kicked up from wet asphalt puddles under tires
-        this.wetSprayTimer -= dt;
-        if (this.wetSprayTimer <= 0) {
-          this.wetSprayTimer = isMob || this.adaptiveLevel > 0 ? 0.072 : 0.042;
-          const mistStrength = Math.min(0.65, (0.14 + sv / 62) * this.roadWetness);
-          this.emitTireSmoke(lx, this.visualRideY + 0.06, lz, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, -rx, -rz, mistStrength, false);
-          this.emitTireSmoke(rxp, this.visualRideY + 0.06, rzp, this.vx * 0.55 - fx * 3.5, this.vz * 0.55 - fz * 3.5, rx, rz, mistStrength, false);
-        }
-      } else if (onPavedRoad && this.rainIntensity < 0.08 && this.roadWetness > 0.25 && this.dayCycleNightBlend < 0.45 && sv > 10) {
-        // Subtle evaporation wisps off drying warm asphalt after rain stops
-        this.wetSprayTimer -= dt;
-        if (this.wetSprayTimer <= 0) {
-          this.wetSprayTimer = isMob || this.adaptiveLevel > 0 ? 0.16 : 0.11;
-          this.emitTireSmoke(lx, this.visualRideY + 0.08, lz, this.vx * 0.25, this.vz * 0.25, -rx * 0.5, -rz * 0.5, 0.18, false);
-          this.emitTireSmoke(rxp, this.visualRideY + 0.08, rzp, this.vx * 0.25, this.vz * 0.25, rx * 0.5, rz * 0.5, 0.18, false);
-        }
       }
     } else {
       this.skidMarks.resetTrail(0);
       this.skidMarks.resetTrail(1);
       this.skidMarks.resetTrail(2);
       this.skidMarks.resetTrail(3);
+    }
+
+    // Real tire water-spray rooster-tails whenever driving on wet asphalt (even straight ahead — NOT only while drifting!)
+    if (onPavedRoad && !isAirborneNow && this.roadWetness > 0.14 && sv > 6) {
+      this.wetSprayTimer -= dt;
+      if (this.wetSprayTimer <= 0) {
+        const isDryingMist = this.rainIntensity < 0.08;
+        this.wetSprayTimer = isDryingMist
+          ? isMob || this.adaptiveLevel > 0
+            ? 0.13
+            : 0.085
+          : isMob || this.adaptiveLevel > 0
+            ? 0.055
+            : 0.028;
+        const speedNorm = Math.min(1, (sv - 6) / 48);
+        const mistStrength = isDryingMist
+          ? Math.min(0.26, (0.08 + speedNorm * 0.16) * this.roadWetness)
+          : Math.min(0.76, (0.20 + speedNorm * 0.58) * Math.max(this.roadWetness, this.rainIntensity * 0.85));
+        const wakeVx = this.vx * 0.45 - fx * (3.2 + speedNorm * 6.5);
+        const wakeVz = this.vz * 0.45 - fz * (3.2 + speedNorm * 6.5);
+        this.emitTireSmoke(lx, this.visualRideY + 0.06, lz, wakeVx, wakeVz, -rx * 0.9, -rz * 0.9, mistStrength, false);
+        this.emitTireSmoke(rxp, this.visualRideY + 0.06, rzp, wakeVx, wakeVz, rx * 0.9, rz * 0.9, mistStrength, false);
+        if (!isDryingMist && sv > 22 && !isMob && this.adaptiveLevel === 0) {
+          this.emitTireSmoke(flx, this.visualRideY + 0.04, flz, wakeVx * 0.85, wakeVz * 0.85, -rx * 1.15, -rz * 1.15, mistStrength * 0.48, false);
+          this.emitTireSmoke(frx, this.visualRideY + 0.04, frz, wakeVx * 0.85, wakeVz * 0.85, rx * 1.15, rz * 1.15, mistStrength * 0.48, false);
+        }
+      }
     }
 
     // Realistic Exhaust Pipe Smoke & Nitro / Backfire Sparks
@@ -7818,9 +7845,18 @@ export class FaresRacingEngine {
         ? 18.0 + largeDriftBoost
         : (this.camMode === 1 ? 12.5 : 11.5) + largeDriftBoost;
     this.camHeading = wrapAngle(this.camHeading + camDiff * (1 - Math.exp(-dt * camFollowRate)));
-    // Responsive corner apex look-ahead in rear chase views for clear turn readability.
-    const targetApexLead = this.camMode === 2 ? 0 : this.steer * Math.min(1, sv / 22) * (this.camMode === 1 ? 0.45 : 0.85);
-    this.camApexLead = THREE.MathUtils.damp(this.camApexLead, targetApexLead, 6.8, dt);
+    // Responsive corner apex look-ahead + subtle lateral sway so left/right car sweeps read visibly and naturally
+    const targetApexLead = this.camMode === 2 ? 0 : this.steer * Math.min(1, sv / 20) * (this.camMode === 1 ? 0.62 : 1.15);
+    this.camApexLead = THREE.MathUtils.damp(this.camApexLead, targetApexLead, 7.2, dt);
+    const targetLatSway =
+      this.camMode === 2
+        ? 0
+        : THREE.MathUtils.clamp(
+            -this.steer * Math.min(1, sv / 18) * (this.camMode === 1 ? 0.14 : 0.26) - vl * 0.012,
+            -0.30,
+            0.30
+          );
+    this.camLatSway = THREE.MathUtils.damp(this.camLatSway, targetLatSway, 5.2, dt);
 
     const csh = Math.sin(this.camHeading);
     const cch = Math.cos(this.camHeading);
@@ -7898,8 +7934,8 @@ export class FaresRacingEngine {
         (isCloseDetail ? 9.8 : isMpCountdown ? 4.2 : 11.8) +
         tallExtra * (isCloseDetail ? 0.95 : 1.1) +
         lenExtra * (isCloseDetail ? 0.08 : 0.10);
-      // Very gentle real lateral slip offset only (never driven by raw steering taps)
-      const latOffset = THREE.MathUtils.clamp(-vl * (isCloseDetail ? 0.0004 : 0.0006), -0.025, 0.025);
+      // Natural lateral sway opposing quick left/right lane changes so the rear fenders sweep organically across frame
+      const latOffset = this.camLatSway;
       // Heavy low-pass vertical decoupling + subtle calculated speed-bump impulse (zero flat-road jitter)
       const bumpY = this.camBumpOffset * (isCloseDetail ? 0.85 : 1.0);
       const smoothAirY = this.airHeight * 0.34 + this.camHeaveLag * 0.38 + bumpY;
@@ -7978,11 +8014,11 @@ export class FaresRacingEngine {
       const impactPulse = Math.min(0.0045, (this.impactShake - 0.12) * 0.0038);
       this.cam.rotateX(Math.sin(this.elapsedSec * 22) * impactPulse);
     }
-    // Decoupled camera attitude: soft real lateral G lean, subtle low-pass pitch, and calculated speed-bump nod
-    const realLatG = THREE.MathUtils.clamp((this.vf * this.yawRate) / 9.81, -1.5, 1.5);
-    const leanScale = this.camMode === 2 ? 0.005 : this.camMode === 1 ? 0.008 : 0.010;
-    const turnLean = THREE.MathUtils.clamp(realLatG * leanScale, -0.011, 0.011);
-    this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 2.0, dt);
+    // Decoupled camera attitude: natural lateral G horizon lean, subtle low-pass pitch, and calculated speed-bump nod
+    const realLatG = THREE.MathUtils.clamp((this.vf * this.yawRate) / 9.81, -1.8, 1.8);
+    const leanScale = this.camMode === 2 ? 0.007 : this.camMode === 1 ? 0.011 : 0.014;
+    const turnLean = THREE.MathUtils.clamp(realLatG * leanScale, -0.018, 0.018);
+    this.camLean = THREE.MathUtils.damp(this.camLean, turnLean, 3.6, dt);
     this.camPitchFiltered = THREE.MathUtils.damp(this.camPitchFiltered, this.pitch, 2.6, dt);
     this.cam.rotateZ(this.camLean);
     const bumpScale = this.camMode === 2 ? 0.7 : this.camMode === 1 ? 0.85 : 1.0;
@@ -8000,38 +8036,43 @@ export class FaresRacingEngine {
       this.cam.updateProjectionMatrix();
     }
 
-    // Update 3D Rain Streaks around Camera (speed-stretched, wind-slanted, ground-clamped) + Ground Ripples & Splash Crowns
+    // Update 3D Rain Streaks around Camera (dense gusting wind, forward-led spawn, speed-stretched, ground-clamped)
     if (this.rainLines && this.rainPosAttr && this.rainSeeds && this.rainMat) {
       const showRain = this.rainIntensity > 0.03;
       this.rainLines.visible = showRain;
       if (showRain) {
-        this.rainMat.opacity = Math.min(0.28, this.rainIntensity * (0.22 + this.dayCycleNightBlend * 0.08));
-        const arr = this.rainPosAttr.array as Float32Array;
-        const cx = this.cam.position.x;
+        const rainNightLift = this.dayCycleNightBlend * 0.14 + this.lightningFlash * 0.18;
+        this.rainMat.opacity = Math.min(0.56, this.rainIntensity * (0.36 + rainNightLift));
+        const cx = this.cam.position.x + Math.max(-14, Math.min(14, this.vx * 0.32));
         const cy = this.cam.position.y;
-        const cz = this.cam.position.z;
-        const windX = -this.vx * 0.036 + 0.32;
-        const windZ = -this.vz * 0.036 + 0.18;
-        const speedLen = Math.min(1.65, sv * 0.022);
+        const cz = this.cam.position.z + Math.max(-14, Math.min(14, this.vz * 0.32));
+        const gust = Math.sin(now * 0.62) * 0.48 + Math.cos(now * 1.43) * 0.24;
+        const windX = -this.vx * 0.052 + 0.55 + gust;
+        const windZ = -this.vz * 0.052 + 0.28 + gust * 0.45;
+        const speedLen = Math.min(2.35, sv * 0.032);
         const groundY = this.visualRideY;
         const activeDrops =
-          this.adaptiveLevel >= 2 ? Math.floor(this.rainCount * 0.52) : this.rainCount;
+          this.adaptiveLevel >= 2
+            ? Math.floor(this.rainCount * 0.55)
+            : Math.floor(this.rainCount * Math.min(1, 0.35 + this.rainIntensity * 0.75));
         this.rainGeo?.setDrawRange(0, activeDrops * 2);
+        const arr = this.rainPosAttr.array as Float32Array;
+        const fallSpeed = 30 + this.rainIntensity * 11;
         for (let i = 0; i < activeDrops; i++) {
           const sIdx = i * 4;
           const speedMult = this.rainSeeds[sIdx + 3];
-          const ox = this.rainSeeds[sIdx];
-          let oy = this.rainSeeds[sIdx + 1] - dt * 28 * speedMult;
+          const ox = this.rainSeeds[sIdx] + gust * (0.8 + (i & 3) * 0.25);
+          let oy = this.rainSeeds[sIdx + 1] - dt * fallSpeed * speedMult;
           const oz = this.rainSeeds[sIdx + 2];
           const x0 = cx + ox;
           let y0 = cy - 4 + oy;
           const z0 = cz + oz;
           if (y0 < groundY || oy < -5) {
-            oy = 16 + ((i * 37) % 100) * 0.06;
+            oy = 17 + ((i * 37) % 100) * 0.07;
             y0 = cy - 4 + oy;
           }
           this.rainSeeds[sIdx + 1] = oy;
-          const streakH = 0.85 + speedMult * 0.38 + speedLen;
+          const streakH = 1.05 + speedMult * 0.48 + speedLen;
           const pIdx = i * 6;
           arr[pIdx] = x0;
           arr[pIdx + 1] = y0;
