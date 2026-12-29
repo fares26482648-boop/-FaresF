@@ -914,7 +914,15 @@ export function buildDetailedCar(
 
   // Telemetry material handles forwarded cleanly to the GLB controller
   const paintMaterial = trackMat(
-    new THREE.MeshStandardMaterial({ color: opts.colorHex ?? spec.defaultColor })
+    new THREE.MeshPhysicalMaterial({
+      color: opts.colorHex ?? spec.defaultColor,
+      metalness: 0.28,
+      roughness: 0.30,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.22,
+      reflectivity: 0.68,
+      envMapIntensity: opts.lightweightPaint ? 0.72 : 1.0,
+    })
   );
   const tailMaterial = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b0000 }));
   const rotorMaterial = trackMat(sm.rotorMat.clone());
