@@ -707,6 +707,8 @@ export class FaresRacingEngine {
   private readonly wheelRadiusCache = new WeakMap<THREE.Object3D, { childCount: number; radius: number }>();
   private roadCalibFrame = 0;
   private brakeHeat = 0;
+  private brakeSteamTimer = 0;
+  private slipstreamBoost = 0;
   private suspOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
   private suspVels = [0, 0, 0, 0, 0, 0, 0, 0];
   private wheelSpinVel = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -2397,6 +2399,8 @@ export class FaresRacingEngine {
     this.groundTrim = 0;
     this.groundTrimTimer = 0;
     this.backfireTimer = 0;
+    this.brakeSteamTimer = 0;
+    this.slipstreamBoost = 0;
     this.suspOffsets.fill(0);
     this.suspVels.fill(0);
     this.wheelSpinVel.fill(0);
@@ -4599,7 +4603,49 @@ export class FaresRacingEngine {
         ? Math.min(isAwd4x4 ? 0.06 : 0.12, ((sv - 32) / 55) * wetness * (isAwd4x4 ? 0.07 : 0.14))
         : 0;
 
-    // Longitudinal acceleration driven by Torque Curve, Gear Ratios, Power-to-Weight, Rev Limiter & Surface Traction
+    // Aerodynamic slipstream / drafting tow behind nearby traffic & rivals ahead (zero-GC scan)
+    let targetDraft = 0;
+    if (!isAirborneNow && sv > 22 && this.vf > 18) {
+      const tCars = this.traffic?.cars;
+      if (tCars) {
+        for (let i = 0; i < tCars.length; i++) {
+          const tc = tCars[i];
+          if (!tc.car.group.visible) continue;
+          const dx = tc.x - px;
+          const dz = tc.z - pz;
+          const along = dx * fx + dz * fz;
+          if (along <= 6 || along >= 36) continue;
+          const lat = Math.abs(dx * rx + dz * rz);
+          if (lat >= 2.8) continue;
+          if (Math.cos(tc.heading - this.heading) <= 0.65) continue;
+          const strength = (1 - Math.abs(along - 16) / 20) * (1 - lat / 2.8);
+          if (strength > targetDraft) targetDraft = strength;
+        }
+      }
+      for (let i = 0; i < this.rivals.length; i++) {
+        const rv = this.rivals[i];
+        if (!rv.car.group.visible) continue;
+        const rPos = rv.car.group.position;
+        const dx = rPos.x - px;
+        const dz = rPos.z - pz;
+        const along = dx * fx + dz * fz;
+        if (along <= 6 || along >= 38) continue;
+        const lat = Math.abs(dx * rx + dz * rz);
+        if (lat >= 2.9) continue;
+        if (Math.cos(rv.heading - this.heading) <= 0.65) continue;
+        const strength = (1 - Math.abs(along - 17) / 21) * (1 - lat / 2.9);
+        if (strength > targetDraft) targetDraft = strength;
+      }
+    }
+    this.slipstreamBoost = THREE.MathUtils.damp(
+      this.slipstreamBoost,
+      THREE.MathUtils.clamp(targetDraft, 0, 1),
+      targetDraft > this.slipstreamBoost ? 5.5 : 3.2,
+      dt
+    );
+    const draftTowMult = 1 + this.slipstreamBoost * 0.14;
+
+    // Longitudinal acceleration driven by Torque Curve, Gear Ratios, Power-to-Weight, Rev Limiter, Slipstream & Surface Traction
     if (gas || (this.throttleSmooth > 0.04 && !brk && this.vf >= 0)) {
       if (gas) this.reverseHoldTimer = 0;
       if (!isAirborneNow) {
@@ -4623,7 +4669,7 @@ export class FaresRacingEngine {
             : 1 + THREE.MathUtils.clamp(sinSlopePitch * 0.22, -0.10, 0.15);
           const throttleMult = nt ? 1.0 : this.throttleSmooth;
           // Speed envelope tapers smoothly into aerodynamic drag equilibrium (no unrealistic infinite pull)
-          const topSpeedTaper = Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / Math.max(1, vm * 1.02), 3.1));
+          const topSpeedTaper = Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / Math.max(1, vm * (1.02 + this.slipstreamBoost * 0.05)), 3.1));
           a =
             (accelBase *
               throttleMult *
@@ -4635,6 +4681,7 @@ export class FaresRacingEngine {
               gradeTraction *
               shiftCutMult *
               revLimiterCut *
+              draftTowMult *
               topSpeedTaper) /
             rotInertiaFactor;
         }
@@ -4662,6 +4709,8 @@ export class FaresRacingEngine {
           const wetBrakeMult = 1 - wetness * (isAwd4x4 ? 0.07 : 0.15);
           const sandBrakeMult = onSandInit ? (isAwd4x4 ? 0.94 : 0.84) : 1.0;
           const slopeBrakeMod = 1 - THREE.MathUtils.clamp(-sinSlopePitch * 0.22, -0.06, 0.12);
+          // Thermal brake fade when rotors glow past optimal heat window (max 14% fade so stops stay fair & tactile)
+          const brakeFadeMult = this.brakeHeat > 1.85 ? Math.max(0.86, 1 - (this.brakeHeat - 1.85) * 0.12) : 1.0;
           const pedalForce = Math.max(0.42, this.brakePedal);
           a =
             -effSpec.braking *
@@ -4673,6 +4722,7 @@ export class FaresRacingEngine {
             wetBrakeMult *
             sandBrakeMult *
             tireHeatGrip *
+            brakeFadeMult *
             slopeBrakeMod;
         }
       } else if (!isAirborneNow && this.vf > -0.25 && !gas) {
@@ -5973,10 +6023,27 @@ export class FaresRacingEngine {
     // Transient roll impulse during rapid left/right lane-change flicks makes weaving feel weighty & lifelike
     const steerFlickRoll = steerVel * Math.min(1, sv / 18) * 0.0065;
     const latForce = clampedLatG * 0.062 + vl * 0.0068 + this.steer * Math.min(1, sv / 18) * 0.032 + steerFlickRoll;
+    // Gentle open-highway storm crosswind & drafting wake buffet on body roll (never yanks steering off-center)
+    const stormWindFactor = Math.max(this.rainIntensity, this.sandIntensity);
+    const crosswindRoll =
+      sv > 34 && stormWindFactor > 0.25 && this.airHeight <= 0.08
+        ? (Math.sin(now * 1.9) * 0.65 + Math.sin(now * 4.3 + 1.1) * 0.35) *
+          0.0085 *
+          Math.min(1, (sv - 34) / 38) *
+          stormWindFactor
+        : 0;
+    const draftBuffetRoll =
+      this.slipstreamBoost > 0.15 && this.airHeight <= 0.08
+        ? Math.sin(now * 8.7) * 0.0042 * this.slipstreamBoost
+        : 0;
     const targetRoll =
       this.airHeight > 0.14
         ? 0
-        : THREE.MathUtils.clamp((-latForce + slopeRollLean * 0.52) * rollScale + revRockRoll * 0.45 + highSpdBreath, -maxRollBody, maxRollBody);
+        : THREE.MathUtils.clamp(
+            (-latForce + slopeRollLean * 0.52) * rollScale + revRockRoll * 0.45 + highSpdBreath + crosswindRoll + draftBuffetRoll,
+            -maxRollBody,
+            maxRollBody
+          );
 
     // Asymmetric damper valving: crisp compression, firmer rebound to give authentic weighty car body motion.
     const kPitch = 64 * stiffScale * aeroStiffMult;
@@ -6490,7 +6557,8 @@ export class FaresRacingEngine {
     this.playerCar.setBrakeHeat?.(this.brakeHeat, this.playerCar.rotorMaterial.emissive);
     if (this.playerCar.activeWing) {
       const highSpeedWing = sv > 36 ? Math.min(0.15, (sv - 36) * 0.004) : 0;
-      const targetWingPitch = brk && sv > 16 ? 0.38 : nt ? -0.09 : highSpeedWing;
+      const cornerWingBias = sv > 22 ? Math.min(0.10, Math.abs(latG) * 0.045) : 0;
+      const targetWingPitch = brk && sv > 16 ? 0.44 : nt ? -0.09 : Math.min(0.24, highSpeedWing + cornerWingBias);
       this.playerCar.activeWing.rotation.x = THREE.MathUtils.damp(
         this.playerCar.activeWing.rotation.x,
         targetWingPitch,
@@ -6501,15 +6569,25 @@ export class FaresRacingEngine {
     const shiftBackfire =
       !isAwd4x4 &&
       effSpec.wheelCount !== 3 &&
-      Math.abs(this.shiftKick) > 0.26 &&
-      sv > 12;
+      effSpec.engineType !== 'ev_metro' &&
+      ((Math.abs(this.shiftKick) > 0.26 && sv > 12) || this.backfireTimer > 0.02);
+    const revLimitPop =
+      !nt &&
+      effSpec.engineType !== 'ev_metro' &&
+      effSpec.wheelCount !== 3 &&
+      rpmFrac > 0.96 &&
+      gas &&
+      this.currentGearNum === gearCount;
     const pFlames = this.playerCar.flames;
     for (let fi = 0; fi < pFlames.length; fi++) {
       const f = pFlames[fi];
-      const showFlame = nt || (shiftBackfire && Math.random() > 0.35);
+      const showFlame =
+        nt ||
+        (shiftBackfire && Math.random() > 0.30) ||
+        (revLimitPop && Math.random() > 0.55);
       f.visible = showFlame;
       if (showFlame) {
-        const popScale = nt ? 1.0 : 0.62;
+        const popScale = nt ? 1.0 : revLimitPop ? 0.58 : 0.66;
         f.scale.set(
           (0.85 + Math.random() * 0.48) * popScale,
           (0.75 + Math.random() * 0.92) * popScale,
@@ -6720,6 +6798,19 @@ export class FaresRacingEngine {
       }
     }
 
+    // Wet-road hot brake rotor cooling steam wisps off front hubs
+    if (onPavedRoad && !isAirborneNow && this.roadWetness > 0.22 && this.brakeHeat > 0.85 && sv > 4) {
+      this.brakeSteamTimer -= dt;
+      if (this.brakeSteamTimer <= 0) {
+        this.brakeSteamTimer = isMob || this.adaptiveLevel > 0 ? 0.14 : 0.07;
+        const steamStr = THREE.MathUtils.clamp((this.brakeHeat - 0.75) * 0.26 * this.roadWetness, 0.12, 0.44);
+        const stVx = this.vx * 0.32 - fx * 1.4;
+        const stVz = this.vz * 0.32 - fz * 1.4;
+        this.emitTireSmoke(flx, this.visualRideY + 0.26, flz, stVx, stVz, -rx * 1.25, -rz * 1.25, steamStr, false);
+        this.emitTireSmoke(frx, this.visualRideY + 0.26, frz, stVx, stVz, rx * 1.25, rz * 1.25, steamStr, false);
+      }
+    }
+
     // Realistic Exhaust Pipe Smoke & Nitro / Backfire Sparks
     this.exhaustSmokeTimer -= dt;
     const exhaustDemand =
@@ -6784,7 +6875,12 @@ export class FaresRacingEngine {
         this.nitroFlameMat.uniforms.uIntensity.value = nt ? 0.88 + Math.random() * 0.22 : 0.72;
         this.nitroFlameMat.uniforms.uNitro.value = nt ? 1.0 : 0.15;
         if (this.nitroLight) {
-          const lightBoost = (nt ? 6.8 : 3.6) * (0.76 + Math.random() * 0.42) * (0.55 + this.dayCycleNightBlend * 0.85);
+          const wetGlowBoost = 1 + this.roadWetness * 0.35;
+          const lightBoost =
+            (nt ? 6.8 : 4.2) *
+            (0.76 + Math.random() * 0.42) *
+            (0.55 + this.dayCycleNightBlend * 0.85) *
+            wetGlowBoost;
           this.nitroLight.color.setHex(nt ? 0x6cb8ff : 0xff7c24);
           this.nitroLight.intensity = lightBoost;
           this.nitroLight.position.set(
@@ -7608,6 +7704,16 @@ export class FaresRacingEngine {
       } else {
         this.audio.playShiftPop(0.45);
       }
+    } else if (
+      engKind !== 'ev_metro' &&
+      effSpec.wheelCount !== 3 &&
+      !isAwd4x4 &&
+      this.backfireTimer <= 0 &&
+      ((!gas && !brk && this.rpm > redline * 0.66 && sv > 18 && Math.random() < dt * 2.2) ||
+        (gas && !nt && this.currentGearNum === gearCount && rpmFrac > 0.96 && Math.random() < dt * 5.2))
+    ) {
+      // Sustained overrun deceleration crackle & redline rev-limiter pops
+      this.backfireTimer = 0.065;
     }
     this.prevGear = gear;
     this.prevGas = gas;
