@@ -5073,7 +5073,7 @@ export class FaresRacingEngine {
         const surfaceTurnMult = (onSandInit ? (isAwd4x4 ? 0.96 : 0.78) : wetness > 0.15 ? 0.89 : 1.0) * (0.94 + 0.06 * tireHeatGrip);
         const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.24 : 1.0;
         const maxTurnYaw =
-          (2.28 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.020);
+          (2.12 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.024);
         const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.74 * handlingAgility, 2.38 * handlingAgility);
 
         if (!hb) {
@@ -5088,7 +5088,7 @@ export class FaresRacingEngine {
             rawTargetSteer * this.yawRate * dirSign < -0.02;
           // Surface-coupled yaw follow: crisp on dry tarmac, organically progressive on wet roads & loose desert sand
           const surfaceYawResp = onSandInit ? (isAwd4x4 ? 11.4 : 9.4) : wetness > 0.15 ? 11.8 : 15.4;
-          const yawFollowRate = releasingOrCounter ? 20.5 : surfaceYawResp;
+          const yawFollowRate = (releasingOrCounter ? 20.5 : surfaceYawResp) / (1 + sSpeed * 0.008);
           this.yawRate += (desiredYaw - this.yawRate) * (1 - Math.exp(-subDt * yawFollowRate));
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw * 1.16, clampedMaxYaw * 1.16);
 
