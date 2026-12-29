@@ -1604,7 +1604,7 @@ export class FaresRacingEngine {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
-      lightweightPaint: mobile,
+      lightweightPaint: this.isLowEndDevice(),
       dashboardCluster: this.dashCluster,
       rimFinish: this.playerRimFinish,
       upgrades: this.playerUpgrades,
@@ -1985,8 +1985,8 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Crisp full native resolution on healthy hardware; smooth bandwidth relief only under sustained load.
-    const mobilePixelCap = this.adaptiveLevel >= 2 ? 1.0 : this.adaptiveLevel === 1 ? 1.15 : lowEnd ? 1.2 : 1.5;
+    // Crisp high-DPI clarity on healthy phones; smooth bandwidth relief only under sustained load.
+    const mobilePixelCap = this.adaptiveLevel >= 2 ? 1.0 : this.adaptiveLevel === 1 ? 1.2 : lowEnd ? 1.25 : 1.65;
     const desktopPixelCap =
       this.adaptiveLevel >= 2
         ? 1.0
@@ -2276,9 +2276,9 @@ export class FaresRacingEngine {
       }
     }
 
-    // Crisp showroom-glossy HDR reflections across metallic paint, chrome trim & tinted glass
+    // Crisp showroom-glossy HDR reflections across metallic paint, chrome trim, alloy rims & tinted glass
     this.scene.environmentIntensity = 1.02 * db + 0.94 * gb + 0.72 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.24 : 1.22) + nb * 0.18 + gb * 0.10);
+    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.36 : 1.28) + nb * 0.18 + gb * 0.10);
     {
       const env = (this.settings.reflections ? this.envTex : null) as THREE.Texture | null;
       if (
@@ -2451,7 +2451,7 @@ export class FaresRacingEngine {
       colorHex: this.playerColor,
       detailedInterior: true,
       withLights: true,
-      lightweightPaint: this.isMobileViewport(),
+      lightweightPaint: this.isLowEndDevice(),
       dashboardCluster: this.dashCluster,
       rimFinish,
       upgrades: this.playerUpgrades,

@@ -30,7 +30,19 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adminVpn, playerId, playerName, onVpnPaidChange, settings, onChange }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  open,
+  onClose,
+  adminVpn,
+  playerId,
+  playerName,
+  onVpnPaidChange,
+  settings,
+  onChange,
+  controlSettings,
+  onControlSettingsChange,
+  onEnterLayoutEdit,
+}) => {
   const [codeInput, setCodeInput] = React.useState('');
   const [daysLeft, setDaysLeft] = React.useState(0);
   const [msg, setMsg] = React.useState('');
@@ -45,18 +57,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
   return (
     <FullScreenShell
       title="إعدادات اللعبة"
-      subtitle="الجودة والأداء"
+      subtitle="الجودة والتحكم باللمس"
       icon={<Sparkles className="w-5 h-5 text-sky-300" />}
       art="sky"
       onClose={onClose}
       ariaLabel="إعدادات اللعبة"
     >
-      <div className="w-full max-w-lg mx-auto mt-4 sm:mt-8 rounded-2xl border border-sky-400/25 bg-[#07121f]/85 backdrop-blur-md p-5 sm:p-7 text-center space-y-4 shadow-2xl">
-        <div className="space-y-1">
-          <div className="text-base sm:text-lg font-black text-white">إعدادات الرسوم والأداء</div>
-          <p className="text-xs leading-5 text-slate-300">
-            اختر مستوى الجودة المناسب لجهازك. وضع الواقعية الخارقة يفعّل أعلى دقة للظلال والانعكاسات ومدى الرؤية.
-          </p>
+      <div className="w-full max-w-lg mx-auto mt-3 sm:mt-6 rounded-2xl border border-sky-400/25 bg-[#07121f]/85 backdrop-blur-md p-4 sm:p-6 text-center space-y-3.5 shadow-2xl">
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-right space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white">أسلوب التحكم بالهاتف</span>
+            <span className="text-[11px] font-semibold text-sky-300">
+              {settings.steeringUi === 'wheel' ? 'دريكسيون لمس' : 'أسهم يمين ويسار'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ['buttons', 'أسهم يمين / يسار'],
+              ['wheel', 'دريكسيون لمس'],
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onChange({ ...settings, steeringUi: mode })}
+                className={`min-h-[42px] rounded-xl px-2 py-2 text-xs font-extrabold cursor-pointer border transition-colors touch-manipulation ${
+                  settings.steeringUi === mode
+                    ? 'bg-sky-500 border-sky-200 text-white'
+                    : 'bg-black/30 border-white/15 text-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-[11px] font-bold text-slate-200 shrink-0">حجم الأزرار</span>
+            <input
+              type="range"
+              min={0.85}
+              max={1.4}
+              step={0.05}
+              value={controlSettings.buttonScale}
+              onChange={(e) =>
+                onControlSettingsChange({
+                  ...controlSettings,
+                  buttonScale: parseFloat(e.target.value),
+                })
+              }
+              className="flex-1 accent-sky-400 cursor-pointer"
+            />
+            <span className="font-telemetry text-xs font-bold text-sky-300 w-10 text-left" dir="ltr">
+              {Math.round(controlSettings.buttonScale * 100)}%
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onEnterLayoutEdit();
+            }}
+            className="w-full min-h-[40px] rounded-xl bg-white/10 active:bg-white/20 border border-white/15 text-xs font-bold text-sky-200 cursor-pointer touch-manipulation"
+          >
+            تخصيص أماكن الأزرار على الشاشة
+          </button>
         </div>
 
         <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-right space-y-2">
@@ -94,7 +157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
                       ...overrides,
                     });
                   }}
-                  className={`rounded-lg px-1 py-2 text-[10px] sm:text-[11px] font-bold cursor-pointer border transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] rounded-lg px-1 py-2 text-[10px] sm:text-[11px] font-bold cursor-pointer border transition-colors whitespace-nowrap touch-manipulation ${
                     active
                       ? preset === 'extreme'
                         ? 'bg-amber-500 border-amber-200 text-[#07121f]'
@@ -131,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, adm
                 key={mode}
                 type="button"
                 onClick={() => onChange({ ...settings, weatherMode: mode })}
-                className={`rounded-lg px-1 py-1.5 text-[10px] font-extrabold cursor-pointer border ${
+                className={`min-h-[38px] rounded-lg px-1 py-1.5 text-[10px] font-extrabold cursor-pointer border touch-manipulation ${
                   settings.weatherMode === mode
                     ? 'bg-sky-500 border-sky-200 text-white'
                     : 'bg-black/30 border-white/15 text-slate-200'

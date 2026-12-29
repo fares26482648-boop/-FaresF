@@ -341,14 +341,14 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const lowHealth = (hud.carHealth ?? 100) < 45;
 
   const shortcutBtnCls = (active = false, tone: 'default' | 'amber' | 'sky' | 'cyan' = 'default') =>
-    `relative flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+    `relative min-h-[54px] flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
       active
         ? tone === 'amber'
           ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
           : tone === 'cyan'
             ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
             : 'border-sky-400/70 bg-sky-500/20 text-sky-200'
-        : 'border-white/10 bg-white/[0.06] hover:bg-white/[0.13] text-slate-100'
+        : 'border-white/10 bg-white/[0.06] active:bg-white/[0.18] text-slate-100'
     }`;
 
   return (
@@ -528,20 +528,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         className="hud-top-left absolute top-2 left-2 md:top-3.5 md:left-3.5 flex flex-col items-start gap-1.5"
         dir="ltr"
       >
-        <div className="pointer-events-auto relative flex items-center gap-1 md:gap-1.5">
+        <div className="pointer-events-auto relative flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShortcutsOpen((v) => !v)}
-            className={`relative w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer transition-colors hud-surface ${
-              shortcutsOpen ? 'border-sky-400/80 text-sky-200' : 'text-white hover:bg-[#0e354f]'
+            className={`relative w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hud-surface touch-manipulation ${
+              shortcutsOpen ? 'border-sky-400/80 text-sky-200' : 'text-white active:bg-[#0e354f]'
             }`}
             aria-label="الاختصارات والقائمة"
             aria-expanded={shortcutsOpen}
-            title="الاختصارات والقائمة (Tab)"
           >
-            {shortcutsOpen ? <X className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4 text-sky-300" />}
+            {shortcutsOpen ? <X className="w-5 h-5" /> : <LayoutGrid className="w-5 h-5 text-sky-300" />}
             {dailyClaimable && !shortcutsOpen && (
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#07111e]" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#07111e]" />
             )}
           </button>
 
@@ -551,11 +550,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               setShortcutsOpen(false);
               onOpenGarage();
             }}
-            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-sky-300"
+            className="w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center cursor-pointer hud-surface active:bg-[#0e354f] text-sky-300 touch-manipulation"
             aria-label="المتجر والجراج"
-            title="المتجر والجراج (G)"
           >
-            <Car className="w-4 h-4" />
+            <Car className="w-5 h-5" />
           </button>
 
           <button
@@ -564,21 +562,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               setShortcutsOpen(false);
               onOpenRaces('races');
             }}
-            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-amber-300"
+            className="w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center cursor-pointer hud-surface active:bg-[#0e354f] text-amber-300 touch-manipulation"
             aria-label="السباقات والمهمات"
-            title="السباقات والمهمات (R)"
           >
-            <Trophy className="w-4 h-4" />
+            <Trophy className="w-5 h-5" />
           </button>
 
           <button
             type="button"
             onClick={onCycleCamera}
-            className="w-8 h-8 md:w-9 md:h-9 rounded-lg md:rounded-xl flex items-center justify-center cursor-pointer hud-surface hover:bg-[#0e354f] text-emerald-300"
+            className="w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center cursor-pointer hud-surface active:bg-[#0e354f] text-emerald-300 touch-manipulation"
             aria-label="تغيير الكاميرا"
-            title={`${hud.cameraLabel} (C)`}
           >
-            <Camera className="w-4 h-4" />
+            <Camera className="w-5 h-5" />
           </button>
 
           {/* Unified Organized Shortcuts Drawer */}
@@ -617,8 +613,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </button>
               )}
 
-              {/* Organized 3-Column Shortcut Grid */}
-              <div className="grid grid-cols-3 gap-1.5">
+              {/* Organized 3-Column Touch Action Grid */}
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -627,11 +623,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   }}
                   className={shortcutBtnCls()}
                 >
-                  <Car className="w-4 h-4 text-sky-300" />
+                  <Car className="w-5 h-5 text-sky-300" />
                   <span>المتجر</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    G
-                  </kbd>
                 </button>
 
                 <button
@@ -642,11 +635,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   }}
                   className={shortcutBtnCls()}
                 >
-                  <Trophy className="w-4 h-4 text-amber-300" />
+                  <Trophy className="w-5 h-5 text-amber-300" />
                   <span>السباقات</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    R
-                  </kbd>
                 </button>
 
                 <button
@@ -657,11 +647,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   }}
                   className={shortcutBtnCls()}
                 >
-                  <MapPin className="w-4 h-4 text-emerald-300" />
+                  <MapPin className="w-5 h-5 text-emerald-300" />
                   <span>الخريطة</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    N
-                  </kbd>
                 </button>
 
                 <button
@@ -669,11 +656,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   onClick={onCycleCamera}
                   className={shortcutBtnCls()}
                 >
-                  <Camera className="w-4 h-4 text-emerald-300" />
+                  <Camera className="w-5 h-5 text-emerald-300" />
                   <span>الكاميرا</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    C
-                  </kbd>
                 </button>
 
                 <button
@@ -682,14 +666,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   className={shortcutBtnCls(hud.lightsOn, 'amber')}
                 >
                   {hud.lightsOn ? (
-                    <Lightbulb className="w-4 h-4 text-amber-300" />
+                    <Lightbulb className="w-5 h-5 text-amber-300" />
                   ) : (
-                    <LightbulbOff className="w-4 h-4 text-slate-400" />
+                    <LightbulbOff className="w-5 h-5 text-slate-400" />
                   )}
                   <span>الكشافات</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    L
-                  </kbd>
                 </button>
 
                 <button
@@ -698,11 +679,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   disabled={hud.raceStatus === 'cd'}
                   className={shortcutBtnCls(hud.cruiseActive, 'cyan')}
                 >
-                  <Gauge className={`w-4 h-4 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
+                  <Gauge className={`w-5 h-5 ${hud.cruiseActive ? 'text-cyan-300' : 'text-sky-300'}`} />
                   <span>{hud.cruiseActive ? `${hud.cruiseTargetKmh}` : 'مثبت'}</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    K
-                  </kbd>
                 </button>
 
                 {onCycleRadio && (
@@ -711,21 +689,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     onClick={onCycleRadio}
                     className={shortcutBtnCls((hud.radioStation ?? 0) > 0, 'amber')}
                   >
-                    <Music className="w-4 h-4 text-fuchsia-300" />
+                    <Music className="w-5 h-5 text-fuchsia-300" />
                     <span>{radioStationLabel(hud.radioStation)}</span>
-                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                      U
-                    </kbd>
                   </button>
                 )}
 
                 {onHorn && (
                   <button type="button" onClick={onHorn} className={shortcutBtnCls()}>
-                    <Megaphone className="w-4 h-4 text-amber-200" />
+                    <Megaphone className="w-5 h-5 text-amber-200" />
                     <span>بوري</span>
-                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                      H
-                    </kbd>
                   </button>
                 )}
 
@@ -738,11 +710,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     }}
                     className={shortcutBtnCls()}
                   >
-                    <ImageIcon className="w-4 h-4 text-sky-200" />
+                    <ImageIcon className="w-5 h-5 text-sky-200" />
                     <span>تصوير</span>
-                    <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                      P
-                    </kbd>
                   </button>
                 )}
 
@@ -752,14 +721,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   className={shortcutBtnCls(hud.muted)}
                 >
                   {hud.muted ? (
-                    <VolumeX className="w-4 h-4 text-rose-400" />
+                    <VolumeX className="w-5 h-5 text-rose-400" />
                   ) : (
-                    <Volume2 className="w-4 h-4 text-sky-300" />
+                    <Volume2 className="w-5 h-5 text-sky-300" />
                   )}
                   <span>{hud.muted ? 'مكتوم' : 'الصوت'}</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    M
-                  </kbd>
                 </button>
 
                 <button
@@ -770,11 +736,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   }}
                   className={shortcutBtnCls()}
                 >
-                  <Settings className="w-4 h-4 text-amber-300" />
+                  <Settings className="w-5 h-5 text-amber-300" />
                   <span>الإعدادات</span>
-                  <kbd className="hidden sm:inline absolute top-1 left-1 text-[8px] font-telemetry text-slate-400">
-                    O
-                  </kbd>
                 </button>
               </div>
 
@@ -833,9 +796,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     </button>
                   </div>
                 )}
-                <div className="hidden md:block text-[9px] text-slate-400 text-center pt-1">
-                  WASD قيادة · Shift نيترو · Space دريفت · Tab الاختصارات
-                </div>
               </div>
             </div>
           )}
@@ -1179,41 +1139,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 transform: `rotate(${wheelRot}deg)`,
                 transition: wheelDragging ? 'none' : 'transform 180ms ease-out',
               }}
-              className="w-20 h-20 sm:w-24 sm:h-24 md:w-30 md:h-30 cursor-grab active:cursor-grabbing opacity-85 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
+              className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 cursor-grab active:cursor-grabbing opacity-90 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] touch-none select-none"
             >
               <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none">
-                <circle cx="50" cy="50" r="44" fill="#0a283a55" />
+                <circle cx="50" cy="50" r="44" fill="#0a283a66" />
                 <circle cx="50" cy="50" r="40" fill="none" stroke="#0b1620" strokeWidth="10" />
-                <circle cx="50" cy="50" r="40" fill="none" stroke="#6bdfff" strokeOpacity=".75" strokeWidth="1.6" />
+                <circle cx="50" cy="50" r="40" fill="none" stroke="#6bdfff" strokeOpacity=".82" strokeWidth="1.8" />
                 <path d="M50 50 L12 56 M50 50 L88 56 M50 50 L50 88" stroke="#0b1620" strokeWidth="7" strokeLinecap="round" />
-                <circle cx="50" cy="50" r="9" fill="#13a9d9" stroke="#fff" strokeOpacity=".6" />
+                <circle cx="50" cy="50" r="9" fill="#13a9d9" stroke="#fff" strokeOpacity=".7" />
                 <rect x="46" y="6" width="8" height="11" rx="2" fill="#ff2038" />
               </svg>
             </div>
           ) : (
-            <div className="flex gap-1.5 md:gap-2">
+            <div className="flex gap-2.5 md:gap-3">
               <button
                 type="button"
                 {...bindBtn('left')}
-                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-20 md:h-20"
+                className="game-btn game-btn--steer w-16 h-16 sm:w-[70px] sm:h-[70px] md:w-20 md:h-20 touch-none select-none"
                 aria-label="يسار"
               >
-                <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
+                <ChevronLeft className="w-8 h-8 sm:w-9 sm:h-9" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 {...bindBtn('right')}
-                className="game-btn game-btn--steer w-12 h-12 sm:w-16 sm:h-16 md:w-20 md:h-20"
+                className="game-btn game-btn--steer w-16 h-16 sm:w-[70px] sm:h-[70px] md:w-20 md:h-20 touch-none select-none"
                 aria-label="يمين"
               >
-                <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7 md:w-9 md:h-9" strokeWidth={3} />
+                <ChevronRight className="w-8 h-8 sm:w-9 sm:h-9" strokeWidth={3} />
               </button>
             </div>
           )}
         </div>
 
-        {/* Right Controls: Compact Icon Actions + Pedals */}
-        <div className="hud-right-controls flex flex-col items-end gap-1.5 md:gap-2">
+        {/* Right Controls: Thumb-Friendly Actions + Racing Pedals */}
+        <div className="hud-right-controls flex flex-col items-end gap-2 md:gap-2.5">
           <div
             {...bindLayoutDrag('actions')}
             style={{
@@ -1221,7 +1181,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               transformOrigin: 'bottom right',
               touchAction: layoutEditMode ? 'none' : undefined,
             }}
-            className={`pointer-events-auto relative flex items-center gap-1.5 md:gap-2 ${
+            className={`pointer-events-auto relative flex items-center gap-2 ${
               layoutEditMode
                 ? 'ring-2 ring-dashed ring-amber-400 bg-amber-500/15 rounded-3xl p-2 cursor-move'
                 : ''
@@ -1238,32 +1198,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 if (!layoutEditMode) onToggleCruise();
               }}
               disabled={hud.raceStatus === 'cd'}
-              className={`w-9 h-9 sm:w-11 sm:h-11 md:w-12 md:h-12 rounded-full border flex items-center justify-center shadow-lg transition-colors cursor-pointer ${
+              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center shadow-lg transition-colors cursor-pointer touch-none select-none ${
                 hud.cruiseActive
                   ? 'border-cyan-300 bg-[#0c4a6eee] text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
-                  : 'border-[#9deaff66] bg-[#09283a88] hover:bg-[#0e3b55cc] text-sky-200'
+                  : 'border-[#9deaff66] bg-[#09283a99] active:bg-[#0e3b55ee] text-sky-200'
               }`}
               aria-label="مثبت السرعة"
-              title={hud.cruiseActive ? `مثبت: ${hud.cruiseTargetKmh} KM/H (K)` : 'مثبت السرعة (K)'}
             >
-              <Gauge className="w-4 h-4 md:w-5 md:h-5" />
+              <Gauge className="w-5 h-5" />
             </button>
             <button
               type="button"
               {...bindBtn('nitro')}
-              className="game-btn game-btn--nitro w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 text-[7px] sm:text-[8px] md:text-[9px]"
-              title="نيترو (Shift)"
+              className="game-btn game-btn--nitro w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 text-[8px] sm:text-[9px] touch-none select-none"
+              aria-label="نيترو"
             >
-              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" fill="currentColor" />
+              <Zap className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" />
               <span>NITRO</span>
             </button>
             <button
               type="button"
               {...bindBtn('hb')}
-              className="game-btn game-btn--drift w-10 h-10 sm:w-13 sm:h-13 md:w-16 md:h-16 text-[7px] sm:text-[8px] md:text-[9px]"
-              title="دريفت (Space)"
+              className="game-btn game-btn--drift w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 text-[8px] sm:text-[9px] touch-none select-none"
+              aria-label="دريفت"
             >
-              <Wind className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5" />
+              <Wind className="w-4 h-4 sm:w-5 sm:h-5" />
               <span>DRIFT</span>
             </button>
           </div>
@@ -1275,7 +1234,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               transformOrigin: 'bottom right',
               touchAction: layoutEditMode ? 'none' : undefined,
             }}
-            className={`pointer-events-auto relative flex items-end gap-1.5 md:gap-2 ${
+            className={`pointer-events-auto relative flex items-end gap-2 md:gap-2.5 ${
               layoutEditMode
                 ? 'ring-2 ring-dashed ring-emerald-400 bg-emerald-500/15 rounded-3xl p-2 cursor-move'
                 : ''
@@ -1289,18 +1248,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <button
               type="button"
               {...bindBtn('brake')}
-              className="game-btn game-btn--brake w-12 h-16 sm:w-15 sm:h-20 md:w-18 md:h-24"
+              className="game-btn game-btn--brake w-16 h-[74px] sm:w-[70px] sm:h-[84px] md:w-18 md:h-24 touch-none select-none"
+              aria-label="فرامل"
             >
-              <Octagon className="w-5 h-5 md:w-6 md:h-6" strokeWidth={2.5} />
-              <span className="text-[9px] sm:text-[10px]">فرامل</span>
+              <Octagon className="w-6 h-6" strokeWidth={2.5} />
+              <span className="text-[10px] sm:text-[11px]">فرامل</span>
             </button>
             <button
               type="button"
               {...bindBtn('gas')}
-              className="game-btn game-btn--gas w-14 h-20 sm:w-17 sm:h-24 md:w-20 md:h-30"
+              className="game-btn game-btn--gas w-[74px] h-[94px] sm:w-[82px] sm:h-[104px] md:w-22 md:h-30 touch-none select-none"
+              aria-label="بنزين"
             >
-              <ChevronsUp className="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8" strokeWidth={3} />
-              <span className="text-[9px] sm:text-[10px]">بنزين</span>
+              <ChevronsUp className="w-7 h-7 sm:w-8 sm:h-8" strokeWidth={3} />
+              <span className="text-[10px] sm:text-[11px]">بنزين</span>
             </button>
           </div>
         </div>
