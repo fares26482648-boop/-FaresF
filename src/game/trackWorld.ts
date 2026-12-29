@@ -1980,7 +1980,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
 
     // Crisp mineral aggregate grain (quartz, basalt, tar flecks)
-    const fleckCount = isCoarsePhoneEarly ? 16000 : 110000;
+    // Add a little more visible mineral aggregate on phone textures without enabling the costly per-pixel road shader.
+    const fleckCount = isCoarsePhoneEarly ? 24000 : 110000;
     for (let i = 0; i < fleckCount; i++) {
       seed = (seed * 1664525 + 1013904223) | 0;
       const x = (seed >>> 16) & (aSize - 1);
