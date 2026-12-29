@@ -1627,10 +1627,12 @@ export class RacingAudioEngine {
       this.intakeGain.gain.setTargetAtTime(intakeLevel, now, 0.045);
     }
 
+    // Authentic engine-braking overrun texture when lifting off throttle at mid/high RPM
+    const overrunBurble = isOverrun && !isEv ? 1 + Math.sin(this.flutterPhase * 1.9) * 0.065 : 1.0;
     // Main engine bus level: commanding real-motor presence across idle, cruise & full throttle!
     const rawLevel = isEv
       ? 0.045 + spdNorm * 0.15 + this.engineLoad * 0.065
-      : p.baseVolume * 1.18 * (0.36 + rpmNorm * 0.38 + this.engineLoad * 0.28 + (nitro ? 0.12 : 0)) * (1 + tuningStage * 0.045);
+      : p.baseVolume * 1.18 * (0.36 + rpmNorm * 0.38 + this.engineLoad * 0.28 + (nitro ? 0.12 : 0)) * (1 + tuningStage * 0.045) * overrunBurble;
     this.engineGain.gain.setTargetAtTime(
       Math.min(0.76, rawLevel * limiterMul * shiftMul * (isCockpit ? 0.9 : 1.0)),
       now,
@@ -1709,7 +1711,7 @@ export class RacingAudioEngine {
     if (this.brakeGain && this.brakeFilter) {
       const activeBrake = isBraking && speedMs > 4;
       if (activeBrake) {
-        this.absPulsePhase += 0.34;
+        this.absPulsePhase += dt * 24.0;
         const absMod = speedMs > 16 ? 0.68 + 0.32 * Math.sin(this.absPulsePhase) : 1.0;
         const brakeStrength = Math.min(1, speedMs / 32);
         this.brakeFilter.frequency.setTargetAtTime(290 + brakeStrength * 440, now, 0.05);

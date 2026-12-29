@@ -1310,13 +1310,14 @@ async function buildExtremeCityWorld(
       sharedMaterials.add(m);
       const std = m as THREE.MeshStandardMaterial;
       const matName = std.name || '';
+      const targetAniso = isCoarseMobile ? 8 : 16;
       for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
         if (!tex) continue;
         if (tex === std.map || tex === std.emissiveMap) tex.colorSpace = THREE.SRGBColorSpace;
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
+        tex.anisotropy = Math.max(tex.anisotropy || 1, targetAniso);
         diffuseTextures.add(tex);
       }
       if (std.side !== THREE.DoubleSide) {
@@ -1325,6 +1326,7 @@ async function buildExtremeCityWorld(
       const isRoadMat = /^(Street|Street-T|Street-X|Crossing)$/i.test(matName) || /tarmac/i.test(matName);
       const isSidewalkMat = /sidewalk|pavimento/i.test(matName);
       const isGrassMat = /grass|natural/i.test(matName);
+      const isWindowGlass = /glass|window|vitrine/i.test(matName);
       if (isRoadMat) {
         isAsphaltMesh = true;
         const baseRough = Math.max(0.76, Math.min(0.94, std.roughness || 0.86));
@@ -1351,6 +1353,10 @@ async function buildExtremeCityWorld(
           seenTintMats.add(std);
           cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.94, isSidewalk: false });
         }
+      } else if (isWindowGlass) {
+        std.roughness = Math.min(std.roughness || 0.16, 0.18);
+        std.metalness = Math.max(std.metalness || 0.5, 0.55);
+        std.envMapIntensity = 1.45;
       } else if (inBuildings) {
         std.roughness = Math.max(0.68, Math.min(0.88, std.roughness || 0.78));
         std.metalness = Math.min(std.metalness || 0.08, 0.22);

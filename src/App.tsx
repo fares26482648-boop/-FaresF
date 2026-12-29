@@ -2066,25 +2066,45 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    // Phone-primary startup profile: crisp high-resolution textures for cars, tires, rims & asphalt,
-    // vivid HDR car reflections, zero heavy real-time shadow maps, and adaptive 60 FPS smoothness.
-    const mobilePrimarySettings: GraphicsSettings = {
-      ...getGraphicsPresetOverrides(ultraWeakDevice ? 'low' : isPhoneScreen ? 'high' : 'ultra'),
-      quality: ultraWeakDevice ? 'low' : isPhoneScreen ? 'high' : 'ultra',
-      shadowQuality: isPhoneScreen || ultraWeakDevice ? 'off' : 'high',
-      reflectionQuality: ultraWeakDevice ? 'medium' : 'high',
-      lightingQuality: isPhoneScreen || ultraWeakDevice ? 'low' : 'high',
-      textureQuality: ultraWeakDevice ? 'low' : 'high',
-      trafficDensity: isPhoneScreen || ultraWeakDevice ? 'low' : 'medium',
-      drawDistance: ultraWeakDevice ? 'short' : isPhoneScreen ? 'medium' : 'far',
-      targetFps: 60,
-      adaptiveQuality: true,
-      reflections: true,
-      shadows: !(isPhoneScreen || ultraWeakDevice),
+    const midTierDevice =
+      !ultraWeakDevice &&
+      ((deviceMem > 0 && deviceMem <= 4) || (cpuCores > 0 && cpuCores <= 4));
+    const autoPreset =
+      lastStartFailed || ultraWeakDevice
+        ? 'low'
+        : isPhoneScreen
+          ? midTierDevice
+            ? 'medium'
+            : 'high'
+          : midTierDevice
+            ? 'high'
+            : 'ultra';
+    const savedQuality = initialPrefs.current.settings.quality;
+    const effectiveQuality = lastStartFailed
+      ? 'low'
+      : ultraWeakDevice && (savedQuality === 'ultra' || savedQuality === 'extreme')
+        ? 'low'
+        : savedQuality || autoPreset;
+    const presetBase = getGraphicsPresetOverrides(effectiveQuality);
+    const startupSettings: GraphicsSettings = {
+      ...presetBase,
+      quality: effectiveQuality,
+      shadowQuality:
+        isPhoneScreen && effectiveQuality !== 'ultra' && effectiveQuality !== 'extreme'
+          ? 'off'
+          : presetBase.shadowQuality,
+      shadows:
+        isPhoneScreen && effectiveQuality !== 'ultra' && effectiveQuality !== 'extreme'
+          ? false
+          : presetBase.shadows,
+      trafficDensity: ultraWeakDevice
+        ? 'low'
+        : isPhoneScreen && effectiveQuality !== 'ultra' && effectiveQuality !== 'extreme'
+          ? 'low'
+          : presetBase.trafficDensity,
       weatherMode: initialPrefs.current.settings.weatherMode,
       steeringUi: initialPrefs.current.settings.steeringUi,
     };
-    const startupSettings: GraphicsSettings = mobilePrimarySettings;
 
     void (async () => {
       // Let initial Firestore connection probe finish before heavy WebGL/world construction monopolizes the main thread

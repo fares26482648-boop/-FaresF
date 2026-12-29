@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { applyCarUpgrades, CARS_CATALOG } from './carsCatalog';
@@ -281,9 +280,9 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.92 },
-    uContrast: { value: 1.11 },
-    uSaturation: { value: 1.17 },
+    uSharpness: { value: 0.56 },
+    uContrast: { value: 1.045 },
+    uSaturation: { value: 1.07 },
     uVignette: { value: 0.0 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
@@ -346,9 +345,11 @@ const CLARITY_GRADE_SHADER = {
       float minC = min(col.r, min(col.g, col.b));
       float curSat = maxC - minC;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      float vibAmt = (1.0 - smoothstep(0.05, 0.80, curSat)) * 0.18;
+      float vibAmt = (1.0 - smoothstep(0.05, 0.80, curSat)) * 0.10;
       col = mix(vec3(lum), col, uSaturation + vibAmt);
       col = max(col, vec3(0.0));
+      // Subtle shadow-toe rolloff lifts dark wheel arches & cabin interiors without washing out contrast
+      col += (1.0 - smoothstep(0.0, 0.18, lum)) * 0.012;
 
       float shadowMask = 1.0 - smoothstep(0.04, 0.54, lum);
       float hiMask = smoothstep(0.46, 0.96, lum);
@@ -424,7 +425,6 @@ export class FaresRacingEngine {
   private envTexByMode: Record<EnvTimeMode, THREE.Texture> | null = null;
   private activeEnvMode: EnvTimeMode = 'day';
   private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
   private clarityPass: ShaderPass | null = null;
   private useComposer = false;
   private currentShadowMapSize = 0;
@@ -1075,7 +1075,14 @@ export class FaresRacingEngine {
         }
       });
 
-    onProgress?.(14, 'جاري تهيئة الإضاءة والسماء التلقائية...');
+    let lastReportedPct = 0;
+    const reportProgress = (pct: number, stageAr: string) => {
+      const clamped = Math.max(lastReportedPct, Math.min(100, Math.round(pct)));
+      lastReportedPct = clamped;
+      onProgress?.(clamped, stageAr);
+    };
+
+    reportProgress(10, 'جاري تهيئة الإضاءة والسماء التلقائية...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
@@ -1153,20 +1160,19 @@ export class FaresRacingEngine {
     this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
     this.updateDayNightCycle(this.dayPhase, true);
 
-    onProgress?.(42, 'جاري تحميل خريطة السباق...');
+    reportProgress(24, 'جاري تحميل خريطة السباق...');
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
 
-    onProgress?.(42, 'جاري تحميل حلبة السباق...');
-    this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID, onProgress);
+    this.city = await buildTrackWorld(this.scene, DEFAULT_RACE_MAP_ID, reportProgress);
     this.city.setDrawDistance(this.getEffectiveDrawDistance());
     this.city.setTextureAnisotropy(initAniso);
     this.rebuildAmbientTraffic();
     this.horizon = new HorizonRidge(this.scene);
-    onProgress?.(48, `تم تحميل ${this.city.nameAr}، جاري تجهيز السيارة...`);
+    reportProgress(80, `تم تحميل ${this.city.nameAr}، جاري تجهيز العالم...`);
     if (this.destroyed || isAborted?.()) return;
     this.city.prewarm(0, 0);
-    onProgress?.(52, `تم تجهيز ${this.city.nameAr} بنجاح...`);
+    reportProgress(83, `تم تجهيز ${this.city.nameAr} بنجاح...`);
     await yieldFrame();
     await yieldFrame();
     if (this.destroyed || isAborted?.()) return;
@@ -1587,12 +1593,13 @@ export class FaresRacingEngine {
 
     this.buildMinimapBase();
 
-    onProgress?.(68, 'جاري تجهيز سيارتك...');
+    reportProgress(86, 'جاري تجهيز سيارتك...');
     if (foundSpec.modelUrl) {
       // Give the selected vehicle enough time to finish downloading before entering the drive scene.
       // This greatly reduces the chance of spawning the procedural placeholder body.
       await waitForCarModelReady(foundSpec.modelUrl, mobile ? 10000 : 9000);
     }
+    reportProgress(91, 'جاري تركيب مجسم السيارة والصوت...');
     if (this.destroyed || isAborted?.()) return;
 
     this.playerSpec = foundSpec;
@@ -1711,7 +1718,7 @@ export class FaresRacingEngine {
 
     this.pendingRivalIdx = 0;
 
-    onProgress?.(94, 'جاري تجهيز الرسوميات والمؤثرات...');
+    reportProgress(95, 'جاري تجهيز الرسوميات والمؤثرات...');
     this.cam.position.set(0, 2.28, 5.85);
     this.cam.lookAt(0, 0.96, -6.5);
     this.skySystem.update(0, this.cam.position);
@@ -1742,7 +1749,7 @@ export class FaresRacingEngine {
     }
     if (this.destroyed || isAborted?.()) return;
 
-    onProgress?.(100, 'جاهز للانطلاق!');
+    reportProgress(100, 'جاهز للانطلاق!');
     this.lastFrameMs = performance.now();
     this.frameId = requestAnimationFrame(this.tick);
   }
@@ -1887,7 +1894,6 @@ export class FaresRacingEngine {
     if (this.composer) {
       this.composer.dispose();
       this.composer = null;
-      this.bloomPass = null;
       this.clarityPass = null;
     }
     this.useComposer = false;
@@ -1914,27 +1920,16 @@ export class FaresRacingEngine {
       composer.setPixelRatio(pr);
       composer.setSize(viewW, viewH);
       composer.addPass(new RenderPass(this.scene, this.cam));
-      // Restrained high-threshold bloom triggered strictly by bright lights & neon (zero softening on cars/road)
-      const bloom = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
-        q === 'ultra' ? 0.12 : 0.08,
-        0.24,
-        1.32
-      );
-      // Zero bloom Gaussian blur pass for absolute edge-to-edge clarity
-      bloom.enabled = false;
       composer.addPass(new OutputPass());
       const clarity = new ShaderPass(CLARITY_GRADE_SHADER);
-      clarity.uniforms.uSharpness.value = q === 'extreme' ? 1.0 : q === 'ultra' ? 0.94 : 0.82;
+      clarity.uniforms.uSharpness.value = q === 'extreme' ? 0.64 : q === 'ultra' ? 0.56 : q === 'high' ? 0.48 : 0.40;
       clarity.uniforms.uResolution.value.set(rtW, rtH);
       composer.addPass(clarity);
       this.composer = composer;
-      this.bloomPass = bloom;
       this.clarityPass = clarity;
       this.useComposer = true;
     } catch {
       this.composer = null;
-      this.bloomPass = null;
       this.clarityPass = null;
       this.useComposer = false;
     }
@@ -2022,12 +2017,6 @@ export class FaresRacingEngine {
           Math.max(1, Math.floor(viewHeight * nextPr))
         );
       }
-      if (this.bloomPass) {
-        this.bloomPass.resolution.set(
-          Math.max(1, Math.floor(viewWidth * 0.5)),
-          Math.max(1, Math.floor(viewHeight * 0.5))
-        );
-      }
     }
   }
 
@@ -2039,11 +2028,12 @@ export class FaresRacingEngine {
     const nextPr = this.computeTargetPixelRatio(mobileViewport, viewWidth, viewHeight);
     this.renderer.setPixelRatio(nextPr);
 
-    // Use crisp grounded contactShadowMesh + wheel contact patches on phones instead of heavy real-time shadow maps.
+    // Use crisp grounded contactShadowMesh on low/medium/high phones; allow lightweight real-time shadows on capable flagship phones in Ultra/Extreme.
     const lowEnd = this.isLowEndDevice();
+    const flagshipMobileShadows = mobileViewport && !lowEnd && (q === 'ultra' || q === 'extreme') && this.adaptiveLevel === 0;
     const wantShadows =
       !this.isSoftwareGl &&
-      !mobileViewport &&
+      (!mobileViewport || flagshipMobileShadows) &&
       this.settings.shadows &&
       this.settings.shadowQuality !== 'off' &&
       this.adaptiveLevel < 2 &&
@@ -2109,16 +2099,10 @@ export class FaresRacingEngine {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
       if (this.clarityPass) {
-        this.clarityPass.uniforms.uSharpness.value = q === 'extreme' ? 1.0 : q === 'ultra' ? 0.94 : 0.82;
+        this.clarityPass.uniforms.uSharpness.value = q === 'extreme' ? 0.64 : q === 'ultra' ? 0.56 : q === 'high' ? 0.48 : 0.40;
         this.clarityPass.uniforms.uResolution.value.set(
           Math.max(1, Math.floor(viewWidth * nextPr)),
           Math.max(1, Math.floor(viewHeight * nextPr))
-        );
-      }
-      if (this.bloomPass) {
-        this.bloomPass.resolution.set(
-          Math.max(1, Math.floor(viewWidth * 0.5)),
-          Math.max(1, Math.floor(viewHeight * 0.5))
         );
       }
       this.useComposer = true;
@@ -2298,11 +2282,6 @@ export class FaresRacingEngine {
     const qualityExposure = (this.settings.quality === 'extreme' ? 1.04 : this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 1.02 : 1.00) * mobileExpBoost;
     this.renderer.toneMappingExposure =
       qualityExposure * (1.02 * db + 1.04 * gb + 1.07 * nb);
-    // Disable Gaussian bloom blur across all weather & times of day for crystal-clear visuals
-    if (this.bloomPass) {
-      this.bloomPass.strength = 0;
-      this.bloomPass.enabled = false;
-    }
 
     if (
       this.city &&
@@ -4052,12 +4031,6 @@ export class FaresRacingEngine {
       const pr = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
-      if (this.bloomPass) {
-        this.bloomPass.resolution.set(
-          Math.max(1, Math.floor(w * 0.5)),
-          Math.max(1, Math.floor(h * 0.5))
-        );
-      }
       if (this.clarityPass) {
         const size = this.renderer.getDrawingBufferSize(this._v2Buf);
         this.clarityPass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
@@ -5695,10 +5668,10 @@ export class FaresRacingEngine {
       this.visualRideY - maxRideDown,
       this.visualRideY + maxRideUp
     );
-    // Suspended road tracking: drops snap fast so tires never float, while gentle seams filter smoothly.
+    // Smooth micro-seam road tracking: filters tiny GLB triangle seams while snapping fast on genuine drops & ramps.
     const goingDown = stableRideTarget < this.visualRideY;
     const rideDeltaAbs = Math.abs(stableRideTarget - this.visualRideY);
-    const rideDampRate = goingDown ? 56 : rideDeltaAbs < 0.12 ? 24 : 44;
+    const rideDampRate = rideDeltaAbs < 0.08 ? 22 : goingDown ? 50 : 38;
     this.visualRideY = THREE.MathUtils.damp(this.visualRideY, stableRideTarget, rideDampRate, dt);
 
     // True Earth gravity (9.81 m/s²) + progressive ground-effect & wing downforce so jumps arc naturally and land heavy.
@@ -6577,17 +6550,17 @@ export class FaresRacingEngine {
       if (nextLift > 0.0005) tilt.position.y += nextLift;
     }
 
-    // Transfer tall-curb bump-stop excess & unilateral unevenness smoothly into the sprung chassis
+    // Transfer tall-curb bump-stop excess & unilateral unevenness smoothly into the sprung chassis (frame-rate independent impulse)
     if (this.airHeight <= 0.08 && pWheels.length > 0) {
       const invW = 1 / pWheels.length;
       if (bumpExcessSum > 0.001) {
-        this.heaveVel += Math.min(0.95, bumpExcessSum * invW * 18.0) * dt * 20;
+        this.heaveVel += Math.min(0.65, bumpExcessSum * invW * 11.0);
       }
       if (Math.abs(bumpRollSum) > 0.001) {
-        this.rollVel += THREE.MathUtils.clamp(bumpRollSum * invW * 4.5, -0.65, 0.65) * dt * 10;
+        this.rollVel += THREE.MathUtils.clamp(bumpRollSum * invW * 3.0, -0.45, 0.45);
       }
       if (Math.abs(bumpPitchSum) > 0.001) {
-        this.pitchVel += THREE.MathUtils.clamp(bumpPitchSum * invW * 3.8, -0.55, 0.55) * dt * 10;
+        this.pitchVel += THREE.MathUtils.clamp(bumpPitchSum * invW * 2.6, -0.40, 0.40);
       }
     }
 
@@ -8138,6 +8111,22 @@ export class FaresRacingEngine {
       targetCamX = px + csh * d + cch * latOffset;
       targetCamY = this.visualRideY + smoothAirY + camLift + slopeCamOffset;
       targetCamZ = pz + cch * d - csh * latOffset;
+      // Lightweight building-occlusion pullback so the chase camera never clips inside facades.
+      if (this.city?.wallHit) {
+        const rayFloorY = this.visualRideY + 0.5;
+        for (const t of [0.55, 0.80, 1.0]) {
+          const testX = px + (targetCamX - px) * t;
+          const testZ = pz + (targetCamZ - pz) * t;
+          const hit = this.city.wallHit(testX, testZ, 0.65, rayFloorY, px, pz);
+          if (hit) {
+            const safeT = Math.max(0.38, t - 0.14);
+            targetCamX = px + (targetCamX - px) * safeT;
+            targetCamZ = pz + (targetCamZ - pz) * safeT;
+            targetCamY += 0.35 * (1 - safeT);
+            break;
+          }
+        }
+      }
       lookX = px - csh * lookAhead + cch * (apexOffset - latOffset * 1.4);
       lookY =
         this.visualRideY +
@@ -8555,7 +8544,6 @@ export class FaresRacingEngine {
     this.remoteRacers.clear();
     this.composer?.dispose();
     this.composer = null;
-    this.bloomPass = null;
     this.clarityPass = null;
     if (this.nitroLight) {
       this.scene.remove(this.nitroLight);
