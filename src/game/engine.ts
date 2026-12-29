@@ -5074,7 +5074,7 @@ export class FaresRacingEngine {
         const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.24 : 1.0;
         const maxTurnYaw =
           (2.12 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.024);
-        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.74 * handlingAgility, 2.38 * handlingAgility);
+        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.58 * handlingAgility, 2.38 * handlingAgility);
 
         if (!hb) {
           // Subtle catchable RWD power-oversteer bias on hard corner-exit throttle
