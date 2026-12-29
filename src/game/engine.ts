@@ -4981,50 +4981,61 @@ export class FaresRacingEngine {
         vl += dVl;
         this.yawRate += dYaw;
 
-        // Street-tuned yaw curve: super crisp 90° turns in city streets & smooth responsive sweeps on highways
+        // Sim-cade street yaw curve: crisp 90° street turn-in paired with living Pacejka tire weight & slip feel
         const dirSign = this.vf >= 0 ? 1 : -1;
         const lowSpeedRamp = THREE.MathUtils.clamp(sSpeed / 3.8, 0, 1);
-        const surfaceTurnMult = onSandInit ? (isAwd4x4 ? 0.96 : 0.78) : wetness > 0.15 ? 0.90 : 1.0;
-        const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.18 : 1.0;
+        const surfaceTurnMult = (onSandInit ? (isAwd4x4 ? 0.96 : 0.78) : wetness > 0.15 ? 0.89 : 1.0) * (0.94 + 0.06 * tireHeatGrip);
+        const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.24 : 1.0;
         const maxTurnYaw =
-          (2.25 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.021);
-        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.72 * handlingAgility, 2.35 * handlingAgility);
+          (2.28 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.020);
+        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.74 * handlingAgility, 2.38 * handlingAgility);
 
         if (!hb) {
-          const desiredYaw = this.steer * clampedMaxYaw * lowSpeedRamp * dirSign;
+          // Subtle catchable RWD power-oversteer bias on hard corner-exit throttle
+          const rwdPowerOver =
+            isRwdSport && gas && !brk && Math.abs(this.steer) > 0.35 && sSpeed > 14
+              ? 1 + Math.min(0.14, ((sSpeed - 14) / 40) * (0.09 + wetness * 0.08))
+              : 1.0;
+          const desiredYaw = this.steer * clampedMaxYaw * rwdPowerOver * lowSpeedRamp * dirSign;
           const releasingOrCounter =
             Math.abs(rawTargetSteer) < 0.04 ||
             rawTargetSteer * this.yawRate * dirSign < -0.02;
-          const yawFollowRate = releasingOrCounter ? 22.0 : 16.5;
+          const yawFollowRate = releasingOrCounter ? 20.0 : 14.5;
           this.yawRate += (desiredYaw - this.yawRate) * (1 - Math.exp(-subDt * yawFollowRate));
-          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw, clampedMaxYaw);
+          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw * 1.16, clampedMaxYaw * 1.16);
 
-          // High-grip lateral vector alignment: car immediately travels in the direction the nose turns!
-          // Small natural slip feel on wet/sand keeps surfaces distinct without ever losing control.
-          const alignDamp = onSandInit ? (isAwd4x4 ? 7.5 : 4.8) : wetness > 0.15 ? 8.8 : 13.5;
+          // Living lateral tire slip: car tracks cleanly where the nose points while breathing naturally on load
+          const alignDamp = onSandInit ? (isAwd4x4 ? 6.4 : 4.0) : wetness > 0.15 ? 6.8 : 10.2;
+          const rwdExitSlip = isRwdSport && gas && !brk && sSpeed > 14 ? 1.45 : 1.0;
           const slipBias =
-            Math.abs(this.steer) > 0.45 && sSpeed > 14
-              ? -this.steer * Math.min(onSandInit ? 2.4 : wetness > 0.15 ? 1.1 : 0.45, sSpeed * (onSandInit ? 0.065 : wetness > 0.15 ? 0.028 : 0.012)) * dirSign
+            Math.abs(this.steer) > 0.38 && sSpeed > 12
+              ? -this.steer *
+                rwdExitSlip *
+                Math.min(
+                  onSandInit ? 2.8 : wetness > 0.15 ? 1.65 : 0.92,
+                  sSpeed * (onSandInit ? 0.072 : wetness > 0.15 ? 0.040 : 0.022)
+                ) *
+                dirSign
               : 0;
           vl = slipBias + (vl - slipBias) * Math.exp(-subDt * alignDamp);
           if (Math.abs(rawTargetSteer) < 0.02 && Math.abs(this.steer) < 0.04) {
-            vl *= Math.exp(-subDt * 14.0);
-            this.yawRate *= Math.exp(-subDt * 16.0);
+            vl *= Math.exp(-subDt * 12.5);
+            this.yawRate *= Math.exp(-subDt * 14.5);
           }
-          // Prevent unwanted sideways ice-skating on dry asphalt
+          // Natural slip ceiling prevents runaway spinouts while preserving authentic tire-edge feel
           if (!onSandInit && sSpeed > 4) {
-            const maxGripSlip = Math.max(0.6, sSpeed * (wetness > 0.15 ? 0.085 : 0.055));
+            const maxGripSlip = Math.max(0.85, sSpeed * (wetness > 0.15 ? 0.165 : 0.115));
             vl = THREE.MathUtils.clamp(vl, -maxGripSlip, maxGripSlip);
           }
         } else {
           // Handbrake drift mode: controllable wide powerslide with extra rotation authority
-          const driftYawMax = Math.min(3.15, clampedMaxYaw * 1.48);
+          const driftYawMax = Math.min(3.25, clampedMaxYaw * 1.52);
           const driftTargetYaw = this.steer * driftYawMax * THREE.MathUtils.clamp(sSpeed / 3.2, 0, 1) * dirSign;
-          this.yawRate += (driftTargetYaw - this.yawRate) * (1 - Math.exp(-subDt * 12.0));
+          this.yawRate += (driftTargetYaw - this.yawRate) * (1 - Math.exp(-subDt * 11.5));
           this.yawRate = THREE.MathUtils.clamp(this.yawRate, -driftYawMax, driftYawMax);
-          vl *= Math.exp(-subDt * 2.1);
+          vl *= Math.exp(-subDt * 1.85);
           if (sSpeed > 4) {
-            const maxDriftSlip = Math.max(4.5, sSpeed * 0.44);
+            const maxDriftSlip = Math.max(4.8, sSpeed * 0.48);
             vl = THREE.MathUtils.clamp(vl, -maxDriftSlip, maxDriftSlip);
           }
         }
@@ -7843,42 +7854,42 @@ export class FaresRacingEngine {
             : 52
           : this.multiplayerActive
             ? isPortrait
-              ? 64
-              : 49
-            : isPortrait
               ? 63
               : 48
+            : isPortrait
+              ? 62
+              : 47
         : this.camMode === 1
           ? isPortrait
-            ? 65
-            : 50
+            ? 64
+            : 49
           : 72) + tallFovBoost;
 
     const computeRearCameraPose = (isCloseDetail: boolean) => {
       const tanV = Math.tan(THREE.MathUtils.degToRad(baseFov * 0.5));
       const tanH = tanV * Math.max(0.35, this.cam.aspect);
-      // Fit rear bumper cleanly across both portrait phones and widescreen monitors while maximizing car scale.
-      const bFitH = (realW * (isCloseDetail ? 0.54 : 0.60)) / tanH;
-      const bFitV = (realRoofH * (isCloseDetail ? 0.74 : 0.85)) / tanV;
+      // Pulled slightly closer for a tighter, larger hero-car silhouette while keeping exhausts & wheels intact.
+      const bFitH = (realW * (isCloseDetail ? 0.49 : 0.55)) / tanH;
+      const bFitV = (realRoofH * (isCloseDetail ? 0.68 : 0.78)) / tanV;
       const bDist = Math.max(
-        isCloseDetail ? 2.85 : isMpCountdown ? 5.8 : 3.45,
+        isCloseDetail ? 2.45 : isMpCountdown ? 5.8 : 3.00,
         bFitH,
-        Math.min(bFitV, realRoofH * 2.2)
+        Math.min(bFitV, realRoofH * 2.05)
       );
       const d = realLen * 0.5 + bDist + (isMpCountdown ? 1.8 : 0);
       // Low GTA 6 camera height: flush near the roofline on coupes/sedans, gently clearing tall SUV/van/bus roofs.
       const roofClearance =
         tallExtra <= 0.55
           ? isCloseDetail
-            ? -0.14
-            : 0.04
+            ? -0.16
+            : 0.02
           : (isCloseDetail ? 0.04 : 0.14) + Math.min(0.28, (tallExtra - 0.55) * 0.10);
       const camLift = Math.max(
-        1.38,
+        1.34,
         realRoofH + roofClearance + (isPortrait ? 0.14 : 0) + (isMpCountdown ? 0.95 : 0)
       );
       const lookAhead =
-        (isCloseDetail ? 9.5 : isMpCountdown ? 4.2 : 11.5) +
+        (isCloseDetail ? 9.8 : isMpCountdown ? 4.2 : 11.8) +
         tallExtra * (isCloseDetail ? 0.95 : 1.1) +
         lenExtra * (isCloseDetail ? 0.08 : 0.10);
       // Very gentle real lateral slip offset only (never driven by raw steering taps)
@@ -7898,7 +7909,7 @@ export class FaresRacingEngine {
       lookY =
         this.visualRideY +
         smoothAirY * 0.82 +
-        realRoofH * (isCloseDetail ? 0.44 : 0.48) +
+        realRoofH * (isCloseDetail ? 0.43 : 0.47) +
         (isPortrait ? 0.08 : 0) +
         slopeLookOffset;
       lookZ = pz - cch * lookAhead - csh * (apexOffset - latOffset * 1.4);

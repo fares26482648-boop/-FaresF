@@ -52,44 +52,42 @@ function makeSplashCrownTexture(anisotropy = 4): THREE.CanvasTexture {
   const g = c.getContext('2d');
   if (g) {
     g.clearRect(0, 0, size, size);
-    const baseY = size * 0.94;
+    const baseY = size * 0.90;
     const cx = size * 0.5;
 
-    // Soft base impact mist bloom
-    const glow = g.createRadialGradient(cx, baseY - 6, 4, cx, baseY - 8, size * 0.36);
-    glow.addColorStop(0.0, 'rgba(240,249,255,0.85)');
-    glow.addColorStop(0.55, 'rgba(205,232,255,0.34)');
-    glow.addColorStop(1.0, 'rgba(195,225,255,0)');
+    // Soft subtle micro-spray puff at raindrop impact point
+    const glow = g.createRadialGradient(cx, baseY - 12, 2, cx, baseY - 14, size * 0.34);
+    glow.addColorStop(0.0, 'rgba(215,232,248,0.42)');
+    glow.addColorStop(0.5, 'rgba(185,212,235,0.16)');
+    glow.addColorStop(1.0, 'rgba(175,205,230,0)');
     g.fillStyle = glow;
     g.fillRect(0, 0, size, size);
 
-    // Crisp upward flaring water crown droplets rebounding off asphalt
-    const rays = [
-      { x0: -26, dx: -30, h: 42, w: 3.4, a: 0.72 },
-      { x0: -16, dx: -18, h: 64, w: 3.8, a: 0.88 },
-      { x0: -7, dx: -8, h: 82, w: 3.2, a: 0.92 },
-      { x0: 0, dx: 2, h: 92, w: 3.0, a: 0.94 },
-      { x0: 8, dx: 9, h: 78, w: 3.4, a: 0.9 },
-      { x0: 17, dx: 19, h: 58, w: 3.8, a: 0.86 },
-      { x0: 27, dx: 31, h: 38, w: 3.2, a: 0.68 },
+    // Delicate fine water droplets rebounding off wet asphalt (no thick spiky rays)
+    const drops = [
+      { x0: -22, dx: -16, h: 32, r: 2.0, a: 0.42 },
+      { x0: -12, dx: -9, h: 48, r: 2.2, a: 0.50 },
+      { x0: -4, dx: -3, h: 62, r: 1.9, a: 0.52 },
+      { x0: 4, dx: 4, h: 58, r: 2.1, a: 0.48 },
+      { x0: 13, dx: 10, h: 42, r: 2.0, a: 0.44 },
+      { x0: 23, dx: 17, h: 28, r: 1.8, a: 0.38 },
     ];
-    for (const r of rays) {
-      const grad = g.createLinearGradient(cx + r.x0, baseY, cx + r.x0 + r.dx, baseY - r.h);
-      grad.addColorStop(0.0, `rgba(235,246,255,${r.a})`);
-      grad.addColorStop(0.65, `rgba(220,240,255,${(r.a * 0.7).toFixed(2)})`);
-      grad.addColorStop(1.0, 'rgba(220,240,255,0)');
+    for (const d of drops) {
+      const grad = g.createLinearGradient(cx + d.x0 * 0.5, baseY, cx + d.x0 * 0.5 + d.dx, baseY - d.h);
+      grad.addColorStop(0.0, `rgba(210,228,245,${(d.a * 0.65).toFixed(2)})`);
+      grad.addColorStop(0.6, `rgba(200,222,242,${(d.a * 0.38).toFixed(2)})`);
+      grad.addColorStop(1.0, 'rgba(195,220,242,0)');
       g.strokeStyle = grad;
-      g.lineWidth = r.w;
+      g.lineWidth = 1.6;
       g.lineCap = 'round';
       g.beginPath();
-      g.moveTo(cx + r.x0 * 0.55, baseY);
-      g.quadraticCurveTo(cx + r.x0 * 0.85, baseY - r.h * 0.52, cx + r.x0 * 0.55 + r.dx, baseY - r.h);
+      g.moveTo(cx + d.x0 * 0.4, baseY);
+      g.quadraticCurveTo(cx + d.x0 * 0.65, baseY - d.h * 0.55, cx + d.x0 * 0.5 + d.dx, baseY - d.h);
       g.stroke();
 
-      // Tiny airborne rebound droplet tip
-      g.fillStyle = `rgba(245,252,255,${(r.a * 0.85).toFixed(2)})`;
+      g.fillStyle = `rgba(225,240,255,${d.a.toFixed(2)})`;
       g.beginPath();
-      g.arc(cx + r.x0 * 0.55 + r.dx, baseY - r.h - 4, 2.2, 0, Math.PI * 2);
+      g.arc(cx + d.x0 * 0.5 + d.dx, baseY - d.h - 2, d.r, 0, Math.PI * 2);
       g.fill();
     }
   }
@@ -124,13 +122,13 @@ function makeMistTexture(anisotropy = 4): THREE.CanvasTexture {
   return tex;
 }
 
-/** Builds a crossed-quad splash geometry so crowns read cleanly from every camera angle without billboarding cost. */
+/** Builds a delicate crossed-quad splash geometry scaled to real raindrop rebound height. */
 function makeCrossedSplashGeo(): THREE.BufferGeometry {
-  const a = new THREE.PlaneGeometry(0.44, 0.34);
-  a.translate(0, 0.17, 0);
-  const b = new THREE.PlaneGeometry(0.44, 0.34);
+  const a = new THREE.PlaneGeometry(0.18, 0.12);
+  a.translate(0, 0.06, 0);
+  const b = new THREE.PlaneGeometry(0.18, 0.12);
   b.rotateY(Math.PI / 2);
-  b.translate(0, 0.17, 0);
+  b.translate(0, 0.06, 0);
 
   const posA = a.attributes.position.array as Float32Array;
   const posB = b.attributes.position.array as Float32Array;
@@ -295,11 +293,11 @@ export class RainGroundSystem {
 
     const rBoost = Math.min(1, rainIntensity * 1.15);
     const wetBoost = Math.max(0.28, wetness);
-    // Luminous specular boost under twilight/night headlights & Hong Kong neon
-    const nightGlow = 1 + nightBlend * 0.52;
-    this.rippleMat.opacity = Math.min(0.72, (0.30 + rBoost * 0.25) * wetBoost * nightGlow);
-    this.splashMat.opacity = Math.min(0.74, (0.26 + rBoost * 0.28) * nightGlow);
-    this.mistMat.opacity = Math.max(0, (rainIntensity - 0.22) * 0.28 * (1 - nightBlend * 0.24));
+    // Subtle natural cool-silver sheen under twilight/night headlights & neon (never glowing neon rings)
+    const nightGlow = 1 + nightBlend * 0.35;
+    this.rippleMat.opacity = Math.min(0.38, (0.14 + rBoost * 0.15) * wetBoost * nightGlow);
+    this.splashMat.opacity = Math.min(0.36, (0.12 + rBoost * 0.15) * nightGlow);
+    this.mistMat.opacity = Math.max(0, (rainIntensity - 0.22) * 0.22 * (1 - nightBlend * 0.20));
 
     // Bias spawn center ahead of the car so ripples dance vividly right inside the camera view
     const leadX = Math.max(-18, Math.min(18, vx * 0.48));

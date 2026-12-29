@@ -1289,41 +1289,45 @@ function getCachedWheelUpgradeGeos(
   const existing = sharedWheelGeoCache.get(key);
   if (existing) return existing;
 
-  const rimR = R * (isCommercial ? 0.56 : 0.65);
+  const rimR = R * (isCommercial ? 0.56 : 0.66);
   const halfW = W * 0.5;
-  const treadHalf = W * 0.42;
+  const treadHalf = W * 0.43;
   const innerRimR = rimR * 0.96;
-  const bulgeW = halfW * 1.038;
-  const rimProtectorR = rimR * 1.075;
+  const bulgeW = halfW * 1.052;
+  const rimProtectorR = rimR * 1.078;
 
-  // Sculpted 19-point radial cross-section: bead -> rim-protector flange -> bulging sidewall -> rounded shoulder -> flat crowned tread
+  // Sculpted 23-point radial cross-section: bead -> rim-protector flange -> proud bulging sidewall -> rounded multi-radius shoulder -> flat crowned tread
   const tireProfile: THREE.Vector2[] = [
-    new THREE.Vector2(innerRimR, -halfW * 0.92),
-    new THREE.Vector2(rimR * 1.015, -halfW * 0.98),
-    new THREE.Vector2(rimProtectorR, -halfW * 1.03),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.28), -bulgeW * 0.995),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.52), -bulgeW),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.72), -halfW * 1.012),
-    new THREE.Vector2(R * 0.935, -treadHalf * 1.09),
-    new THREE.Vector2(R * 0.978, -treadHalf * 0.97),
-    new THREE.Vector2(R * 0.997, -treadHalf * 0.80),
-    new THREE.Vector2(R * 1.003, 0),
-    new THREE.Vector2(R * 0.997, treadHalf * 0.80),
-    new THREE.Vector2(R * 0.978, treadHalf * 0.97),
-    new THREE.Vector2(R * 0.935, treadHalf * 1.09),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.72), halfW * 1.012),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.52), bulgeW),
-    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.28), bulgeW * 0.995),
-    new THREE.Vector2(rimProtectorR, halfW * 1.03),
-    new THREE.Vector2(rimR * 1.015, halfW * 0.98),
-    new THREE.Vector2(innerRimR, halfW * 0.92),
+    new THREE.Vector2(innerRimR, -halfW * 0.90),
+    new THREE.Vector2(rimR * 1.008, -halfW * 0.96),
+    new THREE.Vector2(rimProtectorR, -halfW * 1.036),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.22), -bulgeW * 0.985),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.42), -bulgeW),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.62), -bulgeW * 0.988),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.78), -halfW * 1.002),
+    new THREE.Vector2(R * 0.942, -treadHalf * 1.075),
+    new THREE.Vector2(R * 0.976, -treadHalf * 0.975),
+    new THREE.Vector2(R * 0.994, -treadHalf * 0.84),
+    new THREE.Vector2(R * 1.001, -treadHalf * 0.45),
+    new THREE.Vector2(R * 1.004, 0),
+    new THREE.Vector2(R * 1.001, treadHalf * 0.45),
+    new THREE.Vector2(R * 0.994, treadHalf * 0.84),
+    new THREE.Vector2(R * 0.976, treadHalf * 0.975),
+    new THREE.Vector2(R * 0.942, treadHalf * 1.075),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.78), halfW * 1.002),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.62), bulgeW * 0.988),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.42), bulgeW),
+    new THREE.Vector2(THREE.MathUtils.lerp(rimR, R, 0.22), bulgeW * 0.985),
+    new THREE.Vector2(rimProtectorR, halfW * 1.036),
+    new THREE.Vector2(rimR * 1.008, halfW * 0.96),
+    new THREE.Vector2(innerRimR, halfW * 0.90),
   ];
   // Assign V coordinate accurately so sidewalls always map to [0..0.22] & [0.78..1.0]
   // and the rolling tread crown always maps cleanly to [0.22..0.78] matching tireTex/tireNormal/tireRoughness.
   const profileV: number[] = [
-    0.0, 0.032, 0.072, 0.118, 0.16, 0.195,
-    0.22, 0.255, 0.305, 0.5, 0.695, 0.745, 0.78,
-    0.805, 0.84, 0.882, 0.928, 0.968, 1.0,
+    0.0, 0.028, 0.064, 0.104, 0.138, 0.170, 0.198,
+    0.22, 0.252, 0.295, 0.39, 0.5, 0.61, 0.705, 0.748, 0.78,
+    0.802, 0.830, 0.862, 0.896, 0.936, 0.972, 1.0,
   ];
   const tireSegs = 96;
   const tireGeo = new THREE.LatheGeometry(tireProfile, tireSegs);
@@ -1356,16 +1360,17 @@ function getCachedWheelUpgradeGeos(
   const swSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   const swParts: THREE.BufferGeometry[] = [];
   const swRadii: [number, number][] = [
-    [rimR * 1.015, halfW * 0.98],
-    [rimProtectorR, halfW * 1.03],
-    [THREE.MathUtils.lerp(rimR, R, 0.28), bulgeW * 0.995],
-    [THREE.MathUtils.lerp(rimR, R, 0.52), bulgeW],
-    [THREE.MathUtils.lerp(rimR, R, 0.72), halfW * 1.012],
-    [R * 0.935, treadHalf * 1.09],
+    [rimR * 1.008, halfW * 0.96],
+    [rimProtectorR, halfW * 1.036],
+    [THREE.MathUtils.lerp(rimR, R, 0.22), bulgeW * 0.985],
+    [THREE.MathUtils.lerp(rimR, R, 0.42), bulgeW],
+    [THREE.MathUtils.lerp(rimR, R, 0.62), bulgeW * 0.988],
+    [THREE.MathUtils.lerp(rimR, R, 0.78), halfW * 1.002],
+    [R * 0.942, treadHalf * 1.075],
   ];
   const swSegs = 72;
-  const swTexOuterR = R * 0.955;
-  const swClearance = Math.max(0.0045, W * 0.015);
+  const swTexOuterR = R * 0.958;
+  const swClearance = Math.max(0.004, W * 0.013);
   for (const s of swSides) {
     const rings = swRadii.length;
     const cols = swSegs + 1;
@@ -1461,32 +1466,59 @@ function getCachedWheelUpgradeGeos(
       hubParts.push(lugGeo);
     }
   } else {
-    const spokeLen = rimR * 0.86;
-    const midR = rimR * 0.54;
+    // Deep-concave forged split-5 Y-spokes with stepped barrel seat & recessed lug-bolt pockets
+    const spokeLen = rimR * 0.80;
+    const midR = rimR * 0.56;
     const spokeSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
     for (const s of spokeSides) {
-      const sx = s * (halfW * 0.6);
+      const sx = s * (halfW * 0.62);
+      // Recessed forged center barrel hub face
+      const hubBowlGeo = new THREE.CylinderGeometry(rimR * 0.30, rimR * 0.36, 0.048, 28);
+      hubBowlGeo.rotateZ(Math.PI / 2);
+      hubBowlGeo.translate(sx - s * 0.022, 0, 0);
+      rimParts.push(hubBowlGeo);
+
       for (let sp = 0; sp < 5; sp++) {
         const baseAngle = (sp / 5) * Math.PI * 2;
-        for (const offset of [-0.14, 0.14]) {
+        for (const offset of [-0.175, 0.175]) {
           const a = baseAngle + offset;
-          const spokeGeo = new THREE.BoxGeometry(0.022, spokeLen, 0.02);
-          spokeGeo.rotateZ(s * -0.12);
+          // Tapered sculpted Y-spoke profile angled inward for realistic deep-concave motorsport stance
+          const spokeGeo = new THREE.BoxGeometry(0.024, spokeLen, 0.026);
+          const pos = spokeGeo.attributes.position as THREE.BufferAttribute;
+          for (let vi = 0; vi < pos.count; vi++) {
+            const ly = pos.getY(vi);
+            const tOuter = THREE.MathUtils.clamp((ly / spokeLen) + 0.5, 0, 1);
+            // Taper width narrower toward outer barrel lip & flare slightly at hub shoulder
+            const zWidthScale = 1.24 - tOuter * 0.52;
+            const xThickScale = 1.15 - tOuter * 0.25;
+            pos.setZ(vi, pos.getZ(vi) * zWidthScale);
+            pos.setX(vi, pos.getX(vi) * xThickScale);
+          }
+          spokeGeo.computeVertexNormals();
+          spokeGeo.rotateX(offset * 0.52);
+          spokeGeo.rotateZ(s * -0.22);
           spokeGeo.rotateX(a);
-          spokeGeo.translate(sx + s * 0.016, Math.cos(a) * midR, Math.sin(a) * midR);
+          spokeGeo.translate(sx + s * 0.012, Math.cos(a) * midR, Math.sin(a) * midR);
           rimParts.push(spokeGeo);
         }
+        // Subtle outer gusset tie connecting each Y-branch near the inner hub
+        const bridgeGeo = new THREE.BoxGeometry(0.020, rimR * 0.18, rimR * 0.095);
+        bridgeGeo.rotateX(baseAngle);
+        bridgeGeo.translate(sx - s * 0.010, Math.cos(baseAngle) * rimR * 0.30, Math.sin(baseAngle) * rimR * 0.30);
+        rimParts.push(bridgeGeo);
       }
-      const centerCapGeo = new THREE.CylinderGeometry(rimR * 0.22, rimR * 0.24, 0.032, 16);
+
+      // Machined center-cap emblem disc + recessed chrome lug bolts
+      const centerCapGeo = new THREE.CylinderGeometry(rimR * 0.20, rimR * 0.22, 0.036, 24);
       centerCapGeo.rotateZ(Math.PI / 2);
-      centerCapGeo.translate(sx + s * 0.012, 0, 0);
+      centerCapGeo.translate(sx + s * 0.008, 0, 0);
       hubParts.push(centerCapGeo);
 
       for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        const lugGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.022, 6);
+        const a = (i / 5) * Math.PI * 2 + Math.PI / 5;
+        const lugGeo = new THREE.CylinderGeometry(0.0095, 0.0095, 0.028, 6);
         lugGeo.rotateZ(Math.PI / 2);
-        lugGeo.translate(sx + s * 0.02, Math.cos(a) * rimR * 0.15, Math.sin(a) * rimR * 0.15);
+        lugGeo.translate(sx + s * 0.012, Math.cos(a) * rimR * 0.175, Math.sin(a) * rimR * 0.175);
         rimParts.push(lugGeo);
       }
     }
@@ -1783,27 +1815,27 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(3.6, 3.6),
+        normalScale: new THREE.Vector2(1.9, 1.9),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.95,
+        roughness: 0.90,
         metalness: 0.03,
-        envMapIntensity: 0.62,
+        envMapIntensity: 0.68,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
     const physTire = new THREE.MeshPhysicalMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(4.0, 4.0),
+      normalScale: new THREE.Vector2(2.15, 2.15),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
-      roughness: 0.94,
+      roughness: 0.88,
       metalness: 0.02,
-      sheen: 0.28,
-      sheenRoughness: 0.72,
-      sheenColor: new THREE.Color(0x323a48),
-      envMapIntensity: 0.38,
+      sheen: 0.44,
+      sheenRoughness: 0.56,
+      sheenColor: new THREE.Color(0x3a4250),
+      envMapIntensity: 0.68,
     });
     physTire.userData.baseColor = physTire.color.clone();
     tireMat = physTire;
@@ -1823,13 +1855,13 @@ function buildHighDetailWheelUpgrade(
         new THREE.MeshStandardMaterial({
           map: assets.sidewallTex,
           normalMap: assets.tireGrainNormal,
-          normalScale: new THREE.Vector2(1.42, 1.42),
+          normalScale: new THREE.Vector2(0.85, 0.85),
           transparent: false,
           depthWrite: true,
           alphaTest: 0.12,
-          roughness: 0.72,
-          metalness: 0.03,
-          envMapIntensity: 0.38,
+          roughness: 0.62,
+          metalness: 0.02,
+          envMapIntensity: 0.60,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -1840,16 +1872,16 @@ function buildHighDetailWheelUpgrade(
       const physSw = new THREE.MeshPhysicalMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(1.62, 1.62),
+        normalScale: new THREE.Vector2(0.95, 0.95),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.68,
+        roughness: 0.56,
         metalness: 0.02,
-        sheen: 0.28,
-        sheenRoughness: 0.68,
-        sheenColor: new THREE.Color(0x37404e),
-        envMapIntensity: 0.44,
+        sheen: 0.44,
+        sheenRoughness: 0.54,
+        sheenColor: new THREE.Color(0x3d4656),
+        envMapIntensity: 0.66,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -3346,15 +3378,18 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
   let mats = assets ? fallbackSharedMatsByAssets.get(assets) : defaultFallbackSharedMats;
   if (!mats) {
     mats = {
-      tireMat: new THREE.MeshStandardMaterial({
+      tireMat: new THREE.MeshPhysicalMaterial({
         map: assets?.tireTex ?? null,
         normalMap: assets?.tireNormal ?? assets?.tireGrainNormal ?? null,
-        normalScale: new THREE.Vector2(2.8, 2.8),
+        normalScale: new THREE.Vector2(1.9, 1.9),
         roughnessMap: assets?.tireRoughness ?? null,
         color: 0xffffff,
-        roughness: 0.92,
+        roughness: 0.88,
         metalness: 0.02,
-        envMapIntensity: 0.34,
+        sheen: 0.42,
+        sheenRoughness: 0.56,
+        sheenColor: new THREE.Color(0x38404d),
+        envMapIntensity: 0.64,
         side: THREE.DoubleSide,
       }),
       rimSilver: new THREE.MeshPhysicalMaterial({
