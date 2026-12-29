@@ -1887,14 +1887,19 @@ export function createMetallicFlakeNormalMap(anisotropy: number): THREE.DataText
       const d = img.data;
       let seed = 0x51a7c93d;
       for (let y = 0; y < h; y++) {
+        const yOff = y * w;
         for (let x = 0; x < w; x++) {
-          const i = y * w + x;
           seed = (seed * 1664525 + 1013904223) >>> 0;
-          const fine = ((seed >>> 24) & 0xff) % 21 - 10;
-          // Subtle coarse pearl cluster variation for realistic metallic flop under sunlight
-          const coarse = Math.sin(x * 0.37 + y * 0.21) * Math.cos(x * 0.19 - y * 0.43) * 6;
-          const val = Math.max(96, Math.min(160, Math.round(128 + fine + coarse)));
-          const idx = i * 4;
+          const rnd = ((seed >>> 24) & 0xff) / 255;
+          // Sharp isotropic mica/aluminum metallic flakes (sparse sparkling facets + smooth base coat)
+          const flake = rnd > 0.78 ? (rnd - 0.78) * 95 : (rnd - 0.5) * 14;
+          // Extremely subtle periodic factory clearcoat orange-peel micro-undulation
+          const peel =
+            Math.sin((x / w) * Math.PI * 10 + Math.cos((y / h) * Math.PI * 8) * 0.7) *
+            Math.cos((y / h) * Math.PI * 10) *
+            3.2;
+          const val = Math.max(90, Math.min(166, Math.round(128 + flake + peel)));
+          const idx = (yOff + x) * 4;
           d[idx] = val;
           d[idx + 1] = val;
           d[idx + 2] = val;
@@ -1903,8 +1908,8 @@ export function createMetallicFlakeNormalMap(anisotropy: number): THREE.DataText
       }
       g.putImageData(img, 0, 0);
     },
-    0.48,
-    { repeatX: 18, repeatY: 18, anisotropy }
+    0.42,
+    { repeatX: 22, repeatY: 22, anisotropy }
   );
 }
 
