@@ -160,6 +160,17 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     ...mapTrack('hongkong'),
   },
   {
+    id: 'extreme_city_loop',
+    mapId: 'extreme_city',
+    nameAr: 'مدينة القيادة الحرة',
+    regionAr: 'مدينة مفتوحة',
+    descAr: 'سباق سريع حول شوارع المدينة العريضة والحديقة المركزية وحلبة التجارب.',
+    country: 'arena',
+    basePrizeEgp: 320_000,
+    distanceLabelAr: '1.7 كم',
+    ...mapTrack('extreme_city'),
+  },
+  {
     id: 'practice_oval',
     mapId: 'practice',
     nameAr: 'طريق سباق مستقيم',

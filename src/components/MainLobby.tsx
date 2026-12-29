@@ -658,7 +658,7 @@ export const MainLobby: React.FC<MainLobbyProps> = ({
                     عرض الكل
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
+                <div className="grid grid-cols-3 gap-1">
                   {RACE_MAPS.map((map) => {
                     const active = selectedMapId === map.id;
                     const loading = switchingMapId === map.id;

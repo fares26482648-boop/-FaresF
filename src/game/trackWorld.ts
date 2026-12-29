@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   createMapWaypoints,
+  EXTREME_CITY_SCALE,
+  EXTREME_CITY_SPAWN_RAW,
   HONG_KONG_SCALE,
   HONG_KONG_SPAWN_RAW,
   type RaceMapId,
@@ -39,8 +41,9 @@ export interface TrackWorld {
   dispose: () => void;
 }
 
-// Keep the downloaded Hong Kong GLB in memory across map switches; browser cache alone still incurs fetch/stream overhead.
+// Keep the downloaded city GLBs in memory across map switches; browser cache alone still incurs fetch/stream overhead.
 let hongKongGlbBufferCache: ArrayBuffer | null = null;
+let extremeCityGlbBufferCache: ArrayBuffer | null = null;
 
 function resolveAssetBase(folder: 'assets' | 'models'): URL {
   const baseHref = typeof document !== 'undefined' && document.baseURI
@@ -1145,12 +1148,679 @@ async function buildHongKongWorld(
   };
 }
 
+async function buildExtremeCityWorld(
+  scene: THREE.Scene,
+  onProgress?: (pct: number, stageAr: string) => void
+): Promise<TrackWorld | null> {
+  onProgress?.(16, 'جاري تحميل خريطة المدينة الجديدة...');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const loader = configureSafeGltfTextures(new GLTFLoader());
+
+  let buffer: ArrayBuffer | null = extremeCityGlbBufferCache;
+  if (!buffer) {
+    const modelsBase = resolveAssetBase('models');
+    const assetBase = resolveAssetBase('assets');
+    const fileName = 'extreme_car_driving_simulator_-_1.0_map.glb';
+    const candidates = [
+      new URL(fileName, modelsBase).href,
+      new URL(fileName, assetBase).href,
+    ];
+    for (const url of candidates) {
+      for (const cacheMode of ['default', 'reload'] as const) {
+        try {
+          const res = await fetch(url, { cache: cacheMode });
+          if (!res.ok) continue;
+          const total = Number(res.headers.get('content-length')) || 0;
+          let data: Uint8Array;
+          if (res.body && total > 0) {
+            const reader = res.body.getReader();
+            data = new Uint8Array(total);
+            let got = 0;
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (got + value.length > data.length) {
+                const bigger = new Uint8Array(Math.max(data.length * 2, got + value.length));
+                bigger.set(data.subarray(0, got));
+                data = bigger;
+              }
+              data.set(value, got);
+              got += value.length;
+              const pct = Math.min(1, got / total);
+              onProgress?.(18 + pct * 56, `جاري تحميل خريطة المدينة الجديدة... ${Math.round(pct * 100)}%`);
+            }
+            data = data.subarray(0, got);
+          } else {
+            data = new Uint8Array(await res.arrayBuffer());
+          }
+          if (data.length > 12 && data[0] === 0x67 && data[1] === 0x6c && data[2] === 0x54 && data[3] === 0x46) {
+            buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+            extremeCityGlbBufferCache = buffer;
+            break;
+          }
+        } catch (err) {
+          if (cacheMode === 'reload') {
+            console.warn('Extreme City GLB download failed:', url, err);
+          }
+        }
+      }
+      if (buffer) break;
+    }
+  } else {
+    onProgress?.(72, 'جاري تجهيز خريطة المدينة الجديدة...');
+  }
+  if (!buffer) {
+    throw new Error('ملف خريطة المدينة extreme_car_driving_simulator_-_1.0_map.glb غير متوفر');
+  }
+
+  let gltf: import('three/examples/jsm/loaders/GLTFLoader.js').GLTF;
+  try {
+    gltf = await loader.parseAsync(buffer, '');
+  } catch (err) {
+    extremeCityGlbBufferCache = null;
+    throw new Error(`تعذّر قراءة ملف خريطة المدينة: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  onProgress?.(78, 'جاري تجهيز شوارع المدينة وتصادم المباني...');
+  const root = new THREE.Group();
+  root.name = 'ExtremeCityRaceWorld';
+
+  const city = gltf.scene;
+  city.name = 'ExtremeCityEnvironment';
+  city.scale.setScalar(EXTREME_CITY_SCALE);
+  city.position.set(
+    -EXTREME_CITY_SPAWN_RAW.x,
+    -EXTREME_CITY_SPAWN_RAW.y,
+    -EXTREME_CITY_SPAWN_RAW.z
+  );
+  root.add(city);
+
+  // Subtle surrounding horizon ground plane beneath the city so outer borders never show a void gap.
+  const skirtGeo = new THREE.PlaneGeometry(5200, 5200);
+  skirtGeo.rotateX(-Math.PI / 2);
+  const skirtMat = new THREE.MeshStandardMaterial({
+    color: 0x2e353d,
+    roughness: 0.96,
+    metalness: 0.02,
+    envMapIntensity: 0.35,
+  });
+  const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+  skirtMesh.position.set(0, -0.22, 0);
+  skirtMesh.receiveShadow = true;
+  skirtMesh.castShadow = false;
+  root.add(skirtMesh);
+
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const sharedGeometries: THREE.BufferGeometry[] = [skirtGeo];
+  const sharedMaterials = new Set<THREE.Material>([skirtMat]);
+  const diffuseTextures = new Set<THREE.Texture>();
+  const CELL_SIZE = 40;
+  const surfaceGrid = new Map<number, THREE.Mesh[]>();
+  const surfaceKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  const allBounds = new THREE.Box3();
+  const streetBounds = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  const tmpSize = new THREE.Vector3();
+  const isCoarseMobile =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+
+  const hasAncestorNamed = (obj: THREE.Object3D, name: string): boolean => {
+    for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
+      if (p.name === name) return true;
+    }
+    return false;
+  };
+
+  let buildingsGroup: THREE.Object3D | null = null;
+  let lastWetness = 0;
+  let lastRoadTime = 0;
+  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number; uniforms?: { uWet: { value: number }; uTime: { value: number } } }[] = [];
+  const buildingMeshes: THREE.Mesh[] = [];
+  const testTrackMeshes: THREE.Mesh[] = [];
+
+  city.traverse((obj) => {
+    if (obj.name === 'Buildings' && !buildingsGroup) buildingsGroup = obj;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    sharedGeometries.push(mesh.geometry);
+
+    const inBuildings = hasAncestorNamed(mesh, 'Buildings');
+    const inTestTrack = hasAncestorNamed(mesh, 'Test_track');
+    const inStreets = hasAncestorNamed(mesh, 'Streets');
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+    let isAsphaltMesh = false;
+    mats.forEach((m) => {
+      if (!m) return;
+      sharedMaterials.add(m);
+      const std = m as THREE.MeshStandardMaterial;
+      const matName = std.name || '';
+      for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
+        if (!tex) continue;
+        if (tex === std.map || tex === std.emissiveMap) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
+        diffuseTextures.add(tex);
+      }
+      if (std.side !== THREE.DoubleSide) {
+        std.side = THREE.DoubleSide;
+      }
+      const isRoadMat = /^(Street|Street-T|Street-X|Crossing)$/i.test(matName) || /tarmac/i.test(matName);
+      const isSidewalkMat = /sidewalk|pavimento/i.test(matName);
+      const isGrassMat = /grass|natural/i.test(matName);
+      if (isRoadMat) {
+        isAsphaltMesh = true;
+        const baseRough = Math.max(0.76, Math.min(0.94, std.roughness || 0.86));
+        std.roughness = baseRough;
+        std.metalness = Math.min(std.metalness || 0.02, 0.04);
+        std.envMapIntensity = 0.78;
+        if (!roadMats.some((r) => r.mat === std)) {
+          const uniforms = isCoarseMobile ? undefined : attachAsphaltRealismShader(std, false);
+          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, uniforms });
+        }
+      } else if (isSidewalkMat) {
+        std.roughness = 0.86;
+        std.metalness = 0.02;
+        std.envMapIntensity = 0.62;
+      } else if (isGrassMat) {
+        std.roughness = 0.94;
+        std.metalness = 0.01;
+        std.envMapIntensity = 0.45;
+      } else if (inBuildings) {
+        std.roughness = Math.max(0.68, Math.min(0.88, std.roughness || 0.78));
+        std.metalness = Math.min(std.metalness || 0.08, 0.22);
+        std.envMapIntensity = 0.88;
+      }
+    });
+
+    tmpBox.setFromObject(mesh);
+    if (tmpBox.isEmpty()) return;
+    tmpBox.getSize(tmpSize);
+    allBounds.union(tmpBox);
+    if (inStreets || inTestTrack) streetBounds.union(tmpBox);
+
+    mesh.receiveShadow = true;
+    mesh.castShadow = !isCoarseMobile && inBuildings && tmpSize.y > 2.2;
+    mesh.frustumCulled = true;
+
+    if (inBuildings) {
+      buildingMeshes.push(mesh);
+    } else if (inTestTrack) {
+      testTrackMeshes.push(mesh);
+    }
+
+    // Index all drivable road, sidewalk, park & test-track meshes (never Buildings!).
+    if (!inBuildings && (inStreets || inTestTrack || isAsphaltMesh)) {
+      const gx0 = Math.floor(tmpBox.min.x / CELL_SIZE);
+      const gx1 = Math.floor(tmpBox.max.x / CELL_SIZE);
+      const gz0 = Math.floor(tmpBox.min.z / CELL_SIZE);
+      const gz1 = Math.floor(tmpBox.max.z / CELL_SIZE);
+      if ((gx1 - gx0 + 1) * (gz1 - gz0 + 1) <= 1024) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const key = surfaceKey(gx, gz);
+            let bucket = surfaceGrid.get(key);
+            if (!bucket) {
+              bucket = [];
+              surfaceGrid.set(key, bucket);
+            }
+            bucket.push(mesh);
+          }
+        }
+      }
+    }
+  });
+
+  // ---- Dual-layer airtight building collision ----
+  // Layer 1: Spatial-hashed vertical/sloped wall segments from every building mesh & test-track barrier.
+  const WALL_CELL = 8;
+  const wallKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+  const wallSegs: number[] = []; // [ax, az, bx, bz, minY, maxY]
+  const wallHash = new Map<number, number[]>();
+  const pushWallSeg = (ax: number, az: number, bx: number, bz: number, minY: number, maxY: number) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.08) return;
+    const pieces = Math.max(1, Math.ceil(d / 8));
+    for (let part = 0; part < pieces; part++) {
+      const t0 = part / pieces;
+      const t1 = (part + 1) / pieces;
+      const sx = ax + dx * t0;
+      const sz = az + dz * t0;
+      const ex = ax + dx * t1;
+      const ez = az + dz * t1;
+      const sid = wallSegs.length / 6;
+      wallSegs.push(sx, sz, ex, ez, minY, maxY);
+      const c0x = Math.floor(Math.min(sx, ex) / WALL_CELL);
+      const c1x = Math.floor(Math.max(sx, ex) / WALL_CELL);
+      const c0z = Math.floor(Math.min(sz, ez) / WALL_CELL);
+      const c1z = Math.floor(Math.max(sz, ez) / WALL_CELL);
+      for (let cx = c0x; cx <= c1x; cx++) {
+        for (let cz = c0z; cz <= c1z; cz++) {
+          const key = wallKey(cx, cz);
+          let list = wallHash.get(key);
+          if (!list) {
+            list = [];
+            wallHash.set(key, list);
+          }
+          list.push(sid);
+        }
+      }
+    }
+  };
+
+  {
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    const solidMeshes = buildingMeshes.concat(testTrackMeshes);
+    for (let mi = 0; mi < solidMeshes.length; mi++) {
+      const mesh = solidMeshes[mi];
+      const isBuilding = mi < buildingMeshes.length;
+      const pos = mesh.geometry.getAttribute('position');
+      if (!pos) continue;
+      const index = mesh.geometry.getIndex();
+      const triCount = index ? index.count / 3 : pos.count / 3;
+      const m = mesh.matrixWorld;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+        va.fromBufferAttribute(pos, i0).applyMatrix4(m);
+        vb.fromBufferAttribute(pos, i1).applyMatrix4(m);
+        vc.fromBufferAttribute(pos, i2).applyMatrix4(m);
+        e1.subVectors(vb, va);
+        e2.subVectors(vc, va);
+        nrm.crossVectors(e1, e2);
+        const len = nrm.length();
+        if (len < 1e-6) continue;
+        // Buildings: block every vertical/angled wall surface; Test_track: keep steep barrier walls only (ramps stay drivable).
+        const maxNy = isBuilding ? 0.72 : 0.42;
+        if (Math.abs(nrm.y / len) > maxNy) continue;
+        const minY = Math.min(va.y, vb.y, vc.y);
+        const maxY = Math.max(va.y, vb.y, vc.y);
+        if (maxY - minY < (isBuilding ? 0.25 : 0.65)) continue;
+        pushWallSeg(va.x, va.z, vb.x, vb.z, minY, maxY);
+        pushWallSeg(vb.x, vb.z, vc.x, vc.z, minY, maxY);
+        pushWallSeg(vc.x, vc.z, va.x, va.z, minY, maxY);
+      }
+    }
+  }
+
+  // Layer 2: Solid building core footprint AABBs (inset 0.25 m inside exterior wall triangles)
+  // guarantees a car can NEVER tunnel into or stay trapped inside ANY building at any speed.
+  interface BuildingFootprint {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    minY: number;
+    maxY: number;
+  }
+  const buildingBoxes: BuildingFootprint[] = [];
+  const buildingGrid = new Map<number, number[]>();
+  const B_CELL = 24;
+  if (buildingsGroup) {
+    const bChildren = (buildingsGroup as THREE.Object3D).children;
+    for (let i = 0; i < bChildren.length; i++) {
+      tmpBox.setFromObject(bChildren[i]);
+      if (tmpBox.isEmpty()) continue;
+      const sx = tmpBox.max.x - tmpBox.min.x;
+      const sz = tmpBox.max.z - tmpBox.min.z;
+      const sy = tmpBox.max.y - tmpBox.min.y;
+      if (sx < 1.5 || sz < 1.5 || sy < 1.5) continue;
+      const inset = Math.min(0.25, Math.min(sx, sz) * 0.08);
+      const fp: BuildingFootprint = {
+        minX: tmpBox.min.x + inset,
+        maxX: tmpBox.max.x - inset,
+        minZ: tmpBox.min.z + inset,
+        maxZ: tmpBox.max.z - inset,
+        minY: tmpBox.min.y,
+        maxY: tmpBox.max.y,
+      };
+      const bid = buildingBoxes.length;
+      buildingBoxes.push(fp);
+      const c0x = Math.floor(fp.minX / B_CELL);
+      const c1x = Math.floor(fp.maxX / B_CELL);
+      const c0z = Math.floor(fp.minZ / B_CELL);
+      const c1z = Math.floor(fp.maxZ / B_CELL);
+      for (let cx = c0x; cx <= c1x; cx++) {
+        for (let cz = c0z; cz <= c1z; cz++) {
+          const key = wallKey(cx, cz);
+          let list = buildingGrid.get(key);
+          if (!list) {
+            list = [];
+            buildingGrid.set(key, list);
+          }
+          list.push(bid);
+        }
+      }
+    }
+  }
+
+  const wallSeen = new Uint32Array(Math.max(1, wallSegs.length / 6));
+  const boxSeen = new Uint32Array(Math.max(1, buildingBoxes.length));
+  let wallStamp = 0;
+  const wallHit: NonNullable<TrackWorld['wallHit']> = (x, z, r, yBottom, prevX, prevZ) => {
+    wallStamp++;
+    if (wallStamp >= 0xffffffff) {
+      wallSeen.fill(0);
+      boxSeen.fill(0);
+      wallStamp = 1;
+    }
+    let bestPen = 0;
+    let bnx = 0;
+    let bnz = 0;
+
+    // 1) Exact wall triangle segments
+    const c0x = Math.floor((x - r) / WALL_CELL);
+    const c1x = Math.floor((x + r) / WALL_CELL);
+    const c0z = Math.floor((z - r) / WALL_CELL);
+    const c1z = Math.floor((z + r) / WALL_CELL);
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cz = c0z; cz <= c1z; cz++) {
+        const list = wallHash.get(wallKey(cx, cz));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const sid = list[k];
+          if (wallSeen[sid] === wallStamp) continue;
+          wallSeen[sid] = wallStamp;
+          const o = sid * 6;
+          if (wallSegs[o + 5] < yBottom + 0.14 || wallSegs[o + 4] > yBottom + 2.85) continue;
+          const ax = wallSegs[o];
+          const az = wallSegs[o + 1];
+          const dx = wallSegs[o + 2] - ax;
+          const dz = wallSegs[o + 3] - az;
+          const l2 = dx * dx + dz * dz;
+          let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const qx = ax + dx * t;
+          const qz = az + dz * t;
+          let nx = x - qx;
+          let nz = z - qz;
+          const distSq = nx * nx + nz * nz;
+          if (distSq >= r * r) continue;
+          const dist = Math.sqrt(distSq);
+          if (dist < 1e-4) {
+            nx = prevX - qx;
+            nz = prevZ - qz;
+            let dl = Math.hypot(nx, nz);
+            if (dl < 1e-4) {
+              nx = -dz;
+              nz = dx;
+              dl = Math.hypot(nx, nz) || 1;
+              if ((x - prevX) * nx + (z - prevZ) * nz > 0) {
+                nx = -nx;
+                nz = -nz;
+              }
+            }
+            nx /= dl;
+            nz /= dl;
+          } else {
+            nx /= dist;
+            nz /= dist;
+          }
+          const pen = r - dist;
+          if (pen > bestPen) {
+            bestPen = pen;
+            bnx = nx;
+            bnz = nz;
+          }
+        }
+      }
+    }
+
+    // 2) Solid building footprint containment guard (blocks tunneling even at 350+ km/h)
+    const b0x = Math.floor((x - r) / B_CELL);
+    const b1x = Math.floor((x + r) / B_CELL);
+    const b0z = Math.floor((z - r) / B_CELL);
+    const b1z = Math.floor((z + r) / B_CELL);
+    for (let cx = b0x; cx <= b1x; cx++) {
+      for (let cz = b0z; cz <= b1z; cz++) {
+        const list = buildingGrid.get(wallKey(cx, cz));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const bid = list[k];
+          if (boxSeen[bid] === wallStamp) continue;
+          boxSeen[bid] = wallStamp;
+          const b = buildingBoxes[bid];
+          if (b.maxY < yBottom + 0.18 || b.minY > yBottom + 2.85) continue;
+          const exMinX = b.minX - r;
+          const exMaxX = b.maxX + r;
+          const exMinZ = b.minZ - r;
+          const exMaxZ = b.maxZ + r;
+          if (x <= exMinX || x >= exMaxX || z <= exMinZ || z >= exMaxZ) continue;
+          // Strictly inside expanded footprint -> push out along shortest axis
+          const dLeft = x - exMinX;
+          const dRight = exMaxX - x;
+          const dTop = z - exMinZ;
+          const dBottom = exMaxZ - z;
+          let pen = dLeft;
+          let nx = -1;
+          let nz = 0;
+          if (dRight < pen) { pen = dRight; nx = 1; nz = 0; }
+          if (dTop < pen) { pen = dTop; nx = 0; nz = -1; }
+          if (dBottom < pen) { pen = dBottom; nx = 0; nz = 1; }
+          if (pen > bestPen) {
+            bestPen = pen;
+            bnx = nx;
+            bnz = nz;
+          }
+        }
+      }
+    }
+
+    return bestPen > 0 ? { nx: bnx, nz: bnz, pen: bestPen } : null;
+  };
+
+  // ---- Fast ground/road surface raycasting ----
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+  const hitNormal = new THREE.Vector3();
+  const meshNormalCache = new WeakMap<THREE.Object3D, THREE.Matrix3>();
+  const rayHits: THREE.Intersection[] = [];
+  const getCachedNormalMat = (obj: THREE.Object3D): THREE.Matrix3 => {
+    let m = meshNormalCache.get(obj);
+    if (!m) {
+      m = new THREE.Matrix3().getNormalMatrix(obj.matrixWorld);
+      meshNormalCache.set(obj, m);
+    }
+    return m;
+  };
+  let lastSampleX = Number.NaN;
+  let lastSampleZ = Number.NaN;
+  let lastSampleFromY = Number.NaN;
+  let lastSampleRes: number | null = null;
+  const resetSampleCache = () => {
+    lastSampleX = Number.NaN;
+    lastSampleZ = Number.NaN;
+    lastSampleFromY = Number.NaN;
+    lastSampleRes = null;
+  };
+  const sampleRoadY = (x: number, z: number, fromY: number): number | null => {
+    if (
+      Math.abs(x - lastSampleX) < 0.04 &&
+      Math.abs(z - lastSampleZ) < 0.04 &&
+      Math.abs(fromY - lastSampleFromY) < 0.35
+    ) {
+      return lastSampleRes;
+    }
+    const bucket = surfaceGrid.get(surfaceKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
+    if (!bucket || bucket.length === 0) return null;
+    const startY = Math.max(fromY + 2.8, 4.0);
+    rayOrigin.set(x, startY, z);
+    raycaster.set(rayOrigin, rayDown);
+    raycaster.near = 0;
+    raycaster.far = Math.max(12, startY + 6.0);
+    rayHits.length = 0;
+    raycaster.intersectObjects(bucket, false, rayHits);
+    let bestY: number | null = null;
+    for (let i = 0; i < rayHits.length; i++) {
+      const hit = rayHits[i];
+      if (!hit.face) continue;
+      hitNormal.copy(hit.face.normal).applyMatrix3(getCachedNormalMat(hit.object)).normalize();
+      if (hitNormal.y < 0.50) continue;
+      if (bestY === null || hit.point.y > bestY) bestY = hit.point.y;
+    }
+    lastSampleX = x;
+    lastSampleZ = z;
+    lastSampleFromY = fromY;
+    lastSampleRes = bestY;
+    return bestY;
+  };
+
+  const rawWaypoints = createMapWaypoints('extreme_city');
+  const waypoints = rawWaypoints.map((wp) => {
+    const approxY = wp.y ?? 0;
+    const hitY = sampleRoadY(wp.x, wp.z, approxY);
+    return { x: wp.x, y: hitY ?? approxY, z: wp.z };
+  });
+  const firstWp = waypoints[0] ?? { x: 0, y: 0, z: 0 };
+  const secondWp = waypoints[1] ?? { x: 1, y: 0, z: 0 };
+  const startHeading = Math.atan2(-(secondWp.x - firstWp.x), -(secondWp.z - firstWp.z));
+
+  const cityBounds = allBounds.isEmpty()
+    ? { minX: -550, maxX: 490, minZ: -580, maxZ: 210 }
+    : {
+        minX: allBounds.min.x,
+        maxX: allBounds.max.x,
+        minZ: allBounds.min.z,
+        maxZ: allBounds.max.z,
+      };
+  const playMinX = (streetBounds.isEmpty() ? cityBounds.minX : streetBounds.min.x) + 4;
+  const playMaxX = (streetBounds.isEmpty() ? cityBounds.maxX : streetBounds.max.x) - 4;
+  const playMinZ = (streetBounds.isEmpty() ? cityBounds.minZ : streetBounds.min.z) + 4;
+  const playMaxZ = (streetBounds.isEmpty() ? cityBounds.maxZ : streetBounds.max.z) - 4;
+
+  const edgeOut = { d: 0, nx: 0, nz: 0 };
+  const playAreaEdge: NonNullable<TrackWorld['playAreaEdge']> = (x, z) => {
+    let dx = 0;
+    let dz = 0;
+    if (x < playMinX) dx = x - playMinX;
+    else if (x > playMaxX) dx = x - playMaxX;
+    if (z < playMinZ) dz = z - playMinZ;
+    else if (z > playMaxZ) dz = z - playMaxZ;
+    const rawD = Math.hypot(dx, dz);
+    // Engine adds a 150m margin (soft zone starts at 120m); offset by 120m so deceleration ramps smoothly from 0 at the outer edge.
+    edgeOut.d = rawD > 0 ? rawD + 120 : 0;
+    edgeOut.nx = rawD > 1e-6 ? dx / rawD : 0;
+    edgeOut.nz = rawD > 1e-6 ? dz / rawD : 0;
+    return edgeOut;
+  };
+
+  try {
+    const stats = await mergeStaticCityMeshes(city, root, new Set<THREE.Object3D>(), sharedGeometries);
+    root.userData.ecMerge = stats;
+  } catch (err) {
+    console.warn('Extreme City static mesh merge skipped:', err);
+  }
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+  });
+  onProgress?.(98, 'اكتمل تجهيز خريطة المدينة الجديدة!');
+
+  return {
+    mapId: 'extreme_city',
+    nameAr: 'مدينة القيادة الحرة',
+    waypoints,
+    getRoadSurfaceAt: (x, z, _maxDistance = 60, referenceY = 0) => {
+      const y = sampleRoadY(x, z, referenceY);
+      if (y !== null) return { distance: 0, y };
+      if (x >= cityBounds.minX && x <= cityBounds.maxX && z >= cityBounds.minZ && z <= cityBounds.maxZ) {
+        return { distance: 0.5, y: 0 };
+      }
+      return null;
+    },
+    getRenderedRoadY: (x, z, fromY) => sampleRoadY(x, z, fromY),
+    resetSampleCache,
+    startHeading,
+    distanceLabelAr: '1.7 كم',
+    bounds: cityBounds,
+    playAreaEdge,
+    fuelStations: [],
+    checkpoints: [],
+    solids: {},
+    speedBumps: [],
+    challengeGates: [],
+    ready: Promise.resolve(),
+    wallHit,
+    setDrawDistance: () => {},
+    setDayNightState: (nightBlend = 0) => {
+      const nb = Math.max(0, Math.min(1, nightBlend));
+      skirtMat.color.setRGB(
+        0.18 * (1 - nb * 0.65),
+        0.21 * (1 - nb * 0.62),
+        0.24 * (1 - nb * 0.55)
+      );
+    },
+    setTextureAnisotropy: (anisotropy) => {
+      const a = Math.max(1, anisotropy);
+      diffuseTextures.forEach((tex) => {
+        if (tex.anisotropy !== a) {
+          tex.anisotropy = a;
+          tex.needsUpdate = true;
+        }
+      });
+    },
+    update: (dt, _now, _reflectionStrength, _px, _pz, roadWetness = 0) => {
+      lastRoadTime += dt;
+      const wet = Math.max(0, Math.min(1, roadWetness));
+      for (let i = 0; i < roadMats.length; i++) {
+        const entry = roadMats[i];
+        if (entry.uniforms) {
+          entry.uniforms.uWet.value = wet;
+          entry.uniforms.uTime.value = lastRoadTime;
+        }
+      }
+      if (roadMats.length > 0 && Math.abs(wet - lastWetness) > 0.015) {
+        lastWetness = wet;
+        for (let i = 0; i < roadMats.length; i++) {
+          const entry = roadMats[i];
+          entry.mat.roughness = entry.baseRough * (1 - wet * 0.68);
+          entry.mat.envMapIntensity = entry.baseEnv + wet * 1.15;
+        }
+      }
+    },
+    prewarm: () => {},
+    checkLampHit: (_px, _pz, _speedMs, vx, vz) => ({ hit: false, vx, vz }),
+    dispose: () => {
+      scene.remove(root);
+      sharedGeometries.forEach((g) => g.dispose());
+      sharedMaterials.forEach((m) => {
+        for (const value of Object.values(m)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        m.dispose();
+      });
+      diffuseTextures.clear();
+      surfaceGrid.clear();
+      wallHash.clear();
+      buildingGrid.clear();
+    },
+  };
+}
+
 export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onProgress?: (pct: number, stageAr: string) => void): Promise<TrackWorld> {
   let hongKongAssetMissing = false;
   if (mapId === 'hongkong') {
     const hkWorld = await buildHongKongWorld(scene, onProgress);
     if (hkWorld) return hkWorld;
     hongKongAssetMissing = true;
+  }
+  if (mapId === 'extreme_city') {
+    const ecWorld = await buildExtremeCityWorld(scene, onProgress);
+    if (ecWorld) return ecWorld;
   }
   const isHongKong = mapId === 'hongkong';
   const root = new THREE.Group();

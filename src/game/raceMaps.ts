@@ -11,6 +11,17 @@ export const RACE_MAPS = [
     distanceLabelAr: '2.4 كم',
   },
   {
+    id: 'extreme_city',
+    nameAr: 'مدينة القيادة الحرة',
+    shortNameAr: 'مدينة حرة',
+    regionAr: 'مدينة مفتوحة',
+    descAr: 'خريطة المدينة الكاملة بشوارعها الواسعة وحديقتها المركزية وحلبة التجارب مع تصادم صلب للمباني.',
+    file: 'models/extreme_car_driving_simulator_-_1.0_map.glb',
+    width: 1040,
+    depth: 790,
+    distanceLabelAr: '1.7 كم',
+  },
+  {
     id: 'practice',
     nameAr: 'طريق سباق مستقيم',
     shortNameAr: 'طريق مستقيم',
@@ -29,6 +40,41 @@ export const DEFAULT_RACE_MAP_ID: RaceMapId = 'hongkong';
 
 export const HONG_KONG_SPAWN_RAW = { x: 60, y: 36.07, z: 150 } as const;
 export const HONG_KONG_SCALE = 100;
+
+export const EXTREME_CITY_SPAWN_RAW = { x: -360, y: -5.78, z: 219.1 } as const;
+export const EXTREME_CITY_SCALE = 100;
+
+// Clean 24.9 m-wide 4-lane avenue perimeter loop (verified zero building overlaps).
+const EXTREME_CITY_CORNERS: ReadonlyArray<{ x: number; z: number }> = [
+  { x: -360, z: 219.1 },
+  { x: -80.9, z: 219.1 },
+  { x: -80.9, z: -150.7 },
+  { x: -545.8, z: -150.7 },
+  { x: -545.8, z: 219.1 },
+];
+
+function buildExtremeCityRawLoop(): { x: number; y: number; z: number }[] {
+  const out: { x: number; y: number; z: number }[] = [];
+  const step = 28;
+  const n = EXTREME_CITY_CORNERS.length;
+  for (let i = 0; i < n; i++) {
+    const a = EXTREME_CITY_CORNERS[i];
+    const b = EXTREME_CITY_CORNERS[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const segs = Math.max(1, Math.round(len / step));
+    for (let s = 0; s < segs; s++) {
+      const t = s / segs;
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: EXTREME_CITY_SPAWN_RAW.y,
+        z: a.z + (b.z - a.z) * t,
+      });
+    }
+  }
+  return out;
+}
+
+const EXTREME_CITY_RAW_LOOP = buildExtremeCityRawLoop();
 
 // Raw Hong Kong circuit points at scale 100 before subtracting HONG_KONG_SPAWN_RAW.
 // Centreline of the real GLB road loop (extracted from the map geometry), counter-clockwise from the start.
@@ -135,6 +181,13 @@ export function createMapWaypoints(mapId: RaceMapId): { x: number; z: number; y?
       x: p.x - HONG_KONG_SPAWN_RAW.x,
       y: p.y - HONG_KONG_SPAWN_RAW.y,
       z: p.z - HONG_KONG_SPAWN_RAW.z,
+    }));
+  }
+  if (mapId === 'extreme_city') {
+    return EXTREME_CITY_RAW_LOOP.map((p) => ({
+      x: p.x - EXTREME_CITY_SPAWN_RAW.x,
+      y: p.y - EXTREME_CITY_SPAWN_RAW.y,
+      z: p.z - EXTREME_CITY_SPAWN_RAW.z,
     }));
   }
   return Array.from({ length: 401 }, (_, index) => ({
