@@ -879,11 +879,12 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      // Physically balanced low-beam SpotLight: strong reach across 5-68m without blowing out the bumper
-      const spot = new THREE.SpotLight(beamHex, 0, 148, 0.50, 0.78, 1.48);
+      // Realistic low-beam profile: broad road coverage, controlled falloff, and a down-aimed reach.
+      // Keep the beam local to the player car to avoid excessive mobile GPU lighting cost.
+      const spot = new THREE.SpotLight(beamHex, 0, 112, 0.56, 0.74, 1.62);
       spot.position.set(lampX, lampY + 0.06, lampZ - 0.16);
       spot.castShadow = false;
-      spot.target.position.set(lampX * 0.72, -0.58, lampZ - 48);
+      spot.target.position.set(lampX * 0.72, -0.72, lampZ - 42);
       root.add(spot, spot.target);
       headSpots.push(spot);
 
@@ -988,7 +989,7 @@ export function buildDetailedCar(
       if (Math.abs(amount - currentBeamAmount) < 0.005) return;
       currentBeamAmount = amount;
       for (const spot of headSpots) {
-        spot.intensity = amount * 175;
+        spot.intensity = amount * 190;
         spot.visible = amount > 0.02;
       }
       headBeamMat.emissiveIntensity = amount * 5.2;
@@ -997,8 +998,8 @@ export function buildDetailedCar(
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.56;
-      headVolMat.opacity = amount * 0.085;
+      headGroundMat.opacity = amount * 0.60;
+      headVolMat.opacity = amount * 0.072;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
       for (const cone of headBeams) cone.visible = showPools;
