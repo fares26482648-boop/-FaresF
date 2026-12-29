@@ -88,6 +88,13 @@ export interface TrafficCar {
   placed: boolean;
   declineUntil: number;
   hintUntil: number;
+  signalDir: -1 | 0 | 1;
+  signalDelay: number;
+  pendingZTarget: number | null;
+  blinkerLeft: THREE.Mesh[];
+  blinkerRight: THREE.Mesh[];
+  blinkerLeftMat: THREE.MeshBasicMaterial;
+  blinkerRightMat: THREE.MeshBasicMaterial;
 }
 
 interface RaceState {
@@ -193,6 +200,22 @@ export class TrafficSystem {
       });
     }
     this.host.scene.add(car.group);
+    // Add amber front & rear turn-signal indicator lamps (left/right) for realistic lane-change signaling
+    const blinkGeo = new THREE.BoxGeometry(0.28, 0.14, 0.16);
+    const blinkerLeftMat = new THREE.MeshBasicMaterial({ color: 0xffaa11, transparent: true, opacity: 0.0 });
+    const blinkerRightMat = new THREE.MeshBasicMaterial({ color: 0xffaa11, transparent: true, opacity: 0.0 });
+    const bw = Math.max(0.75, spec.width * 0.44 * CAR_SCALE);
+    const bl = Math.max(1.5, getCarTargetLength(spec) * 0.46 * CAR_SCALE);
+    const by = Math.max(0.72, 0.56 * CAR_SCALE);
+    const mkLamp = (x: number, z: number, mat: THREE.MeshBasicMaterial) => {
+      const m = new THREE.Mesh(blinkGeo, mat);
+      m.position.set(x, by, z);
+      m.visible = false;
+      car.group.add(m);
+      return m;
+    };
+    const blinkerLeft = [mkLamp(-bw, -bl, blinkerLeftMat), mkLamp(-bw, bl, blinkerLeftMat)];
+    const blinkerRight = [mkLamp(bw, -bl, blinkerRightMat), mkLamp(bw, bl, blinkerRightMat)];
     const entry: TrafficCar = {
       car,
       spec,
@@ -220,6 +243,13 @@ export class TrafficSystem {
       placed: false,
       declineUntil: 0,
       hintUntil: 0,
+      signalDir: 0,
+      signalDelay: 0,
+      pendingZTarget: null,
+      blinkerLeft,
+      blinkerRight,
+      blinkerLeftMat,
+      blinkerRightMat,
     };
     return entry;
   }
@@ -248,6 +278,9 @@ export class TrafficSystem {
     t.stunTimer = 0;
     t.declineUntil = 0;
     t.hintUntil = 0;
+    t.signalDir = 0;
+    t.signalDelay = 0;
+    t.pendingZTarget = null;
     // Place along the road relative to the player's direction of travel.
     let x = p.x + fwdSign * along;
     // Avoid spawning on top of another car in the same lane.
@@ -400,41 +433,91 @@ export class TrafficSystem {
       if (t.brakeTimer > 0) vTarget = Math.min(vTarget, t.speed * 0.4);
     }
 
-    // --- Don't rear-end the car in front (AI only; the player has to look out for themselves) -----------------
+    // --- Don't rear-end the car in front (smart TTC braking + proactive overtaking) -------------------------
     let lead: TrafficCar | null = null;
     let leadGap = 1e9;
     for (let i = 0; i < this.cars.length; i++) {
       const o = this.cars[i];
       if (o === t || !o.placed || o.dir !== t.dir) continue;
       const gap = (o.x - t.x) * t.dir - (o.halfLen + t.halfLen);
-      if (gap > 0 && gap < leadGap && Math.abs(o.z - t.z) < o.halfW + t.halfW + 0.7) {
+      const laneOverlap = Math.abs(o.z - t.z) < o.halfW + t.halfW + 0.9;
+      if (gap > -1.0 && gap < leadGap && laneOverlap) {
         leadGap = gap;
         lead = o;
       }
     }
-    if (lead && leadGap < 34) {
-      const follow = Math.max(0, lead.speed * (leadGap < 9 ? 0.6 : 0.95));
+    const closingSpeed = lead ? Math.max(0, t.speed - lead.speed) : 0;
+    const ttc = closingSpeed > 0.5 ? leadGap / closingSpeed : 99;
+    if (lead && (leadGap < 40 || ttc < 2.8)) {
+      const safeRatio = leadGap < 8 ? 0.35 : leadGap < 16 ? 0.72 : 0.92;
+      const follow = Math.max(0, lead.speed * safeRatio);
       vTarget = Math.min(vTarget, follow);
-      // Boxed in: pick another lane.
-      if (t.zTimer > 0.8 && leadGap < 22 && !isRival) t.zTimer = 0.25;
+      // Fast-closing car proactively signals and moves to an open lane to overtake.
+      if (!isRival && (leadGap < 28 || ttc < 2.6) && t.zTimer > 0.45 && t.pendingZTarget === null) {
+        t.zTimer = 0.08;
+      }
+    }
+    // Non-prankster AI avoids a much slower or stopped player sitting in their lane.
+    if (!isRival && t.persona !== 'prankster') {
+      const pGap = (p.x - t.x) * t.dir - (t.halfLen + 3.8);
+      if (pGap > 0 && pGap < 48 && Math.abs(p.z - t.z) < t.halfW + 3.4) {
+        const playerFwdSpeed = p.vx * t.dir;
+        if (playerFwdSpeed < t.speed - 4) {
+          vTarget = Math.min(vTarget, Math.max(0, playerFwdSpeed * (pGap < 14 ? 0.4 : 0.85)));
+          if (t.pendingZTarget === null && t.zTimer > 0.35) t.zTimer = 0.05;
+        }
+      }
     }
     if (t.stunTimer > 0) vTarget = Math.min(vTarget, 5);
 
     const accelMax = Math.min(9, Math.max(3.2, t.spec.accelRate * 0.75)) * (1 - THREE.MathUtils.clamp(t.speed / Math.max(30, t.spec.maxSpeedKmh / 3.6), 0, 0.92));
-    const decelMax = t.brakeTimer > 0 ? 14 : 8;
+    const decelMax = t.brakeTimer > 0 || (lead && leadGap < 10) ? 16 : 9;
     const dv = THREE.MathUtils.clamp(vTarget - t.speed, -decelMax * dt, accelMax * dt);
     t.braking = dv < -1.5 * dt || t.brakeTimer > 0 || vTarget < t.speed - 1.5;
     t.speed = Math.max(0, t.speed + dv);
     t.car.setTailGlow?.(t.braking ? 1.0 : 0.16);
 
-    // --- Lateral behaviour -------------------------------------------------------------------------------------
+    // --- Lateral behaviour with turn-signal anticipation -----------------------------------------------------
     t.zTimer -= dt;
     if (isRival && this.race && this.race.phase === 'running') {
       this.rivalLateral(t, p);
+      t.pendingZTarget = null;
+    } else if (t.pendingZTarget !== null) {
+      t.signalDelay -= dt;
+      if (t.signalDelay <= 0) {
+        if (this.isLaneSafe(t, t.pendingZTarget, p)) {
+          t.zTarget = t.pendingZTarget;
+        }
+        t.pendingZTarget = null;
+      }
     } else if (t.zTimer <= 0) {
       t.zTimer = rand(def.laneEveryMin, def.laneEveryMax);
       this.pickLane(t, p);
     }
+
+    const activeLatTarget = t.pendingZTarget !== null ? t.pendingZTarget : t.zTarget;
+    const latDelta = activeLatTarget - t.z;
+    if (Math.abs(latDelta) > 0.85 && !isRival) {
+      // Turn-signal direction in the car's local frame (left = -1, right = +1)
+      const localRight = latDelta * t.dir;
+      t.signalDir = localRight > 0 ? -1 : 1;
+    } else {
+      t.signalDir = 0;
+    }
+
+    // Blink amber signal lamps cleanly at ~2.6 Hz
+    const blinkOn = Math.sin(this.clock * 16.5 + t.phase) > 0.0;
+    const leftActive = t.signalDir === -1 && blinkOn;
+    const rightActive = t.signalDir === 1 && blinkOn;
+    t.blinkerLeftMat.opacity = leftActive ? 0.96 : 0;
+    t.blinkerRightMat.opacity = rightActive ? 0.96 : 0;
+    for (let bi = 0; bi < t.blinkerLeft.length; bi++) {
+      t.blinkerLeft[bi].visible = leftActive;
+    }
+    for (let bi = 0; bi < t.blinkerRight.length; bi++) {
+      t.blinkerRight[bi].visible = rightActive;
+    }
+
     const maxLat = def.maxLatSpeed * (isRival ? 1.3 : 1) * THREE.MathUtils.clamp(1.25 - t.speed / 80, 0.35, 1);
     const wantVz = THREE.MathUtils.clamp((t.zTarget - t.z) * 1.5, -maxLat, maxLat);
     t.zVel += (wantVz - t.zVel) * (1 - Math.exp(-dt * 3.2));
@@ -455,23 +538,44 @@ export class TrafficSystem {
     t.heading = wrapPi(t.heading + wrapPi(wantHdg - t.heading) * (1 - Math.exp(-dt * 8)));
   }
 
+  private isLaneSafe(t: TrafficCar, targetZ: number, p: TrafficPlayer): boolean {
+    const blockedByTraffic = this.cars.some((o) => {
+      if (o === t || !o.placed || o.dir !== t.dir) return false;
+      const occupyZ = Math.abs(o.z - targetZ) < 3.6 || Math.abs(o.zTarget - targetZ) < 3.2 || (o.pendingZTarget !== null && Math.abs(o.pendingZTarget - targetZ) < 3.2);
+      if (!occupyZ) return false;
+      const dx = Math.abs(o.x - t.x);
+      return dx < o.halfLen + t.halfLen + 11;
+    });
+    if (blockedByTraffic) return false;
+    if (t.persona !== 'prankster') {
+      const playerClose = Math.abs(p.z - targetZ) < 3.8 && Math.abs(p.x - t.x) < t.halfLen + 12;
+      if (playerClose) return false;
+    }
+    return true;
+  }
+
   private pickLane(t: TrafficCar, p: TrafficPlayer) {
     const sign = t.dir === 1 ? 1 : -1;
     const lanes = LANES_Z.map((z) => z * sign);
-    // Weavers and pranksters sometimes cut across the whole carriageway, pranksters aim for the player's lane.
-    let target: number;
+    // Try preferred lane first, then fall back to any other clear lane for real overtaking.
+    const candidates: number[] = [];
     if (t.persona === 'prankster' && Math.random() < 0.45 && Math.sign(p.z) === sign && Math.abs(p.z - t.z) < 14) {
-      target = THREE.MathUtils.clamp(p.z, sign * 1.8, sign * 15.2);
+      candidates.push(THREE.MathUtils.clamp(p.z, sign * 1.8, sign * 15.2));
     } else if (t.persona === 'weaver' && Math.random() < 0.5) {
-      target = sign * rand(2, 15);
-    } else {
-      target = lanes[Math.floor(Math.random() * lanes.length)];
+      candidates.push(sign * rand(2, 15));
     }
-    // Don't move into a lane with a car right beside us.
-    const blocked = this.cars.some(
-      (o) => o !== t && o.placed && o.dir === t.dir && Math.abs(o.z - target) < 3 && Math.abs(o.x - t.x) < o.halfLen + t.halfLen + 8
-    );
-    if (!blocked) t.zTarget = target;
+    const shuffled = [...lanes].sort(() => Math.random() - 0.5);
+    for (const lane of shuffled) {
+      if (Math.abs(lane - t.z) > 1.8) candidates.push(lane);
+    }
+    for (const target of candidates) {
+      if (this.isLaneSafe(t, target, p)) {
+        // Blink turn signal briefly before steering across into the target lane.
+        t.pendingZTarget = target;
+        t.signalDelay = t.persona === 'cruiser' ? 0.55 : 0.32;
+        return;
+      }
+    }
   }
 
   private animateWheels(t: TrafficCar, dt: number) {
@@ -745,6 +849,9 @@ export class TrafficSystem {
 
   private disposeCar(t: TrafficCar) {
     this.host.scene.remove(t.car.group);
+    if (t.blinkerLeft[0]) t.blinkerLeft[0].geometry.dispose();
+    t.blinkerLeftMat.dispose();
+    t.blinkerRightMat.dispose();
     t.car.dispose();
   }
 

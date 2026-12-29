@@ -5525,13 +5525,37 @@ export function attachCarModel(
         try {
           if (!hasOwnInterior) fitCockpitAnchorToBody(bodyTiltGroup, wheels);
           else {
-            // Dark tinted glass layers are opaque black from inside; hide them while the interior camera is active.
+            // Hide ALL glass/windscreen/tinted glazing layers (both exterior and _int_/interior layers)
+            // so dark tinted or double-sided glass never turns black in front of the driver's eye
+            // (fixes Jeep Gladiator, Ford E-450 Ambulance, and Aston Martin Vantage GTE cockpits).
+            const GLASS_RE = /glass|window|windscreen|windshield|glazing|tint|visor|canopy|lexan/i;
+            const SKIP_RE = /mirror|badg|light|lamp|head|tail|led|bulb|gauge|dial|screen_ui|dash_screen|cluster/i;
             root.traverse((o) => {
               const m = o as THREE.Mesh;
-              if (m.isMesh && /glass|window/i.test(m.name) && !/mirror|badg|_int_|interior/i.test(m.name)) {
+              if (!m.isMesh) return;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              const matNames = mats.map((mt) => mt?.name || '').join(' ');
+              const isGlassMesh = GLASS_RE.test(m.name) || GLASS_RE.test(matNames);
+              const isSkip = SKIP_RE.test(m.name) && !/windscreen|windshield/i.test(m.name);
+              if (isGlassMesh && !isSkip) {
+                interiorGlassMeshes.push(m);
+                return;
+              }
+              // On Jeep/Ambulance/Aston, opaque black low-poly cabin blackout planes or visor strips
+              // sometimes block the upper windshield from the driver's eye.
+              const isProblemCar =
+                spec.id === 'jeep_gladiator_2020' ||
+                spec.id === 'ford_e450_ambulance_2003' ||
+                spec.id === 'aston_martin_vantage_gte_2018' ||
+                (spec.modelUrl ?? '').includes('jeep_gladiator') ||
+                (spec.modelUrl ?? '').includes('ambulance') ||
+                (spec.modelUrl ?? '').includes('aston_martin_vantage');
+              if (isProblemCar && /blackout|sunstrip|banner|wind_banner|decal_glass|glass_black|int_black|occlusion|interior_shadow/i.test(`${m.name} ${matNames}`)) {
                 interiorGlassMeshes.push(m);
               }
             });
+            // Keep the driver eye anchor below any roof/header bar on GLB interiors as well
+            fitCockpitAnchorToBody(bodyTiltGroup, wheels);
           }
         } catch (err) {
           console.warn('Cockpit eye-point fit skipped:', err);

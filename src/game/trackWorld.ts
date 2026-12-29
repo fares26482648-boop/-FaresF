@@ -171,8 +171,10 @@ diffuseColor.rgb *= mix(1.0, 0.78, asphPuddleMask);`
 float rWeather = (asphMacro - 0.5) * 0.09 + (asphMed - 0.5) * 0.06 + (asphMicro - 0.5) * 0.07;
 roughnessFactor = clamp(roughnessFactor + rWeather - asphPatch * 0.35 - asphTrackWear * 0.16 * (1.0 - uWet * 0.6) - asphJoint * 0.45, 0.04, 0.98);
 if (uWet > 0.04) {
-  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.60, asphDampBorder * 0.65);
-  roughnessFactor = mix(roughnessFactor, 0.045, asphPuddleMask);
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.48, asphDampBorder * 0.72);
+  roughnessFactor = mix(roughnessFactor, 0.024, asphPuddleMask);
+  // Subtle sky-mirror sheen on standing rain puddles for stronger wet-asphalt reflection feel
+  diffuseColor.rgb += vec3(0.032, 0.046, 0.068) * asphPuddleMask * uWet;
 }`
       );
   };
@@ -3251,6 +3253,153 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       beaconInst.frustumCulled = false;
       root.add(beaconInst);
     }
+  } else {
+    // Rich roadside scenery along the 80 km straight racing highway (instanced, zero collision changes):
+    // 1) Reflective green highway distance/speed signs every 500 m
+    // 2) Perimeter highway fence posts & top rail behind the guardrails
+    // 3) Distant desert/mountain ridge silhouettes flanking both horizons for strong depth & speed sense
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512;
+    signCanvas.height = 256;
+    const sCtx = signCanvas.getContext('2d');
+    if (sCtx) {
+      sCtx.fillStyle = '#0c5b38';
+      sCtx.fillRect(0, 0, 512, 256);
+      sCtx.strokeStyle = '#f8fafc';
+      sCtx.lineWidth = 14;
+      sCtx.strokeRect(14, 14, 484, 228);
+      sCtx.fillStyle = '#f8fafc';
+      sCtx.font = 'bold 58px Cairo, sans-serif';
+      sCtx.textAlign = 'center';
+      sCtx.textBaseline = 'middle';
+      sCtx.fillText('طريق السباق السريع', 256, 86);
+      sCtx.fillStyle = '#fde047';
+      sCtx.font = 'bold 48px Chakra Petch, monospace';
+      sCtx.fillText('MAX SPEED · 320', 256, 174);
+    }
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    hkManagedTextures.push(signTex);
+
+    const signBoardMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      roughness: 0.34,
+      metalness: 0.12,
+      emissive: 0x0a2e1c,
+      emissiveIntensity: 0.25,
+    });
+    const signPoleMat = new THREE.MeshStandardMaterial({
+      color: 0x7a838c,
+      roughness: 0.42,
+      metalness: 0.78,
+    });
+    const speedBoardGeo = new THREE.BoxGeometry(0.18, 2.7, 5.4);
+    const speedPoleGeo = new THREE.CylinderGeometry(0.12, 0.14, 6.2, 8);
+    hongKongSharedMaterials.add(signBoardMat);
+    hongKongSharedMaterials.add(signPoleMat);
+    hongKongSharedGeometries.push(speedBoardGeo, speedPoleGeo);
+
+    const signSpacing = 520;
+    const signCount = Math.floor((roadEnd - roadStart - 400) / signSpacing) * 2;
+    const signBoardInst = new THREE.InstancedMesh(speedBoardGeo, signBoardMat, Math.max(1, signCount));
+    const signPoleInst = new THREE.InstancedMesh(speedPoleGeo, signPoleMat, Math.max(1, signCount * 2));
+    const propDummy = new THREE.Object3D();
+    let sIdx = 0;
+    let spIdx = 0;
+    for (let sx = roadStart + 320; sx < roadEnd - 220; sx += signSpacing) {
+      for (const side of [-1, 1]) {
+        const z = side * (barrierOffsetZ + 3.6);
+        propDummy.position.set(sx, 5.5, z);
+        propDummy.rotation.set(0, side > 0 ? Math.PI : 0, 0);
+        propDummy.scale.set(1, 1, 1);
+        propDummy.updateMatrix();
+        signBoardInst.setMatrixAt(sIdx++, propDummy.matrix);
+        for (const pOff of [-1.8, 1.8]) {
+          propDummy.position.set(sx, 2.9, z + pOff);
+          propDummy.rotation.set(0, 0, 0);
+          propDummy.updateMatrix();
+          signPoleInst.setMatrixAt(spIdx++, propDummy.matrix);
+        }
+      }
+    }
+    signBoardInst.count = sIdx;
+    signPoleInst.count = spIdx;
+    signBoardInst.computeBoundingSphere();
+    signPoleInst.computeBoundingSphere();
+    signBoardInst.frustumCulled = false;
+    signPoleInst.frustumCulled = false;
+    root.add(signBoardInst, signPoleInst);
+
+    // Secondary outer steel fence framing the corridor behind the guardrails
+    const fencePostGeo = new THREE.BoxGeometry(0.14, 2.3, 0.14);
+    const fenceRailGeo = new THREE.BoxGeometry(16.0, 0.10, 0.08);
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.55, metalness: 0.65 });
+    hongKongSharedGeometries.push(fencePostGeo, fenceRailGeo);
+    hongKongSharedMaterials.add(fenceMat);
+    const fenceStep = 16;
+    const fenceMaxCount = Math.ceil((roadEnd - roadStart) / fenceStep) * 2;
+    const fencePostInst = new THREE.InstancedMesh(fencePostGeo, fenceMat, Math.max(1, fenceMaxCount));
+    const fenceRailInst = new THREE.InstancedMesh(fenceRailGeo, fenceMat, Math.max(1, fenceMaxCount));
+    let fIdx = 0;
+    const fenceZOffset = barrierOffsetZ + 6.8;
+    for (let fx = roadStart + 8; fx < roadEnd - 8; fx += fenceStep) {
+      for (const side of [-1, 1]) {
+        const z = side * fenceZOffset;
+        propDummy.position.set(fx, 1.15, z);
+        propDummy.rotation.set(0, 0, 0);
+        propDummy.scale.set(1, 1, 1);
+        propDummy.updateMatrix();
+        fencePostInst.setMatrixAt(fIdx, propDummy.matrix);
+        propDummy.position.set(fx + fenceStep * 0.5, 1.95, z);
+        propDummy.updateMatrix();
+        fenceRailInst.setMatrixAt(fIdx, propDummy.matrix);
+        fIdx++;
+      }
+    }
+    fencePostInst.count = fIdx;
+    fenceRailInst.count = fIdx;
+    fencePostInst.computeBoundingSphere();
+    fenceRailInst.computeBoundingSphere();
+    fencePostInst.frustumCulled = false;
+    fenceRailInst.frustumCulled = false;
+    root.add(fencePostInst, fenceRailInst);
+
+    // Distant sculpted desert mountain ridges flanking both sides of the straight road
+    const ridgeGeo = new THREE.ConeGeometry(165, 130, 7);
+    ridgeGeo.scale(1.65, 1.0, 0.95);
+    const ridgeMat = new THREE.MeshStandardMaterial({
+      color: 0x9b876d,
+      roughness: 0.96,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    hongKongSharedGeometries.push(ridgeGeo);
+    hongKongSharedMaterials.add(ridgeMat);
+    const ridgeStep = 440;
+    const ridgeCap = Math.ceil((roadEnd - roadStart) / ridgeStep) * 2;
+    const ridgeInst = new THREE.InstancedMesh(ridgeGeo, ridgeMat, Math.max(1, ridgeCap));
+    let rSeed = 44193;
+    const rRand = () => {
+      rSeed = (rSeed * 1664525 + 1013904223) | 0;
+      return (rSeed >>> 0) / 4294967296;
+    };
+    let rIdx = 0;
+    for (let rx = roadStart; rx < roadEnd; rx += ridgeStep) {
+      for (const side of [-1, 1]) {
+        const sX = 0.8 + rRand() * 1.1;
+        const sY = 0.65 + rRand() * 1.35;
+        const sZ = 0.75 + rRand() * 0.85;
+        propDummy.position.set(rx + (rRand() - 0.5) * 140, 26 * sY - 14, side * (360 + rRand() * 240));
+        propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
+        propDummy.scale.set(sX, sY, sZ);
+        propDummy.updateMatrix();
+        ridgeInst.setMatrixAt(rIdx++, propDummy.matrix);
+      }
+    }
+    ridgeInst.count = rIdx;
+    ridgeInst.computeBoundingSphere();
+    ridgeInst.frustumCulled = false;
+    root.add(ridgeInst);
   }
 
   let lastBuildingPlayerX = roadStart + 65;

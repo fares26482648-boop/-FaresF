@@ -161,9 +161,7 @@ export interface GraphicsSettings {
   targetFps: TargetFps;
   adaptiveQuality: boolean;
   weatherMode: WeatherMode;
-  motionBlur: boolean;
   reflections: boolean;
-  ambientOcclusion: boolean;
   shadows: boolean;
   steeringUi: SteeringUiMode;
 }
@@ -182,9 +180,7 @@ export function getGraphicsPresetOverrides(
       drawDistance: 'short',
       targetFps: 60,
       adaptiveQuality: true,
-      motionBlur: false,
       reflections: false,
-      ambientOcclusion: false,
       shadows: false,
     };
   }
@@ -199,9 +195,7 @@ export function getGraphicsPresetOverrides(
       drawDistance: 'far',
       targetFps: 60,
       adaptiveQuality: true,
-      motionBlur: false,
       reflections: true,
-      ambientOcclusion: true,
       shadows: true,
     };
   }
@@ -215,9 +209,7 @@ export function getGraphicsPresetOverrides(
     drawDistance: 'medium',
     targetFps: 60,
     adaptiveQuality: true,
-    motionBlur: false,
     reflections: true,
-    ambientOcclusion: false,
     shadows: true,
   };
 }
