@@ -583,9 +583,7 @@ const CLOUD_PUFF_FRAG = `
 
     col *= 1.0 - (1.0 - litHeight) * 0.26 * falloff;
 
-    float fogFactor = smoothstep(1600.0, 2590.0, vDist) * 0.28;
-    col = mix(col, uFogColor, fogFactor);
-
+    // Zero fog wash on clouds so sky & horizon stay crystal-clear
     gl_FragColor = vec4(col, clamp(alpha * 1.05, 0.0, 0.96));
   }
 `;

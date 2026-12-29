@@ -281,10 +281,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.78 },
+    uSharpness: { value: 0.88 },
     uContrast: { value: 1.09 },
     uSaturation: { value: 1.15 },
-    uVignette: { value: 0.08 },
+    uVignette: { value: 0.0 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
@@ -367,28 +367,19 @@ const CLARITY_GRADE_SHADER = {
       col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.52);
       col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.34);
 
-      // Zero daylight haze; faint halation strictly on extreme peak night lamps & neon
-      float avgLum = dot(avgCross, vec3(0.299, 0.587, 0.114));
-      float halationAmt = smoothstep(0.92, 1.0, avgLum) * (uNight * 0.022 + uGolden * 0.010);
-      col += max(vec3(0.0), avgCross - vec3(0.88)) * halationAmt * vec3(1.04, 0.95, 0.88);
-
-      // Subtle golden-hour atmospheric sun scatter strictly when facing the low sun
+      // Zero halation glow bleed, zero bloom wash, zero speed darkening vignette
       if (uSunVis > 0.01 && uGolden > 0.04) {
         vec2 sd = (vUv - uSunPos) * vec2(1.35, 1.0);
         float sDist = length(sd);
         float sAngle = atan(sd.y, sd.x);
         float rays = 0.72 + 0.28 * sin(sAngle * 7.0 + uGolden * 2.0) * cos(sAngle * 4.0);
-        float scatter = exp(-sDist * 2.8) * rays * uSunVis * uGolden * 0.16;
+        float scatter = exp(-sDist * 2.8) * rays * uSunVis * uGolden * 0.14;
         col += vec3(1.0, 0.70, 0.34) * scatter;
       }
 
       // Clean highlight rolloff keeps paint metallics, chrome & clouds crisp without blown-out glare
       col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.86)) * 0.44);
 
-      // Very gentle edge vignette so the road and sides stay bright and crystal-clear
-      vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
-      float vig = 1.0 - smoothstep(0.52, 1.0, dot(vc, vc)) * (uVignette + uSpeed * 0.025);
-      col *= vig;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
@@ -1003,7 +994,7 @@ export class FaresRacingEngine {
     // Raising near plane from 0.25 -> 0.42 nearly doubles depth precision at far road distances
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.28, 13500);
     this.cam.layers.enable(1); // Render cars on their unlit layer while keeping the world visible.
-    this.anisotropy = Math.min(this.isMobileViewport() ? 8 : 16, this.renderer.capabilities.getMaxAnisotropy());
+    this.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
     // Crisp lighting rig: Hemisphere + Sun Directional + subtle cool sky rim light on desktop
     this.hemiLight = new THREE.HemisphereLight(0x82caff, 0x75634e, 1.18);
@@ -1144,7 +1135,8 @@ export class FaresRacingEngine {
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
     this.scene.background = new THREE.Color(0x9bd3ff);
-    this.scene.fog = new THREE.Fog(0x9bd3ff, 2800, 14500);
+    // Zero distance fog across all maps so roads, buildings, and skylines stay razor-clear
+    this.scene.fog = null;
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
     this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra'), !mobile && !lowEnd);
     this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
@@ -1840,10 +1832,7 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    // Maximum grazing-angle anisotropic filtering keeps distant roads, lane markings & car decals crystal-clear.
-    if (this.isMobileViewport()) return Math.min(this.isLowEndDevice() ? 4 : 8, this.anisotropy);
-    const tq = this.settings.textureQuality;
-    if (tq === 'low') return Math.min(12, this.anisotropy);
+    // Maximum hardware grazing-angle anisotropic filtering on every device and map.
     return this.anisotropy;
   }
 
@@ -1920,11 +1909,11 @@ export class FaresRacingEngine {
         0.24,
         1.32
       );
+      // Zero bloom Gaussian blur pass for absolute edge-to-edge clarity
       bloom.enabled = false;
-      composer.addPass(bloom);
       composer.addPass(new OutputPass());
       const clarity = new ShaderPass(CLARITY_GRADE_SHADER);
-      clarity.uniforms.uSharpness.value = q === 'ultra' ? 0.86 : 0.72;
+      clarity.uniforms.uSharpness.value = q === 'ultra' ? 0.92 : 0.80;
       clarity.uniforms.uResolution.value.set(rtW, rtH);
       composer.addPass(clarity);
       this.composer = composer;
@@ -1948,8 +1937,8 @@ export class FaresRacingEngine {
       const goldenW = this.dayCycleGoldenBlend * (1 - this.dayCycleNightBlend);
       this.clarityPass.uniforms.uGolden.value = goldenW;
       this.clarityPass.uniforms.uNight.value = this.dayCycleNightBlend;
-      const spdKmh = Math.hypot(this.vx, this.vz) * 3.6;
-      this.clarityPass.uniforms.uSpeed.value = THREE.MathUtils.clamp((spdKmh - 135) / 165, 0, 1);
+      // Zero speed-linked post-processing blur or darkening at any speed or nitro
+      this.clarityPass.uniforms.uSpeed.value = 0;
       // Skip sun projection outside golden hour to save per-frame matrix work at midday & night
       if (goldenW > 0.04 && this.rainIntensity < 0.92) {
         const sunScreen = this._v3a.copy(this.cam.position).addScaledVector(this._sunDir, 2000).project(this.cam);
@@ -1984,21 +1973,13 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Keep both mobile and desktop crisp so car emblems & distant roads stay razor-sharp.
-    const mobilePixelCap = lowEnd ? 1.15 : 1.50;
+    // Lock render resolution at crisp full target scale so nothing ever downscales into blur.
+    const mobilePixelCap = lowEnd ? 1.25 : 1.75;
     const desktopPixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.6 : 1.35;
+      q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.75 : 1.5;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
-    const adaptiveScale =
-      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
-    const requestedPixelRatio = Math.max(mobileViewport ? 1.0 : 1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.85 : 1.0;
-    const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
-    return Math.min(
-      Math.max(minPr, rawPr),
-      pixelCap,
-      hardwarePixelRatioCap
-    );
+    const requestedPixelRatio = Math.max(1.0, Math.min(window.devicePixelRatio || 1, pixelCap));
+    return Math.min(requestedPixelRatio, pixelCap, hardwarePixelRatioCap);
   }
 
   private applyDynamicPixelRatio() {
@@ -2102,7 +2083,7 @@ export class FaresRacingEngine {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
       if (this.clarityPass) {
-        this.clarityPass.uniforms.uSharpness.value = q === 'ultra' ? 0.86 : 0.72;
+        this.clarityPass.uniforms.uSharpness.value = q === 'ultra' ? 0.92 : 0.80;
         this.clarityPass.uniforms.uResolution.value.set(
           Math.max(1, Math.floor(viewWidth * nextPr)),
           Math.max(1, Math.floor(viewHeight * nextPr))
@@ -2271,15 +2252,10 @@ export class FaresRacingEngine {
     const qualityExposure = (this.settings.quality === 'ultra' ? 1.02 : this.settings.quality === 'high' ? 1.01 : 0.99) * mobileExpBoost;
     this.renderer.toneMappingExposure =
       qualityExposure * (1.01 * db + 1.03 * gb + 1.06 * nb);
-    // Restrained bloom: clean daylight, natural glow on headlights, brake lights & night neon
+    // Disable Gaussian bloom blur across all weather & times of day for crystal-clear visuals
     if (this.bloomPass) {
-      const base = this.settings.lightingQuality === 'ultra' ? 0.16 : 0.10;
-      const nightAmt = Math.max(0, (nb - 0.14) / 0.86) * 0.88;
-      const goldAmt = Math.max(0, (gb - 0.32) / 0.68) * 0.38;
-      const rainAmt = this.rainIntensity * 0.24;
-      const bloomAmt = Math.min(1, Math.max(nightAmt, goldAmt, rainAmt));
-      this.bloomPass.strength = base * bloomAmt;
-      this.bloomPass.enabled = this.settings.lightingQuality !== 'low' && bloomAmt > 0.01;
+      this.bloomPass.strength = 0;
+      this.bloomPass.enabled = false;
     }
 
     if (
@@ -4110,21 +4086,11 @@ export class FaresRacingEngine {
         if (this.adaptiveSlowSec >= (isMob ? 1.2 : 2.2) && this.adaptiveCooldownSec <= 0) {
           this.adaptiveSlowSec = 0;
           this.adaptiveCooldownSec = isMob ? 3.5 : 6.0;
-          // Trim secondary overhead FIRST so cars and road markings stay razor-sharp before lowering resolution.
+          // Keep render resolution locked at crisp native scale (never blur framebuffer on load dips).
           if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
             this.applyRuntimeQualityState();
-          } else if (isMob && this.dynamicResScale > 0.88) {
-            this.dynamicResScale = 0.86;
-            this.applyDynamicPixelRatio();
-          } else if (!isMob && this.dynamicResScale > 0.92) {
-            this.dynamicResScale = 0.90;
-            this.applyDynamicPixelRatio();
-          } else if (isMob && this.dynamicResScale > 0.78) {
-            this.dynamicResScale = 0.78;
-            this.applyDynamicPixelRatio();
           } else if (isMob && this.fpsEma < 36 && this.adaptiveLevel < 2) {
-            this.dynamicResScale = 0.72;
             this.adaptiveLevel = 2;
             this.applyRuntimeQualityState();
           }
@@ -4135,16 +4101,10 @@ export class FaresRacingEngine {
         if (this.adaptiveFastSec >= 5.5 && this.adaptiveCooldownSec <= 0) {
           this.adaptiveFastSec = 0;
           this.adaptiveCooldownSec = 6.0;
+          this.dynamicResScale = 1.0;
           if (this.adaptiveLevel > 1) {
             this.adaptiveLevel = 1;
-            this.dynamicResScale = Math.max(this.dynamicResScale, 0.74);
             this.applyRuntimeQualityState();
-          } else if (this.dynamicResScale < 0.85) {
-            this.dynamicResScale = 0.86;
-            this.applyDynamicPixelRatio();
-          } else if (this.dynamicResScale < 0.99) {
-            this.dynamicResScale = 1.0;
-            this.applyDynamicPixelRatio();
           } else if (this.adaptiveLevel > 0) {
             this.adaptiveLevel = 0;
             this.applyRuntimeQualityState();
@@ -6792,48 +6752,17 @@ export class FaresRacingEngine {
       }
     }
 
-    // High-Speed 3D Wind Streaks
-    if (this.windLines && this.windPosAttr && this.windMat) {
-      const speedKmhNow = sv * 3.6;
-      // Subtle speed cue only: bright full-length lines at normal speeds read as floating wires.
-      const windAlpha = nt
-        ? 0.3
-        : THREE.MathUtils.clamp((speedKmhNow - 170) / 260, 0, 0.14);
-      this.windLines.visible = windAlpha > 0.02 && !this.showroomMode;
-      if (this.windLines.visible) {
-        this.windMat.opacity = windAlpha;
-        this.windMat.color.setHex(nt ? 0x7dd3fc : 0xe2f3ff);
-        const wArr = this.windPosAttr.array as Float32Array;
-        const streakLen = 1.6 + (nt ? 3.2 : (speedKmhNow / 260) * 2.4);
-        for (let i = 0; i < this.windCount; i++) {
-          let zRel = this.windSeeds[i * 3 + 2] + (sv * dt * 1.45);
-          if (zRel > 22) zRel -= 44;
-          this.windSeeds[i * 3 + 2] = zRel;
-          const xLat = this.windSeeds[i * 3 + 0];
-          const yH = this.visualRideY + this.windSeeds[i * 3 + 1];
-          const x1 = px + rx * xLat - fx * zRel;
-          const z1 = pz + rz * xLat - fz * zRel;
-          const x2 = x1 + fx * streakLen;
-          const z2 = z1 + fz * streakLen;
-          const b = i * 6;
-          wArr[b + 0] = x1;
-          wArr[b + 1] = yH;
-          wArr[b + 2] = z1;
-          wArr[b + 3] = x2;
-          wArr[b + 4] = yH;
-          wArr[b + 5] = z2;
-        }
-        this.windPosAttr.needsUpdate = true;
-      }
+    // Disable high-speed 3D wind streaks & dry-road gray wake haze for crystal-clear vision at every speed
+    if (this.windLines) {
+      this.windLines.visible = false;
     }
 
-    if (sv > 20 || (onSand && sv > 4.5) || (this.roadWetness > 0.25 && sv > 14)) {
+    if (onSand && sv > 4.5) {
       this.wakeTimer -= dt;
       if (this.wakeTimer <= 0) {
-        const wetSpray = onPavedRoad && this.roadWetness > 0.25;
-        this.wakeTimer = onSand ? 0.034 : wetSpray ? 0.038 : 0.065;
-        this.emitWheelWake(lx, this.visualRideY, lz, onSand, wetSpray);
-        this.emitWheelWake(rxp, this.visualRideY, rzp, onSand, wetSpray);
+        this.wakeTimer = 0.04;
+        this.emitWheelWake(lx, this.visualRideY, lz, true, false);
+        this.emitWheelWake(rxp, this.visualRideY, rzp, true, false);
       }
     }
 
@@ -8279,7 +8208,7 @@ export class FaresRacingEngine {
         muted: this.audio.muted,
         isDrifting,
         isNitroActive: nt,
-        speedFxOpacity: nt ? 0.85 : THREE.MathUtils.clamp((sv - 45) / 70, 0, 0.52),
+        speedFxOpacity: 0,
         districtName: distName,
         bestRaceTime: this.bestRaceTime,
         wantedLevel: this.wantedLevel,

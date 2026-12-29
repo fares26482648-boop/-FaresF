@@ -499,9 +499,7 @@ async function buildHongKongWorld(
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        if (isBridgeOrRoad || isRoadMark || isSidewalkOrCurb) {
-          tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
-        }
+        tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
         diffuseTextures.add(tex);
       }
       // Preserve doubleSided flag from the original Hong Kong GLB so thin facades, signs,
@@ -1251,7 +1249,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltTexture.wrapT = THREE.RepeatWrapping;
   // Crisp ~24m tile along each 2000m section
   asphaltTexture.repeat.set(84, 2);
-  asphaltTexture.anisotropy = isCoarsePhoneEarly ? 8 : 16;
+  asphaltTexture.anisotropy = 16;
 
   const asphaltNormalMap = new THREE.DataTexture(
     normalBuf,
@@ -1272,7 +1270,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltRoughnessMap.wrapS = THREE.RepeatWrapping;
   asphaltRoughnessMap.wrapT = THREE.RepeatWrapping;
   asphaltRoughnessMap.repeat.set(84, 2);
-  asphaltRoughnessMap.anisotropy = isCoarsePhoneEarly ? 8 : 16;
+  asphaltRoughnessMap.anisotropy = 16;
 
   asphaltMaterial.map = asphaltTexture;
   if (!isCoarsePhoneEarly) {
@@ -1338,7 +1336,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   groundTexture.wrapS = THREE.RepeatWrapping;
   groundTexture.wrapT = THREE.RepeatWrapping;
   groundTexture.repeat.set(140, 60);
-  groundTexture.anisotropy = 12;
+  groundTexture.anisotropy = 16;
   groundMaterial.map = groundTexture;
 
   // Procedural 512x512 concrete shoulder texture with slab expansion joints & subtle curb grit
@@ -1603,7 +1601,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   poleTexture.colorSpace = THREE.SRGBColorSpace;
   poleTexture.wrapS = THREE.RepeatWrapping;
   poleTexture.wrapT = THREE.ClampToEdgeWrapping;
-  poleTexture.anisotropy = 12;
+  poleTexture.anisotropy = 16;
   const poleMaterial = new THREE.MeshStandardMaterial({
     color: 0xb0b5b7, map: poleTexture, metalness: 0.78, roughness: 0.42,
   });

@@ -277,7 +277,7 @@ export class RainGroundSystem {
     const show = rainIntensity > 0.04;
     this.rippleMesh.visible = show;
     this.splashMesh.visible = show;
-    this.mistMesh.visible = show && rainIntensity > 0.22;
+    this.mistMesh.visible = false;
     if (!show) {
       this.seeded = false;
       return;
@@ -289,7 +289,7 @@ export class RainGroundSystem {
     const nightGlow = 1 + nightBlend * 0.35;
     this.rippleMat.opacity = Math.min(0.38, (0.14 + rBoost * 0.15) * wetBoost * nightGlow);
     this.splashMat.opacity = Math.min(0.36, (0.12 + rBoost * 0.15) * nightGlow);
-    this.mistMat.opacity = Math.max(0, (rainIntensity - 0.22) * 0.22 * (1 - nightBlend * 0.20));
+    this.mistMat.opacity = 0;
 
     // Bias spawn center ahead of the car so ripples dance vividly right inside the camera view
     const leadX = Math.max(-18, Math.min(18, vx * 0.48));
