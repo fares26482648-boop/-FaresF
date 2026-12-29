@@ -15,6 +15,7 @@ import {
   Lightbulb,
   LightbulbOff,
   MapPin,
+  Maximize2,
   Megaphone,
   Move,
   Music,
@@ -726,6 +727,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <Volume2 className="w-5 h-5 text-sky-300" />
                   )}
                   <span>{hud.muted ? 'مكتوم' : 'الصوت'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutsOpen(false);
+                    const root = document.documentElement as HTMLElement & {
+                      requestFullscreen?: () => Promise<void>;
+                      webkitRequestFullscreen?: () => Promise<void>;
+                    };
+                    if (document.fullscreenElement) {
+                      document.exitFullscreen?.().catch(() => undefined);
+                    } else {
+                      const req = root.requestFullscreen?.() ?? root.webkitRequestFullscreen?.();
+                      req?.catch(() => undefined);
+                      const orient = (window.screen as Screen & {
+                        orientation?: ScreenOrientation & { lock?: (value: string) => Promise<void> };
+                      }).orientation;
+                      orient?.lock?.('landscape').catch(() => undefined);
+                    }
+                  }}
+                  className={shortcutBtnCls()}
+                >
+                  <Maximize2 className="w-5 h-5 text-cyan-300" />
+                  <span>ملء الشاشة</span>
                 </button>
 
                 <button

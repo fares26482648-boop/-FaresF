@@ -457,9 +457,16 @@ export default function App() {
 
   const requestLandscapeMode = async () => {
     try {
-      const root = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
-      if (!document.fullscreenElement && root.requestFullscreen) {
-        await root.requestFullscreen().catch(() => undefined);
+      const root = document.documentElement as HTMLElement & {
+        requestFullscreen?: () => Promise<void>;
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      if (!document.fullscreenElement) {
+        if (root.requestFullscreen) {
+          await root.requestFullscreen().catch(() => undefined);
+        } else if (root.webkitRequestFullscreen) {
+          await root.webkitRequestFullscreen().catch(() => undefined);
+        }
       }
       const orientation = (window.screen as Screen & {
         orientation?: ScreenOrientation & { lock?: (value: string) => Promise<void> };
@@ -490,6 +497,39 @@ export default function App() {
 
   // Main Waiting-Room Lobby & Online Multiplayer Betting State
   const [screen, setScreen] = useState<'lobby' | 'playing'>('lobby');
+
+  // Prevent phone screen from sleeping/dimming while actively driving.
+  useEffect(() => {
+    if (screen !== 'playing') return;
+    let released = false;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    const wakeNav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    const acquire = () => {
+      if (released || document.visibilityState !== 'visible' || !wakeNav.wakeLock) return;
+      wakeNav.wakeLock
+        .request('screen')
+        .then((s) => {
+          if (released) {
+            s.release().catch(() => undefined);
+          } else {
+            sentinel = s;
+          }
+        })
+        .catch(() => undefined);
+    };
+    acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      released = true;
+      document.removeEventListener('visibilitychange', onVis);
+      sentinel?.release().catch(() => undefined);
+    };
+  }, [screen]);
   const [lobbyTab, setLobbyTab] = useState<LobbyTab>('home');
   const [previewCarId, setPreviewCarId] = useState<string>(initialPrefs.current.carId);
   const [previewColor, setPreviewColor] = useState<string>(initialPrefs.current.colorHex);
@@ -2026,33 +2066,25 @@ export default function App() {
     let bootTimer = 0;
     let connWaitTimer = 0;
 
-    // Mobile-first smooth preset: keep baked HDR car reflections & crisp lighting while removing
-    // expensive real-time shadow maps, oversized textures, and disabling adaptive resolution lock.
-    const mobileSafeSettings: GraphicsSettings = isPhoneScreen || ultraWeakDevice
-      ? {
-          ...getGraphicsPresetOverrides(ultraWeakDevice ? 'low' : 'medium'),
-          quality: ultraWeakDevice ? 'low' : 'medium',
-          shadowQuality: 'off',
-          reflectionQuality: 'medium',
-          lightingQuality: 'low',
-          textureQuality: ultraWeakDevice ? 'low' : 'medium',
-          trafficDensity: 'low',
-          drawDistance: 'short',
-          targetFps: 60,
-          adaptiveQuality: true,
-          reflections: true,
-          shadows: false,
-          weatherMode: initialPrefs.current.settings.weatherMode,
-          steeringUi: initialPrefs.current.settings.steeringUi,
-        }
-      : {
-          ...initialPrefs.current.settings,
-          ...getGraphicsPresetOverrides('ultra'),
-          weatherMode: initialPrefs.current.settings.weatherMode,
-          steeringUi: initialPrefs.current.settings.steeringUi,
-          adaptiveQuality: true,
-        };
-    const startupSettings: GraphicsSettings = mobileSafeSettings;
+    // Phone-primary startup profile: crisp high-resolution textures for cars, tires, rims & asphalt,
+    // vivid HDR car reflections, zero heavy real-time shadow maps, and adaptive 60 FPS smoothness.
+    const mobilePrimarySettings: GraphicsSettings = {
+      ...getGraphicsPresetOverrides(ultraWeakDevice ? 'low' : isPhoneScreen ? 'high' : 'ultra'),
+      quality: ultraWeakDevice ? 'low' : isPhoneScreen ? 'high' : 'ultra',
+      shadowQuality: isPhoneScreen || ultraWeakDevice ? 'off' : 'high',
+      reflectionQuality: ultraWeakDevice ? 'medium' : 'high',
+      lightingQuality: isPhoneScreen || ultraWeakDevice ? 'low' : 'high',
+      textureQuality: ultraWeakDevice ? 'low' : 'high',
+      trafficDensity: isPhoneScreen || ultraWeakDevice ? 'low' : 'medium',
+      drawDistance: ultraWeakDevice ? 'short' : isPhoneScreen ? 'medium' : 'far',
+      targetFps: 60,
+      adaptiveQuality: true,
+      reflections: true,
+      shadows: !(isPhoneScreen || ultraWeakDevice),
+      weatherMode: initialPrefs.current.settings.weatherMode,
+      steeringUi: initialPrefs.current.settings.steeringUi,
+    };
+    const startupSettings: GraphicsSettings = mobilePrimarySettings;
 
     void (async () => {
       // Let initial Firestore connection probe finish before heavy WebGL/world construction monopolizes the main thread
@@ -2299,6 +2331,9 @@ export default function App() {
     setPreviewCarId(selectedCarId);
     setPreviewColor(selectedColor);
     setScreen('playing');
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      void requestLandscapeMode();
+    }
   };
 
   const handleReturnToLobby = () => {
@@ -2795,27 +2830,60 @@ export default function App() {
       />
 
       {isPortrait && !portraitHintDismissed && ready && (
-        <div
-          className="fixed top-12 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 rounded-xl border border-sky-400/50 bg-[#06111ee8] px-2.5 py-1.5 text-[11px] shadow-xl max-w-[92vw]"
-          dir="rtl"
-        >
-          <span className="text-slate-100 font-semibold">يفضّل تدوير الشاشة أفقياً</span>
-          <button
-            type="button"
-            onClick={requestLandscapeMode}
-            className="rounded-lg bg-sky-500 hover:bg-sky-400 px-2 py-0.5 font-bold text-white whitespace-nowrap cursor-pointer"
+        screen === 'playing' ? (
+          <div
+            className="fixed inset-0 z-[55] flex items-center justify-center bg-[#040c16eb] p-5 text-center"
+            dir="rtl"
           >
-            أفقي
-          </button>
-          <button
-            type="button"
-            onClick={() => setPortraitHintDismissed(true)}
-            className="rounded-lg bg-white/10 hover:bg-white/20 px-1.5 py-0.5 text-slate-200 font-bold cursor-pointer"
-            aria-label="إغلاق"
+            <div className="hud-surface w-full max-w-xs rounded-3xl border border-sky-400/55 p-6 space-y-4 shadow-2xl">
+              <div className="mx-auto w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-300/45 flex items-center justify-center text-sky-200 text-3xl font-black">
+                ↻
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-black text-white">أدِر هاتفك بالوضع الأفقي</h2>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  اللعبة مصمّمة أساساً للعب بالوضع الأفقي لرؤية أوضح وتحكم أسهل بالإبهامين.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={requestLandscapeMode}
+                className="w-full min-h-[46px] rounded-xl bg-sky-500 active:bg-sky-400 text-sm font-black text-white cursor-pointer touch-manipulation"
+              >
+                تشغيل أفقي وملء الشاشة
+              </button>
+              <button
+                type="button"
+                onClick={() => setPortraitHintDismissed(true)}
+                className="w-full min-h-[40px] rounded-xl bg-white/10 active:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer touch-manipulation"
+              >
+                متابعة بالوضع العمودي
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="fixed top-3 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#06111ef0] px-3 py-2 text-xs shadow-xl max-w-[94vw]"
+            dir="rtl"
           >
-            ✕
-          </button>
-        </div>
+            <span className="text-slate-100 font-bold">يفضّل تدوير الهاتف أفقياً</span>
+            <button
+              type="button"
+              onClick={requestLandscapeMode}
+              className="min-h-[34px] rounded-xl bg-sky-500 active:bg-sky-400 px-3 py-1 font-extrabold text-white whitespace-nowrap cursor-pointer touch-manipulation"
+            >
+              أفقي
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortraitHintDismissed(true)}
+              className="min-h-[34px] min-w-[34px] rounded-xl bg-white/10 active:bg-white/20 text-slate-200 font-bold cursor-pointer touch-manipulation"
+              aria-label="إغلاق"
+            >
+              ✕
+            </button>
+          </div>
+        )
       )}
 
       {contextLost && ready && (
