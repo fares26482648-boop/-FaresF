@@ -60,6 +60,100 @@ function getLoader(): GLTFLoader {
   return sharedLoader;
 }
 
+/**
+ * Physically-inspired laminated automotive glass shader (zero extra transmission render pass).
+ * Keeps glass clear straight-on so cabins remain readable while ramping opacity and crisp
+ * sky/horizon specular reflection at grazing angles via Schlick Fresnel.
+ */
+function applyAutomotiveGlassShader(
+  mat: THREE.MeshPhysicalMaterial,
+  opts: {
+    baseAlpha?: number;
+    edgeAlpha?: number;
+    fresnelTint?: number;
+    sheenBoost?: number;
+    cacheTag?: string;
+  } = {}
+): void {
+  const baseAlpha = opts.baseAlpha ?? 0.34;
+  const edgeAlpha = opts.edgeAlpha ?? 0.90;
+  const fresnelTint = new THREE.Color(opts.fresnelTint ?? 0xb8d4f0);
+  const sheenBoost = opts.sheenBoost ?? 0.42;
+  const tag = opts.cacheTag ?? 'auto';
+  mat.customProgramCacheKey = () => `aaa-auto-glass-v1-${tag}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGlassBaseA = { value: baseAlpha };
+    shader.uniforms.uGlassEdgeA = { value: edgeAlpha };
+    shader.uniforms.uGlassSheen = { value: sheenBoost };
+    shader.uniforms.uGlassTint = { value: fresnelTint };
+    shader.fragmentShader =
+      `uniform float uGlassBaseA;\nuniform float uGlassEdgeA;\nuniform float uGlassSheen;\nuniform vec3 uGlassTint;\n` +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `{
+           float gNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
+           float gFres = pow(1.0 - gNdotV, 3.6);
+           float gAlpha = mix(uGlassBaseA, uGlassEdgeA, gFres);
+           diffuseColor.a = max(diffuseColor.a, gAlpha);
+           outgoingLight += uGlassTint * (gFres * uGlassSheen);
+         }
+         #include <opaque_fragment>`
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+/**
+ * Dual-layer automotive metallic paint shader with smooth mirror clearcoat preserved:
+ * adds subtle grazing-angle color flop depth + distance-faded object-space micro-flake sparkle
+ * (zero UV stretching, zero clearcoat normal distortion, zero shimmering at distance).
+ */
+function applyMetallicPaintFlopShader(
+  mat: THREE.MeshPhysicalMaterial,
+  opts: {
+    flopStrength?: number;
+    flakeStrength?: number;
+    cacheTag?: string;
+  } = {}
+): void {
+  const flopStrength = opts.flopStrength ?? 0.16;
+  const flakeStrength = opts.flakeStrength ?? 0.09;
+  const tag = opts.cacheTag ?? 'std';
+  mat.customProgramCacheKey = () => `aaa-metal-flop-v1-${tag}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlopStr = { value: flopStrength };
+    shader.uniforms.uFlakeStr = { value: flakeStrength };
+    shader.vertexShader =
+      'varying vec3 vAaaPaintObjPos;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `vAaaPaintObjPos = position;\n#include <project_vertex>`
+      );
+    shader.fragmentShader =
+      `varying vec3 vAaaPaintObjPos;\nuniform float uFlopStr;\nuniform float uFlakeStr;\n` +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `{
+           float pNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
+           float pEdge = pow(1.0 - pNdotV, 2.6);
+           float pCurveShoulder = exp(-pow((pNdotV - 0.56) * 2.4, 2.0));
+           float pFlop = mix(1.0 - uFlopStr * 0.22, 1.0 + uFlopStr * 0.42, pCurveShoulder) * (1.0 - pEdge * uFlopStr * 0.30);
+           outgoingLight *= pFlop;
+           float pDistFade = smoothstep(38.0, 4.5, length(vViewPosition));
+           if (pDistFade > 0.01 && uFlakeStr > 0.001) {
+             vec3 pCell = floor(vAaaPaintObjPos * 420.0);
+             float pHash = fract(sin(dot(pCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+             float pHash2 = fract(sin(dot(pCell + 19.3, vec3(39.346, 11.135, 83.155))) * 24634.6345);
+             float pSparkle = smoothstep(0.84, 0.995, pHash) * pow(clamp(pNdotV * 0.72 + pHash2 * 0.35, 0.0, 1.0), 3.0);
+             outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.45) * (pSparkle * uFlakeStr * pDistFade);
+           }
+         }
+         #include <opaque_fragment>`
+      );
+  };
+  mat.needsUpdate = true;
+}
+
 // Phones have a fraction of a desktop GPU's memory bandwidth: a single 4096x4096 body atlas (+ mipmaps) is ~85 MB of VRAM
 // while a phone screen can never show more than ~2048 texels across a whole car. The engine sets this cap on phones so
 // oversized GLB textures are resampled once at load time (high-quality resize, no colour/alpha conversion).
@@ -1418,21 +1512,38 @@ function getCachedWheelUpgradeGeos(
   const rimParts: THREE.BufferGeometry[] = [];
   const hubParts: THREE.BufferGeometry[] = [];
 
-  const barrelGeo = new THREE.CylinderGeometry(rimR * 1.01, rimR * 1.01, W * 0.86, 72, 1, true);
+  // Multi-stepped forged deep-dish alloy barrel (inner bead flange -> drop center -> outer stepped lip)
+  const barrelProfile: THREE.Vector2[] = [
+    new THREE.Vector2(rimR * 1.015, -halfW * 0.85),
+    new THREE.Vector2(rimR * 1.032, -halfW * 0.83),
+    new THREE.Vector2(rimR * 0.995, -halfW * 0.74),
+    new THREE.Vector2(rimR * 0.968, -halfW * 0.48),
+    new THREE.Vector2(rimR * 0.968, halfW * 0.28),
+    new THREE.Vector2(rimR * 0.992, halfW * 0.58),
+    new THREE.Vector2(rimR * 1.016, halfW * 0.78),
+    new THREE.Vector2(rimR * 1.036, halfW * 0.84),
+    new THREE.Vector2(rimR * 0.992, halfW * 0.85),
+    new THREE.Vector2(rimR * 0.966, halfW * 0.74),
+    new THREE.Vector2(rimR * 0.950, halfW * 0.46),
+    new THREE.Vector2(rimR * 0.950, -halfW * 0.72),
+    new THREE.Vector2(rimR * 0.985, -halfW * 0.85),
+  ];
+  const barrelGeo = new THREE.LatheGeometry(barrelProfile, 72);
   barrelGeo.rotateZ(Math.PI / 2);
+  barrelGeo.computeVertexNormals();
   rimParts.push(barrelGeo);
 
   const lipSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   for (const s of lipSides) {
-    const lipGeo = new THREE.TorusGeometry(rimR * 0.99, 0.014, 16, 72);
+    const lipGeo = new THREE.TorusGeometry(rimR * 0.998, 0.015, 16, 72);
     lipGeo.rotateY(Math.PI / 2);
-    lipGeo.translate(s * (halfW * 0.82), 0, 0);
+    lipGeo.translate(s * (halfW * 0.83), 0, 0);
     rimParts.push(lipGeo);
   }
 
   const faceX = side * (halfW * (isCommercial ? 0.48 : 0.62));
-  const rotorR = rimR * 0.78;
-  const rotorX = singleCenterFront ? 0 : faceX - side * 0.045;
+  const rotorR = rimR * 0.79;
+  const rotorX = singleCenterFront ? 0 : faceX - side * 0.048;
 
   // Keep backing hub/shield cleanly recessed behind the brake rotor so drilled rotors & calipers stay visible on sport rims
   if (isCommercial) {
@@ -1441,39 +1552,39 @@ function getCachedWheelUpgradeGeos(
     if (!singleCenterFront) drumGeo.translate(faceX - side * (halfW * 0.44), 0, 0);
     hubParts.push(drumGeo);
   } else {
-    const shieldGeo = new THREE.CylinderGeometry(rotorR * 0.96, rotorR * 0.96, 0.018, 40);
+    const shieldGeo = new THREE.CylinderGeometry(rotorR * 0.97, rotorR * 0.97, 0.018, 48);
     shieldGeo.rotateZ(Math.PI / 2);
-    shieldGeo.translate(singleCenterFront ? 0 : rotorX - side * 0.032, 0, 0);
+    shieldGeo.translate(singleCenterFront ? 0 : rotorX - side * 0.034, 0, 0);
     hubParts.push(shieldGeo);
   }
 
   if (isCommercial) {
-    const dishGeo = new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.52, halfW * 0.44, 40);
+    const dishGeo = new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.52, halfW * 0.44, 48);
     dishGeo.rotateZ(side * (Math.PI / 2));
     dishGeo.translate(faceX, 0, 0);
     rimParts.push(dishGeo);
 
-    const hubDomeGeo = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.3, 0.06, 24);
+    const hubDomeGeo = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.3, 0.06, 28);
     hubDomeGeo.rotateZ(Math.PI / 2);
     hubDomeGeo.translate(faceX + side * 0.05, 0, 0);
     rimParts.push(hubDomeGeo);
 
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const lugGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.025, 6);
+      const lugGeo = new THREE.CylinderGeometry(0.011, 0.012, 0.028, 6);
       lugGeo.rotateZ(Math.PI / 2);
-      lugGeo.translate(faceX + side * 0.035, Math.cos(a) * rimR * 0.42, Math.sin(a) * rimR * 0.42);
+      lugGeo.translate(faceX + side * 0.036, Math.cos(a) * rimR * 0.42, Math.sin(a) * rimR * 0.42);
       hubParts.push(lugGeo);
     }
   } else {
-    // Deep-concave forged split-5 Y-spokes with stepped barrel seat & recessed lug-bolt pockets
-    const spokeLen = rimR * 0.80;
-    const midR = rimR * 0.56;
+    // Deep-concave forged split-5 Y-spokes with chamfered spine, stepped barrel seat & recessed lug-bolt pockets
+    const spokeLen = rimR * 0.81;
+    const midR = rimR * 0.565;
     const spokeSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
     for (const s of spokeSides) {
       const sx = s * (halfW * 0.62);
       // Recessed forged center barrel hub face
-      const hubBowlGeo = new THREE.CylinderGeometry(rimR * 0.30, rimR * 0.36, 0.048, 28);
+      const hubBowlGeo = new THREE.CylinderGeometry(rimR * 0.29, rimR * 0.37, 0.054, 36);
       hubBowlGeo.rotateZ(Math.PI / 2);
       hubBowlGeo.translate(sx - s * 0.022, 0, 0);
       rimParts.push(hubBowlGeo);
@@ -1482,41 +1593,44 @@ function getCachedWheelUpgradeGeos(
         const baseAngle = (sp / 5) * Math.PI * 2;
         for (const offset of [-0.175, 0.175]) {
           const a = baseAngle + offset;
-          // Tapered sculpted Y-spoke profile angled inward for realistic deep-concave motorsport stance
-          const spokeGeo = new THREE.BoxGeometry(0.024, spokeLen, 0.026);
+          // Tapered chamfered Y-spoke profile angled inward for realistic deep-concave motorsport stance
+          const spokeGeo = new THREE.BoxGeometry(0.026, spokeLen, 0.028, 1, 4, 2);
           const pos = spokeGeo.attributes.position as THREE.BufferAttribute;
           for (let vi = 0; vi < pos.count; vi++) {
             const ly = pos.getY(vi);
+            const lx = pos.getX(vi);
+            const lz = pos.getZ(vi);
             const tOuter = THREE.MathUtils.clamp((ly / spokeLen) + 0.5, 0, 1);
-            // Taper width narrower toward outer barrel lip & flare slightly at hub shoulder
-            const zWidthScale = 1.24 - tOuter * 0.52;
-            const xThickScale = 1.15 - tOuter * 0.25;
-            pos.setZ(vi, pos.getZ(vi) * zWidthScale);
-            pos.setX(vi, pos.getX(vi) * xThickScale);
+            const zWidthScale = 1.28 - tOuter * 0.54;
+            const xThickScale = 1.18 - tOuter * 0.28;
+            // Subtle diamond chamfer ridge along outer spoke spine for sharp specular catch-light
+            const ridge = Math.abs(lz) < 0.002 ? (lx * s > 0 ? 1.16 : 1.0) : 0.90;
+            pos.setZ(vi, lz * zWidthScale);
+            pos.setX(vi, lx * xThickScale * ridge);
           }
           spokeGeo.computeVertexNormals();
           spokeGeo.rotateX(offset * 0.52);
-          spokeGeo.rotateZ(s * -0.22);
+          spokeGeo.rotateZ(s * -0.23);
           spokeGeo.rotateX(a);
           spokeGeo.translate(sx + s * 0.012, Math.cos(a) * midR, Math.sin(a) * midR);
           rimParts.push(spokeGeo);
         }
-        // Subtle outer gusset tie connecting each Y-branch near the inner hub
-        const bridgeGeo = new THREE.BoxGeometry(0.020, rimR * 0.18, rimR * 0.095);
+        // Sculpted outer gusset tie connecting each Y-branch near the inner hub
+        const bridgeGeo = new THREE.BoxGeometry(0.022, rimR * 0.19, rimR * 0.105);
         bridgeGeo.rotateX(baseAngle);
         bridgeGeo.translate(sx - s * 0.010, Math.cos(baseAngle) * rimR * 0.30, Math.sin(baseAngle) * rimR * 0.30);
         rimParts.push(bridgeGeo);
       }
 
-      // Machined center-cap emblem disc + recessed chrome lug bolts
-      const centerCapGeo = new THREE.CylinderGeometry(rimR * 0.20, rimR * 0.22, 0.036, 24);
+      // Machined center-lock cap disc + chamfered hex lug bolts
+      const centerCapGeo = new THREE.CylinderGeometry(rimR * 0.19, rimR * 0.22, 0.038, 32);
       centerCapGeo.rotateZ(Math.PI / 2);
-      centerCapGeo.translate(sx + s * 0.008, 0, 0);
+      centerCapGeo.translate(sx + s * 0.009, 0, 0);
       hubParts.push(centerCapGeo);
 
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + Math.PI / 5;
-        const lugGeo = new THREE.CylinderGeometry(0.0095, 0.0095, 0.028, 6);
+        const lugGeo = new THREE.CylinderGeometry(0.010, 0.011, 0.030, 6);
         lugGeo.rotateZ(Math.PI / 2);
         lugGeo.translate(sx + s * 0.012, Math.cos(a) * rimR * 0.175, Math.sin(a) * rimR * 0.175);
         rimParts.push(lugGeo);
@@ -1524,57 +1638,77 @@ function getCachedWheelUpgradeGeos(
     }
   }
 
-  const rotorGeo = new THREE.CylinderGeometry(rotorR, rotorR, 0.024, 48);
+  const rotorGeo = new THREE.CylinderGeometry(rotorR, rotorR, 0.026, 56);
   rotorGeo.rotateZ(Math.PI / 2);
   rotorGeo.translate(rotorX, 0, 0);
+  if (rotorGeo.index && rotorGeo.attributes.uv && rotorGeo.attributes.normal) {
+    try {
+      rotorGeo.computeTangents();
+    } catch {
+      // ignore if tangent computation is unsupported
+    }
+  }
   rotorGeo.computeBoundingSphere();
 
-  // Raised machined brake hat ring + chamfered outer barrel lip + rim valve stem accent
-  const brakeHatGeo = new THREE.CylinderGeometry(rimR * 0.34, rimR * 0.36, 0.038, 28);
+  // Raised machined brake hat ring + chamfered outer barrel lip + rim valve stem + cap
+  const brakeHatGeo = new THREE.CylinderGeometry(rimR * 0.34, rimR * 0.36, 0.040, 32);
   brakeHatGeo.rotateZ(Math.PI / 2);
   brakeHatGeo.translate(singleCenterFront ? 0 : rotorX + side * 0.012, 0, 0);
   hubParts.push(brakeHatGeo);
 
-  const hubCollarGeo = new THREE.TorusGeometry(rimR * 0.23, 0.011, 8, 24);
+  const hubCollarGeo = new THREE.TorusGeometry(rimR * 0.225, 0.012, 10, 32);
   hubCollarGeo.rotateY(Math.PI / 2);
-  hubCollarGeo.translate(singleCenterFront ? 0 : faceX + side * 0.008, 0, 0);
+  hubCollarGeo.translate(singleCenterFront ? 0 : faceX + side * 0.010, 0, 0);
   rimParts.push(hubCollarGeo);
 
   const valveSides = singleCenterFront ? ([-1, 1] as const) : ([side] as const);
   for (const s of valveSides) {
-    const outerLipGeo = new THREE.TorusGeometry(rimR * 0.96, 0.012, 8, 40);
+    const outerLipGeo = new THREE.TorusGeometry(rimR * 0.96, 0.012, 10, 56);
     outerLipGeo.rotateY(Math.PI / 2);
     outerLipGeo.translate(s * (halfW * 0.78), 0, 0);
     rimParts.push(outerLipGeo);
 
-    const valveGeo = new THREE.CylinderGeometry(0.0055, 0.007, 0.03, 8);
-    valveGeo.translate(s * (halfW * 0.76), rimR * 0.91, 0);
+    const valveGeo = new THREE.CylinderGeometry(0.0055, 0.0075, 0.032, 8);
+    valveGeo.translate(s * (halfW * 0.77), rimR * 0.915, 0);
     rimParts.push(valveGeo);
+
+    const valveCapGeo = new THREE.CylinderGeometry(0.0068, 0.0068, 0.010, 6);
+    valveCapGeo.translate(s * (halfW * 0.77), rimR * 0.896, 0);
+    hubParts.push(valveCapGeo);
   }
 
-  // Sculpted multi-piston 6-pot brake caliper centered cleanly over the rotor disc
+  // Sculpted curved monoblock 6-piston Brembo-style brake caliper hugging the rotor arc
   const calX = rotorX;
-  const calY = rotorR * 0.32;
-  const calZ = isFront ? rotorR * 0.56 : -rotorR * 0.56;
-  const calRadLen = Math.hypot(calY, calZ) || 1;
-  const calNy = calY / calRadLen;
-  const calNz = calZ / calRadLen;
-  const calRotX = (isFront ? -1 : 1) * Math.atan2(0.32, 0.56);
-  const calParts: THREE.BufferGeometry[] = [];
-  const calMain = new THREE.BoxGeometry(0.052, rotorR * 0.56, rotorR * 0.26);
-  calMain.rotateX(calRotX);
-  calMain.translate(calX, calY, calZ);
-  calParts.push(calMain);
-  for (const pOff of [-rotorR * 0.16, 0, rotorR * 0.16]) {
-    const pistonBoss = new THREE.CylinderGeometry(0.017, 0.017, 0.062, 10);
+  const calArcMid = isFront ? 0.50 : Math.PI - 0.50;
+  const calSpan = 0.62;
+  const calInR = rotorR * 0.68;
+  const calOutR = rotorR * 1.07;
+  const calShape = new THREE.Shape();
+  calShape.absarc(0, 0, calOutR, calArcMid - calSpan * 0.5, calArcMid + calSpan * 0.5, false);
+  calShape.absarc(0, 0, calInR, calArcMid + calSpan * 0.5, calArcMid - calSpan * 0.5, true);
+  calShape.closePath();
+  const calBodyGeo = new THREE.ExtrudeGeometry(calShape, {
+    depth: 0.056,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.009,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  calBodyGeo.translate(0, 0, -0.028);
+  calBodyGeo.rotateY(-Math.PI / 2);
+  calBodyGeo.translate(calX, 0, 0);
+
+  const calParts: THREE.BufferGeometry[] = [calBodyGeo];
+  // 3 sculpted opposing hydraulic piston bosses on outer caliper cheek + bleed nipple
+  for (const dAng of [-0.20, 0, 0.20]) {
+    const a = calArcMid + dAng;
+    const pR = rotorR * 0.87;
+    const pistonBoss = new THREE.CylinderGeometry(0.018, 0.020, 0.072, 12);
     pistonBoss.rotateZ(Math.PI / 2);
-    pistonBoss.translate(calX + side * 0.005, calY + pOff * Math.cos(calRotX), calZ + pOff * Math.sin(calRotX));
+    pistonBoss.translate(calX + side * 0.005, Math.sin(a) * pR, Math.cos(a) * pR);
     calParts.push(pistonBoss);
   }
-  const calBridge = new THREE.BoxGeometry(0.058, rotorR * 0.62, rotorR * 0.11);
-  calBridge.rotateX(calRotX);
-  calBridge.translate(calX, calY + calNy * rotorR * 0.09, calZ + calNz * rotorR * 0.09);
-  calParts.push(calBridge);
   const calGeo = mergeNormalizedParts(calParts);
   calGeo.computeBoundingSphere();
 
@@ -1818,24 +1952,24 @@ function buildHighDetailWheelUpgrade(
         normalScale: new THREE.Vector2(2.2, 2.2),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
-        roughness: 0.86,
-        metalness: 0.03,
-        envMapIntensity: 0.82,
+        roughness: 1.0,
+        metalness: 0.0,
+        envMapIntensity: 0.58,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
     const physTire = new THREE.MeshPhysicalMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(2.45, 2.45),
+      normalScale: new THREE.Vector2(2.55, 2.55),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
-      roughness: 0.84,
-      metalness: 0.02,
-      sheen: 0.56,
-      sheenRoughness: 0.50,
-      sheenColor: new THREE.Color(0x465062),
-      envMapIntensity: 0.84,
+      roughness: 1.0,
+      metalness: 0.0,
+      sheen: 0.36,
+      sheenRoughness: 0.72,
+      sheenColor: new THREE.Color(0x3a4250),
+      envMapIntensity: 0.56,
     });
     physTire.userData.baseColor = physTire.color.clone();
     tireMat = physTire;
@@ -1859,9 +1993,9 @@ function buildHighDetailWheelUpgrade(
           transparent: false,
           depthWrite: true,
           alphaTest: 0.12,
-          roughness: 0.56,
-          metalness: 0.02,
-          envMapIntensity: 0.74,
+          roughness: 0.78,
+          metalness: 0.0,
+          envMapIntensity: 0.48,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -1872,16 +2006,16 @@ function buildHighDetailWheelUpgrade(
       const physSw = new THREE.MeshPhysicalMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(1.2, 1.2),
+        normalScale: new THREE.Vector2(1.35, 1.35),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.50,
-        metalness: 0.02,
-        sheen: 0.54,
-        sheenRoughness: 0.48,
-        sheenColor: new THREE.Color(0x4b566a),
-        envMapIntensity: 0.82,
+        roughness: 0.74,
+        metalness: 0.0,
+        sheen: 0.38,
+        sheenRoughness: 0.68,
+        sheenColor: new THREE.Color(0x3e4756),
+        envMapIntensity: 0.52,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -2033,10 +2167,10 @@ function hardenAndCloneGlbMaterial(
     const shouldUpgradePhysical =
       !lightweight &&
       srcMat.type === 'MeshStandardMaterial' &&
-      (/paint|carosserie|body|exterior|color|coat|main|glass|windshield|window|rim|caliper|calliper|chrome|alum|steel|mirror|exhaust|carbon|ambulance|plastic_gloss|cloth|red_glass/.test(
+      (/paint|carosserie|body|exterior|color|coat|main|glass|windshield|window|rim|caliper|calliper|chrome|alum|steel|mirror|exhaust|carbon|ambulance|plastic_gloss|cloth|red_glass|material_11|material_16|material_21|^misc$|^light$/i.test(
         lname
       ) ||
-        (isAstonSpec && lname === 'material') ||
+        (isAstonSpec && (lname === 'material' || lname === 'material_15')) ||
         (isMeganeSpec && !/43e762e4/.test(lname)));
     if (shouldUpgradePhysical) {
       const upgraded = new THREE.MeshPhysicalMaterial();
@@ -2112,25 +2246,43 @@ function hardenAndCloneGlbMaterial(
     mat.depthWrite = false;
     const isRedGlass = /red_glass/i.test(name);
     const isLightGlass = /light_glass/i.test(name);
-    if (!lightweight && !isRedGlass && !isLightGlass && windowTint) {
-      mat.opacity = windowTint === 'limo' ? 0.72 : windowTint === 'clear' ? 0.22 : 0.40;
-      if (windowTint === 'limo') mat.color.setHex(0x0b1018);
-      else if (windowTint === 'clear') mat.color.setHex(0xdcebf0);
-      else mat.color.setHex(0x283846);
+    // Fix pure-black base colors on Aston/Lotus/TukTuk windows so glass shows crisp sky reflections
+    if (isLightGlass) {
+      mat.color.setHex(0xdcebf6);
+      mat.opacity = 0.28;
+    } else if (isRedGlass) {
+      mat.color.setHex(0x8c1018);
+      mat.opacity = 0.48;
+    } else if (!lightweight && windowTint) {
+      mat.opacity = windowTint === 'limo' ? 0.68 : windowTint === 'clear' ? 0.22 : 0.36;
+      if (windowTint === 'limo') mat.color.setHex(0x0c131d);
+      else if (windowTint === 'clear') mat.color.setHex(0xd2e4f0);
+      else mat.color.setHex(0x1f3040);
     } else {
-      mat.opacity = Math.min(Math.max(mat.opacity || 0.36, 0.26), 0.50);
+      const lum = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
+      if (lum < 0.04) mat.color.setHex(0x192838);
+      mat.opacity = Math.min(Math.max(mat.opacity || 0.34, 0.28), 0.46);
     }
-    // Authentic laminated automotive glass: crisp Fresnel sky/horizon reflections with natural interior visibility
-    mat.roughness = lightweight ? 0.055 : 0.020;
-    mat.metalness = isRedGlass ? 0.14 : 0.05;
+    // Authentic laminated automotive glass: razor-sharp Fresnel sky/horizon reflections
+    mat.roughness = lightweight ? 0.045 : 0.014;
+    mat.metalness = isRedGlass ? 0.12 : 0.04;
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.014;
-      if ('reflectivity' in phys) phys.reflectivity = 0.88;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.94;
+      phys.clearcoatRoughness = 0.010;
+      if ('reflectivity' in phys) phys.reflectivity = 0.96;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 1.0;
+      if ('ior' in phys && !lightweight) phys.ior = 1.52;
+      if (!lightweight) {
+        applyAutomotiveGlassShader(phys, {
+          baseAlpha: isLightGlass ? 0.20 : isRedGlass ? 0.42 : mat.opacity,
+          edgeAlpha: isLightGlass ? 0.72 : 0.92,
+          fresnelTint: isRedGlass ? 0xff9aa4 : isLightGlass ? 0xeaf4ff : 0xaad0f5,
+          sheenBoost: isLightGlass ? 0.36 : isRedGlass ? 0.28 : 0.48,
+          cacheTag: isRedGlass ? 'red' : isLightGlass ? 'light' : 'win',
+        });
+      }
     }
-    phys.envMapIntensity = lightweight ? 1.18 : isRedGlass ? 1.48 : 1.66;
-    if ('ior' in phys && !lightweight) phys.ior = 1.52;
+    phys.envMapIntensity = lightweight ? 1.25 : isRedGlass ? 1.55 : isLightGlass ? 1.85 : 1.95;
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
     saveSharedIfAllowed(isRedGlass);
@@ -2162,7 +2314,7 @@ function hardenAndCloneGlbMaterial(
     tailMaterials.push(mat);
   } else if (isHeadLight) {
     mat.emissive.setRGB(0.92, 0.96, 1.0);
-    mat.emissiveIntensity = 1.6;
+    mat.emissiveIntensity = 1.65;
   } else if (!/sw_emiss|emiss_int|seg1_lights|seg2_lights|interior_lights/i.test(name)) {
     mat.emissive.setRGB(0, 0, 0);
     mat.emissiveIntensity = 0;
@@ -2182,21 +2334,23 @@ function hardenAndCloneGlbMaterial(
   };
 
   if (isTireMat) {
-    // True matte-satin vulcanized rubber: deep micro-stipple texture & zero plastic shine
-    mat.metalness = 0.02;
+    // True matte-satin vulcanized rubber: clear bad glTF metalness/roughness factors (fixes metallic Lotus/Aston tires!)
+    mat.metalness = 0.0;
     mat.roughness = 0.84;
-    mat.envMapIntensity = 0.44;
+    if (mat.metalnessMap) mat.metalnessMap = null;
+    if (mat.roughnessMap) mat.roughness = 1.0;
+    mat.envMapIntensity = 0.38;
     if (!mat.normalMap && assets?.tireGrainNormal) {
       mat.normalMap = assets.tireGrainNormal;
-      mat.normalScale = new THREE.Vector2(lightweight ? 1.45 : 2.15, lightweight ? 1.45 : 2.15);
+      mat.normalScale = new THREE.Vector2(lightweight ? 1.45 : 2.25, lightweight ? 1.45 : 2.25);
     } else if (mat.normalMap) {
       mat.normalScale = new THREE.Vector2(lightweight ? 2.1 : 2.8, lightweight ? 2.1 : 2.8);
     }
     if (!lightweight) {
       if ('sheen' in phys) {
-        phys.sheen = 0.34;
-        phys.sheenRoughness = 0.68;
-        phys.sheenColor = new THREE.Color(0x424b5c);
+        phys.sheen = 0.30;
+        phys.sheenRoughness = 0.76;
+        phys.sheenColor = new THREE.Color(0x3a4250);
       }
       mat.userData.baseColor = mat.color.clone();
     }
@@ -2204,8 +2358,8 @@ function hardenAndCloneGlbMaterial(
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
   } else if (isMixedWheelMat) {
     mat.metalness = 0.36;
-    mat.roughness = 0.48;
-    mat.envMapIntensity = 0.98;
+    mat.roughness = mat.roughnessMap ? 1.0 : 0.48;
+    mat.envMapIntensity = 0.88;
     if (!lightweight) {
       if (mat.normalMap) {
         mat.normalScale = new THREE.Vector2(2.1, 2.1);
@@ -2217,45 +2371,71 @@ function hardenAndCloneGlbMaterial(
       tireMaterials.push(mat);
     }
   } else if (isRimMat) {
+    // Clear dark glTF tint/roughness multiplication so forged alloy rims gleam realistically
+    if (mat.roughnessMap) mat.roughnessMap = null;
+    if (mat.metalnessMap) mat.metalnessMap = null;
     mat.metalness = 0.98;
-    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.11) : rimFinish === 'black' ? 0.12 : rimFinish === 'gold' ? 0.085 : 0.068;
+    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.10) : rimFinish === 'black' ? 0.12 : rimFinish === 'gold' ? 0.08 : 0.065;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x181c24);
       else if (rimFinish === 'gold') mat.color.setHex(0xe2b556);
-      else if (rimFinish === 'silver') mat.color.setHex(0xe8edf5);
+      else if (rimFinish === 'silver') mat.color.setHex(0xeaf0f8);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.016;
-      phys.envMapIntensity = lightweight ? 1.32 : 1.84;
+      phys.clearcoatRoughness = 0.015;
+      if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.65;
+      phys.envMapIntensity = lightweight ? 1.32 : 1.92;
     } else {
       mat.envMapIntensity = 1.32;
     }
   } else if (isRotorMat) {
-    mat.metalness = 0.96;
-    mat.roughness = 0.15;
+    mat.metalness = 0.97;
+    mat.roughness = 0.16;
     if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
       mat.normalScale = new THREE.Vector2(2.1, 2.1);
     }
-    mat.envMapIntensity = lightweight ? 1.24 : 1.62;
+    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.72;
+    mat.envMapIntensity = lightweight ? 1.24 : 1.72;
     if (!lightweight && rotorMaterials) {
       rotorMaterials.push(mat);
     }
   } else if (isCaliperMat) {
-    // Rich enameled clearcoat Brembo-style brake calipers
-    mat.metalness = 0.42;
-    mat.roughness = 0.13;
+    // Rich enameled clearcoat Brembo-style brake calipers (prevent rm/mm from muting paint finish)
+    if (mat.roughnessMap) mat.roughnessMap = null;
+    if (mat.metalnessMap) mat.metalnessMap = null;
+    mat.metalness = 0.45;
+    mat.roughness = 0.11;
     if (!lightweight && caliperColorOverride) {
       mat.color.set(caliperColorOverride);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.02;
-      phys.envMapIntensity = lightweight ? 1.22 : 1.62;
+      phys.clearcoatRoughness = 0.016;
+      phys.envMapIntensity = lightweight ? 1.22 : 1.76;
     } else {
       mat.envMapIntensity = 1.22;
     }
+  } else if (/^material_11$|^material_16$|^material_21$/i.test(name)) {
+    // Aston Martin machined aluminum / brushed titanium hardware & aero mounts
+    mat.metalness = 0.92;
+    mat.roughness = lightweight ? 0.28 : 0.22;
+    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.68;
+    if ('clearcoat' in phys && !lightweight) {
+      phys.clearcoat = 0.35;
+      phys.clearcoatRoughness = 0.05;
+    }
+    mat.envMapIntensity = lightweight ? 1.0 : 1.56;
+  } else if (/^misc$|^light$/i.test(name)) {
+    // Aston Martin misc hardware / reflector housings
+    mat.metalness = /^light$/i.test(name) ? 0.85 : 0.55;
+    mat.roughness = /^light$/i.test(name) ? 0.10 : 0.32;
+    if ('clearcoat' in phys && !lightweight) {
+      phys.clearcoat = /^light$/i.test(name) ? 0.9 : 0.35;
+      phys.clearcoatRoughness = 0.03;
+    }
+    mat.envMapIntensity = lightweight ? 0.9 : 1.48;
   } else if (/plastic_dull|glass_surr|rubber|weatherstrip/i.test(name)) {
     // Fix wrongly-metallic black trim & window rubber surrounds (Lotus & Aston Martin!)
     mat.metalness = 0.04;
@@ -2321,41 +2501,38 @@ function hardenAndCloneGlbMaterial(
     }
     mat.envMapIntensity = lightweight ? 1.0 : isExhaust ? 1.56 : 1.88;
   } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
-    // Preserve Jeep's original livery & decals with deep showroom metallic clearcoat
-    const r = lightweight ? 0.18 : 0.10;
-    const envI = lightweight ? 1.18 : 1.74;
-    mat.metalness = 0.60;
+    // Preserve Jeep's original livery & decals with deep showroom metallic clearcoat & flop
+    const r = lightweight ? 0.18 : 0.095;
+    const envI = lightweight ? 1.18 : 1.78;
+    mat.metalness = 0.62;
     mat.roughness = r;
-    if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal) {
-      mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.24, 0.24);
-    }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.020;
+      phys.clearcoatRoughness = 0.016;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = 0.82;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.95;
+      if ('reflectivity' in phys) phys.reflectivity = 0.88;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.98;
       phys.envMapIntensity = envI;
+      if (!lightweight) applyMetallicPaintFlopShader(phys, { flopStrength: 0.16, flakeStrength: 0.08, cacheTag: 'jeep' });
     } else {
       mat.envMapIntensity = envI;
     }
-    recordBasePaint(r, lightweight ? 0 : 1.0, 0.020, envI);
+    recordBasePaint(r, lightweight ? 0 : 1.0, 0.016, envI);
     paintMaterials.push(mat);
   } else if (/^exterior_seg[123]?(?:_|$)/i.test(name)) {
     // Brisbane bus exterior: crisp glossy automotive fleet lacquer preserving original colors
-    const r = lightweight ? 0.20 : 0.16;
-    const envI = lightweight ? 1.12 : 1.48;
-    mat.metalness = 0.34;
+    const r = lightweight ? 0.20 : 0.15;
+    const envI = lightweight ? 1.12 : 1.54;
+    mat.metalness = 0.36;
     mat.roughness = r;
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 0.94;
-      phys.clearcoatRoughness = 0.04;
+      phys.clearcoat = lightweight ? 0 : 0.96;
+      phys.clearcoatRoughness = 0.032;
       phys.envMapIntensity = envI;
     } else {
       mat.envMapIntensity = envI;
     }
-    recordBasePaint(r, lightweight ? 0 : 0.94, 0.04, envI);
+    recordBasePaint(r, lightweight ? 0 : 0.96, 0.032, envI);
     paintMaterials.push(mat);
   } else if (
     // Tailored photorealistic clearcoat upgrades for preserveOriginalMaterials GLB hero cars
@@ -2372,43 +2549,60 @@ function hardenAndCloneGlbMaterial(
         ? 0.22
         : 0.28
       : isLotusSpec
-        ? 0.09
+        ? 0.082
         : isAstonSpec
-          ? 0.115
+          ? 0.105
           : isAmbulanceSpec
-            ? 0.165
+            ? 0.15
             : isMeganeSpec
-              ? 0.185
-              : 0.16;
-    const m = isLotusSpec ? 0.76 : isAstonSpec ? 0.48 : isAmbulanceSpec ? 0.26 : isMeganeSpec ? 0.30 : 0.38;
-    const cc = lightweight ? 0 : isHeroMetal ? 1.0 : isAmbulanceSpec ? 0.96 : isMeganeSpec ? 0.92 : 0.95;
-    const ccr = isLotusSpec ? 0.016 : isAstonSpec ? 0.020 : isAmbulanceSpec ? 0.030 : isMeganeSpec ? 0.034 : 0.036;
+              ? 0.165
+              : 0.15;
+    const m = isLotusSpec ? 0.78 : isAstonSpec ? 0.56 : isAmbulanceSpec ? 0.28 : isMeganeSpec ? 0.34 : 0.38;
+    const cc = lightweight ? 0 : isHeroMetal ? 1.0 : isAmbulanceSpec ? 0.96 : isMeganeSpec ? 0.94 : 0.95;
+    const ccr = isLotusSpec ? 0.012 : isAstonSpec ? 0.016 : isAmbulanceSpec ? 0.026 : isMeganeSpec ? 0.028 : 0.032;
     const envI = lightweight
       ? isHeroMetal
         ? 0.95
         : 0.80
       : isLotusSpec
-        ? 1.76
+        ? 1.88
         : isAstonSpec
-          ? 1.66
+          ? 1.78
           : isAmbulanceSpec
-            ? 1.48
+            ? 1.56
             : isMeganeSpec
-              ? 1.40
-              : 1.46;
+              ? 1.48
+              : 1.50;
     mat.metalness = m;
     mat.roughness = r;
-    if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isMeganeSpec) {
-      mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(isHeroMetal ? 0.22 : 0.14, isHeroMetal ? 0.22 : 0.14);
-    }
     if ('clearcoat' in phys) {
       phys.clearcoat = cc;
       phys.clearcoatRoughness = ccr;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.84 : 0.70;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isHeroMetal ? 0.95 : 0.84;
+      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.90 : 0.76;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isHeroMetal ? 1.0 : 0.88;
       phys.envMapIntensity = envI;
+      if (!lightweight && isHeroMetal) {
+        applyMetallicPaintFlopShader(phys, {
+          flopStrength: isLotusSpec ? 0.20 : 0.16,
+          flakeStrength: isLotusSpec ? 0.10 : 0.08,
+          cacheTag: isLotusSpec ? 'lotus' : 'aston',
+        });
+      } else if (!lightweight && (isMeganeSpec || isAmbulanceSpec)) {
+        phys.customProgramCacheKey = () => (isMeganeSpec ? 'aaa-megane-atlas-v1' : 'aaa-amb-atlas-v1');
+        phys.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+             float _atLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+             float _atSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+             // Dark neutral areas are window glass or matte trim; keep reflections sharp on panels
+             float _atDark = 1.0 - smoothstep(0.06, 0.20, _atLum);
+             float _atWin = _atDark * (1.0 - smoothstep(0.02, 0.10, _atSat));
+             roughnessFactor = mix(roughnessFactor, 0.035, _atWin * 0.85);`
+          );
+        };
+      }
     } else {
       mat.envMapIntensity = envI;
     }
@@ -2452,24 +2646,23 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    // Realistic automotive metallic paint: deep clearcoat reflection & subtle mica flake
-    const r = lightweight ? 0.17 : isTukTukTrim ? 0.15 : 0.098;
+    // Realistic automotive metallic paint: mirror clearcoat reflection + object-space flop & micro-flake
+    const r = lightweight ? 0.17 : isTukTukTrim ? 0.15 : 0.088;
     const cc = lightweight ? 0 : isTukTukTrim ? 0.96 : 1.0;
-    const ccr = isTukTukTrim ? 0.032 : 0.016;
-    const envI = lightweight ? 1.18 : isTukTukTrim ? 1.56 : 1.80;
+    const ccr = isTukTukTrim ? 0.028 : 0.014;
+    const envI = lightweight ? 1.18 : isTukTukTrim ? 1.56 : 1.88;
     mat.roughness = r;
-    mat.metalness = isTukTukTrim ? 0.40 : 0.72;
-    if (!lightweight && !mat.normalMap && assets?.paintFlakeNormal && !isTukTukTrim) {
-      mat.normalMap = assets.paintFlakeNormal;
-      mat.normalScale = new THREE.Vector2(0.26, 0.26);
-    }
+    mat.metalness = isTukTukTrim ? 0.42 : 0.76;
     if ('clearcoat' in phys) {
       phys.clearcoat = cc;
       phys.clearcoatRoughness = ccr;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = 0.80;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isTukTukTrim ? 0.84 : 0.94;
+      if ('reflectivity' in phys) phys.reflectivity = 0.88;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isTukTukTrim ? 0.86 : 0.98;
       phys.envMapIntensity = envI;
+      if (!lightweight && !isTukTukTrim) {
+        applyMetallicPaintFlopShader(phys, { flopStrength: 0.18, flakeStrength: 0.09, cacheTag: 'paint' });
+      }
     } else {
       mat.envMapIntensity = envI;
     }
@@ -2649,53 +2842,204 @@ function attachHiaceLightsAndDetails(
     return m;
   };
 
-  const headMat = trackM(
+  const housingMat = trackM(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff8e6,
-      emissiveIntensity: 0.95,
-      roughness: 0.12,
-      metalness: 0.1,
+      color: 0x11151c,
+      roughness: 0.42,
+      metalness: 0.25,
     })
   );
-  const tailMat = trackM(
+  const chromeMat = trackM(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe6edf6,
+      metalness: 0.98,
+      roughness: 0.06,
+      clearcoat: 0.8,
+      envMapIntensity: 1.85,
+    })
+  );
+  const headCoreMat = trackM(
     new THREE.MeshStandardMaterial({
-      color: 0x6b0b0e,
-      emissive: 0xff1818,
-      emissiveIntensity: 0.28,
+      color: 0xffffff,
+      emissive: 0xf4f9ff,
+      emissiveIntensity: 1.55,
+      roughness: 0.08,
+      metalness: 0.15,
+    })
+  );
+  const drlMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xdff2ff,
+      emissiveIntensity: 1.25,
+      roughness: 0.1,
+    })
+  );
+  const amberMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      emissive: 0xff8c1a,
+      emissiveIntensity: 0.45,
       roughness: 0.18,
       metalness: 0.12,
     })
   );
+  const reverseMat = trackM(
+    new THREE.MeshStandardMaterial({
+      color: 0xdbe4ee,
+      emissive: 0xeef5ff,
+      emissiveIntensity: 0.12,
+      roughness: 0.14,
+      metalness: 0.22,
+    })
+  );
+  const tailMat = trackM(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x700c12,
+      emissive: 0xff161c,
+      emissiveIntensity: 0.42,
+      roughness: 0.10,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 1.65,
+    })
+  );
   tailMaterials.push(tailMat);
 
-  const headGeo = trackG(new THREE.BoxGeometry(0.32, 0.16, 0.04));
-  const tailGeo = trackG(new THREE.BoxGeometry(0.14, 0.42, 0.04));
+  const lensMat = trackM(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xeaf4ff,
+      metalness: 0.02,
+      roughness: 0.015,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.01,
+      ior: 1.52,
+      reflectivity: 0.96,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      envMapIntensity: 1.9,
+    })
+  );
+  applyAutomotiveGlassShader(lensMat, {
+    baseAlpha: 0.22,
+    edgeAlpha: 0.78,
+    fresnelTint: 0xe6f2ff,
+    sheenBoost: 0.38,
+    cacheTag: 'hiace-lens',
+  });
+
+  const mirrorGlassMat = trackM(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdce8f4,
+      metalness: 0.96,
+      roughness: 0.03,
+      clearcoat: 1.0,
+      envMapIntensity: 2.0,
+    })
+  );
+
+  // Shared sub-part geometries
+  const headHousingGeo = trackG(new THREE.BoxGeometry(0.36, 0.18, 0.045));
+  const headBezelGeo = trackG(new THREE.BoxGeometry(0.33, 0.145, 0.025));
+  const projRingGeo = trackG(new THREE.CylinderGeometry(0.046, 0.048, 0.026, 18));
+  projRingGeo.rotateX(Math.PI / 2);
+  const projCoreGeo = trackG(new THREE.SphereGeometry(0.032, 16, 12));
+  const drlBarGeo = trackG(new THREE.BoxGeometry(0.28, 0.018, 0.016));
+  const blinkerGeo = trackG(new THREE.BoxGeometry(0.065, 0.095, 0.022));
+  const headLensGeo = trackG(new THREE.BoxGeometry(0.355, 0.175, 0.014));
+
+  const tailHousingGeo = trackG(new THREE.BoxGeometry(0.16, 0.48, 0.042));
+  const tailLedGeo = trackG(new THREE.BoxGeometry(0.115, 0.28, 0.024));
+  const tailReverseGeo = trackG(new THREE.BoxGeometry(0.115, 0.075, 0.024));
+  const tailAmberGeo = trackG(new THREE.BoxGeometry(0.115, 0.065, 0.024));
+  const tailLensGeo = trackG(new THREE.BoxGeometry(0.155, 0.47, 0.014));
+
+  const mirrorArmGeo = trackG(new THREE.BoxGeometry(0.12, 0.032, 0.045));
+  const mirrorCapGeo = trackG(new THREE.BoxGeometry(0.16, 0.22, 0.095));
+  const mirrorPaneGeo = trackG(new THREE.PlaneGeometry(0.125, 0.185));
+
   for (const s of [-1, 1] as const) {
-    const hl = new THREE.Mesh(headGeo, headMat);
-    hl.position.set(s * 0.72, 0.74, -2.535);
-    hl.rotation.y = s * -0.06;
-    const tl = new THREE.Mesh(tailGeo, tailMat);
-    tl.position.set(s * 0.92, 0.92, 2.545);
-    bodyTiltGroup.add(hl, tl);
+    // Multi-part recessed projector headlamp assembly
+    const hlGroup = new THREE.Group();
+    hlGroup.position.set(s * 0.72, 0.74, -2.532);
+    hlGroup.rotation.y = s * -0.07;
+
+    const hlBase = new THREE.Mesh(headHousingGeo, housingMat);
+    const hlBezel = new THREE.Mesh(headBezelGeo, chromeMat);
+    hlBezel.position.z = -0.014;
+    const hlRing = new THREE.Mesh(projRingGeo, chromeMat);
+    hlRing.position.set(s * -0.035, 0.012, -0.022);
+    const hlCore = new THREE.Mesh(projCoreGeo, headCoreMat);
+    hlCore.position.set(s * -0.035, 0.012, -0.025);
+    const hlDrl = new THREE.Mesh(drlBarGeo, drlMat);
+    hlDrl.position.set(s * 0.01, -0.052, -0.024);
+    const hlBlink = new THREE.Mesh(blinkerGeo, amberMat);
+    hlBlink.position.set(s * 0.115, 0.016, -0.022);
+    const hlLens = new THREE.Mesh(headLensGeo, lensMat);
+    hlLens.position.z = -0.034;
+    hlGroup.add(hlBase, hlBezel, hlRing, hlCore, hlDrl, hlBlink, hlLens);
+    bodyTiltGroup.add(hlGroup);
+
+    // Multi-part vertical ruby LED taillight cluster
+    const tlGroup = new THREE.Group();
+    tlGroup.position.set(s * 0.915, 0.93, 2.542);
+    const tlBase = new THREE.Mesh(tailHousingGeo, housingMat);
+    const tlLed = new THREE.Mesh(tailLedGeo, tailMat);
+    tlLed.position.set(0, 0.075, 0.016);
+    const tlRev = new THREE.Mesh(tailReverseGeo, reverseMat);
+    tlRev.position.set(0, -0.11, 0.016);
+    const tlAmb = new THREE.Mesh(tailAmberGeo, amberMat);
+    tlAmb.position.set(0, -0.185, 0.016);
+    const tlLens = new THREE.Mesh(tailLensGeo, lensMat);
+    tlLens.position.z = 0.028;
+    tlGroup.add(tlBase, tlLed, tlRev, tlAmb, tlLens);
+    bodyTiltGroup.add(tlGroup);
+
+    // Sculpted side wing mirror with reflective pane
+    const mirrorGroup = new THREE.Group();
+    mirrorGroup.position.set(s * 1.03, 1.32, -1.68);
+    const arm = new THREE.Mesh(mirrorArmGeo, housingMat);
+    arm.position.set(s * -0.05, -0.04, 0.01);
+    const cap = new THREE.Mesh(mirrorCapGeo, housingMat);
+    cap.position.set(s * 0.06, 0.02, 0);
+    const pane = new THREE.Mesh(mirrorPaneGeo, mirrorGlassMat);
+    pane.position.set(s * 0.06, 0.02, 0.050);
+    mirrorGroup.add(arm, cap, pane);
+    bodyTiltGroup.add(mirrorGroup);
+  }
+
+  // Front windshield dual wiper blades
+  const wiperGeo = trackG(new THREE.BoxGeometry(0.56, 0.018, 0.022));
+  for (const wx of [-0.36, 0.28]) {
+    const wiper = new THREE.Mesh(wiperGeo, housingMat);
+    wiper.position.set(wx, 1.24, -2.14);
+    wiper.rotation.set(-0.35, 0, -0.14);
+    bodyTiltGroup.add(wiper);
   }
 
   if (assets?.plateTex) {
+    const plateFrameGeo = trackG(new THREE.BoxGeometry(0.45, 0.165, 0.018));
     const plateMat = trackM(
       new THREE.MeshStandardMaterial({
         map: assets.plateTex,
         color: 0xffffff,
-        roughness: 0.35,
-        metalness: 0.15,
+        roughness: 0.30,
+        metalness: 0.20,
       })
     );
     const plateGeo = trackG(new THREE.PlaneGeometry(0.42, 0.14));
+    const fFrame = new THREE.Mesh(plateFrameGeo, housingMat);
+    fFrame.position.set(0, 0.44, -2.548);
     const frontPlate = new THREE.Mesh(plateGeo, plateMat);
     frontPlate.rotation.y = Math.PI;
-    frontPlate.position.set(0, 0.44, -2.555);
+    frontPlate.position.set(0, 0.44, -2.56);
+    const rFrame = new THREE.Mesh(plateFrameGeo, housingMat);
+    rFrame.position.set(0, 0.56, 2.546);
     const rearPlate = new THREE.Mesh(plateGeo, plateMat);
-    rearPlate.position.set(0, 0.56, 2.555);
-    bodyTiltGroup.add(frontPlate, rearPlate);
+    rearPlate.position.set(0, 0.56, 2.558);
+    bodyTiltGroup.add(fFrame, frontPlate, rFrame, rearPlate);
   }
 }
 
@@ -3103,7 +3447,7 @@ function buildJeepOffroadWheelGeos() {
     new THREE.Vector2(0.56, 0.45),
   ];
   const jeepTireV = [0.0, 0.04, 0.1, 0.16, 0.21, 0.24, 0.28, 0.72, 0.76, 0.79, 0.84, 0.9, 0.96, 1.0];
-  const jeepSegs = 48;
+  const jeepSegs = 72;
   const tireGeo = new THREE.LatheGeometry(tirePts, jeepSegs);
   {
     const uvAttr = tireGeo.attributes.uv as THREE.BufferAttribute;
@@ -3132,17 +3476,26 @@ function buildJeepOffroadWheelGeos() {
     new THREE.Vector2(0.52, -0.44),
     new THREE.Vector2(0.14, -0.14),
   ];
-  const barrelGeo = new THREE.LatheGeometry(barrelPts, 32);
+  const barrelGeo = new THREE.LatheGeometry(barrelPts, 48);
   barrelGeo.rotateZ(Math.PI / 2);
+  barrelGeo.computeVertexNormals();
   barrelGeo.computeBoundingSphere();
 
-  // Iconic 5-twin-spoke Rubicon Y-alloy arms on both outer and inner faces
+  // Iconic 5-twin-spoke Rubicon tapered Y-alloy arms on both outer and inner faces
   const spokeGeos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 5; i++) {
     const baseAng = (i / 5) * Math.PI * 2;
     for (const splay of [-0.14, 0.14] as const) {
       for (const side of [-1, 1] as const) {
-        const sp = new THREE.BoxGeometry(0.085, 0.41, 0.082);
+        const sp = new THREE.BoxGeometry(0.088, 0.42, 0.088, 1, 3, 2);
+        const pos = sp.attributes.position as THREE.BufferAttribute;
+        for (let vi = 0; vi < pos.count; vi++) {
+          const ly = pos.getY(vi);
+          const tOut = THREE.MathUtils.clamp(ly / 0.42 + 0.5, 0, 1);
+          pos.setZ(vi, pos.getZ(vi) * (1.22 - tOut * 0.40));
+          pos.setX(vi, pos.getX(vi) * (1.14 - tOut * 0.24));
+        }
+        sp.computeVertexNormals();
         sp.rotateX(splay * 0.65);
         sp.translate(side * 0.25, 0.36, splay * 0.30);
         sp.rotateX(baseAng);
@@ -3154,20 +3507,23 @@ function buildJeepOffroadWheelGeos() {
   for (const g of spokeGeos) g.dispose();
   spokesGeo.computeBoundingSphere();
 
-  // Machined beadlock outer ring + 12 recessed hex bolts on both faces
+  // Machined beadlock outer ring + 16 recessed hex bolts + valve stem on both faces
   const beadGeos: THREE.BufferGeometry[] = [];
   for (const side of [-1, 1] as const) {
-    const ring = new THREE.TorusGeometry(0.57, 0.036, 10, 32);
+    const ring = new THREE.TorusGeometry(0.57, 0.036, 12, 48);
     ring.rotateY(Math.PI / 2);
     ring.translate(side * 0.435, 0, 0);
     beadGeos.push(ring);
-    for (let b = 0; b < 12; b++) {
-      const a = (b / 12) * Math.PI * 2;
-      const bolt = new THREE.CylinderGeometry(0.022, 0.022, 0.032, 6);
+    for (let b = 0; b < 16; b++) {
+      const a = (b / 16) * Math.PI * 2;
+      const bolt = new THREE.CylinderGeometry(0.021, 0.022, 0.034, 6);
       bolt.rotateZ(Math.PI / 2);
-      bolt.translate(side * 0.46, Math.cos(a) * 0.57, Math.sin(a) * 0.57);
+      bolt.translate(side * 0.462, Math.cos(a) * 0.57, Math.sin(a) * 0.57);
       beadGeos.push(bolt);
     }
+    const valve = new THREE.CylinderGeometry(0.016, 0.020, 0.075, 8);
+    valve.translate(side * 0.40, 0.49, 0);
+    beadGeos.push(valve);
   }
   const beadlockGeo = mergeGeometries(beadGeos, false);
   for (const g of beadGeos) g.dispose();
@@ -3175,13 +3531,13 @@ function buildJeepOffroadWheelGeos() {
 
   // Center hub + 5 exposed chrome Jeep lug nuts
   const hubParts: THREE.BufferGeometry[] = [];
-  const cap = new THREE.CylinderGeometry(0.145, 0.165, 0.66, 18);
+  const cap = new THREE.CylinderGeometry(0.145, 0.165, 0.66, 24);
   cap.rotateZ(Math.PI / 2);
   hubParts.push(cap);
   for (let i = 0; i < 5; i++) {
     const ang = (i / 5) * Math.PI * 2;
     for (const side of [-1, 1] as const) {
-      const lug = new THREE.CylinderGeometry(0.026, 0.026, 0.09, 6);
+      const lug = new THREE.CylinderGeometry(0.026, 0.028, 0.092, 6);
       lug.rotateZ(Math.PI / 2);
       lug.translate(side * 0.30, Math.cos(ang) * 0.135, Math.sin(ang) * 0.135);
       hubParts.push(lug);
@@ -3191,8 +3547,15 @@ function buildJeepOffroadWheelGeos() {
   for (const g of hubParts) g.dispose();
   hubGeo.computeBoundingSphere();
 
-  const rotorGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.11, 24);
+  const rotorGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.11, 40);
   rotorGeo.rotateZ(Math.PI / 2);
+  if (rotorGeo.index && rotorGeo.attributes.uv && rotorGeo.attributes.normal) {
+    try {
+      rotorGeo.computeTangents();
+    } catch {
+      // ignore if tangent computation is unsupported
+    }
+  }
   rotorGeo.computeBoundingSphere();
 
   cachedJeepWheelGeos = { tireGeo, barrelGeo, spokesGeo, beadlockGeo, hubGeo, rotorGeo };
@@ -3308,7 +3671,7 @@ function buildSculptedFallbackWheelGeos(): {
     new THREE.Vector2(0.61, 0.44),
   ];
   const fbTireV = [0.0, 0.05, 0.12, 0.18, 0.22, 0.26, 0.34, 0.66, 0.74, 0.78, 0.82, 0.88, 0.95, 1.0];
-  const fbSegs = 48;
+  const fbSegs = 64;
   const tireGeo = new THREE.LatheGeometry(tirePts, fbSegs);
   {
     const uvAttr = tireGeo.attributes.uv as THREE.BufferAttribute;
@@ -3336,16 +3699,24 @@ function buildSculptedFallbackWheelGeos(): {
     new THREE.Vector2(0.56, -0.44),
     new THREE.Vector2(0.14, -0.22),
   ];
-  const rimGeo = new THREE.LatheGeometry(rimPts, 28);
+  const rimGeo = new THREE.LatheGeometry(rimPts, 48);
   rimGeo.rotateZ(Math.PI / 2);
+  rimGeo.computeVertexNormals();
   rimGeo.computeBoundingSphere();
 
-  // 6 sculpted twin-bevel alloy spokes spanning outer & inner faces symmetrically
+  // 6 sculpted tapered twin-bevel alloy spokes spanning outer & inner faces symmetrically
   const spokeGeos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
     for (const side of [-1, 1] as const) {
-      const sp = new THREE.BoxGeometry(0.09, 0.48, 0.11);
+      const sp = new THREE.BoxGeometry(0.092, 0.48, 0.115, 1, 3, 2);
+      const pos = sp.attributes.position as THREE.BufferAttribute;
+      for (let vi = 0; vi < pos.count; vi++) {
+        const tOut = THREE.MathUtils.clamp(pos.getY(vi) / 0.48 + 0.5, 0, 1);
+        pos.setZ(vi, pos.getZ(vi) * (1.24 - tOut * 0.44));
+        pos.setX(vi, pos.getX(vi) * (1.12 - tOut * 0.22));
+      }
+      sp.computeVertexNormals();
       sp.translate(side * 0.28, 0.36, 0);
       sp.rotateX(ang);
       spokeGeos.push(sp);
@@ -3355,26 +3726,38 @@ function buildSculptedFallbackWheelGeos(): {
   for (const g of spokeGeos) g.dispose();
   spokesGeo.computeBoundingSphere();
 
-  // Center hub + lug studs
+  // Center hub + lug studs + valve stems
   const hubParts: THREE.BufferGeometry[] = [];
-  const capL = new THREE.CylinderGeometry(0.16, 0.18, 0.72, 16);
+  const capL = new THREE.CylinderGeometry(0.16, 0.18, 0.72, 24);
   capL.rotateZ(Math.PI / 2);
   hubParts.push(capL);
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
     for (const side of [-1, 1] as const) {
-      const lug = new THREE.CylinderGeometry(0.025, 0.025, 0.08, 8);
+      const lug = new THREE.CylinderGeometry(0.025, 0.027, 0.085, 6);
       lug.rotateZ(Math.PI / 2);
       lug.translate(side * 0.34, Math.cos(ang) * 0.125, Math.sin(ang) * 0.125);
       hubParts.push(lug);
     }
   }
+  for (const side of [-1, 1] as const) {
+    const valve = new THREE.CylinderGeometry(0.015, 0.019, 0.068, 8);
+    valve.translate(side * 0.42, 0.56, 0);
+    hubParts.push(valve);
+  }
   const hubGeo = mergeGeometries(hubParts, false);
   for (const g of hubParts) g.dispose();
   hubGeo.computeBoundingSphere();
 
-  const rotorGeo = new THREE.CylinderGeometry(0.49, 0.49, 0.14, 24);
+  const rotorGeo = new THREE.CylinderGeometry(0.49, 0.49, 0.14, 40);
   rotorGeo.rotateZ(Math.PI / 2);
+  if (rotorGeo.index && rotorGeo.attributes.uv && rotorGeo.attributes.normal) {
+    try {
+      rotorGeo.computeTangents();
+    } catch {
+      // ignore if tangent computation is unsupported
+    }
+  }
   rotorGeo.computeBoundingSphere();
 
   return { tireGeo, rimGeo, spokesGeo, hubGeo, rotorGeo };
@@ -3387,62 +3770,74 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
 
   let mats = assets ? fallbackSharedMatsByAssets.get(assets) : defaultFallbackSharedMats;
   if (!mats) {
+    const fbGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x162638,
+      metalness: 0.05,
+      roughness: 0.014,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.010,
+      ior: 1.52,
+      reflectivity: 0.96,
+      specularIntensity: 1.0,
+      transparent: true,
+      opacity: 0.42,
+      envMapIntensity: 2.0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    applyAutomotiveGlassShader(fbGlass, {
+      baseAlpha: 0.36,
+      edgeAlpha: 0.92,
+      fresnelTint: 0xaad0f5,
+      sheenBoost: 0.48,
+      cacheTag: 'fb-win',
+    });
     mats = {
       tireMat: new THREE.MeshPhysicalMaterial({
         map: assets?.tireTex ?? null,
         normalMap: assets?.tireNormal ?? assets?.tireGrainNormal ?? null,
-        normalScale: new THREE.Vector2(1.9, 1.9),
+        normalScale: new THREE.Vector2(2.15, 2.15),
         roughnessMap: assets?.tireRoughness ?? null,
         color: 0xffffff,
-        roughness: 0.88,
-        metalness: 0.02,
-        sheen: 0.42,
-        sheenRoughness: 0.56,
-        sheenColor: new THREE.Color(0x38404d),
-        envMapIntensity: 0.64,
+        roughness: assets?.tireRoughness ? 1.0 : 0.88,
+        metalness: 0.0,
+        sheen: 0.30,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0x3a4250),
+        envMapIntensity: 0.46,
         side: THREE.DoubleSide,
       }),
       rimSilver: new THREE.MeshPhysicalMaterial({
-        color: 0xe4e9f2,
-        metalness: 0.97,
-        roughness: 0.09,
+        color: 0xe8edf6,
+        metalness: 0.98,
+        roughness: 0.07,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        envMapIntensity: 1.85,
+        clearcoatRoughness: 0.016,
+        anisotropy: 0.65,
+        envMapIntensity: 1.92,
         side: THREE.DoubleSide,
       }),
       rimBlack: new THREE.MeshPhysicalMaterial({
         color: 0x181c24,
         metalness: 0.90,
-        roughness: 0.16,
+        roughness: 0.14,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.025,
-        envMapIntensity: 1.65,
+        clearcoatRoughness: 0.02,
+        anisotropy: 0.5,
+        envMapIntensity: 1.68,
         side: THREE.DoubleSide,
       }),
       rimGold: new THREE.MeshPhysicalMaterial({
-        color: 0xe0b24f,
-        metalness: 0.95,
-        roughness: 0.11,
+        color: 0xe2b554,
+        metalness: 0.96,
+        roughness: 0.09,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        envMapIntensity: 1.82,
+        clearcoatRoughness: 0.016,
+        anisotropy: 0.65,
+        envMapIntensity: 1.88,
         side: THREE.DoubleSide,
       }),
-      glassMat: new THREE.MeshPhysicalMaterial({
-        color: 0x0b1522,
-        metalness: 0.06,
-        roughness: 0.025,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.015,
-        ior: 1.52,
-        reflectivity: 0.88,
-        transparent: true,
-        opacity: 0.50,
-        envMapIntensity: 2.0,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
+      glassMat: fbGlass,
       darkTrimMat: new THREE.MeshStandardMaterial({
         color: 0x14171d,
         roughness: 0.62,
@@ -3600,20 +3995,28 @@ function buildJeepGladiatorHull(
   );
   const jeepGlassMat = trackM(
     new THREE.MeshPhysicalMaterial({
-      color: 0x0a1320,
-      metalness: 0.06,
-      roughness: 0.025,
+      color: 0x142436,
+      metalness: 0.05,
+      roughness: 0.014,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
+      clearcoatRoughness: 0.010,
       ior: 1.52,
-      reflectivity: 0.88,
+      reflectivity: 0.96,
+      specularIntensity: 1.0,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.44,
       envMapIntensity: 2.0,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
   );
+  applyAutomotiveGlassShader(jeepGlassMat, {
+    baseAlpha: 0.36,
+    edgeAlpha: 0.92,
+    fresnelTint: 0xaad0f5,
+    sheenBoost: 0.48,
+    cacheTag: 'jeep-win',
+  });
 
   // Rich showroom metallic clearcoat boost for JT Rubicon
   paintMat.metalness = 0.62;
@@ -4501,10 +4904,6 @@ function buildBrisbaneMetroBusHull(
     paintMat.color.setHex(0xffffff);
     paintMat.map = liveryTex;
   }
-  if (assets?.paintFlakeNormal) {
-    paintMat.normalMap = assets.paintFlakeNormal;
-    paintMat.normalScale = new THREE.Vector2(0.12, 0.12);
-  }
   paintMat.needsUpdate = true;
 
   const normalizeWaistUvs = (geo: THREE.BufferGeometry) => {
@@ -4919,21 +5318,23 @@ function buildProceduralFallbackCar(
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paintColor.clone(),
-    normalMap: assets?.paintFlakeNormal ?? null,
-    normalScale: new THREE.Vector2(0.18, 0.18),
-    metalness: 0.60,
-    roughness: 0.13,
+    metalness: 0.64,
+    roughness: 0.10,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.025,
-    ior: 1.52,
-    reflectivity: 0.74,
-    envMapIntensity: 1.72,
+    clearcoatRoughness: 0.016,
+    ior: 1.54,
+    reflectivity: 0.88,
+    specularIntensity: 0.98,
+    envMapIntensity: 1.84,
     side: THREE.DoubleSide,
   });
-  paintMat.userData.__basePaintRough = 0.13;
+  if (!lightweight) {
+    applyMetallicPaintFlopShader(paintMat, { flopStrength: 0.17, flakeStrength: 0.08, cacheTag: 'fb-paint' });
+  }
+  paintMat.userData.__basePaintRough = 0.10;
   paintMat.userData.__basePaintCoat = 1.0;
-  paintMat.userData.__basePaintCoatRough = 0.025;
-  paintMat.userData.__basePaintEnv = 1.72;
+  paintMat.userData.__basePaintCoatRough = 0.016;
+  paintMat.userData.__basePaintEnv = 1.84;
   disposableMats.push(paintMat);
   paintMaterials.push(paintMat);
 
@@ -5261,9 +5662,9 @@ export function attachCarModel(
       }
     }
     for (const tMat of tireMaterials) {
-      const baseR = tMat.roughnessMap ? 0.96 : 0.88;
-      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.42 + d * 0.12, 0.36, 0.98);
-      tMat.envMapIntensity = envEnabled ? Math.max(0.18, 0.32 + w * 0.38 - d * 0.14) : 0;
+      const baseR = tMat.roughnessMap ? 1.0 : 0.88;
+      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.42 + d * 0.12, 0.44, 1.0);
+      tMat.envMapIntensity = envEnabled ? Math.max(0.18, 0.36 + w * 0.42 - d * 0.14) : 0;
       const baseCol = tMat.userData.baseColor as THREE.Color | undefined;
       if (baseCol) {
         // Wet vulcanized rubber darkens deeply; road dust adds subtle warm-gray tint.
@@ -5385,19 +5786,20 @@ export function attachCarModel(
 
               const bodyMat = new THREE.MeshPhysicalMaterial({
                 map: source.map,
-                normalMap: source.normalMap ?? assets?.paintFlakeNormal ?? null,
+                normalMap: source.normalMap ?? null,
                 normalScale: source.normalScale
                   ? source.normalScale.clone()
-                  : new THREE.Vector2(source.normalMap ? 1 : 0.22, source.normalMap ? 1 : 0.22),
+                  : new THREE.Vector2(1, 1),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.22 : 0.10,
-                metalness: 0.72,
+                roughness: lightweight ? 0.24 : 0.14,
+                metalness: 0.78,
                 clearcoat: lightweight ? 0.28 : 1.0,
-                clearcoatRoughness: lightweight ? 0.025 : 0.015,
+                clearcoatRoughness: lightweight ? 0.025 : 0.012,
                 ior: 1.54,
-                reflectivity: 0.78,
-                envMapIntensity: envEnabled ? (lightweight ? 0.88 : 1.85) : 0,
+                reflectivity: 0.92,
+                specularIntensity: 1.0,
+                envMapIntensity: envEnabled ? (lightweight ? 0.88 : 1.92) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
@@ -5406,23 +5808,45 @@ export function attachCarModel(
               bodyMat.userData.__basePaintRough = bodyMat.roughness;
               bodyMat.userData.__basePaintCoat = bodyMat.clearcoat;
               bodyMat.userData.__basePaintCoatRough = bodyMat.clearcoatRoughness;
-              bodyMat.userData.__basePaintEnv = lightweight ? 0.88 : 1.85;
-              bodyMat.customProgramCacheKey = () => 'camaro-body-v2';
+              bodyMat.userData.__basePaintEnv = lightweight ? 0.88 : 1.92;
+              bodyMat.customProgramCacheKey = () => 'camaro-body-v3';
               disposableMats.push(bodyMat);
 
               bodyMat.onBeforeCompile = (shader) => {
                 shader.uniforms.uPaint = paint;
                 shader.uniforms.uTailGlow = tailGlow;
                 shader.uniforms.uEyeCut = eyeCut;
+                shader.vertexShader =
+                  'varying vec3 vCamObjPos;\n' +
+                  shader.vertexShader.replace(
+                    '#include <project_vertex>',
+                    `vCamObjPos = position;\n#include <project_vertex>`
+                  );
                 shader.fragmentShader =
-                  'uniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n' +
+                  'varying vec3 vCamObjPos;\nuniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n' +
                   shader.fragmentShader
                     .replace(
                       '#include <map_fragment>',
                       `if (uEyeCut > 0.0 && length(vViewPosition) < uEyeCut) discard;
                        #include <map_fragment>
+                       float camSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                       float camLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
                        float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
-                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.44, 0.0, 1.3), paintArea);`
+                       float camGlassMask = (1.0 - smoothstep(0.05, 0.17, camLum)) * (1.0 - smoothstep(0.02, 0.09, camSat)) * (1.0 - paintArea);
+                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.44, 0.0, 1.32), paintArea);`
+                    )
+                    .replace(
+                      '#include <roughnessmap_fragment>',
+                      `#include <roughnessmap_fragment>
+                       // Mirror-smooth paint & tinted glass; matte rubber/grille/lower splitter
+                       float camRoughBase = mix(0.62, 0.085, paintArea);
+                       roughnessFactor = mix(mix(roughnessFactor, camRoughBase, 0.65), 0.018, camGlassMask * 0.90);`
+                    )
+                    .replace(
+                      '#include <metalnessmap_fragment>',
+                      `#include <metalnessmap_fragment>
+                       metalnessFactor = mix(mix(metalnessFactor, 0.08, 1.0 - paintArea), 0.72, paintArea);
+                       metalnessFactor = mix(metalnessFactor, 0.12, camGlassMask);`
                     )
                     .replace(
                       '#include <emissivemap_fragment>',
@@ -5430,6 +5854,26 @@ export function attachCarModel(
                        float maxGB = max(diffuseColor.g, diffuseColor.b);
                        float tailArea = smoothstep(0.28, 0.52, diffuseColor.r - maxGB * 1.45) * smoothstep(0.26, 0.52, diffuseColor.r);
                        totalEmissiveRadiance += vec3(1.0, 0.035, 0.025) * tailArea * uTailGlow;`
+                    )
+                    .replace(
+                      '#include <opaque_fragment>',
+                      `{
+                         float cNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
+                         float cFres = pow(1.0 - cNdotV, 3.4);
+                         float cCurve = exp(-pow((cNdotV - 0.55) * 2.4, 2.0));
+                         float cFlop = mix(0.95, 1.09, cCurve) * (1.0 - pow(1.0 - cNdotV, 2.6) * 0.06);
+                         outgoingLight *= mix(1.0, cFlop, paintArea);
+                         // Crisp sky/horizon sheen on Camaro dark window panes
+                         outgoingLight += vec3(0.55, 0.72, 0.95) * (cFres * 0.42 * camGlassMask);
+                         float cDist = smoothstep(36.0, 4.5, length(vViewPosition));
+                         if (cDist > 0.01 && paintArea > 0.1) {
+                           vec3 cCell = floor(vCamObjPos * 420.0);
+                           float cH = fract(sin(dot(cCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+                           float cSp = smoothstep(0.84, 0.995, cH) * pow(cNdotV, 2.4);
+                           outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.45) * (cSp * 0.095 * paintArea * cDist);
+                         }
+                       }
+                       #include <opaque_fragment>`
                     );
               };
 
@@ -5464,30 +5908,84 @@ export function attachCarModel(
               }
               const hiaceMat = new THREE.MeshPhysicalMaterial({
                 map: source.map,
-                normalMap: source.normalMap ?? assets?.paintFlakeNormal ?? null,
-                normalScale: new THREE.Vector2(source.normalMap ? 1 : 0.18, source.normalMap ? 1 : 0.18),
+                normalMap: source.normalMap ?? null,
+                normalScale: new THREE.Vector2(1, 1),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
                 color: paint.value.clone(),
-                roughness: lightweight ? 0.22 : 0.13,
-                metalness: 0.34,
+                roughness: lightweight ? 0.22 : 0.14,
+                metalness: 0.36,
                 clearcoat: lightweight ? 0 : 1.0,
-                clearcoatRoughness: 0.028,
+                clearcoatRoughness: 0.022,
                 ior: 1.52,
-                reflectivity: 0.72,
-                envMapIntensity: envEnabled ? (lightweight ? 0.85 : 1.58) : 0,
+                reflectivity: 0.84,
+                specularIntensity: 0.94,
+                envMapIntensity: envEnabled ? (lightweight ? 0.85 : 1.68) : 0,
                 side: THREE.DoubleSide,
               });
+              if (!lightweight) {
+                hiaceMat.customProgramCacheKey = () => 'aaa-hiace-atlas-v1';
+                hiaceMat.onBeforeCompile = (shader) => {
+                  shader.fragmentShader = shader.fragmentShader
+                    .replace(
+                      '#include <map_fragment>',
+                      `#include <map_fragment>
+                       float hiLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                       float hiSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                       float hiDark = 1.0 - smoothstep(0.06, 0.22, hiLum);
+                       float hiWin = hiDark * (1.0 - smoothstep(0.03, 0.12, hiSat));`
+                    )
+                    .replace(
+                      '#include <roughnessmap_fragment>',
+                      `#include <roughnessmap_fragment>
+                       roughnessFactor = mix(roughnessFactor, 0.022, hiWin * 0.92);`
+                    )
+                    .replace(
+                      '#include <opaque_fragment>',
+                      `{
+                         float hNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
+                         float hFres = pow(1.0 - hNdotV, 3.2);
+                         outgoingLight += vec3(0.52, 0.70, 0.92) * (hFres * 0.38 * hiWin);
+                       }
+                       #include <opaque_fragment>`
+                    );
+                };
+              }
               hiaceMat.userData.__basePaintRough = hiaceMat.roughness;
               hiaceMat.userData.__basePaintCoat = hiaceMat.clearcoat;
               hiaceMat.userData.__basePaintCoatRough = hiaceMat.clearcoatRoughness;
-              hiaceMat.userData.__basePaintEnv = lightweight ? 0.85 : 1.58;
+              hiaceMat.userData.__basePaintEnv = lightweight ? 0.85 : 1.68;
               disposableMats.push(hiaceMat);
               paintMaterials.push(hiaceMat as unknown as THREE.MeshStandardMaterial);
               mesh.material = hiaceMat;
               mesh.castShadow = !lightweight;
               mesh.receiveShadow = true;
             }
+            return;
+          }
+
+          // Dedicated clearcoat Brembo caliper material for Aston Martin LOD_A_BRAKE_CALIPER_* meshes
+          // (in the GLB they share the generic "Misc" material and would otherwise miss caliper styling)
+          if (/lod_a_brake_caliper/i.test(mesh.name) && !lightweight) {
+            const calColor = caliperColorOverride || spec.caliperColor || '#ef4444';
+            const calKey = `aston_cal_${calColor}`;
+            let calMat = clonedMatMap.get(calKey);
+            if (!calMat) {
+              calMat = new THREE.MeshPhysicalMaterial({
+                color: calColor,
+                metalness: 0.48,
+                roughness: 0.09,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.014,
+                envMapIntensity: envEnabled ? 1.85 : 0,
+                side: THREE.DoubleSide,
+              });
+              clonedMatMap.set(calKey, calMat);
+              disposableMats.push(calMat);
+            }
+            mesh.material = calMat;
+            mesh.castShadow = false;
+            mesh.receiveShadow = true;
             return;
           }
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildDetailedCar, createSharedCarAssets, type SharedCarAssets } from './carBuilder';
+import { createShowroomStudioEnvironment } from './carEnv';
 import type { CarSpec } from './types';
 
 /**
@@ -26,11 +26,9 @@ function ensureRenderer(): THREE.WebGLRenderer {
   r.setClearColor(0x000000, 0);
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = 1.1;
-  const pmrem = new THREE.PMREMGenerator(r);
-  envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
-  assets = createSharedCarAssets(4);
+  r.toneMappingExposure = 1.06;
+  envTexture = createShowroomStudioEnvironment(r);
+  assets = createSharedCarAssets(8);
   renderer = r;
   return r;
 }
@@ -42,13 +40,16 @@ async function renderThumb(spec: CarSpec, colorHex: string): Promise<string | nu
 
   const scene = new THREE.Scene();
   scene.environment = envTexture;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.9));
-  const key = new THREE.DirectionalLight(0xffffff, 2.2);
-  key.position.set(-4, 6, -5);
+  scene.add(new THREE.HemisphereLight(0xdceeff, 0x1e293b, 0.72));
+  const key = new THREE.DirectionalLight(0xfff4e0, 2.65);
+  key.position.set(-4.5, 6.2, -5.2);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x7dd3fc, 1.2);
-  rim.position.set(5, 3, 4);
+  const rim = new THREE.DirectionalLight(0x88ccff, 1.45);
+  rim.position.set(5.5, 3.2, 4.5);
   scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xcbd5e1, 0.65);
+  fill.position.set(4.0, 2.0, -4.0);
+  scene.add(fill);
 
   let resolveReady: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => {
