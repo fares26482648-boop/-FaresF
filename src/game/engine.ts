@@ -625,6 +625,8 @@ export class FaresRacingEngine {
   private heliOrbitAngle = 0;
   private _cSandFog = new THREE.Color(0xd8a866);
   private _cDawnFog = new THREE.Color(0xe8bd98);
+  private _cRainSun = new THREE.Color(0xb8cbe0);
+  private _cSandSun = new THREE.Color(0xf2bc79);
 
   // 3D Glowing Checkpoint Beacon (shared for Races & Missions)
   private beaconGroup: THREE.Group;
@@ -1921,7 +1923,7 @@ export class FaresRacingEngine {
       bloom.enabled = false;
       composer.addPass(new OutputPass());
       const clarity = new ShaderPass(CLARITY_GRADE_SHADER);
-      clarity.uniforms.uSharpness.value = q === 'ultra' ? 0.94 : 0.82;
+      clarity.uniforms.uSharpness.value = q === 'extreme' ? 1.0 : q === 'ultra' ? 0.94 : 0.82;
       clarity.uniforms.uResolution.value.set(rtW, rtH);
       composer.addPass(clarity);
       this.composer = composer;
@@ -2206,27 +2208,37 @@ export class FaresRacingEngine {
       const rawNear =
         (4800 * db + 3600 * gb + 2900 * nb) *
         drawFogMult *
-        (1 - this.sandIntensity * 0.62);
+        (1 - this.rainIntensity * 0.42 - this.sandIntensity * 0.62);
       const rawFar =
         (8800 * db + 7400 * gb + 6000 * nb) *
         drawFogMult *
-        (1 - this.rainIntensity * 0.14 - this.sandIntensity * 0.56);
-      // Push atmospheric haze well downrange so the distant road & skyline stay razor-clear with zero milky wash.
-      this.scene.fog.far = Math.min(rawFar, farLimit);
-      this.scene.fog.near = Math.min(rawNear, this.scene.fog.far * 0.64);
+        (1 - this.rainIntensity * 0.30 - this.sandIntensity * 0.56);
+      // Push atmospheric haze well downrange on clear days; bring in realistic aerial depth during storms & dust.
+      this.scene.fog.far = Math.max(900, Math.min(rawFar, farLimit));
+      this.scene.fog.near = Math.max(220, Math.min(rawNear, this.scene.fog.far * 0.64));
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
-    this.hemiLight.intensity = 1.04 * db + 0.82 * gb + 0.52 * nb + flashBoost * 1.1;
+    const overcastFill = 1 + this.rainIntensity * 0.16;
+    this.hemiLight.intensity = (1.04 * db + 0.82 * gb + 0.52 * nb) * overcastFill + flashBoost * 1.1;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
-    this.sunLight.intensity = (3.18 * db + 2.62 * gb + 0.50 * nb) * (1 - this.rainIntensity * 0.14) + flashBoost * 1.8;
+    if (this.rainIntensity > 0.01) {
+      this.sunLight.color.lerp(this._cRainSun, this.rainIntensity * 0.48);
+    }
+    if (this.sandIntensity > 0.01) {
+      this.sunLight.color.lerp(this._cSandSun, this.sandIntensity * 0.55);
+    }
+    const weatherSunAtten = Math.max(0.38, 1 - this.rainIntensity * 0.52 - this.sandIntensity * 0.36);
+    this.sunLight.intensity = (3.18 * db + 2.62 * gb + 0.50 * nb) * weatherSunAtten + flashBoost * 1.8;
 
     if (this.rimLight) {
-      this.rimLight.intensity = 0.76 * db + 0.94 * gb + 0.62 * nb;
-      this.rimLight.color.setHex(nb > 0.5 ? 0x6cb0ff : gb > 0.4 ? 0xffac52 : 0x94d0ff);
+      this.rimLight.intensity = (0.76 * db + 0.94 * gb + 0.62 * nb) * (1 + this.rainIntensity * 0.22);
+      this.rimLight.color.setHex(
+        nb > 0.5 ? 0x6cb0ff : this.rainIntensity > 0.35 ? 0xaad0f5 : gb > 0.4 ? 0xffac52 : 0x94d0ff
+      );
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2289,7 +2301,11 @@ export class FaresRacingEngine {
       this.city.setDayNightState(nb, st.goldenBlend);
     }
 
-    const autoBeam = THREE.MathUtils.clamp(nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.45, 0, 1);
+    const autoBeam = THREE.MathUtils.clamp(
+      nb * 1.0 + st.goldenBlend * 0.42 + this.rainIntensity * 0.48 + this.sandIntensity * 0.45,
+      0,
+      1
+    );
     const beamFactor =
       this.headlightsOverride === false
         ? 0
@@ -6196,17 +6212,20 @@ export class FaresRacingEngine {
       this.contactShadowMesh.position.set(px, this.visualRideY + 0.009, pz);
       this.contactShadowMesh.rotation.y = this.heading;
       const lift = Math.max(0, this.airHeight);
-      const liftScale = 1 + Math.min(0.58, lift * 0.16);
-      const squatDarken = Math.max(0, this.aeroSquat) * 1.4;
-      const baseShadowOpacity = Math.min(0.94, (this.renderer.shadowMap.enabled ? 0.66 : 0.90) + squatDarken);
+      const liftScale = 1 + Math.min(0.75, lift * 0.17);
+      const loadDarken = Math.max(0, this.wheelLoadScale - 1) * 0.08;
+      const squatDarken = Math.max(0, this.aeroSquat) * 1.4 + loadDarken;
+      const overcastSoften = 1 - this.rainIntensity * 0.22;
+      const baseShadowOpacity = Math.min(0.95, (this.renderer.shadowMap.enabled ? 0.68 : 0.91) + squatDarken) * overcastSoften;
       this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
-      this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.42));
+      this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.36));
       if (this.brakeGlowMesh && this.brakeGlowMat) {
-        const wetBoost = 1 + this.roadWetness * 1.15;
+        const wetBoost = 1 + this.roadWetness * 1.18;
         const nightOrRain = Math.max(this.dayCycleNightBlend, this.rainIntensity * 0.72, this.dayCycleGoldenBlend * 0.35);
+        const residualHeatGlow = this.brakeHeat > 0.7 ? Math.min(0.22, (this.brakeHeat - 0.7) * 0.12) * nightOrRain : 0;
         const brakeTarget = Math.min(
-          0.9,
-          ((brk && this.vf > 0.2 ? 0.55 : 0) + (hb ? 0.45 : 0) + nightOrRain * 0.16) *
+          0.92,
+          ((brk && this.vf > 0.2 ? 0.56 : 0) + (hb ? 0.46 : 0) + nightOrRain * 0.16 + residualHeatGlow) *
             wetBoost *
             Math.exp(-lift * 0.65)
         );
@@ -7762,6 +7781,7 @@ export class FaresRacingEngine {
         tuningStage: this.playerUpgrades.engineStage ?? 0,
         turboTier: this.playerUpgrades.turboTier ?? 0,
         shiftCut: this.shiftCutTimer > 0,
+        airborne: this.airHeight > 0.14,
       }
     );
 

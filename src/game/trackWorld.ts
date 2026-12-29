@@ -1283,7 +1283,12 @@ async function buildExtremeCityWorld(
   let buildingsGroup: THREE.Object3D | null = null;
   let lastWetness = 0;
   let lastRoadTime = 0;
-  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number; uniforms?: { uWet: { value: number }; uTime: { value: number } } }[] = [];
+  let lastTintR = 1;
+  let lastTintG = 1;
+  let lastTintB = 1;
+  const roadMats: { mat: THREE.MeshStandardMaterial; baseRough: number; baseEnv: number; baseColor: THREE.Color; uniforms?: { uWet: { value: number }; uTime: { value: number } } }[] = [];
+  const cityTintMats: { mat: THREE.MeshStandardMaterial; baseColor: THREE.Color; baseRough: number; isSidewalk: boolean }[] = [];
+  const seenTintMats = new Set<THREE.Material>();
   const buildingMeshes: THREE.Mesh[] = [];
   const testTrackMeshes: THREE.Mesh[] = [];
 
@@ -1327,20 +1332,32 @@ async function buildExtremeCityWorld(
         std.envMapIntensity = 0.78;
         if (!roadMats.some((r) => r.mat === std)) {
           const uniforms = isCoarseMobile ? undefined : attachAsphaltRealismShader(std, false);
-          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, uniforms });
+          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, baseColor: std.color.clone(), uniforms });
         }
       } else if (isSidewalkMat) {
         std.roughness = 0.86;
         std.metalness = 0.02;
         std.envMapIntensity = 0.62;
+        if (!seenTintMats.has(std)) {
+          seenTintMats.add(std);
+          cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.86, isSidewalk: true });
+        }
       } else if (isGrassMat) {
         std.roughness = 0.94;
         std.metalness = 0.01;
         std.envMapIntensity = 0.45;
+        if (!seenTintMats.has(std)) {
+          seenTintMats.add(std);
+          cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.94, isSidewalk: false });
+        }
       } else if (inBuildings) {
         std.roughness = Math.max(0.68, Math.min(0.88, std.roughness || 0.78));
         std.metalness = Math.min(std.metalness || 0.08, 0.22);
         std.envMapIntensity = 0.88;
+        if (!seenTintMats.has(std)) {
+          seenTintMats.add(std);
+          cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: std.roughness, isSidewalk: false });
+        }
       }
     });
 
@@ -1762,13 +1779,35 @@ async function buildExtremeCityWorld(
     ready: Promise.resolve(),
     wallHit,
     setDrawDistance: () => {},
-    setDayNightState: (nightBlend = 0) => {
+    setDayNightState: (nightBlend = 0, goldenBlend = 0) => {
       const nb = Math.max(0, Math.min(1, nightBlend));
-      skirtMat.color.setRGB(
-        0.18 * (1 - nb * 0.65),
-        0.21 * (1 - nb * 0.62),
-        0.24 * (1 - nb * 0.55)
-      );
+      const gb = Math.max(0, Math.min(1, goldenBlend)) * (1 - nb);
+      const db = Math.max(0, 1 - nb - gb);
+      // Modulate surrounding skirt, buildings, sidewalks, park & roads harmoniously across Day / Golden Hour / Night.
+      const tr = db * 1.0 + gb * 1.06 + nb * 0.46;
+      const tg = db * 1.0 + gb * 0.91 + nb * 0.50;
+      const tb = db * 1.0 + gb * 0.78 + nb * 0.66;
+      lastTintR = tr;
+      lastTintG = tg;
+      lastTintB = tb;
+      skirtMat.color.setRGB(0.18 * tr, 0.21 * tg, 0.24 * tb);
+      for (let i = 0; i < cityTintMats.length; i++) {
+        const entry = cityTintMats[i];
+        entry.mat.color.setRGB(
+          entry.baseColor.r * tr,
+          entry.baseColor.g * tg,
+          entry.baseColor.b * tb
+        );
+      }
+      const wetDark = 1 - lastWetness * 0.26;
+      for (let i = 0; i < roadMats.length; i++) {
+        const entry = roadMats[i];
+        entry.mat.color.setRGB(
+          entry.baseColor.r * tr * wetDark,
+          entry.baseColor.g * tg * wetDark,
+          entry.baseColor.b * tb * wetDark
+        );
+      }
     },
     setTextureAnisotropy: (anisotropy) => {
       const a = Math.max(1, anisotropy);
@@ -1789,12 +1828,24 @@ async function buildExtremeCityWorld(
           entry.uniforms.uTime.value = lastRoadTime;
         }
       }
-      if (roadMats.length > 0 && Math.abs(wet - lastWetness) > 0.015) {
+      if (Math.abs(wet - lastWetness) > 0.015) {
         lastWetness = wet;
+        const wetDark = 1 - wet * 0.26;
         for (let i = 0; i < roadMats.length; i++) {
           const entry = roadMats[i];
-          entry.mat.roughness = entry.baseRough * (1 - wet * 0.68);
-          entry.mat.envMapIntensity = entry.baseEnv + wet * 1.15;
+          entry.mat.roughness = entry.baseRough * (1 - wet * 0.70);
+          entry.mat.envMapIntensity = entry.baseEnv + wet * 1.25;
+          entry.mat.color.setRGB(
+            entry.baseColor.r * lastTintR * wetDark,
+            entry.baseColor.g * lastTintG * wetDark,
+            entry.baseColor.b * lastTintB * wetDark
+          );
+        }
+        for (let i = 0; i < cityTintMats.length; i++) {
+          const entry = cityTintMats[i];
+          if (entry.isSidewalk) {
+            entry.mat.roughness = entry.baseRough * (1 - wet * 0.42);
+          }
         }
       }
     },

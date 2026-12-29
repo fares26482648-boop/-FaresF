@@ -1456,6 +1456,7 @@ export class RacingAudioEngine {
       tuningStage?: number;
       turboTier?: number;
       shiftCut?: boolean;
+      airborne?: boolean;
     }
   ) {
     if (!this.ctx || !this.engineGain || !this.filter) return;
@@ -1723,19 +1724,30 @@ export class RacingAudioEngine {
       this.nitroGain.gain.setTargetAtTime(nitro ? 0.088 : 0, now, 0.05);
     }
 
-    // Subtle high-speed aerodynamic wind whisper (~80% quieter so engine dominates cleanly at 250+ km/h!)
+    // Subtle high-speed aerodynamic wind whisper (opens gently while airborne on big jumps)
+    const isAirborne = Boolean(opts?.airborne);
     if (this.windGain && this.windFilter) {
-      const windNorm = Math.min(1, Math.max(0, (speedMs - 26) / 74));
-      this.windFilter.frequency.setTargetAtTime(190 + windNorm * 270, now, 0.09);
-      this.windGain.gain.setTargetAtTime(windNorm * windNorm * (isCockpit ? 0.009 : 0.017), now, 0.1);
+      const windNorm = Math.min(1, Math.max(0, (speedMs - (isAirborne ? 14 : 26)) / 74));
+      const airBoost = isAirborne ? 1.55 : 1.0;
+      this.windFilter.frequency.setTargetAtTime(190 + windNorm * 290 + (isAirborne ? 110 : 0), now, 0.09);
+      this.windGain.gain.setTargetAtTime(
+        windNorm * windNorm * (isCockpit ? 0.009 : 0.018) * airBoost,
+        now,
+        0.1
+      );
     }
 
-    // Warm low-end asphalt rolling hum (kept clean & subdued behind the engine note)
+    // Warm asphalt rolling hum + higher-frequency wet water-spray texture (muted cleanly while airborne!)
     if (this.roadGain && this.roadFilter) {
       const rollNorm = Math.min(1, Math.max(0, speedMs / 58));
-      const paved = surface === 'asphalt';
-      this.roadFilter.frequency.setTargetAtTime(220 + rollNorm * 300, now, 0.09);
-      this.roadGain.gain.setTargetAtTime(paved ? rollNorm * rollNorm * 0.021 : 0, now, 0.12);
+      const paved = !isAirborne && (surface === 'asphalt' || surface === 'wet');
+      const wetTone = Math.max(0, Math.min(1, wetness));
+      this.roadFilter.frequency.setTargetAtTime(220 + rollNorm * 300 + wetTone * 460, now, 0.08);
+      this.roadGain.gain.setTargetAtTime(
+        paved ? rollNorm * rollNorm * (0.021 + wetTone * 0.024) : 0,
+        now,
+        isAirborne ? 0.06 : 0.12
+      );
     }
   }
 
