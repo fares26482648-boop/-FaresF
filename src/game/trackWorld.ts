@@ -1660,23 +1660,27 @@ async function buildExtremeCityWorld(
     }
     return m;
   };
-  let lastSampleX = Number.NaN;
-  let lastSampleZ = Number.NaN;
-  let lastSampleFromY = Number.NaN;
-  let lastSampleRes: number | null = null;
+  const CACHE_SLOTS = 8;
+  const cacheX = new Float64Array(CACHE_SLOTS);
+  const cacheZ = new Float64Array(CACHE_SLOTS);
+  const cacheFromY = new Float64Array(CACHE_SLOTS);
+  const cacheRes = new Float64Array(CACHE_SLOTS);
+  const cacheValid = new Uint8Array(CACHE_SLOTS);
+  let cachePtr = 0;
   const resetSampleCache = () => {
-    lastSampleX = Number.NaN;
-    lastSampleZ = Number.NaN;
-    lastSampleFromY = Number.NaN;
-    lastSampleRes = null;
+    cacheValid.fill(0);
+    cachePtr = 0;
   };
   const sampleRoadY = (x: number, z: number, fromY: number): number | null => {
-    if (
-      Math.abs(x - lastSampleX) < 0.04 &&
-      Math.abs(z - lastSampleZ) < 0.04 &&
-      Math.abs(fromY - lastSampleFromY) < 0.35
-    ) {
-      return lastSampleRes;
+    for (let i = 0; i < CACHE_SLOTS; i++) {
+      if (
+        cacheValid[i] &&
+        Math.abs(x - cacheX[i]) < 0.08 &&
+        Math.abs(z - cacheZ[i]) < 0.08 &&
+        Math.abs(fromY - cacheFromY[i]) < 0.35
+      ) {
+        return cacheValid[i] === 2 ? cacheRes[i] : null;
+      }
     }
     const bucket = surfaceGrid.get(surfaceKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
     if (!bucket || bucket.length === 0) return null;
@@ -1695,10 +1699,16 @@ async function buildExtremeCityWorld(
       if (hitNormal.y < 0.50) continue;
       if (bestY === null || hit.point.y > bestY) bestY = hit.point.y;
     }
-    lastSampleX = x;
-    lastSampleZ = z;
-    lastSampleFromY = fromY;
-    lastSampleRes = bestY;
+    cacheX[cachePtr] = x;
+    cacheZ[cachePtr] = z;
+    cacheFromY[cachePtr] = fromY;
+    if (bestY !== null) {
+      cacheRes[cachePtr] = bestY;
+      cacheValid[cachePtr] = 2;
+    } else {
+      cacheValid[cachePtr] = 1;
+    }
+    cachePtr = (cachePtr + 1) & (CACHE_SLOTS - 1);
     return bestY;
   };
 

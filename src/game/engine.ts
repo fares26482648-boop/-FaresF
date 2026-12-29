@@ -800,6 +800,8 @@ export class FaresRacingEngine {
   private fpsEma = 60;
   private qualityDrops = 0;
   private adaptiveLevel: 0 | 1 | 2 = 0;
+  private rainGroundActive = false;
+  private readonly rainSurfaceSampler = (rx: number, rz: number, base: number) => this.roadSurfaceAt(rx, rz, base);
   private adaptiveCheckTimer = 0;
   private adaptiveGoodTimer = 0;
   private dynamicResScale = 1.0;
@@ -1901,9 +1903,9 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      // Hardware MSAA eliminates jagged shimmer on distant bridges, poles, trim & emblems.
+      // 2x hardware MSAA balances crisp edges with dramatically lower GPU bandwidth than 4x HalfFloat MSAA.
       const targetSamples =
-        q === 'ultra' ? (maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0) : maxSamples >= 2 ? 2 : 0;
+        this.adaptiveLevel >= 1 ? 0 : maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1983,10 +1985,22 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Lock render resolution at crisp full target scale so nothing ever downscales into blur.
-    const mobilePixelCap = lowEnd ? 1.25 : 1.75;
+    // Crisp full native resolution on healthy hardware; smooth bandwidth relief only under sustained load.
+    const mobilePixelCap = this.adaptiveLevel >= 2 ? 1.0 : this.adaptiveLevel === 1 ? 1.15 : lowEnd ? 1.2 : 1.5;
     const desktopPixelCap =
-      q === 'extreme' ? 2.0 : q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.75 : 1.5;
+      this.adaptiveLevel >= 2
+        ? 1.0
+        : this.adaptiveLevel === 1
+          ? 1.35
+          : q === 'extreme'
+            ? 1.85
+            : q === 'ultra'
+              ? 1.75
+              : q === 'high'
+                ? 1.65
+                : q === 'medium'
+                  ? 1.5
+                  : 1.25;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const requestedPixelRatio = Math.max(1.0, Math.min(window.devicePixelRatio || 1, pixelCap));
     return Math.min(requestedPixelRatio, pixelCap, hardwarePixelRatioCap);
@@ -2035,7 +2049,10 @@ export class FaresRacingEngine {
       this.adaptiveLevel < 2 &&
       Boolean(this.sunLight);
     this.renderer.shadowMap.enabled = wantShadows;
-    this.renderer.shadowMap.type = mobileViewport ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type =
+      mobileViewport || this.adaptiveLevel >= 1 || q === 'low' || q === 'medium'
+        ? THREE.PCFShadowMap
+        : THREE.PCFSoftShadowMap;
     this.syncShadowAutoUpdate();
     if (wantShadows) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2047,15 +2064,12 @@ export class FaresRacingEngine {
       this.sunLight.castShadow = wantShadows;
       if (wantShadows) {
         const maxTex = Number(this.renderer.capabilities.maxTextureSize || 2048);
-        // Tight-frustum 2048 on High/Ultra, crisp 4096 on Extreme Realism when hardware supports it
+        // Tight-frustum 2048px shadows are 4x faster than 4096px while staying razor-sharp on the car & nearby skyline.
         const targetMapSize =
-          !mobileViewport && q === 'extreme' && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 4096
-            ? 4096
-            : !mobileViewport && (q === 'extreme' || q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
-              ? 2048
-              : 1024;
-        // Extra-tight mobile frustum (±24) gives sharp car grounding shadows; wide desktop box covers nearby buildings/poles
-        const ortho = mobileViewport ? 24 : q === 'extreme' && targetMapSize >= 4096 ? 54 : q === 'ultra' && targetMapSize >= 2048 ? 44 : targetMapSize >= 2048 ? 38 : 30;
+          !mobileViewport && (q === 'extreme' || q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
+            ? 2048
+            : 1024;
+        const ortho = mobileViewport ? 24 : q === 'extreme' && targetMapSize >= 2048 ? 44 : q === 'ultra' && targetMapSize >= 2048 ? 40 : targetMapSize >= 2048 ? 36 : 30;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 840) {
           sc.left = -ortho;
@@ -2699,8 +2713,9 @@ export class FaresRacingEngine {
     const isStaticView =
       this.photoMode ||
       (this.showroomMode && (!this.roomShowcaseActive || this.remoteRacers.size === 0));
-    // On phones, refresh shadow maps manually every 2nd frame for 2x lower shadow GPU cost with crisp grounding
-    this.renderer.shadowMap.autoUpdate = this.renderer.shadowMap.enabled && !isStaticView && !this.isMobileViewport();
+    // Refresh shadow maps manually on phones or when adaptive load balancing is active (2x lower shadow GPU cost).
+    this.renderer.shadowMap.autoUpdate =
+      this.renderer.shadowMap.enabled && !isStaticView && !this.isMobileViewport() && this.adaptiveLevel === 0;
   }
 
   public setShowroomMode(active: boolean) {
@@ -4115,20 +4130,19 @@ export class FaresRacingEngine {
     const instFps = Math.min(120, 1 / Math.max(0.008, rawDt));
     this.fpsEma += (instFps - this.fpsEma) * (isMob ? 0.08 : 0.06);
     if (this.adaptiveCooldownSec > 0) this.adaptiveCooldownSec -= dt;
-    if (!this.isSoftwareGl && this.settings.adaptiveQuality && this.elapsedSec > (isMob ? 2.0 : 4.0) && !this.showroomMode && !this.photoMode) {
-      const targetMin = effectiveTargetFps === 30 ? 25 : isMob ? 46 : 42;
+    if (!this.isSoftwareGl && this.settings.adaptiveQuality && this.elapsedSec > (isMob ? 1.5 : 2.5) && !this.showroomMode && !this.photoMode) {
+      const targetMin = effectiveTargetFps === 30 ? 26 : isMob ? 48 : 45;
       const targetHigh = effectiveTargetFps === 30 ? 29 : 56;
       if (this.fpsEma < targetMin) {
         this.adaptiveSlowSec += dt;
         this.adaptiveFastSec = 0;
-        if (this.adaptiveSlowSec >= (isMob ? 1.2 : 2.2) && this.adaptiveCooldownSec <= 0) {
+        if (this.adaptiveSlowSec >= (isMob ? 0.9 : 1.5) && this.adaptiveCooldownSec <= 0) {
           this.adaptiveSlowSec = 0;
-          this.adaptiveCooldownSec = isMob ? 3.5 : 6.0;
-          // Keep render resolution locked at crisp native scale (never blur framebuffer on load dips).
+          this.adaptiveCooldownSec = isMob ? 3.0 : 4.5;
           if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
             this.applyRuntimeQualityState();
-          } else if (isMob && this.fpsEma < 36 && this.adaptiveLevel < 2) {
+          } else if (this.fpsEma < (isMob ? 38 : 34) && this.adaptiveLevel < 2) {
             this.adaptiveLevel = 2;
             this.applyRuntimeQualityState();
           }
@@ -8191,8 +8205,10 @@ export class FaresRacingEngine {
         const groundY = this.visualRideY;
         const activeDrops =
           this.adaptiveLevel >= 2
-            ? Math.floor(this.rainCount * 0.55)
-            : Math.floor(this.rainCount * Math.min(1, 0.35 + this.rainIntensity * 0.75));
+            ? Math.floor(this.rainCount * 0.45)
+            : this.adaptiveLevel === 1
+              ? Math.floor(this.rainCount * 0.65)
+              : Math.floor(this.rainCount * Math.min(1, 0.35 + this.rainIntensity * 0.75));
         this.rainGeo?.setDrawRange(0, activeDrops * 2);
         const arr = this.rainPosAttr.array as Float32Array;
         const fallSpeed = 30 + this.rainIntensity * 11;
@@ -8222,19 +8238,22 @@ export class FaresRacingEngine {
         this.rainPosAttr.needsUpdate = true;
       }
     }
-    this.rainGround?.update(
-      dt,
-      px,
-      pz,
-      this.visualRideY,
-      this.vx,
-      this.vz,
-      this.rainIntensity,
-      this.roadWetness,
-      this.dayCycleNightBlend,
-      (rx, rz, base) => this.roadSurfaceAt(rx, rz, base),
-      this.adaptiveLevel >= 2
-    );
+    if (this.rainIntensity > 0.04 || this.rainGroundActive) {
+      this.rainGroundActive = this.rainIntensity > 0.04;
+      this.rainGround?.update(
+        dt,
+        px,
+        pz,
+        this.visualRideY,
+        this.vx,
+        this.vz,
+        this.rainIntensity,
+        this.roadWetness,
+        this.dayCycleNightBlend,
+        this.rainSurfaceSampler,
+        this.adaptiveLevel >= 2
+      );
+    }
 
     // Update 3D Sandstorm Wind-Blown Sand Wisps (Zero-GC)
     if (this.sandPoints && this.sandPosAttr && this.sandSeeds && this.sandMat) {
@@ -8269,11 +8288,10 @@ export class FaresRacingEngine {
     this.skySystem.update(now, this.cam.position, this.rainIntensity, this.sandIntensity);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
 
-    // Refresh mobile shadow map adaptively (skip redundant passes while completely parked)
+    // Refresh shadow map adaptively when autoUpdate is off (phones & adaptive desktop; skip redundant passes while parked)
     if (
       this.renderer.shadowMap.enabled &&
       !this.renderer.shadowMap.autoUpdate &&
-      isMob &&
       this.frameCounter - this.lastShadowUpdateFrame >= (this.adaptiveLevel > 0 ? 3 : 2) &&
       (sv > 0.25 || Math.abs(this.angularVel) > 0.02 || this.lastShadowUpdateFrame < 0)
     ) {
@@ -8286,8 +8304,8 @@ export class FaresRacingEngine {
 
     const perfNow = performance.now();
 
-    // Draw minimap (~6fps on mobile, ~20fps desktop) to keep CPU overhead minimal
-    if (this.minimapCtx && perfNow - this.lastMinimapDraw > (isMob ? 175 : 48)) {
+    // Draw minimap (~5fps on mobile, ~10fps desktop) to keep 2D canvas blit overhead minimal
+    if (this.minimapCtx && perfNow - this.lastMinimapDraw > (isMob ? 200 : 100)) {
       this.lastMinimapDraw = perfNow;
       const MM = 240;
       const mg = this.minimapCtx;
@@ -8375,7 +8393,7 @@ export class FaresRacingEngine {
     }
 
     // Emit HUD state at a steady relaxed cadence on mobile to keep React lightweight and zero-stutter
-    if (perfNow - this.lastHudEmit > (isMob ? 145 : 80)) {
+    if (perfNow - this.lastHudEmit > (isMob ? 165 : 105)) {
       this.lastHudEmit = perfNow;
       const distName = this.city.nameAr;
       const speedLimitKmh = 120;
