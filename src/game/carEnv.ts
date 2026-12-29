@@ -54,7 +54,7 @@ export function syncCarEnvironment(root: THREE.Object3D | null | undefined, env:
     if (data.__envBase === undefined || data.__envLast === undefined || Math.abs(mat.envMapIntensity - data.__envLast) > 1e-6) {
       data.__envBase = mat.envMapIntensity;
     }
-    const v = Math.min(2.6, data.__envBase * level);
+    const v = Math.min(3.2, data.__envBase * level);
     mat.envMapIntensity = v;
     data.__envLast = v;
   }
@@ -78,32 +78,38 @@ export function createShowroomStudioEnvironment(renderer: THREE.WebGLRenderer): 
         float up = max(d.y, 0.0);
         float dn = max(-d.y, 0.0);
 
-        // Deep charcoal cyclorama base for rich dark reflections along flanks & lower bumpers
-        vec3 c = mix(vec3(0.06, 0.075, 0.10), vec3(0.02, 0.026, 0.040), smoothstep(0.0, 0.65, up));
-        vec3 floorCol = mix(vec3(0.075, 0.08, 0.092), vec3(0.012, 0.014, 0.018), smoothstep(0.0, 0.5, dn));
+        // Deep charcoal cyclorama base for liquid-smooth dark reflections along flanks & lower bumpers
+        vec3 c = mix(vec3(0.052, 0.068, 0.095), vec3(0.015, 0.022, 0.036), smoothstep(0.0, 0.65, up));
+        vec3 floorCol = mix(vec3(0.095, 0.102, 0.118), vec3(0.010, 0.012, 0.017), smoothstep(0.0, 0.48, dn));
+        float floorBounce = exp(-pow((dn - 0.055) * 16.0, 2.0));
+        floorCol += vec3(0.24, 0.27, 0.34) * floorBounce;
         c = d.y >= 0.0 ? c : floorCol;
 
-        // Crisp continuous horizon cyclorama rim band that carves body shoulder creases
-        float horizonLine = exp(-pow((d.y - 0.03) * 28.0, 2.0));
-        c += vec3(0.85, 0.94, 1.12) * horizonLine;
-        float horizonDark = exp(-pow((d.y + 0.025) * 32.0, 2.0));
-        c = mix(c, vec3(0.008, 0.010, 0.015), horizonDark * 0.85);
+        // Razor-crisp horizon cyclorama break-line that carves every fender & door shoulder crease
+        float horizonLine = exp(-pow((d.y - 0.026) * 34.0, 2.0));
+        c += vec3(1.45, 1.55, 1.75) * horizonLine;
+        float horizonDark = exp(-pow((d.y + 0.020) * 42.0, 2.0));
+        c = mix(c, vec3(0.005, 0.007, 0.012), horizonDark * 0.90);
 
-        // Overhead broad curved automotive lightbank (soft elongated highlight down hood & roof)
-        float bankMain = smoothstep(0.28, 0.04, abs(d.x - 0.06)) * smoothstep(0.32, 0.58, d.y) * smoothstep(0.99, 0.72, d.y);
-        c += vec3(4.2, 4.35, 4.65) * bankMain;
+        // Broad overhead curved automotive softbox bank (smooth liquid highlight down hood, roof & decklid)
+        float bankMain = smoothstep(0.32, 0.03, abs(d.x - 0.04)) * smoothstep(0.30, 0.56, d.y) * smoothstep(0.99, 0.72, d.y);
+        c += vec3(5.6, 5.75, 6.1) * bankMain;
+        float bankSplit = smoothstep(0.11, 0.015, abs(d.x - 0.34)) * smoothstep(0.42, 0.68, d.y) * smoothstep(0.96, 0.76, d.y);
+        c += vec3(3.2, 3.55, 4.2) * bankSplit;
 
-        // Dual sleek side softbox strips for unmistakable coupe/SUV flank highlights
-        float leftStrip = smoothstep(0.09, 0.014, abs(d.x + 0.58)) * smoothstep(0.10, 0.34, d.y) * smoothstep(0.88, 0.56, d.y);
-        float rightStrip = smoothstep(0.09, 0.014, abs(d.x - 0.62)) * smoothstep(0.12, 0.36, d.y) * smoothstep(0.88, 0.56, d.y);
-        c += vec3(2.8, 3.2, 4.0) * leftStrip;
-        c += vec3(3.4, 3.05, 2.65) * rightStrip;
+        // Dual sculpted side softbox strips for unmistakable coupe/muscle flank reflections
+        float leftStrip = smoothstep(0.10, 0.012, abs(d.x + 0.58)) * smoothstep(0.08, 0.32, d.y) * smoothstep(0.88, 0.54, d.y);
+        float rightStrip = smoothstep(0.10, 0.012, abs(d.x - 0.62)) * smoothstep(0.10, 0.34, d.y) * smoothstep(0.88, 0.54, d.y);
+        c += vec3(3.6, 4.1, 5.2) * leftStrip;
+        c += vec3(4.4, 3.9, 3.3) * rightStrip;
 
-        // Front warm key softbox & rear cool rim accent
-        float frontKey = max(dot(d, normalize(vec3(0.42, 0.42, -0.80))), 0.0);
-        float rearRim = max(dot(d, normalize(vec3(-0.55, 0.28, 0.78))), 0.0);
-        c += vec3(3.8, 3.6, 3.25) * pow(frontKey, 24.0);
-        c += vec3(1.15, 1.85, 3.1) * pow(rearRim, 16.0);
+        // Front warm key softbox & crisp rear cool rim accent + lower silhouette kick
+        float frontKey = max(dot(d, normalize(vec3(0.44, 0.42, -0.79))), 0.0);
+        float rearRim = max(dot(d, normalize(vec3(-0.56, 0.28, 0.77))), 0.0);
+        float lowKick = smoothstep(0.045, 0.008, abs(d.y + 0.11)) * (0.4 + 0.6 * abs(d.x));
+        c += vec3(5.2, 4.85, 4.35) * pow(frontKey, 28.0);
+        c += vec3(1.65, 2.55, 4.2) * pow(rearRim, 18.0);
+        c += vec3(0.65, 0.76, 0.96) * lowKick;
 
         gl_FragColor = vec4(c, 1.0);
       }`,

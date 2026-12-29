@@ -1146,8 +1146,8 @@ export class FaresRacingEngine {
     this.carAssets = createSharedCarAssets(initAniso);
     this.dashCluster = new DynamicDashboardCluster(initAniso);
     this.scene.background = new THREE.Color(0x9bd3ff);
-    // Zero distance fog across all maps so roads, buildings, and skylines stay razor-clear
-    this.scene.fog = null;
+    // Subtle aerial perspective fog keeps the foreground crisp while adding real depth to distant skylines & mountains
+    this.scene.fog = new THREE.Fog(0x8cc2eb, 480, 6200);
     this.skySystem = new SkyCloudSystem(this.scene, this.dayPhase);
     this.skySystem.setQuality(!this.isSoftwareGl && !mobile && !lowEnd && (qInit === 'high' || qInit === 'ultra' || qInit === 'extreme'), !mobile && !lowEnd);
     this.skyPlane = mobile || lowEnd ? null : createSkyPlaneSystem(this.scene, initAniso);
@@ -2069,7 +2069,7 @@ export class FaresRacingEngine {
           !mobileViewport && (q === 'extreme' || q === 'ultra' || q === 'high') && this.settings.shadowQuality === 'high' && this.adaptiveLevel === 0 && maxTex >= 2048
             ? 2048
             : 1024;
-        const ortho = mobileViewport ? 24 : q === 'extreme' && targetMapSize >= 2048 ? 44 : q === 'ultra' && targetMapSize >= 2048 ? 40 : targetMapSize >= 2048 ? 36 : 30;
+        const ortho = mobileViewport ? 24 : q === 'extreme' && targetMapSize >= 2048 ? 46 : q === 'ultra' && targetMapSize >= 2048 ? 42 : targetMapSize >= 2048 ? 34 : 28;
         const sc = this.sunLight.shadow.camera;
         if (sc.right !== ortho || sc.far !== 840) {
           sc.left = -ortho;
@@ -2080,10 +2080,10 @@ export class FaresRacingEngine {
           sc.far = 840;
           sc.updateProjectionMatrix();
         }
-        // Crisp razor-clean sun shadows without blurry halos (ECDS-style)
-        this.sunLight.shadow.radius = mobileViewport ? 1.35 : 1.55;
-        this.sunLight.shadow.bias = -0.00018;
-        this.sunLight.shadow.normalBias = 0.015;
+        // Soft natural penumbra with crisp grounding for car contours and nearby buildings
+        this.sunLight.shadow.radius = mobileViewport ? 1.5 : 2.1;
+        this.sunLight.shadow.bias = -0.00024;
+        this.sunLight.shadow.normalBias = 0.022;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
@@ -2220,23 +2220,23 @@ export class FaresRacingEngine {
       const drawFogMult = effDraw === 'short' ? 0.56 : effDraw === 'medium' ? 0.88 : 1.25;
       const farLimit = this.cam ? this.cam.far * 0.94 : 12000;
       const rawNear =
-        (4800 * db + 3600 * gb + 2900 * nb) *
+        (720 * db + 420 * gb + 320 * nb) *
         drawFogMult *
-        (1 - this.rainIntensity * 0.42 - this.sandIntensity * 0.62);
+        (1 - this.rainIntensity * 0.48 - this.sandIntensity * 0.65);
       const rawFar =
-        (8800 * db + 7400 * gb + 6000 * nb) *
+        (5400 * db + 4100 * gb + 3200 * nb) *
         drawFogMult *
-        (1 - this.rainIntensity * 0.30 - this.sandIntensity * 0.56);
-      // Push atmospheric haze well downrange on clear days; bring in realistic aerial depth during storms & dust.
-      this.scene.fog.far = Math.max(900, Math.min(rawFar, farLimit));
-      this.scene.fog.near = Math.max(220, Math.min(rawNear, this.scene.fog.far * 0.64));
+        (1 - this.rainIntensity * 0.34 - this.sandIntensity * 0.56);
+      // Keep the car and ~300-550m of road razor-sharp while fading distant blocks and mountains with aerial depth.
+      this.scene.fog.far = Math.max(850, Math.min(rawFar, farLimit));
+      this.scene.fog.near = Math.max(180, Math.min(rawNear, this.scene.fog.far * 0.58));
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
     const overcastFill = 1 + this.rainIntensity * 0.16;
-    this.hemiLight.intensity = (1.04 * db + 0.82 * gb + 0.52 * nb) * overcastFill + flashBoost * 1.1;
+    this.hemiLight.intensity = (1.02 * db + 0.80 * gb + 0.50 * nb) * overcastFill + flashBoost * 1.1;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
     if (this.rainIntensity > 0.01) {
@@ -2246,10 +2246,10 @@ export class FaresRacingEngine {
       this.sunLight.color.lerp(this._cSandSun, this.sandIntensity * 0.55);
     }
     const weatherSunAtten = Math.max(0.38, 1 - this.rainIntensity * 0.52 - this.sandIntensity * 0.36);
-    this.sunLight.intensity = (3.18 * db + 2.62 * gb + 0.50 * nb) * weatherSunAtten + flashBoost * 1.8;
+    this.sunLight.intensity = (3.35 * db + 2.78 * gb + 0.54 * nb) * weatherSunAtten + flashBoost * 1.8;
 
     if (this.rimLight) {
-      this.rimLight.intensity = (0.76 * db + 0.94 * gb + 0.62 * nb) * (1 + this.rainIntensity * 0.22);
+      this.rimLight.intensity = (0.94 * db + 1.15 * gb + 0.78 * nb) * (1 + this.rainIntensity * 0.24);
       this.rimLight.color.setHex(
         nb > 0.5 ? 0x6cb0ff : this.rainIntensity > 0.35 ? 0xaad0f5 : gb > 0.4 ? 0xffac52 : 0x94d0ff
       );
@@ -2277,8 +2277,8 @@ export class FaresRacingEngine {
     }
 
     // Crisp showroom-glossy HDR reflections across metallic paint, chrome trim, alloy rims & tinted glass
-    this.scene.environmentIntensity = 1.02 * db + 0.94 * gb + 0.72 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.36 : 1.28) + nb * 0.18 + gb * 0.10);
+    this.scene.environmentIntensity = 1.08 * db + 1.0 * gb + 0.78 * nb;
+    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.38 : 1.32) + nb * 0.18 + gb * 0.10);
     {
       const env = (this.settings.reflections ? this.envTex : null) as THREE.Texture | null;
       if (
@@ -6232,15 +6232,20 @@ export class FaresRacingEngine {
     this.playerCar.group.rotation.set(this.dunePitch, this.heading, this.duneRoll);
     if (this.contactShadowMesh && this.contactShadowMesh.visible && this.contactShadowMat) {
       const { len: csLen, width: csW } = this.getActiveCarBounds();
-      // Place contact shadow flush right on top of the road surface so the car visually anchors solidly into the asphalt.
-      this.contactShadowMesh.position.set(px, this.visualRideY + 0.009, pz);
-      this.contactShadowMesh.rotation.y = this.heading;
       const lift = Math.max(0, this.airHeight);
+      // Shift contact AO shadow subtly opposite the sun direction so grounded cars and jumps read with true depth.
+      const sunOffsetAmt = THREE.MathUtils.clamp(0.18 + lift * 0.42, 0, 2.2) * (1 - this.rainIntensity * 0.55);
+      this.contactShadowMesh.position.set(
+        px - this._sunDir.x * sunOffsetAmt,
+        this.visualRideY + 0.009,
+        pz - this._sunDir.z * sunOffsetAmt
+      );
+      this.contactShadowMesh.rotation.y = this.heading;
       const liftScale = 1 + Math.min(0.75, lift * 0.17);
       const loadDarken = Math.max(0, this.wheelLoadScale - 1) * 0.08;
       const squatDarken = Math.max(0, this.aeroSquat) * 1.4 + loadDarken;
       const overcastSoften = 1 - this.rainIntensity * 0.22;
-      const baseShadowOpacity = Math.min(0.95, (this.renderer.shadowMap.enabled ? 0.68 : 0.91) + squatDarken) * overcastSoften;
+      const baseShadowOpacity = Math.min(0.96, (this.renderer.shadowMap.enabled ? 0.72 : 0.94) + squatDarken) * overcastSoften;
       this.contactShadowMesh.scale.set(csW * 1.24 * liftScale, 1, csLen * 1.18 * liftScale);
       this.contactShadowMat.opacity = Math.max(0, baseShadowOpacity * Math.exp(-lift * 0.36));
       if (this.brakeGlowMesh && this.brakeGlowMat) {
@@ -7994,7 +7999,7 @@ export class FaresRacingEngine {
       this.audio.playCheckpointChime();
       this.say(`🪙 +${amount} رصيد`, 900);
     }
-    this.horizon?.update(px, pz);
+    this.horizon?.update(px, pz, this._sunDir);
     const texelWorldStep =
       this.sunLight.castShadow && this.currentShadowMapSize > 0
         ? (this.sunLight.shadow.camera.right * 2) / this.currentShadowMapSize
@@ -8009,11 +8014,12 @@ export class FaresRacingEngine {
     );
     this.sunLight.target.position.set(snapX, 0, snapZ);
     if (this.rimLight) {
-      this.rimLight.position.set(
-        snapX - this._sunDir.x * 260,
-        150,
-        snapZ - this._sunDir.z * 260
-      );
+      // Angle rim light ~128 deg off-axis from the sun so fenders, roof pillars & spoilers catch sculptural edge highlights.
+      const rimCos = -0.616;
+      const rimSin = 0.788;
+      const rdx = this._sunDir.x * rimCos - this._sunDir.z * rimSin;
+      const rdz = this._sunDir.x * rimSin + this._sunDir.z * rimCos;
+      this.rimLight.position.set(snapX + rdx * 240, 95, snapZ + rdz * 240);
       this.rimLight.target.position.set(snapX, 0, snapZ);
     }
 

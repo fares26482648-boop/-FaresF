@@ -851,8 +851,26 @@ export function buildDetailedCar(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   }));
+  const headVolMat = trackMat(new THREE.MeshBasicMaterial({
+    map: assets.volBeamTex,
+    color: beamHex,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }));
   const headPoolGeo = opts.withLights
-    ? trackGeo(new THREE.PlaneGeometry(5.8, 34).rotateX(-Math.PI / 2))
+    ? trackGeo(new THREE.PlaneGeometry(7.8, 44).rotateX(-Math.PI / 2))
+    : null;
+  // Open-ended tapered volumetric light shaft stretching ahead of each headlamp lens
+  const headConeGeo = opts.withLights
+    ? (() => {
+        const g = new THREE.CylinderGeometry(0.18, 2.35, 19.5, 16, 1, true);
+        g.rotateX(Math.PI / 2);
+        g.translate(0, 0, -9.75);
+        return trackGeo(g);
+      })()
     : null;
   for (const side of [-1, 1]) {
     const lampX = side * halfW * 0.64;
@@ -861,23 +879,34 @@ export function buildDetailedCar(
     // No box "lens" mesh in front of the lamps any more: the car model's own headlamps glow instead.
 
     if (opts.withLights) {
-      // Natural automotive low-beam cone aimed downward to genuinely illuminate the asphalt road ahead
-      const spot = new THREE.SpotLight(beamHex, 0, 120, 0.42, 0.86, 2.0);
-      spot.position.set(lampX, lampY + 0.04, lampZ - 0.18);
+      // Physically balanced low-beam SpotLight: strong reach across 5-68m without blowing out the bumper
+      const spot = new THREE.SpotLight(beamHex, 0, 148, 0.50, 0.78, 1.48);
+      spot.position.set(lampX, lampY + 0.06, lampZ - 0.16);
       spot.castShadow = false;
-      spot.target.position.set(lampX * 0.88, -0.35, lampZ - 42);
+      spot.target.position.set(lampX * 0.72, -0.58, lampZ - 48);
       root.add(spot, spot.target);
       headSpots.push(spot);
 
       if (headPoolGeo) {
         const pool = new THREE.Mesh(headPoolGeo, headGroundMat);
-        // Extended realistic road beam remains strictly ahead of the headlamp.
-        pool.position.set(lampX * 0.78, 0.155, lampZ - 15.4);
-        pool.rotation.y = side * -0.045;
+        // Wide overlapping dual beam pools illuminate both lanes & curbs naturally ahead of the car.
+        pool.position.set(lampX * 0.72, 0.095, lampZ - 21.8);
+        pool.rotation.y = side * -0.055;
         pool.visible = false;
         pool.renderOrder = 2;
         root.add(pool);
         headGroundPools.push(pool);
+      }
+
+      if (headConeGeo) {
+        const cone = new THREE.Mesh(headConeGeo, headVolMat);
+        cone.position.set(lampX, lampY + 0.02, lampZ - 0.14);
+        cone.rotation.x = -0.045; // pitched slightly down onto the tarmac
+        cone.rotation.y = side * -0.04;
+        cone.visible = false;
+        cone.renderOrder = 3;
+        root.add(cone);
+        headBeams.push(cone);
       }
     }
   }
@@ -951,7 +980,7 @@ export function buildDetailedCar(
       if (Math.abs(amount - currentBeamAmount) < 0.005) return;
       currentBeamAmount = amount;
       for (const spot of headSpots) {
-        spot.intensity = amount * 1100;
+        spot.intensity = amount * 175;
         spot.visible = amount > 0.02;
       }
       headBeamMat.emissiveIntensity = amount * 5.2;
@@ -960,9 +989,11 @@ export function buildDetailedCar(
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.38;
+      headGroundMat.opacity = amount * 0.56;
+      headVolMat.opacity = amount * 0.085;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
+      for (const cone of headBeams) cone.visible = showPools;
     },
     setInteriorView: (active: boolean) => {
       cockpitGroup.visible = active && Boolean(opts.detailedInterior) && !model.hasOwnInterior?.();

@@ -79,24 +79,29 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
 
         // Dual HDR directional specular lobes: crisp sun/moon disc + broad corona + cool atmospheric sky fill
         vec3 sunDir = normalize(
-          vec3(0.48, 0.58, 0.38) * isDay
+          vec3(0.48, 0.56, 0.36) * isDay
           + vec3(-0.76, 0.19, -0.58) * isGold
           + vec3(0.52, 0.54, -0.62) * isNight
         );
         float sunDot = max(dot(d, sunDir), 0.0);
-        vec3 sunHot = vec3(12.0, 10.6, 8.8) * isDay
-          + vec3(13.5, 6.2, 2.4) * isGold
-          + vec3(4.8, 6.2, 8.8) * isNight;
-        vec3 sunHalo = vec3(1.65, 1.40, 1.08) * isDay
-          + vec3(3.10, 1.28, 0.48) * isGold
-          + vec3(0.52, 0.78, 1.26) * isNight;
-        c += sunHot * pow(sunDot, 1100.0) + sunHalo * pow(sunDot, 18.0);
+        vec3 sunHot = vec3(15.5, 13.8, 11.2) * isDay
+          + vec3(17.5, 7.6, 2.8) * isGold
+          + vec3(5.8, 7.6, 10.6) * isNight;
+        vec3 sunHalo = vec3(2.15, 1.82, 1.38) * isDay
+          + vec3(3.85, 1.56, 0.56) * isGold
+          + vec3(0.68, 0.96, 1.54) * isNight;
+        c += sunHot * pow(sunDot, 1200.0) + sunHalo * pow(sunDot, 16.0);
 
-        float fillDot = max(dot(d, normalize(vec3(-0.62, 0.46, -0.44))), 0.0);
-        vec3 fillTint = vec3(1.12, 1.38, 1.95) * isDay
-          + vec3(0.72, 0.84, 1.72) * isGold
-          + vec3(0.30, 0.52, 1.12) * isNight;
-        c += fillTint * pow(fillDot, 9.0);
+        // Cool opposing skylight fill gives unmistakable warm-vs-cool sculpting across curved car panels
+        float fillDot = max(dot(d, normalize(vec3(-0.62, 0.44, -0.44))), 0.0);
+        vec3 fillTint = vec3(1.38, 1.72, 2.38) * isDay
+          + vec3(0.92, 1.06, 2.05) * isGold
+          + vec3(0.42, 0.68, 1.42) * isNight;
+        c += fillTint * pow(fillDot, 7.5);
+
+        // Crisp overhead zenith sky-sheet reflection so car roofs, hoods & decklids never look flat
+        float zenithSoft = smoothstep(0.42, 0.96, d.y);
+        c += (vec3(0.32, 0.52, 0.88) * isDay + vec3(0.34, 0.28, 0.58) * isGold + vec3(0.08, 0.14, 0.30) * isNight) * zenithSoft;
 
         // Smooth anti-aliased urban skyline reflection & warm/cool neon bounce (zero jagged window sparkle)
         float skyAng = atan(d.z, d.x);
@@ -118,14 +123,14 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
         c += vec3(1.40, 0.22, 0.96) * magentaBounce * (0.10 * isDay + 0.38 * isGold + 1.85 * isNight);
 
         // Smooth curved sky/studio highlight ribbons for liquid-smooth automotive hood & fender specular lines
-        float arc1 = smoothstep(0.14, 0.015, abs(d.x - 0.22)) * smoothstep(0.30, 0.56, d.y) * smoothstep(0.98, 0.76, d.y);
-        float arc2 = smoothstep(0.14, 0.015, abs(d.x + 0.34)) * smoothstep(0.28, 0.54, d.y) * smoothstep(0.98, 0.76, d.y);
-        float sideBand = smoothstep(0.055, 0.010, abs(d.y - 0.165)) * (0.42 + 0.58 * abs(d.z));
-        float lowRim = smoothstep(0.038, 0.008, abs(d.y + 0.115)) * (0.35 + 0.65 * abs(d.x));
-        vec3 arcCol1 = vec3(2.8, 3.0, 3.35) * isDay + vec3(3.4, 2.25, 1.45) * isGold + vec3(2.4, 2.85, 3.6) * isNight;
-        vec3 arcCol2 = vec3(1.9, 2.15, 2.55) * isDay + vec3(1.7, 1.95, 2.85) * isGold + vec3(1.5, 2.15, 3.2) * isNight;
-        vec3 sideCol = vec3(1.35, 1.48, 1.68) * isDay + vec3(1.95, 1.22, 0.84) * isGold + vec3(0.95, 1.32, 1.92) * isNight;
-        vec3 lowCol = vec3(0.45, 0.50, 0.60) * isDay + vec3(0.75, 0.44, 0.30) * isGold + vec3(0.28, 0.46, 0.78) * isNight;
+        float arc1 = smoothstep(0.13, 0.014, abs(d.x - 0.22)) * smoothstep(0.28, 0.54, d.y) * smoothstep(0.98, 0.76, d.y);
+        float arc2 = smoothstep(0.13, 0.014, abs(d.x + 0.34)) * smoothstep(0.26, 0.52, d.y) * smoothstep(0.98, 0.76, d.y);
+        float sideBand = smoothstep(0.052, 0.009, abs(d.y - 0.165)) * (0.45 + 0.55 * abs(d.z));
+        float lowRim = smoothstep(0.036, 0.007, abs(d.y + 0.115)) * (0.38 + 0.62 * abs(d.x));
+        vec3 arcCol1 = vec3(3.3, 3.55, 3.95) * isDay + vec3(3.9, 2.55, 1.65) * isGold + vec3(2.8, 3.25, 4.1) * isNight;
+        vec3 arcCol2 = vec3(2.25, 2.55, 3.0) * isDay + vec3(1.95, 2.25, 3.25) * isGold + vec3(1.8, 2.45, 3.65) * isNight;
+        vec3 sideCol = vec3(1.55, 1.72, 1.96) * isDay + vec3(2.25, 1.42, 0.94) * isGold + vec3(1.15, 1.56, 2.22) * isNight;
+        vec3 lowCol = vec3(0.54, 0.60, 0.72) * isDay + vec3(0.88, 0.52, 0.36) * isGold + vec3(0.36, 0.56, 0.92) * isNight;
         c += arcCol1 * arc1 + arcCol2 * arc2 + sideCol * sideBand + lowCol * lowRim;
 
         gl_FragColor = vec4(c, 1.0);
@@ -210,14 +215,17 @@ export function addRoadGrain(mat: THREE.MeshStandardMaterial) {
   void mat;
 }
 
-/** سلسلتا جبال بعيدتان للأفق، ولونهما يتبع لون الضباب ليلاً ونهاراً. */
+/** ثلاث سلاسل جبال متدرجة في العمق للأفق، تتبع لون الضباب وإضاءة الشمس ليلاً ونهاراً. */
 export class HorizonRidge {
-  private layers: { mesh: THREE.Mesh; tint: THREE.Color }[] = [];
+  private layers: { mesh: THREE.Mesh; tint: THREE.Color; baseOpacity: number }[] = [];
+  private tmpColor = new THREE.Color();
+  private warmTint = new THREE.Color(1.18, 0.96, 0.78);
 
   constructor(private scene: THREE.Scene) {
     const defs = [
-      { r: 6400, base: 150, amp: 300, phase: 1.7, tint: new THREE.Color(0.86, 0.86, 0.9) },
-      { r: 5700, base: 40, amp: 170, phase: 4.2, tint: new THREE.Color(0.76, 0.78, 0.84) },
+      { r: 7400, base: 195, amp: 390, phase: 0.9, tint: new THREE.Color(0.95, 0.96, 1.02), opacity: 0.72, topMul: 0.92, botMul: 1.05 },
+      { r: 6200, base: 115, amp: 270, phase: 2.3, tint: new THREE.Color(0.80, 0.84, 0.94), opacity: 0.88, topMul: 0.76, botMul: 1.02 },
+      { r: 5150, base: 30, amp: 145, phase: 4.5, tint: new THREE.Color(0.62, 0.67, 0.78), opacity: 0.96, topMul: 0.62, botMul: 0.96 },
     ];
     for (const d of defs) {
       const segs = 360;
@@ -227,14 +235,15 @@ export class HorizonRidge {
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2;
         const n =
-          Math.abs(Math.sin(a * 7 + d.phase)) * 0.45 +
-          Math.abs(Math.sin(a * 17 + d.phase * 3)) * 0.25 +
-          Math.abs(Math.sin(a * 43 + d.phase * 5)) * 0.1 +
-          Math.max(0, Math.sin(a * 3 + d.phase)) * 0.35;
+          Math.abs(Math.sin(a * 5 + d.phase)) * 0.42 +
+          Math.abs(Math.sin(a * 13 + d.phase * 2.7)) * 0.28 +
+          Math.abs(Math.sin(a * 29 + d.phase * 4.1)) * 0.14 +
+          Math.abs(Math.sin(a * 57 + d.phase * 6.3)) * 0.06 +
+          Math.max(0, Math.sin(a * 3 + d.phase)) * 0.30;
         const x = Math.cos(a) * d.r;
         const z = Math.sin(a) * d.r;
-        pos.push(x, -20, z, x, d.base + d.amp * n, z);
-        col.push(1.06, 1.05, 1.03, 0.78, 0.80, 0.88);
+        pos.push(x, -35, z, x, d.base + d.amp * n, z);
+        col.push(d.botMul, d.botMul, d.botMul * 1.02, d.topMul, d.topMul * 1.02, d.topMul * 1.08);
         if (i < segs) {
           const k = i * 2;
           idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -246,19 +255,38 @@ export class HorizonRidge {
       g.setIndex(idx);
       const mesh = new THREE.Mesh(
         g,
-        new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide, toneMapped: false })
+        new THREE.MeshBasicMaterial({
+          vertexColors: true,
+          fog: false,
+          side: THREE.DoubleSide,
+          toneMapped: false,
+          transparent: d.opacity < 0.99,
+          opacity: d.opacity,
+          depthWrite: d.opacity > 0.9,
+        })
       );
       mesh.frustumCulled = false;
+      mesh.renderOrder = -1;
       scene.add(mesh);
-      this.layers.push({ mesh, tint: d.tint });
+      this.layers.push({ mesh, tint: d.tint, baseOpacity: d.opacity });
     }
   }
 
-  update(px: number, pz: number) {
+  update(px: number, pz: number, sunDir?: THREE.Vector3) {
     const fog = this.scene.fog;
-    for (const { mesh, tint } of this.layers) {
+    const lowSun = sunDir ? Math.max(0, 1 - Math.abs(sunDir.y - 0.18) / 0.36) : 0;
+    for (let i = 0; i < this.layers.length; i++) {
+      const { mesh, tint } = this.layers[i];
       mesh.position.set(px, 0, pz);
-      if (fog) (mesh.material as THREE.MeshBasicMaterial).color.copy(fog.color).multiply(tint);
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      if (fog) {
+        this.tmpColor.copy(fog.color).multiply(tint);
+        if (lowSun > 0.02) {
+          // Distant mountain silhouettes pick up gentle warm atmospheric glow near sunrise/sunset
+          this.tmpColor.lerp(this.warmTint, lowSun * (i === 0 ? 0.20 : i === 1 ? 0.12 : 0.05));
+        }
+        mat.color.copy(this.tmpColor);
+      }
     }
   }
 

@@ -327,11 +327,13 @@ const SKY_DOME_FRAG = `
 
     float sunDot = max(dot(dir, uSunDir), 0.0);
 
-    // Physically inspired Rayleigh / Mie atmospheric scatter band around sun & horizon
-    float horizonGlow = pow(1.0 - h, 4.2) * 0.48;
-    float mieForward = pow(sunDot, 4.6) * (0.34 + 0.58 * (1.0 - h));
-    float mieBelt = exp(-pow(h * 3.9, 2.0)) * (0.16 + 0.42 * pow(sunDot, 2.8));
-    sky += uSunGlow * (horizonGlow * mix(0.58, 0.16, uMoonMode) + (mieForward + mieBelt) * mix(0.48, 0.08, uMoonMode));
+    // Physically inspired Rayleigh / Mie atmospheric scatter band around sun & horizon for real depth
+    float horizonGlow = pow(1.0 - h, 3.6) * 0.56;
+    float aerialVeil = exp(-pow(h * 7.2, 2.0)) * 0.24;
+    float mieForward = pow(sunDot, 4.4) * (0.38 + 0.62 * (1.0 - h));
+    float mieBelt = exp(-pow(h * 3.8, 2.0)) * (0.18 + 0.48 * pow(sunDot, 2.6));
+    sky = mix(sky, mix(uHorizon, uSunGlow, 0.25 * (1.0 - uMoonMode)), aerialVeil);
+    sky += uSunGlow * (horizonGlow * mix(0.62, 0.18, uMoonMode) + (mieForward + mieBelt) * mix(0.52, 0.10, uMoonMode));
 
     // Night Sky: Procedural Milky Way ribbon & multi-scale twinkling stars
     if (uStarVis > 0.01 && y > 0.01) {
@@ -596,10 +598,13 @@ const CLOUD_PUFF_FRAG = `
     float edgeTranslucency = (1.0 - falloff * 0.62) * smoothstep(0.04, 0.50, alpha);
     col += uCloudRim * (forwardScatter * 0.68 + edgeTranslucency * forwardScatter * 0.90);
 
-    col *= 1.0 - (1.0 - litHeight) * 0.26 * falloff;
+    col *= 1.0 - (1.0 - litHeight) * 0.34 * falloff;
 
-    // Zero fog wash on clouds so sky & horizon stay crystal-clear
-    gl_FragColor = vec4(col, clamp(alpha * 1.05, 0.0, 0.96));
+    // Subtle aerial perspective dissolves far clouds gently into horizon atmosphere for 3D sky depth
+    float cloudAerial = smoothstep(950.0, 2500.0, vDist) * 0.42;
+    col = mix(col, uFogColor, cloudAerial);
+
+    gl_FragColor = vec4(col, clamp(alpha * 1.08, 0.0, 0.96));
   }
 `;
 

@@ -75,27 +75,48 @@ function applyAutomotiveGlassShader(
     cacheTag?: string;
   } = {}
 ): void {
-  const baseAlpha = opts.baseAlpha ?? 0.34;
-  const edgeAlpha = opts.edgeAlpha ?? 0.90;
-  const fresnelTint = new THREE.Color(opts.fresnelTint ?? 0xb8d4f0);
-  const sheenBoost = opts.sheenBoost ?? 0.42;
+  const baseAlpha = opts.baseAlpha ?? 0.30;
+  const edgeAlpha = opts.edgeAlpha ?? 0.94;
+  const fresnelTint = new THREE.Color(opts.fresnelTint ?? 0xbcd8f8);
+  const sheenBoost = opts.sheenBoost ?? 0.54;
   const tag = opts.cacheTag ?? 'auto';
-  mat.customProgramCacheKey = () => `aaa-auto-glass-v1-${tag}`;
+  mat.customProgramCacheKey = () => `aaa-auto-glass-v2-${tag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGlassBaseA = { value: baseAlpha };
     shader.uniforms.uGlassEdgeA = { value: edgeAlpha };
     shader.uniforms.uGlassSheen = { value: sheenBoost };
     shader.uniforms.uGlassTint = { value: fresnelTint };
+    shader.vertexShader =
+      `varying vec3 vAaaGlassWPos;\nvarying vec3 vAaaGlassWNorm;\n` +
+      shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+         vec4 _agWp = vec4(transformed, 1.0);
+         #ifdef USE_INSTANCING
+           _agWp = instanceMatrix * _agWp;
+         #endif
+         vAaaGlassWPos = (modelMatrix * _agWp).xyz;
+         vAaaGlassWNorm = normalize(mat3(modelMatrix) * objectNormal);`
+      );
     shader.fragmentShader =
-      `uniform float uGlassBaseA;\nuniform float uGlassEdgeA;\nuniform float uGlassSheen;\nuniform vec3 uGlassTint;\n` +
+      `varying vec3 vAaaGlassWPos;\nvarying vec3 vAaaGlassWNorm;\nuniform float uGlassBaseA;\nuniform float uGlassEdgeA;\nuniform float uGlassSheen;\nuniform vec3 uGlassTint;\n` +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `{
-           float gNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
-           float gFres = pow(1.0 - gNdotV, 3.6);
-           float gAlpha = mix(uGlassBaseA, uGlassEdgeA, gFres);
+           vec3 gN = normalize(vAaaGlassWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+           vec3 gV = normalize(cameraPosition - vAaaGlassWPos);
+           float gNdotV = clamp(dot(gN, gV), 0.0, 1.0);
+           // Physically grounded Schlick Fresnel for laminated automotive glass (IOR ~1.52 -> F0 ~0.045)
+           float gSchlick = 0.045 + 0.955 * pow(1.0 - gNdotV, 4.2);
+           vec3 gR = reflect(-gV, gN);
+           vec3 gSky = mix(vec3(0.72, 0.80, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.68, max(gR.y, 0.0)));
+           vec3 gGnd = mix(vec3(0.24, 0.25, 0.28), vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.36, max(-gR.y, 0.0)));
+           float gHorizon = exp(-pow((gR.y - 0.02) * 14.0, 2.0));
+           vec3 gEnvCol = (gR.y >= 0.0 ? gSky : gGnd) + vec3(0.95, 0.90, 0.84) * gHorizon * 0.45;
+           gEnvCol = mix(gEnvCol, uGlassTint, 0.26);
+           float gAlpha = mix(uGlassBaseA, uGlassEdgeA, clamp(gSchlick * 1.15, 0.0, 1.0));
            diffuseColor.a = max(diffuseColor.a, gAlpha);
-           outgoingLight += uGlassTint * (gFres * uGlassSheen);
+           outgoingLight += gEnvCol * (gSchlick * uGlassSheen);
          }
          #include <opaque_fragment>`
       );
@@ -104,9 +125,11 @@ function applyAutomotiveGlassShader(
 }
 
 /**
- * Dual-layer automotive metallic paint shader with smooth mirror clearcoat preserved:
- * adds subtle grazing-angle color flop depth + distance-faded object-space micro-flake sparkle
- * (zero UV stretching, zero clearcoat normal distortion, zero shimmering at distance).
+ * Physically-grounded dual-layer automotive metallic paint shader:
+ * - Two-tone metallic flop operates on the basecoat albedo (#include <color_fragment>)
+ *   so clearcoat Fresnel specular reflections remain pure and razor-bright at grazing angles.
+ * - Smooth world-reflected sky-edge lift + anti-aliased dual-scale micro-flake pearlescence
+ *   (zero voxel cubes, zero shimmering at distance).
  */
 function applyMetallicPaintFlopShader(
   mat: THREE.MeshPhysicalMaterial,
@@ -116,40 +139,62 @@ function applyMetallicPaintFlopShader(
     cacheTag?: string;
   } = {}
 ): void {
-  const flopStrength = opts.flopStrength ?? 0.16;
-  const flakeStrength = opts.flakeStrength ?? 0.09;
+  const flopStrength = opts.flopStrength ?? 0.18;
+  const flakeStrength = opts.flakeStrength ?? 0.085;
   const tag = opts.cacheTag ?? 'std';
-  mat.customProgramCacheKey = () => `aaa-metal-flop-v1-${tag}`;
+  mat.customProgramCacheKey = () => `aaa-metal-flop-v2-${tag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uFlopStr = { value: flopStrength };
     shader.uniforms.uFlakeStr = { value: flakeStrength };
     shader.vertexShader =
-      'varying vec3 vAaaPaintObjPos;\n' +
+      `varying vec3 vAaaPaintObjPos;\nvarying vec3 vAaaPaintWPos;\nvarying vec3 vAaaPaintWNorm;\n` +
       shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `vAaaPaintObjPos = position;\n#include <project_vertex>`
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+         vAaaPaintObjPos = position;
+         vec4 _apWp = vec4(transformed, 1.0);
+         #ifdef USE_INSTANCING
+           _apWp = instanceMatrix * _apWp;
+         #endif
+         vAaaPaintWPos = (modelMatrix * _apWp).xyz;
+         vAaaPaintWNorm = normalize(mat3(modelMatrix) * objectNormal);`
       );
     shader.fragmentShader =
-      `varying vec3 vAaaPaintObjPos;\nuniform float uFlopStr;\nuniform float uFlakeStr;\n` +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `{
-           float pNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
-           float pEdge = pow(1.0 - pNdotV, 2.6);
-           float pCurveShoulder = exp(-pow((pNdotV - 0.56) * 2.4, 2.0));
-           float pFlop = mix(1.0 - uFlopStr * 0.22, 1.0 + uFlopStr * 0.42, pCurveShoulder) * (1.0 - pEdge * uFlopStr * 0.30);
-           outgoingLight *= pFlop;
-           float pDistFade = smoothstep(38.0, 4.5, length(vViewPosition));
-           if (pDistFade > 0.01 && uFlakeStr > 0.001) {
-             vec3 pCell = floor(vAaaPaintObjPos * 420.0);
-             float pHash = fract(sin(dot(pCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-             float pHash2 = fract(sin(dot(pCell + 19.3, vec3(39.346, 11.135, 83.155))) * 24634.6345);
-             float pSparkle = smoothstep(0.84, 0.995, pHash) * pow(clamp(pNdotV * 0.72 + pHash2 * 0.35, 0.0, 1.0), 3.0);
-             outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.45) * (pSparkle * uFlakeStr * pDistFade);
+      `varying vec3 vAaaPaintObjPos;\nvarying vec3 vAaaPaintWPos;\nvarying vec3 vAaaPaintWNorm;\nuniform float uFlopStr;\nuniform float uFlakeStr;\n` +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           {
+             vec3 pN0 = normalize(vAaaPaintWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+             vec3 pV0 = normalize(cameraPosition - vAaaPaintWPos);
+             float pNV0 = clamp(dot(pN0, pV0), 0.0, 1.0);
+             // Two-tone metallic basecoat flop: vibrant straight-on, richer & deeper across curved fenders
+             float pFlopBase = mix(1.0 - uFlopStr * 0.42, 1.0 + uFlopStr * 0.16, pow(pNV0, 0.72));
+             diffuseColor.rgb *= pFlopBase;
+           }`
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+             vec3 pN = normalize(vAaaPaintWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+             vec3 pV = normalize(cameraPosition - vAaaPaintWPos);
+             float pNdotV = clamp(dot(pN, pV), 0.0, 1.0);
+             float pFres = 0.04 + 0.96 * pow(1.0 - pNdotV, 4.4);
+             vec3 pR = reflect(-pV, pN);
+             vec3 pSkyLift = mix(vec3(0.42, 0.48, 0.58), vec3(0.62, 0.78, 1.0), smoothstep(0.0, 0.55, max(pR.y, 0.0)));
+             outgoingLight += pSkyLift * (pFres * 0.18);
+             float pDistFade = smoothstep(32.0, 3.8, length(vViewPosition));
+             if (pDistFade > 0.01 && uFlakeStr > 0.001) {
+               // Continuous smooth dual-scale pearlescent micro-flake (no blocky squares)
+               float f1 = sin(vAaaPaintObjPos.x * 510.0 + sin(vAaaPaintObjPos.y * 440.0) * 1.4) * sin(vAaaPaintObjPos.z * 530.0 + cos(vAaaPaintObjPos.x * 390.0) * 1.3);
+               float f2 = sin(vAaaPaintObjPos.y * 620.0 - vAaaPaintObjPos.z * 480.0) * cos(vAaaPaintObjPos.x * 580.0 + vAaaPaintObjPos.y * 410.0);
+               float pSparkle = smoothstep(0.62, 0.99, f1 * 0.58 + f2 * 0.48) * pow(pNdotV, 1.8);
+               outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.99, 0.96), 0.52) * (pSparkle * uFlakeStr * pDistFade);
+             }
            }
-         }
-         #include <opaque_fragment>`
-      );
+           #include <opaque_fragment>`
+        );
   };
   mat.needsUpdate = true;
 }
@@ -1949,27 +1994,27 @@ function buildHighDetailWheelUpgrade(
       new THREE.MeshStandardMaterial({
         map: assets.tireTex,
         normalMap: assets.tireNormal,
-        normalScale: new THREE.Vector2(2.2, 2.2),
+        normalScale: new THREE.Vector2(2.45, 2.45),
         roughnessMap: assets.tireRoughness,
         color: 0xffffff,
         roughness: 1.0,
         metalness: 0.0,
-        envMapIntensity: 0.58,
+        envMapIntensity: 0.56,
       })
     ) as THREE.MeshStandardMaterial;
   } else {
     const physTire = new THREE.MeshPhysicalMaterial({
       map: assets?.tireTex ?? null,
       normalMap: assets?.tireNormal ?? null,
-      normalScale: new THREE.Vector2(2.55, 2.55),
+      normalScale: new THREE.Vector2(2.85, 2.85),
       roughnessMap: assets?.tireRoughness ?? null,
       color: 0xffffff,
       roughness: 1.0,
       metalness: 0.0,
-      sheen: 0.36,
-      sheenRoughness: 0.72,
-      sheenColor: new THREE.Color(0x3a4250),
-      envMapIntensity: 0.56,
+      sheen: 0.40,
+      sheenRoughness: 0.68,
+      sheenColor: new THREE.Color(0x3f4756),
+      envMapIntensity: 0.48,
     });
     physTire.userData.baseColor = physTire.color.clone();
     tireMat = physTire;
@@ -2006,16 +2051,16 @@ function buildHighDetailWheelUpgrade(
       const physSw = new THREE.MeshPhysicalMaterial({
         map: assets.sidewallTex,
         normalMap: assets.tireGrainNormal,
-        normalScale: new THREE.Vector2(1.35, 1.35),
+        normalScale: new THREE.Vector2(1.55, 1.55),
         transparent: false,
         depthWrite: true,
         alphaTest: 0.12,
-        roughness: 0.74,
+        roughness: 0.76,
         metalness: 0.0,
-        sheen: 0.38,
-        sheenRoughness: 0.68,
-        sheenColor: new THREE.Color(0x3e4756),
-        envMapIntensity: 0.52,
+        sheen: 0.42,
+        sheenRoughness: 0.66,
+        sheenColor: new THREE.Color(0x424c5c),
+        envMapIntensity: 0.48,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -2036,16 +2081,17 @@ function buildHighDetailWheelUpgrade(
       ? 0x191d24
       : rimFinish === 'gold'
         ? 0xe2b254
-        : 0xe6ebf3;
+        : 0xeaf0f8;
   const rimMatKey = `rim_${isCommercial ? 'c' : rimFinish}`;
   const createRimMat = () =>
     new THREE.MeshPhysicalMaterial({
       color: rimTint,
-      metalness: isCommercial ? 0.93 : 0.98,
-      roughness: rimFinish === 'black' ? 0.13 : isCommercial ? 0.11 : 0.075,
+      metalness: isCommercial ? 0.94 : 0.99,
+      roughness: rimFinish === 'black' ? 0.11 : isCommercial ? 0.095 : 0.055,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.016,
-      envMapIntensity: 1.88,
+      clearcoatRoughness: 0.011,
+      anisotropy: 0.78,
+      envMapIntensity: 2.18,
       side: THREE.DoubleSide,
     });
   const rimMat = assets
@@ -2058,10 +2104,10 @@ function buildHighDetailWheelUpgrade(
 
   const createHubMat = () =>
     new THREE.MeshStandardMaterial({
-      color: 0x161a22,
-      metalness: 0.84,
-      roughness: 0.19,
-      envMapIntensity: 1.28,
+      color: 0x141820,
+      metalness: 0.88,
+      roughness: 0.16,
+      envMapIntensity: 1.42,
     });
   const darkHubMat = assets
     ? getSharedWheelMaterial(assets, 'dark_hub', createHubMat)
@@ -2079,14 +2125,15 @@ function buildHighDetailWheelUpgrade(
       !lightweight && heroRotorMat
         ? heroRotorMat
         : getSharedWheelMaterial(assets, 'wheel_rotor', () =>
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshPhysicalMaterial({
               map: assets.rotorTex,
               normalMap: assets.rotorNormal,
-              normalScale: new THREE.Vector2(1.9, 1.9),
-              color: 0xffffff,
-              metalness: 0.98,
-              roughness: 0.12,
-              envMapIntensity: 1.84,
+              normalScale: new THREE.Vector2(2.25, 2.25),
+              color: 0xf4f7fc,
+              metalness: 0.99,
+              roughness: 0.11,
+              anisotropy: 0.84,
+              envMapIntensity: 2.08,
             })
           );
     wheel.spinGroup.add(new THREE.Mesh(geos.rotorGeo, rotorMat));
@@ -2095,11 +2142,11 @@ function buildHighDetailWheelUpgrade(
     const calMat = getSharedWheelMaterial(assets, `cal_${calColor}`, () =>
       new THREE.MeshPhysicalMaterial({
         color: calColor,
-        metalness: 0.50,
-        roughness: 0.085,
+        metalness: 0.52,
+        roughness: 0.07,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.012,
-        envMapIntensity: 1.96,
+        clearcoatRoughness: 0.010,
+        envMapIntensity: 2.15,
       })
     );
     wheel.suspPivot.add(new THREE.Mesh(geos.caliperGeo, calMat));
@@ -2304,10 +2351,11 @@ function hardenAndCloneGlbMaterial(
   mat.alphaTest = 0;
 
   const isTailLight =
-    /taillight|light_red|redlight|rear_light|breaks|phong2|phong3|aistandardsurface5|aistandardsurface6/i.test(
+    !(isLotusSpec && /^phong2$/i.test(name)) &&
+    (/taillight|light_red|redlight|rear_light|breaks|phong2|phong3|aistandardsurface5|aistandardsurface6/i.test(
       name
     ) ||
-    (/emiss/i.test(name) && !/int|sw_|dash|steer|cabin|lightemissive/i.test(name));
+      (/emiss/i.test(name) && !/int|sw_|dash|steer|cabin|lightemissive/i.test(name)));
   const isHeadLight = /headlight|e_light|lightemissive|phong1|aistandardsurface2/i.test(name);
 
   if (isTailLight) {
@@ -2336,21 +2384,21 @@ function hardenAndCloneGlbMaterial(
   if (isTireMat) {
     // True matte-satin vulcanized rubber: clear bad glTF metalness/roughness factors (fixes metallic Lotus/Aston tires!)
     mat.metalness = 0.0;
-    mat.roughness = 0.84;
+    mat.roughness = 0.86;
     if (mat.metalnessMap) mat.metalnessMap = null;
     if (mat.roughnessMap) mat.roughness = 1.0;
-    mat.envMapIntensity = 0.38;
+    mat.envMapIntensity = 0.44;
     if (!mat.normalMap && assets?.tireGrainNormal) {
       mat.normalMap = assets.tireGrainNormal;
-      mat.normalScale = new THREE.Vector2(lightweight ? 1.45 : 2.25, lightweight ? 1.45 : 2.25);
+      mat.normalScale = new THREE.Vector2(lightweight ? 1.55 : 2.35, lightweight ? 1.55 : 2.35);
     } else if (mat.normalMap) {
-      mat.normalScale = new THREE.Vector2(lightweight ? 2.1 : 2.8, lightweight ? 2.1 : 2.8);
+      mat.normalScale = new THREE.Vector2(lightweight ? 2.2 : 2.95, lightweight ? 2.2 : 2.95);
     }
     if (!lightweight) {
       if ('sheen' in phys) {
-        phys.sheen = 0.30;
-        phys.sheenRoughness = 0.76;
-        phys.sheenColor = new THREE.Color(0x3a4250);
+        phys.sheen = 0.36;
+        phys.sheenRoughness = 0.68;
+        phys.sheenColor = new THREE.Color(0x3f4756);
       }
       mat.userData.baseColor = mat.color.clone();
     }
@@ -2359,13 +2407,13 @@ function hardenAndCloneGlbMaterial(
   } else if (isMixedWheelMat) {
     mat.metalness = 0.36;
     mat.roughness = mat.roughnessMap ? 1.0 : 0.48;
-    mat.envMapIntensity = 0.88;
+    mat.envMapIntensity = 0.92;
     if (!lightweight) {
       if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(2.1, 2.1);
+        mat.normalScale = new THREE.Vector2(2.2, 2.2);
       } else if (assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.45, 1.45);
+        mat.normalScale = new THREE.Vector2(1.55, 1.55);
       }
       mat.userData.baseColor = mat.color.clone();
       tireMaterials.push(mat);
@@ -2374,30 +2422,30 @@ function hardenAndCloneGlbMaterial(
     // Clear dark glTF tint/roughness multiplication so forged alloy rims gleam realistically
     if (mat.roughnessMap) mat.roughnessMap = null;
     if (mat.metalnessMap) mat.metalnessMap = null;
-    mat.metalness = 0.98;
-    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.16 : 0.10) : rimFinish === 'black' ? 0.12 : rimFinish === 'gold' ? 0.08 : 0.065;
+    mat.metalness = 0.99;
+    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.14 : 0.09) : rimFinish === 'black' ? 0.11 : rimFinish === 'gold' ? 0.068 : 0.055;
     if (!/notint/i.test(name)) {
       if (rimFinish === 'black') mat.color.setHex(0x181c24);
-      else if (rimFinish === 'gold') mat.color.setHex(0xe2b556);
-      else if (rimFinish === 'silver') mat.color.setHex(0xeaf0f8);
+      else if (rimFinish === 'gold') mat.color.setHex(0xe4b856);
+      else if (rimFinish === 'silver') mat.color.setHex(0xecf2fa);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.015;
-      if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.65;
-      phys.envMapIntensity = lightweight ? 1.32 : 1.92;
+      phys.clearcoatRoughness = 0.012;
+      if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.78;
+      phys.envMapIntensity = lightweight ? 1.38 : 2.18;
     } else {
-      mat.envMapIntensity = 1.32;
+      mat.envMapIntensity = 1.38;
     }
   } else if (isRotorMat) {
-    mat.metalness = 0.97;
-    mat.roughness = 0.16;
+    mat.metalness = 0.99;
+    mat.roughness = 0.12;
     if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
-      mat.normalScale = new THREE.Vector2(2.1, 2.1);
+      mat.normalScale = new THREE.Vector2(2.25, 2.25);
     }
-    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.72;
-    mat.envMapIntensity = lightweight ? 1.24 : 1.72;
+    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.84;
+    mat.envMapIntensity = lightweight ? 1.32 : 2.08;
     if (!lightweight && rotorMaterials) {
       rotorMaterials.push(mat);
     }
@@ -2405,18 +2453,26 @@ function hardenAndCloneGlbMaterial(
     // Rich enameled clearcoat Brembo-style brake calipers (prevent rm/mm from muting paint finish)
     if (mat.roughnessMap) mat.roughnessMap = null;
     if (mat.metalnessMap) mat.metalnessMap = null;
-    mat.metalness = 0.45;
-    mat.roughness = 0.11;
+    mat.metalness = 0.50;
+    mat.roughness = 0.075;
     if (!lightweight && caliperColorOverride) {
       mat.color.set(caliperColorOverride);
     }
     if ('clearcoat' in phys) {
       phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.016;
-      phys.envMapIntensity = lightweight ? 1.22 : 1.76;
+      phys.clearcoatRoughness = 0.011;
+      phys.envMapIntensity = lightweight ? 1.28 : 2.12;
     } else {
-      mat.envMapIntensity = 1.22;
+      mat.envMapIntensity = 1.28;
     }
+  } else if (/^badges$/i.test(name) || /^badging_alpha$/i.test(name)) {
+    mat.metalness = 0.92;
+    mat.roughness = 0.14;
+    if ('clearcoat' in phys && !lightweight) {
+      phys.clearcoat = 1.0;
+      phys.clearcoatRoughness = 0.018;
+    }
+    mat.envMapIntensity = lightweight ? 1.15 : 1.95;
   } else if (/^material_11$|^material_16$|^material_21$/i.test(name)) {
     // Aston Martin machined aluminum / brushed titanium hardware & aero mounts
     mat.metalness = 0.92;
@@ -2537,7 +2593,7 @@ function hardenAndCloneGlbMaterial(
   } else if (
     // Tailored photorealistic clearcoat upgrades for preserveOriginalMaterials GLB hero cars
     // (NEVER overrides authored mat.color or livery texture map!)
-    (isLotusSpec && /^paint_.*shader_opaque$/i.test(name)) ||
+    (isLotusSpec && /^(paint_.*shader_opaque|phong2)$/i.test(name)) ||
     (isAstonSpec && name === 'material') ||
     (isAmbulanceSpec && /^ambulance(_lod)?$/i.test(name)) ||
     (isMeganeSpec && !isGlassLike && !isDecalOrAdditive) ||
@@ -5792,14 +5848,14 @@ export function attachCarModel(
                   : new THREE.Vector2(1, 1),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.24 : 0.14,
-                metalness: 0.78,
-                clearcoat: lightweight ? 0.28 : 1.0,
-                clearcoatRoughness: lightweight ? 0.025 : 0.012,
+                roughness: lightweight ? 0.22 : 0.11,
+                metalness: 0.80,
+                clearcoat: lightweight ? 0.30 : 1.0,
+                clearcoatRoughness: lightweight ? 0.022 : 0.010,
                 ior: 1.54,
-                reflectivity: 0.92,
+                reflectivity: 0.94,
                 specularIntensity: 1.0,
-                envMapIntensity: envEnabled ? (lightweight ? 0.88 : 1.92) : 0,
+                envMapIntensity: envEnabled ? (lightweight ? 0.96 : 2.18) : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
@@ -5808,8 +5864,8 @@ export function attachCarModel(
               bodyMat.userData.__basePaintRough = bodyMat.roughness;
               bodyMat.userData.__basePaintCoat = bodyMat.clearcoat;
               bodyMat.userData.__basePaintCoatRough = bodyMat.clearcoatRoughness;
-              bodyMat.userData.__basePaintEnv = lightweight ? 0.88 : 1.92;
-              bodyMat.customProgramCacheKey = () => 'camaro-body-v3';
+              bodyMat.userData.__basePaintEnv = lightweight ? 0.96 : 2.18;
+              bodyMat.customProgramCacheKey = () => 'camaro-body-v4';
               disposableMats.push(bodyMat);
 
               bodyMat.onBeforeCompile = (shader) => {
@@ -5817,36 +5873,48 @@ export function attachCarModel(
                 shader.uniforms.uTailGlow = tailGlow;
                 shader.uniforms.uEyeCut = eyeCut;
                 shader.vertexShader =
-                  'varying vec3 vCamObjPos;\n' +
+                  `varying vec3 vCamObjPos;\nvarying vec3 vCamWPos;\nvarying vec3 vCamWNorm;\n` +
                   shader.vertexShader.replace(
-                    '#include <project_vertex>',
-                    `vCamObjPos = position;\n#include <project_vertex>`
+                    '#include <worldpos_vertex>',
+                    `#include <worldpos_vertex>
+                     vCamObjPos = position;
+                     vec4 _cmWp = vec4(transformed, 1.0);
+                     #ifdef USE_INSTANCING
+                       _cmWp = instanceMatrix * _cmWp;
+                     #endif
+                     vCamWPos = (modelMatrix * _cmWp).xyz;
+                     vCamWNorm = normalize(mat3(modelMatrix) * objectNormal);`
                   );
                 shader.fragmentShader =
-                  'varying vec3 vCamObjPos;\nuniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n' +
+                  `varying vec3 vCamObjPos;\nvarying vec3 vCamWPos;\nvarying vec3 vCamWNorm;\nuniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n` +
                   shader.fragmentShader
                     .replace(
                       '#include <map_fragment>',
                       `if (uEyeCut > 0.0 && length(vViewPosition) < uEyeCut) discard;
                        #include <map_fragment>
+                       vec3 cN0 = normalize(vCamWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+                       vec3 cV0 = normalize(cameraPosition - vCamWPos);
+                       float cNV0 = clamp(dot(cN0, cV0), 0.0, 1.0);
                        float camSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
                        float camLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
                        float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
                        float camGlassMask = (1.0 - smoothstep(0.05, 0.17, camLum)) * (1.0 - smoothstep(0.02, 0.09, camSat)) * (1.0 - paintArea);
-                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.44, 0.0, 1.32), paintArea);`
+                       // Two-tone metallic flop strictly on basecoat albedo (clearcoat specular stays pure & razor-bright)
+                       float camFlopBase = mix(0.84, 1.08, pow(cNV0, 0.72));
+                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.48, 0.0, 1.34) * camFlopBase, paintArea);`
                     )
                     .replace(
                       '#include <roughnessmap_fragment>',
                       `#include <roughnessmap_fragment>
-                       // Mirror-smooth paint & tinted glass; matte rubber/grille/lower splitter
-                       float camRoughBase = mix(0.62, 0.085, paintArea);
-                       roughnessFactor = mix(mix(roughnessFactor, camRoughBase, 0.65), 0.018, camGlassMask * 0.90);`
+                       // Mirror-smooth paint & laminated glass; rich matte-satin rubber/grille/splitter
+                       float camRoughBase = mix(0.72, 0.068, paintArea);
+                       roughnessFactor = mix(mix(roughnessFactor, camRoughBase, 0.72), 0.014, camGlassMask * 0.94);`
                     )
                     .replace(
                       '#include <metalnessmap_fragment>',
                       `#include <metalnessmap_fragment>
-                       metalnessFactor = mix(mix(metalnessFactor, 0.08, 1.0 - paintArea), 0.72, paintArea);
-                       metalnessFactor = mix(metalnessFactor, 0.12, camGlassMask);`
+                       metalnessFactor = mix(mix(metalnessFactor, 0.10, 1.0 - paintArea), 0.78, paintArea);
+                       metalnessFactor = mix(metalnessFactor, 0.08, camGlassMask);`
                     )
                     .replace(
                       '#include <emissivemap_fragment>',
@@ -5858,19 +5926,26 @@ export function attachCarModel(
                     .replace(
                       '#include <opaque_fragment>',
                       `{
-                         float cNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
-                         float cFres = pow(1.0 - cNdotV, 3.4);
-                         float cCurve = exp(-pow((cNdotV - 0.55) * 2.4, 2.0));
-                         float cFlop = mix(0.95, 1.09, cCurve) * (1.0 - pow(1.0 - cNdotV, 2.6) * 0.06);
-                         outgoingLight *= mix(1.0, cFlop, paintArea);
-                         // Crisp sky/horizon sheen on Camaro dark window panes
-                         outgoingLight += vec3(0.55, 0.72, 0.95) * (cFres * 0.42 * camGlassMask);
-                         float cDist = smoothstep(36.0, 4.5, length(vViewPosition));
+                         vec3 cN = normalize(vCamWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+                         vec3 cV = normalize(cameraPosition - vCamWPos);
+                         float cNdotV = clamp(dot(cN, cV), 0.0, 1.0);
+                         float cSchlick = 0.045 + 0.955 * pow(1.0 - cNdotV, 4.2);
+                         vec3 cR = reflect(-cV, cN);
+                         vec3 cSky = mix(vec3(0.72, 0.80, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.68, max(cR.y, 0.0)));
+                         vec3 cGnd = mix(vec3(0.24, 0.25, 0.28), vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.36, max(-cR.y, 0.0)));
+                         float cHoriz = exp(-pow((cR.y - 0.02) * 14.0, 2.0));
+                         vec3 cEnv = (cR.y >= 0.0 ? cSky : cGnd) + vec3(0.95, 0.90, 0.84) * cHoriz * 0.45;
+                         // Real world-reflected Fresnel sky/horizon sheen on Camaro laminated window panes
+                         outgoingLight += cEnv * (cSchlick * 0.62 * camGlassMask);
+                         // Pure grazing-angle clearcoat sky-edge lift along fenders, hood creases & roof
+                         outgoingLight += cSky * (cSchlick * 0.16 * paintArea);
+                         // Smooth dual-scale pearlescent micro-flake shimmer (zero blocky voxel cubes)
+                         float cDist = smoothstep(32.0, 3.8, length(vViewPosition));
                          if (cDist > 0.01 && paintArea > 0.1) {
-                           vec3 cCell = floor(vCamObjPos * 420.0);
-                           float cH = fract(sin(dot(cCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-                           float cSp = smoothstep(0.84, 0.995, cH) * pow(cNdotV, 2.4);
-                           outgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.45) * (cSp * 0.095 * paintArea * cDist);
+                           float cf1 = sin(vCamObjPos.x * 510.0 + sin(vCamObjPos.y * 440.0) * 1.4) * sin(vCamObjPos.z * 530.0 + cos(vCamObjPos.x * 390.0) * 1.3);
+                           float cf2 = sin(vCamObjPos.y * 620.0 - vCamObjPos.z * 480.0) * cos(vCamObjPos.x * 580.0 + vCamObjPos.y * 410.0);
+                           float cSp = smoothstep(0.62, 0.99, cf1 * 0.58 + cf2 * 0.48) * pow(cNdotV, 1.8);
+                           outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.99, 0.96), 0.52) * (cSp * 0.088 * paintArea * cDist);
                          }
                        }
                        #include <opaque_fragment>`
@@ -5881,6 +5956,86 @@ export function attachCarModel(
               mesh.castShadow = !lightweight;
               mesh.receiveShadow = true;
               paintMaterials.push(bodyMat as unknown as THREE.MeshStandardMaterial);
+            }
+            return;
+          }
+
+          // Dedicated PBR tire-vs-forged-alloy shader for Camaro's 4 high-poly GLB wheel meshes
+          // (fixes raw glTF metalness=1/roughness=1 flat wheels & unlocks Garage rimFinish silver/black/gold!)
+          if (template.isCamaro && Boolean(mesh.userData.__isWheelPart)) {
+            const source = (Array.isArray(mesh.material)
+              ? mesh.material[0]
+              : mesh.material) as THREE.MeshStandardMaterial | undefined;
+            if (source) {
+              const rimKey = `camaro_wheel_${rimFinish}`;
+              let wMat = clonedMatMap.get(rimKey);
+              if (!wMat) {
+                if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+                const wb = mesh.geometry.boundingBox;
+                const wSize = wb ? wb.getSize(new THREE.Vector3()) : new THREE.Vector3(0.3, 0.66, 0.66);
+                const wOuterR = Math.max(0.24, Math.max(wSize.y, wSize.z) * 0.5);
+                const rimHex = rimFinish === 'black' ? 0x1a1f28 : rimFinish === 'gold' ? 0xe4b856 : 0xeaf0f8;
+                const wheelPhys = new THREE.MeshPhysicalMaterial({
+                  map: source.map,
+                  normalMap: source.normalMap ?? null,
+                  normalScale: new THREE.Vector2(1.9, 1.9),
+                  roughnessMap: source.roughnessMap,
+                  metalnessMap: source.metalnessMap,
+                  roughness: 0.42,
+                  metalness: 0.5,
+                  clearcoat: lightweight ? 0 : 0.85,
+                  clearcoatRoughness: 0.015,
+                  envMapIntensity: envEnabled ? (lightweight ? 0.92 : 2.12) : 0,
+                  side: THREE.DoubleSide,
+                });
+                wheelPhys.customProgramCacheKey = () => `camaro-wheel-v1-${rimFinish}`;
+                const rimCol = new THREE.Color(rimHex);
+                const rimRough = rimFinish === 'black' ? 0.12 : 0.058;
+                wheelPhys.onBeforeCompile = (shader) => {
+                  shader.uniforms.uWheelR = { value: wOuterR };
+                  shader.uniforms.uRimCol = { value: rimCol };
+                  shader.uniforms.uRimRough = { value: rimRough };
+                  shader.vertexShader =
+                    'varying float vCwRadRatio;\n' +
+                    shader.vertexShader.replace(
+                      '#include <begin_vertex>',
+                      `#include <begin_vertex>
+                       vCwRadRatio = length(position.yz) / ${wOuterR.toFixed(4)};`
+                    );
+                  shader.fragmentShader =
+                    'varying float vCwRadRatio;\nuniform vec3 uRimCol;\nuniform float uRimRough;\n' +
+                    shader.fragmentShader
+                      .replace(
+                        '#include <map_fragment>',
+                        `#include <map_fragment>
+                         float cwSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                         float cwIsTire = smoothstep(0.68, 0.75, vCwRadRatio);
+                         float cwIsCaliper = (1.0 - cwIsTire) * smoothstep(0.16, 0.34, cwSat);
+                         float cwIsAlloy = (1.0 - cwIsTire) * (1.0 - cwIsCaliper);
+                         float cwLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                         // Deep matte carbon-black vulcanized tire rubber
+                         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62 + vec3(0.012, 0.014, 0.017), cwIsTire);
+                         // Crisp forged alloy spokes/lip tinted cleanly by rimFinish
+                         diffuseColor.rgb = mix(diffuseColor.rgb, uRimCol * clamp(cwLum * 1.42 + 0.22, 0.24, 1.15), cwIsAlloy * 0.78);`
+                      )
+                      .replace(
+                        '#include <roughnessmap_fragment>',
+                        `#include <roughnessmap_fragment>
+                         roughnessFactor = mix(mix(uRimRough, 0.075, cwIsCaliper), 0.88, cwIsTire);`
+                      )
+                      .replace(
+                        '#include <metalnessmap_fragment>',
+                        `#include <metalnessmap_fragment>
+                         metalnessFactor = mix(mix(0.98, 0.48, cwIsCaliper), 0.0, cwIsTire);`
+                      );
+                };
+                wMat = wheelPhys;
+                clonedMatMap.set(rimKey, wMat);
+                disposableMats.push(wMat);
+              }
+              mesh.material = wMat;
+              mesh.castShadow = !lightweight;
+              mesh.receiveShadow = true;
             }
             return;
           }
@@ -5913,48 +6068,67 @@ export function attachCarModel(
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
                 color: paint.value.clone(),
-                roughness: lightweight ? 0.22 : 0.14,
-                metalness: 0.36,
+                roughness: lightweight ? 0.22 : 0.13,
+                metalness: 0.38,
                 clearcoat: lightweight ? 0 : 1.0,
-                clearcoatRoughness: 0.022,
+                clearcoatRoughness: 0.018,
                 ior: 1.52,
-                reflectivity: 0.84,
-                specularIntensity: 0.94,
-                envMapIntensity: envEnabled ? (lightweight ? 0.85 : 1.68) : 0,
+                reflectivity: 0.88,
+                specularIntensity: 0.96,
+                envMapIntensity: envEnabled ? (lightweight ? 0.88 : 1.86) : 0,
                 side: THREE.DoubleSide,
               });
               if (!lightweight) {
-                hiaceMat.customProgramCacheKey = () => 'aaa-hiace-atlas-v1';
+                hiaceMat.customProgramCacheKey = () => 'aaa-hiace-atlas-v2';
                 hiaceMat.onBeforeCompile = (shader) => {
-                  shader.fragmentShader = shader.fragmentShader
-                    .replace(
-                      '#include <map_fragment>',
-                      `#include <map_fragment>
-                       float hiLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                       float hiSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-                       float hiDark = 1.0 - smoothstep(0.06, 0.22, hiLum);
-                       float hiWin = hiDark * (1.0 - smoothstep(0.03, 0.12, hiSat));`
-                    )
-                    .replace(
-                      '#include <roughnessmap_fragment>',
-                      `#include <roughnessmap_fragment>
-                       roughnessFactor = mix(roughnessFactor, 0.022, hiWin * 0.92);`
-                    )
-                    .replace(
-                      '#include <opaque_fragment>',
-                      `{
-                         float hNdotV = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
-                         float hFres = pow(1.0 - hNdotV, 3.2);
-                         outgoingLight += vec3(0.52, 0.70, 0.92) * (hFres * 0.38 * hiWin);
-                       }
-                       #include <opaque_fragment>`
+                  shader.vertexShader =
+                    `varying vec3 vHiWPos;\nvarying vec3 vHiWNorm;\n` +
+                    shader.vertexShader.replace(
+                      '#include <worldpos_vertex>',
+                      `#include <worldpos_vertex>
+                       vec4 _hiWp = vec4(transformed, 1.0);
+                       #ifdef USE_INSTANCING
+                         _hiWp = instanceMatrix * _hiWp;
+                       #endif
+                       vHiWPos = (modelMatrix * _hiWp).xyz;
+                       vHiWNorm = normalize(mat3(modelMatrix) * objectNormal);`
                     );
+                  shader.fragmentShader =
+                    `varying vec3 vHiWPos;\nvarying vec3 vHiWNorm;\n` +
+                    shader.fragmentShader
+                      .replace(
+                        '#include <map_fragment>',
+                        `#include <map_fragment>
+                         float hiLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                         float hiSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                         float hiDark = 1.0 - smoothstep(0.06, 0.22, hiLum);
+                         float hiWin = hiDark * (1.0 - smoothstep(0.03, 0.12, hiSat));`
+                      )
+                      .replace(
+                        '#include <roughnessmap_fragment>',
+                        `#include <roughnessmap_fragment>
+                         roughnessFactor = mix(roughnessFactor, 0.018, hiWin * 0.94);`
+                      )
+                      .replace(
+                        '#include <opaque_fragment>',
+                        `{
+                           vec3 hN = normalize(vHiWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+                           vec3 hV = normalize(cameraPosition - vHiWPos);
+                           float hNV = clamp(dot(hN, hV), 0.0, 1.0);
+                           float hSchlick = 0.045 + 0.955 * pow(1.0 - hNV, 4.0);
+                           vec3 hR = reflect(-hV, hN);
+                           vec3 hSky = mix(vec3(0.70, 0.78, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.65, max(hR.y, 0.0)));
+                           vec3 hEnv = hR.y >= 0.0 ? hSky : vec3(0.10, 0.12, 0.15);
+                           outgoingLight += hEnv * (hSchlick * 0.56 * hiWin);
+                         }
+                         #include <opaque_fragment>`
+                      );
                 };
               }
               hiaceMat.userData.__basePaintRough = hiaceMat.roughness;
               hiaceMat.userData.__basePaintCoat = hiaceMat.clearcoat;
               hiaceMat.userData.__basePaintCoatRough = hiaceMat.clearcoatRoughness;
-              hiaceMat.userData.__basePaintEnv = lightweight ? 0.85 : 1.68;
+              hiaceMat.userData.__basePaintEnv = lightweight ? 0.88 : 1.86;
               disposableMats.push(hiaceMat);
               paintMaterials.push(hiaceMat as unknown as THREE.MeshStandardMaterial);
               mesh.material = hiaceMat;

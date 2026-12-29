@@ -26,7 +26,7 @@ function ensureRenderer(): THREE.WebGLRenderer {
   r.setClearColor(0x000000, 0);
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
-  r.toneMappingExposure = 1.06;
+  r.toneMappingExposure = 1.12;
   envTexture = createShowroomStudioEnvironment(r);
   assets = createSharedCarAssets(8);
   renderer = r;
@@ -40,15 +40,15 @@ async function renderThumb(spec: CarSpec, colorHex: string): Promise<string | nu
 
   const scene = new THREE.Scene();
   scene.environment = envTexture;
-  scene.add(new THREE.HemisphereLight(0xdceeff, 0x1e293b, 0.72));
-  const key = new THREE.DirectionalLight(0xfff4e0, 2.65);
-  key.position.set(-4.5, 6.2, -5.2);
+  scene.add(new THREE.HemisphereLight(0xdceeff, 0x1a2230, 0.66));
+  const key = new THREE.DirectionalLight(0xfff1d8, 3.05);
+  key.position.set(-4.8, 6.4, -5.0);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x88ccff, 1.45);
-  rim.position.set(5.5, 3.2, 4.5);
+  const rim = new THREE.DirectionalLight(0x7cc4ff, 1.85);
+  rim.position.set(5.8, 3.4, 4.6);
   scene.add(rim);
-  const fill = new THREE.DirectionalLight(0xcbd5e1, 0.65);
-  fill.position.set(4.0, 2.0, -4.0);
+  const fill = new THREE.DirectionalLight(0xc2d2e8, 0.78);
+  fill.position.set(4.4, 2.2, -4.2);
   scene.add(fill);
 
   let resolveReady: () => void = () => undefined;

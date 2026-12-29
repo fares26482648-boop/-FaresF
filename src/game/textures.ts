@@ -556,29 +556,58 @@ export function createSmokePuffTexture(): THREE.CanvasTexture {
 export function createVolumetricBeamTexture(): THREE.CanvasTexture {
   return makeCanvasTex(
     256,
-    128,
+    512,
     (g, w, h) => {
       g.clearRect(0, 0, w, h);
 
-      // Photographic headlamp pool: soft horizontal falloff, no hard-edged rectangle.
-      const horizontal = g.createRadialGradient(w * 0.5, h * 0.52, 2, w * 0.5, h * 0.52, w * 0.52);
-      horizontal.addColorStop(0.0, 'rgba(255,255,255,0.42)');
-      horizontal.addColorStop(0.28, 'rgba(255,255,255,0.30)');
-      horizontal.addColorStop(0.62, 'rgba(255,255,255,0.12)');
-      horizontal.addColorStop(1.0, 'rgba(255,255,255,0)');
+      // Wide fan low-beam apron along the asphalt from lamp base (y=h) outward to far edge (y=0)
+      const mainFan = g.createRadialGradient(w * 0.5, h * 0.88, 6, w * 0.5, h * 0.54, w * 0.56);
+      mainFan.addColorStop(0.0, 'rgba(255,255,255,0.92)');
+      mainFan.addColorStop(0.18, 'rgba(255,255,255,0.68)');
+      mainFan.addColorStop(0.45, 'rgba(238,246,255,0.34)');
+      mainFan.addColorStop(0.76, 'rgba(210,230,255,0.10)');
+      mainFan.addColorStop(1.0, 'rgba(200,225,255,0)');
 
-      const vertical = g.createLinearGradient(0, 0, 0, h);
-      vertical.addColorStop(0.0, 'rgba(255,255,255,0.02)');
-      vertical.addColorStop(0.12, 'rgba(255,255,255,0.20)');
-      vertical.addColorStop(0.42, 'rgba(255,255,255,0.62)');
-      vertical.addColorStop(0.72, 'rgba(255,255,255,0.30)');
-      vertical.addColorStop(1.0, 'rgba(255,255,255,0)');
-
-      g.fillStyle = horizontal;
+      g.fillStyle = mainFan;
       g.fillRect(0, 0, w, h);
+
+      // Crisp focused automotive LED hot-spot core concentrated 8-22m downrange
+      const hotspot = g.createRadialGradient(w * 0.5, h * 0.66, 2, w * 0.5, h * 0.56, w * 0.28);
+      hotspot.addColorStop(0.0, 'rgba(255,255,255,0.85)');
+      hotspot.addColorStop(0.42, 'rgba(255,255,255,0.40)');
+      hotspot.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.globalCompositeOperation = 'lighter';
+      g.fillStyle = hotspot;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle elongated far-throw ribbon slicing down the lane
+      const farThrow = g.createRadialGradient(w * 0.5, h * 0.34, 4, w * 0.5, h * 0.34, w * 0.34);
+      farThrow.addColorStop(0.0, 'rgba(235,244,255,0.34)');
+      farThrow.addColorStop(0.55, 'rgba(215,232,255,0.12)');
+      farThrow.addColorStop(1.0, 'rgba(215,232,255,0)');
+      g.fillStyle = farThrow;
+      g.fillRect(0, 0, w, h);
+
+      // Mask cleanly at the bumper edge (bottom) and feather smoothly at far distance (top) & left/right sides
       g.globalCompositeOperation = 'destination-in';
-      g.fillStyle = vertical;
+      const verticalMask = g.createLinearGradient(0, 0, 0, h);
+      verticalMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      verticalMask.addColorStop(0.18, 'rgba(255,255,255,0.42)');
+      verticalMask.addColorStop(0.58, 'rgba(255,255,255,1.0)');
+      verticalMask.addColorStop(0.90, 'rgba(255,255,255,0.92)');
+      verticalMask.addColorStop(0.99, 'rgba(255,255,255,0)');
+      g.fillStyle = verticalMask;
       g.fillRect(0, 0, w, h);
+
+      const sideMask = g.createLinearGradient(0, 0, w, 0);
+      sideMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      sideMask.addColorStop(0.16, 'rgba(255,255,255,0.75)');
+      sideMask.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+      sideMask.addColorStop(0.84, 'rgba(255,255,255,0.75)');
+      sideMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = sideMask;
+      g.fillRect(0, 0, w, h);
+
       g.globalCompositeOperation = 'source-over';
     },
     { srgb: true, clamp: true }
