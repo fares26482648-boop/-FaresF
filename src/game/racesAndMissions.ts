@@ -167,7 +167,7 @@ export const RACE_TRACKS: RaceTrackDef[] = [
     descAr: 'سباق سريع حول شوارع المدينة العريضة والحديقة المركزية وحلبة التجارب.',
     country: 'arena',
     basePrizeEgp: 320_000,
-    distanceLabelAr: '1.7 كم',
+    distanceLabelAr: '2.6 كم',
     ...mapTrack('extreme_city'),
   },
   {

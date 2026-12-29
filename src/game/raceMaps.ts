@@ -15,11 +15,11 @@ export const RACE_MAPS = [
     nameAr: 'مدينة القيادة الحرة',
     shortNameAr: 'مدينة حرة',
     regionAr: 'مدينة مفتوحة',
-    descAr: 'خريطة المدينة الكاملة بشوارعها الواسعة وحديقتها المركزية وحلبة التجارب مع تصادم صلب للمباني.',
+    descAr: 'خريطة المدينة الكاملة بشوارع عريضة جداً وحديقة مركزية وحلبة تجارب ومطبات قفز مع تصادم صلب للمباني.',
     file: 'models/extreme_car_driving_simulator_-_1.0_map.glb',
-    width: 1040,
-    depth: 790,
-    distanceLabelAr: '1.7 كم',
+    width: 1612,
+    depth: 1225,
+    distanceLabelAr: '2.6 كم',
   },
   {
     id: 'practice',
@@ -43,6 +43,9 @@ export const HONG_KONG_SCALE = 100;
 
 export const EXTREME_CITY_SPAWN_RAW = { x: -360, y: -5.78, z: 219.1 } as const;
 export const EXTREME_CITY_SCALE = 100;
+/** Widens all streets & avenues (24.9 m -> 38.6 m, 10 m -> 15.5 m) while keeping curbs & ramps crisp. */
+export const EXTREME_CITY_WIDTH_MULT = 1.55;
+export const EXTREME_CITY_HEIGHT_MULT = 1.25;
 
 // Clean 24.9 m-wide 4-lane avenue perimeter loop (verified zero building overlaps).
 const EXTREME_CITY_CORNERS: ReadonlyArray<{ x: number; z: number }> = [
@@ -185,9 +188,9 @@ export function createMapWaypoints(mapId: RaceMapId): { x: number; z: number; y?
   }
   if (mapId === 'extreme_city') {
     return EXTREME_CITY_RAW_LOOP.map((p) => ({
-      x: p.x - EXTREME_CITY_SPAWN_RAW.x,
-      y: p.y - EXTREME_CITY_SPAWN_RAW.y,
-      z: p.z - EXTREME_CITY_SPAWN_RAW.z,
+      x: (p.x - EXTREME_CITY_SPAWN_RAW.x) * EXTREME_CITY_WIDTH_MULT,
+      y: (p.y - EXTREME_CITY_SPAWN_RAW.y) * EXTREME_CITY_HEIGHT_MULT,
+      z: (p.z - EXTREME_CITY_SPAWN_RAW.z) * EXTREME_CITY_WIDTH_MULT,
     }));
   }
   return Array.from({ length: 401 }, (_, index) => ({

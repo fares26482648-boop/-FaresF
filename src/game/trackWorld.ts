@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import {
   createMapWaypoints,
+  EXTREME_CITY_HEIGHT_MULT,
   EXTREME_CITY_SCALE,
   EXTREME_CITY_SPAWN_RAW,
+  EXTREME_CITY_WIDTH_MULT,
   HONG_KONG_SCALE,
   HONG_KONG_SPAWN_RAW,
   type RaceMapId,
@@ -1227,16 +1229,20 @@ async function buildExtremeCityWorld(
 
   const city = gltf.scene;
   city.name = 'ExtremeCityEnvironment';
-  city.scale.setScalar(EXTREME_CITY_SCALE);
+  city.scale.set(
+    EXTREME_CITY_SCALE * EXTREME_CITY_WIDTH_MULT,
+    EXTREME_CITY_SCALE * EXTREME_CITY_HEIGHT_MULT,
+    EXTREME_CITY_SCALE * EXTREME_CITY_WIDTH_MULT
+  );
   city.position.set(
-    -EXTREME_CITY_SPAWN_RAW.x,
-    -EXTREME_CITY_SPAWN_RAW.y,
-    -EXTREME_CITY_SPAWN_RAW.z
+    -EXTREME_CITY_SPAWN_RAW.x * EXTREME_CITY_WIDTH_MULT,
+    -EXTREME_CITY_SPAWN_RAW.y * EXTREME_CITY_HEIGHT_MULT,
+    -EXTREME_CITY_SPAWN_RAW.z * EXTREME_CITY_WIDTH_MULT
   );
   root.add(city);
 
   // Subtle surrounding horizon ground plane beneath the city so outer borders never show a void gap.
-  const skirtGeo = new THREE.PlaneGeometry(5200, 5200);
+  const skirtGeo = new THREE.PlaneGeometry(7600, 7600);
   skirtGeo.rotateX(-Math.PI / 2);
   const skirtMat = new THREE.MeshStandardMaterial({
     color: 0x2e353d,
@@ -1745,7 +1751,7 @@ async function buildExtremeCityWorld(
     getRenderedRoadY: (x, z, fromY) => sampleRoadY(x, z, fromY),
     resetSampleCache,
     startHeading,
-    distanceLabelAr: '1.7 كم',
+    distanceLabelAr: '2.6 كم',
     bounds: cityBounds,
     playAreaEdge,
     fuelStations: [],
