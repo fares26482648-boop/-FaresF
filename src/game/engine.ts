@@ -281,10 +281,10 @@ const CLARITY_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.48 },
-    uContrast: { value: 1.07 },
-    uSaturation: { value: 1.12 },
-    uVignette: { value: 0.14 },
+    uSharpness: { value: 0.78 },
+    uContrast: { value: 1.09 },
+    uSaturation: { value: 1.15 },
+    uVignette: { value: 0.08 },
     uGolden: { value: 0.0 },
     uNight: { value: 0.0 },
     uSpeed: { value: 0.0 },
@@ -313,89 +313,81 @@ const CLARITY_GRADE_SHADER = {
     varying vec2 vUv;
     void main() {
       vec2 px = 1.0 / max(uResolution, vec2(1.0));
-      vec2 dirFromCenter = vUv - 0.5;
-      float edgeDist = length(dirFromCenter);
-      float edgeMask = smoothstep(0.28, 0.74, edgeDist);
-      // High-speed radial edge motion blur + subtle chromatic fringe strictly at outer screen edges
-      float blurAmt = uSpeed * edgeMask * 0.0085;
-      float ca = uSpeed * edgeMask * 0.0024;
-      vec3 c;
-      if (blurAmt > 0.0002) {
-        vec3 s0 = texture2D(tDiffuse, vUv - dirFromCenter * (blurAmt * 0.45)).rgb;
-        vec3 s1 = texture2D(tDiffuse, vUv - dirFromCenter * (blurAmt * 0.90)).rgb;
-        vec3 s2 = texture2D(tDiffuse, vUv + dirFromCenter * (blurAmt * 0.35)).rgb;
-        c = texture2D(tDiffuse, vUv).rgb * 0.40 + s0 * 0.28 + s1 * 0.16 + s2 * 0.16;
-        c.r = mix(c.r, texture2D(tDiffuse, vUv - dirFromCenter * ca).r, 0.45);
-        c.b = mix(c.b, texture2D(tDiffuse, vUv + dirFromCenter * ca).b, 0.45);
-      } else {
-        c = texture2D(tDiffuse, vUv).rgb;
-      }
-      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
-      vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
-      vec3 e = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
-      vec3 w = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+      // Zero blur, zero chromatic fringe: razor-sharp pixel-accurate frame at every speed.
+      vec3 c  = texture2D(tDiffuse, vUv).rgb;
+      vec3 n  = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
+      vec3 s  = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+      vec3 e  = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
+      vec3 w  = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+      vec3 ne = texture2D(tDiffuse, vUv + vec2(px.x, px.y)).rgb;
+      vec3 nw = texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb;
+      vec3 se = texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb;
+      vec3 sw = texture2D(tDiffuse, vUv + vec2(-px.x, -px.y)).rgb;
 
       vec3 mn = min(c, min(min(n, s), min(e, w)));
       vec3 mx = max(c, max(max(n, s), max(e, w)));
       vec3 span = mx - mn;
       float maxSpan = max(span.r, max(span.g, span.b));
 
-      // RCAS-style bounded sharpening: crisp distant road edges & emblems with zero haloing
-      float noiseFloor = smoothstep(0.03, 0.11, maxSpan);
-      float edgeGuard = 1.0 - smoothstep(0.28, 0.72, maxSpan);
-      vec3 avg4 = (n + s + e + w) * 0.25;
-      vec3 sharpened = c + (c - avg4) * (uSharpness * noiseFloor * (0.38 + 0.62 * edgeGuard));
+      // 8-neighbor AMD CAS-style contrast-adaptive sharpening:
+      // lifts tiny car emblems, shut lines, grilles, rims & distant lane markings with zero ringing or halos.
+      float detailFloor = smoothstep(0.008, 0.055, maxSpan);
+      float edgeGuard = 1.0 - smoothstep(0.32, 0.80, maxSpan);
+      vec3 avgCross = (n + s + e + w) * 0.25;
+      vec3 avgDiag = (ne + nw + se + sw) * 0.25;
+      vec3 localAvg = mix(avgCross, avgDiag, 0.30);
+      vec3 sharpened = c + (c - localAvg) * (uSharpness * detailFloor * (0.48 + 0.52 * edgeGuard));
       vec3 col = clamp(sharpened, mn, mx);
 
-      // Filmic toe/shoulder contrast + selective vibrance + time-of-day cinematic split-toning
+      // Clean filmic contrast + natural color purity (vibrance protects already-vivid paints)
       col = (col - 0.5) * uContrast + 0.5;
       col = max(col, vec3(0.0));
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float curSat = maxC - minC;
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      // Gentle natural vibrance keeps muted tones rich without clipping reds, blues, or bright paint
-      float vibAmt = (1.0 - smoothstep(0.06, 0.82, curSat)) * 0.16;
+      float vibAmt = (1.0 - smoothstep(0.05, 0.80, curSat)) * 0.18;
       col = mix(vec3(lum), col, uSaturation + vibAmt);
       col = max(col, vec3(0.0));
-      float shadowMask = 1.0 - smoothstep(0.04, 0.56, lum);
-      float hiMask = smoothstep(0.44, 0.96, lum);
-      // Natural photographic split-toning preserving authentic car & world colors
-      vec3 dayShadow = vec3(0.972, 0.992, 1.028);
-      vec3 dayHi = vec3(1.022, 1.010, 0.986);
-      vec3 goldHi = vec3(1.075, 1.012, 0.925);
-      vec3 goldSh = vec3(0.945, 0.950, 1.055);
-      vec3 nightSh = vec3(0.895, 0.965, 1.115);
-      vec3 nightHi = vec3(1.045, 1.008, 0.978);
+
+      float shadowMask = 1.0 - smoothstep(0.04, 0.54, lum);
+      float hiMask = smoothstep(0.46, 0.96, lum);
+      // Pure natural daylight balance with zero muddy yellow or washed-out blue haze
+      vec3 dayShadow = vec3(0.980, 0.994, 1.020);
+      vec3 dayHi = vec3(1.016, 1.008, 0.990);
+      vec3 goldHi = vec3(1.070, 1.012, 0.930);
+      vec3 goldSh = vec3(0.950, 0.955, 1.048);
+      vec3 nightSh = vec3(0.905, 0.970, 1.105);
+      vec3 nightHi = vec3(1.042, 1.008, 0.980);
       float dayW = max(0.0, 1.0 - uGolden - uNight);
-      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.34 * dayW);
-      col *= mix(vec3(1.0), dayHi, hiMask * 0.28 * dayW);
-      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.48);
-      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.52);
-      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.56);
-      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.36);
+      col *= mix(vec3(1.0), dayShadow, shadowMask * 0.28 * dayW);
+      col *= mix(vec3(1.0), dayHi, hiMask * 0.24 * dayW);
+      col *= mix(vec3(1.0), goldSh, shadowMask * uGolden * 0.44);
+      col *= mix(vec3(1.0), goldHi, hiMask * uGolden * 0.48);
+      col *= mix(vec3(1.0), nightSh, shadowMask * uNight * 0.52);
+      col *= mix(vec3(1.0), nightHi, hiMask * uNight * 0.34);
 
-      // Restrained optical halation strictly on peak lights & night signage (zero daylight haze)
-      float avgLum = dot(avg4, vec3(0.299, 0.587, 0.114));
-      float halationAmt = smoothstep(0.82, 1.0, avgLum) * (0.018 + uNight * 0.026 + uGolden * 0.014);
-      col += max(vec3(0.0), avg4 - vec3(0.78)) * halationAmt * mix(vec3(1.0, 0.97, 0.92), vec3(1.05, 0.94, 0.86), uGolden + uNight * 0.5);
+      // Zero daylight haze; faint halation strictly on extreme peak night lamps & neon
+      float avgLum = dot(avgCross, vec3(0.299, 0.587, 0.114));
+      float halationAmt = smoothstep(0.92, 1.0, avgLum) * (uNight * 0.022 + uGolden * 0.010);
+      col += max(vec3(0.0), avgCross - vec3(0.88)) * halationAmt * vec3(1.04, 0.95, 0.88);
 
-      // Subtle golden-hour atmospheric sun scatter / god-ray bloom when facing the low sun
+      // Subtle golden-hour atmospheric sun scatter strictly when facing the low sun
       if (uSunVis > 0.01 && uGolden > 0.04) {
         vec2 sd = (vUv - uSunPos) * vec2(1.35, 1.0);
         float sDist = length(sd);
         float sAngle = atan(sd.y, sd.x);
         float rays = 0.72 + 0.28 * sin(sAngle * 7.0 + uGolden * 2.0) * cos(sAngle * 4.0);
-        float scatter = exp(-sDist * 2.6) * rays * uSunVis * uGolden * 0.20;
+        float scatter = exp(-sDist * 2.8) * rays * uSunVis * uGolden * 0.16;
         col += vec3(1.0, 0.70, 0.34) * scatter;
       }
 
-      // Filmic highlight soft-rolloff prevents blown-out whites on paint, sand, skies, and chrome
-      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.80)) * 0.52);
+      // Clean highlight rolloff keeps paint metallics, chrome & clouds crisp without blown-out glare
+      col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.86)) * 0.44);
 
-      // Subtle cinema lens vignette framing the car & horizon without darkening the road center
+      // Very gentle edge vignette so the road and sides stay bright and crystal-clear
       vec2 vc = (vUv - 0.5) * vec2(1.12, 1.04);
-      float vig = 1.0 - smoothstep(0.46, 0.98, dot(vc, vc)) * (uVignette + uSpeed * 0.06);
+      float vig = 1.0 - smoothstep(0.52, 1.0, dot(vc, vc)) * (uVignette + uSpeed * 0.025);
       col *= vig;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -1810,10 +1802,10 @@ export class FaresRacingEngine {
 
   private getEffectiveAnisotropy(): number {
     if (this.isSoftwareGl) return 1;
-    // Grazing-angle sharpness (road lines & asphalt grain) costs almost nothing at 8x on modern phones.
-    if (this.isMobileViewport()) return Math.min(this.isLowEndDevice() ? 2 : 4, this.anisotropy);
+    // Maximum grazing-angle anisotropic filtering keeps distant roads, lane markings & car decals crystal-clear.
+    if (this.isMobileViewport()) return Math.min(this.isLowEndDevice() ? 4 : 8, this.anisotropy);
     const tq = this.settings.textureQuality;
-    if (tq === 'low') return Math.min(8, this.anisotropy);
+    if (tq === 'low') return Math.min(12, this.anisotropy);
     return this.anisotropy;
   }
 
@@ -1872,8 +1864,9 @@ export class FaresRacingEngine {
       const isGL2 = this.renderer.capabilities.isWebGL2;
       const canHalfFloat = isGL2 && Boolean(gl.getExtension('EXT_color_buffer_float'));
       const maxSamples = isGL2 ? Number(gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
-      // 2x MSAA cuts HalfFloat bandwidth ~2x vs 4x while keeping razor-sharp car & pole edges
-      const targetSamples = q === 'ultra' && maxSamples >= 2 ? 2 : 0;
+      // Hardware MSAA eliminates jagged shimmer on distant bridges, poles, trim & emblems.
+      const targetSamples =
+        q === 'ultra' ? (maxSamples >= 4 ? 4 : maxSamples >= 2 ? 2 : 0) : maxSamples >= 2 ? 2 : 0;
       const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
         samples: targetSamples,
@@ -1882,17 +1875,18 @@ export class FaresRacingEngine {
       composer.setPixelRatio(pr);
       composer.setSize(viewW, viewH);
       composer.addPass(new RenderPass(this.scene, this.cam));
-      // Restrained half-resolution bloom triggered strictly by bright headlights, taillights & neon (zero glare)
+      // Restrained high-threshold bloom triggered strictly by bright lights & neon (zero softening on cars/road)
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5))),
-        q === 'ultra' ? 0.14 : 0.09,
-        0.30,
-        1.18
+        q === 'ultra' ? 0.12 : 0.08,
+        0.24,
+        1.32
       );
       bloom.enabled = false;
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
       const clarity = new ShaderPass(CLARITY_GRADE_SHADER);
+      clarity.uniforms.uSharpness.value = q === 'ultra' ? 0.86 : 0.72;
       clarity.uniforms.uResolution.value.set(rtW, rtH);
       composer.addPass(clarity);
       this.composer = composer;
@@ -1952,15 +1946,15 @@ export class FaresRacingEngine {
       (maxViewport?.[0] || 4096) / Math.max(1, viewWidth),
       (maxViewport?.[1] || 4096) / Math.max(1, viewHeight)
     );
-    // Keep mobile crisp while cutting wasteful 2x-3x fill-rate overdraw that causes frame drops.
-    const mobilePixelCap = lowEnd ? 1.0 : 1.25;
+    // Keep both mobile and desktop crisp so car emblems & distant roads stay razor-sharp.
+    const mobilePixelCap = lowEnd ? 1.15 : 1.50;
     const desktopPixelCap =
-      q === 'ultra' ? 2.0 : q === 'high' ? 1.85 : q === 'medium' ? 1.5 : 1.25;
+      q === 'ultra' ? 2.0 : q === 'high' ? 1.9 : q === 'medium' ? 1.6 : 1.35;
     const pixelCap = mobileViewport ? mobilePixelCap : desktopPixelCap;
     const adaptiveScale =
-      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.88 : 0.76;
-    const requestedPixelRatio = Math.max(mobileViewport ? 0.85 : 1, Math.min(window.devicePixelRatio || 1, pixelCap));
-    const minPr = mobileViewport ? 0.62 : 1.0;
+      this.adaptiveLevel === 0 ? 1.0 : this.adaptiveLevel === 1 ? 0.92 : 0.84;
+    const requestedPixelRatio = Math.max(mobileViewport ? 1.0 : 1, Math.min(window.devicePixelRatio || 1, pixelCap));
+    const minPr = mobileViewport ? 0.85 : 1.0;
     const rawPr = requestedPixelRatio * adaptiveScale * this.dynamicResScale;
     return Math.min(
       Math.max(minPr, rawPr),
@@ -1979,6 +1973,12 @@ export class FaresRacingEngine {
     this.renderer.setPixelRatio(nextPr);
     if (this.useComposer && this.composer) {
       this.composer.setPixelRatio(nextPr);
+      if (this.clarityPass) {
+        this.clarityPass.uniforms.uResolution.value.set(
+          Math.max(1, Math.floor(viewWidth * nextPr)),
+          Math.max(1, Math.floor(viewHeight * nextPr))
+        );
+      }
       if (this.bloomPass) {
         this.bloomPass.resolution.set(
           Math.max(1, Math.floor(viewWidth * 0.5)),
@@ -2063,6 +2063,13 @@ export class FaresRacingEngine {
     } else if (this.composer) {
       this.composer.setPixelRatio(nextPr);
       this.composer.setSize(viewWidth, viewHeight);
+      if (this.clarityPass) {
+        this.clarityPass.uniforms.uSharpness.value = q === 'ultra' ? 0.86 : 0.72;
+        this.clarityPass.uniforms.uResolution.value.set(
+          Math.max(1, Math.floor(viewWidth * nextPr)),
+          Math.max(1, Math.floor(viewHeight * nextPr))
+        );
+      }
       if (this.bloomPass) {
         this.bloomPass.resolution.set(
           Math.max(1, Math.floor(viewWidth * 0.5)),
@@ -2166,16 +2173,16 @@ export class FaresRacingEngine {
       const drawFogMult = effDraw === 'short' ? 0.56 : effDraw === 'medium' ? 0.88 : 1.25;
       const farLimit = this.cam ? this.cam.far * 0.94 : 12000;
       const rawNear =
-        (3600 * db + 2800 * gb + 2200 * nb) *
+        (4800 * db + 3600 * gb + 2900 * nb) *
         drawFogMult *
         (1 - this.sandIntensity * 0.62);
       const rawFar =
-        (7200 * db + 6200 * gb + 5000 * nb) *
+        (8800 * db + 7400 * gb + 6000 * nb) *
         drawFogMult *
         (1 - this.rainIntensity * 0.14 - this.sandIntensity * 0.56);
-      // Keep atmospheric fog cleanly inside the camera far plane so distant scenery blends seamlessly with zero pop-in.
+      // Push atmospheric haze well downrange so the distant road & skyline stay razor-clear with zero milky wash.
       this.scene.fog.far = Math.min(rawFar, farLimit);
-      this.scene.fog.near = Math.min(rawNear, this.scene.fog.far * 0.42);
+      this.scene.fog.near = Math.min(rawNear, this.scene.fog.far * 0.64);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);

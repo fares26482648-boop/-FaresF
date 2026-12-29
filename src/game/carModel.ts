@@ -2745,7 +2745,7 @@ function getJeepRubiconHoodTexture(): THREE.CanvasTexture | null {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepHoodTex = tex;
   return tex;
@@ -2784,7 +2784,7 @@ function getJeepBedlinerTexture(): THREE.CanvasTexture | null {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2.5, 2.5);
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepBedTex = tex;
   return tex;
@@ -2859,7 +2859,7 @@ function getJeepGrilleMeshTexture(): THREE.CanvasTexture | null {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 2);
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepGrilleTex = tex;
   return tex;
@@ -2916,7 +2916,7 @@ function getJeepTailgateTextTexture(): THREE.CanvasTexture | null {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepTailgateTex = tex;
   return tex;
@@ -2954,7 +2954,7 @@ function getJeepTrailBadgeTexture(): THREE.CanvasTexture | null {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepTrailBadgeTex = tex;
   return tex;
@@ -2983,7 +2983,7 @@ function getJeepSideEmblemTexture(): THREE.CanvasTexture | null {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   cachedJeepSideEmblemTex = tex;
   return tex;
@@ -3057,7 +3057,7 @@ function getJeepTireTreadTextures(): {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(3, 1);
-  map.anisotropy = 8;
+  map.anisotropy = 16;
   map.needsUpdate = true;
 
   const bumpMap = new THREE.CanvasTexture(cBump);

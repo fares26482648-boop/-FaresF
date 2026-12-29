@@ -500,7 +500,7 @@ async function buildHongKongWorld(
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
         if (isBridgeOrRoad || isRoadMark || isSidewalkOrCurb) {
-          tex.anisotropy = Math.max(tex.anisotropy || 1, 8);
+          tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
         }
         diffuseTextures.add(tex);
       }
@@ -1251,7 +1251,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltTexture.wrapT = THREE.RepeatWrapping;
   // Crisp ~24m tile along each 2000m section
   asphaltTexture.repeat.set(84, 2);
-  asphaltTexture.anisotropy = isCoarsePhoneEarly ? 2 : 8;
+  asphaltTexture.anisotropy = isCoarsePhoneEarly ? 8 : 16;
 
   const asphaltNormalMap = new THREE.DataTexture(
     normalBuf,
@@ -1262,7 +1262,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltNormalMap.wrapS = THREE.RepeatWrapping;
   asphaltNormalMap.wrapT = THREE.RepeatWrapping;
   asphaltNormalMap.repeat.set(84, 2);
-  asphaltNormalMap.anisotropy = isCoarsePhoneEarly ? 1 : 8;
+  asphaltNormalMap.anisotropy = isCoarsePhoneEarly ? 1 : 16;
   asphaltNormalMap.generateMipmaps = !isCoarsePhoneEarly;
   asphaltNormalMap.minFilter = isCoarsePhoneEarly ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   asphaltNormalMap.magFilter = THREE.LinearFilter;
@@ -1272,12 +1272,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltRoughnessMap.wrapS = THREE.RepeatWrapping;
   asphaltRoughnessMap.wrapT = THREE.RepeatWrapping;
   asphaltRoughnessMap.repeat.set(84, 2);
-  asphaltRoughnessMap.anisotropy = isCoarsePhoneEarly ? 1 : 8;
+  asphaltRoughnessMap.anisotropy = isCoarsePhoneEarly ? 8 : 16;
 
   asphaltMaterial.map = asphaltTexture;
   if (!isCoarsePhoneEarly) {
     asphaltMaterial.normalMap = asphaltNormalMap;
-    asphaltMaterial.normalScale.set(1.05, 1.05);
+    asphaltMaterial.normalScale.set(0.92, 0.92);
     asphaltMaterial.roughnessMap = asphaltRoughnessMap;
   }
   let lastAppliedWetness = -1;
@@ -1338,7 +1338,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   groundTexture.wrapS = THREE.RepeatWrapping;
   groundTexture.wrapT = THREE.RepeatWrapping;
   groundTexture.repeat.set(140, 60);
-  groundTexture.anisotropy = 8;
+  groundTexture.anisotropy = 12;
   groundMaterial.map = groundTexture;
 
   // Procedural 512x512 concrete shoulder texture with slab expansion joints & subtle curb grit
@@ -1370,7 +1370,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   shoulderTexture.wrapS = THREE.RepeatWrapping;
   shoulderTexture.wrapT = THREE.RepeatWrapping;
   shoulderTexture.repeat.set(160, 1);
-  shoulderTexture.anisotropy = 8;
+  shoulderTexture.anisotropy = 16;
 
   const shoulderMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1603,7 +1603,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   poleTexture.colorSpace = THREE.SRGBColorSpace;
   poleTexture.wrapS = THREE.RepeatWrapping;
   poleTexture.wrapT = THREE.ClampToEdgeWrapping;
-  poleTexture.anisotropy = 8;
+  poleTexture.anisotropy = 12;
   const poleMaterial = new THREE.MeshStandardMaterial({
     color: 0xb0b5b7, map: poleTexture, metalness: 0.78, roughness: 0.42,
   });
