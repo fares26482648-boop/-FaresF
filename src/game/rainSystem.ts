@@ -11,27 +11,19 @@ function makeRippleTexture(anisotropy = 4): THREE.CanvasTexture {
     const cy = size / 2;
     g.clearRect(0, 0, size, size);
 
-    // Outer sharp expanding raindrop ring
-    const outer = g.createRadialGradient(cx, cy, size * 0.34, cx, cy, size * 0.49);
-    outer.addColorStop(0.0, 'rgba(220,240,255,0)');
-    outer.addColorStop(0.45, 'rgba(235,246,255,0.88)');
-    outer.addColorStop(0.75, 'rgba(190,224,255,0.42)');
-    outer.addColorStop(1.0, 'rgba(180,215,255,0)');
+    // Delicate thin expanding raindrop ring (no thick bullseye target circles)
+    const outer = g.createRadialGradient(cx, cy, size * 0.36, cx, cy, size * 0.48);
+    outer.addColorStop(0.0, 'rgba(205,226,248,0)');
+    outer.addColorStop(0.48, 'rgba(220,238,255,0.52)');
+    outer.addColorStop(0.72, 'rgba(185,216,246,0.18)');
+    outer.addColorStop(1.0, 'rgba(175,208,242,0)');
     g.fillStyle = outer;
     g.fillRect(0, 0, size, size);
 
-    // Inner secondary echo ring
-    const inner = g.createRadialGradient(cx, cy, size * 0.16, cx, cy, size * 0.29);
-    inner.addColorStop(0.0, 'rgba(220,240,255,0)');
-    inner.addColorStop(0.5, 'rgba(230,245,255,0.52)');
-    inner.addColorStop(1.0, 'rgba(220,240,255,0)');
-    g.fillStyle = inner;
-    g.fillRect(0, 0, size, size);
-
-    // Crisp center impact glint
-    const core = g.createRadialGradient(cx, cy, 0, cx, cy, size * 0.1);
-    core.addColorStop(0.0, 'rgba(255,255,255,0.65)');
-    core.addColorStop(1.0, 'rgba(230,245,255,0)');
+    // Faint soft center impact glint
+    const core = g.createRadialGradient(cx, cy, 0, cx, cy, size * 0.08);
+    core.addColorStop(0.0, 'rgba(240,248,255,0.34)');
+    core.addColorStop(1.0, 'rgba(215,234,255,0)');
     g.fillStyle = core;
     g.fillRect(0, 0, size, size);
   }

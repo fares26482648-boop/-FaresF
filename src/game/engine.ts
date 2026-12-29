@@ -652,7 +652,7 @@ export class FaresRacingEngine {
   // Kinetic 3D Nitro Afterburner Flame Cones (reused across car swaps)
   private nitroFlameGroup: THREE.Group | null = null;
   private nitroFlameCones: THREE.Mesh[] = [];
-  private nitroFlameMat: THREE.MeshBasicMaterial | null = null;
+  private nitroFlameMat: THREE.ShaderMaterial | null = null;
   private nitroLight: THREE.PointLight | null = null;
 
   // Kinetic 3D High-Speed Wind Streaks (zero-GC pooled LineSegments)
@@ -1250,7 +1250,7 @@ export class FaresRacingEngine {
     this.rainPosAttr.setUsage(THREE.DynamicDrawUsage);
     this.rainGeo.setAttribute('position', this.rainPosAttr);
     this.rainMat = new THREE.LineBasicMaterial({
-      color: 0xdbeeff,
+      color: 0xb8d0e8,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1490,19 +1490,57 @@ export class FaresRacingEngine {
     this.finishArchGroup = finGrp;
     this.finishArchTex = finTex;
 
-    // Kinetic Dual Nitro Exhaust Afterburner Cones
+    // Volumetric GLSL Plasma Afterburner Flames (soft core-to-wisp fade, zero hard cone edges)
     const flameGrp = new THREE.Group();
-    const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xff8a24,
+    const flameMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uIntensity: { value: 1.0 },
+        uNitro: { value: 1.0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uIntensity;
+        uniform float uNitro;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          // vUv.y: 0 = exhaust lip (base), 1 = flame tip
+          float base = clamp(1.0 - vUv.y, 0.0, 1.0);
+          float viewDot = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float edgeFade = pow(viewDot, 1.35);
+          float wave = 0.78 + 0.22 * sin(vUv.y * 22.0 - uTime * 54.0 + vUv.x * 12.566);
+          float tipFade = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.14, vUv.y);
+          float alpha = tipFade * edgeFade * wave * uIntensity * 0.88;
+          vec3 coreCol = mix(vec3(1.0, 0.76, 0.32), vec3(0.76, 0.94, 1.0), uNitro);
+          vec3 midCol  = mix(vec3(1.0, 0.42, 0.08), vec3(0.28, 0.68, 1.0), uNitro * 0.68);
+          vec3 tipCol  = vec3(1.0, 0.28, 0.04);
+          vec3 col = mix(tipCol, midCol, smoothstep(0.10, 0.55, base));
+          col = mix(col, coreCol, smoothstep(0.55, 0.95, base));
+          gl_FragColor = vec4(col * (1.25 + base * 0.75), alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const coneGeo = new THREE.ConeGeometry(0.18, 1.45, 10, 1, true);
+    const coneGeo = new THREE.CylinderGeometry(0.015, 0.145, 1.38, 20, 8, true);
     coneGeo.rotateX(Math.PI / 2);
-    coneGeo.translate(0, 0, 0.72);
+    coneGeo.translate(0, 0, 0.64);
     const coneL = new THREE.Mesh(coneGeo, flameMat);
     const coneR = new THREE.Mesh(coneGeo, flameMat);
     flameGrp.add(coneL, coneR);
@@ -2050,12 +2088,12 @@ export class FaresRacingEngine {
       }
     }
 
-    // RCAS sharpening & clarity composer enabled on desktop High AND Ultra for razor-sharp distant roads and poles
+    // Keep CAS sharpening, pure color grading & MSAA active across desktop Medium/High/Ultra (even at adaptiveLevel 1).
     const shouldCompose =
       !this.isSoftwareGl &&
       !mobileViewport &&
-      (q === 'high' || q === 'ultra') &&
-      this.adaptiveLevel === 0;
+      (q === 'medium' || q === 'high' || q === 'ultra') &&
+      this.adaptiveLevel <= 1;
     if (shouldCompose && !this.composer) {
       this.setupComposer(viewWidth, viewHeight);
     } else if (!shouldCompose) {
@@ -4076,14 +4114,17 @@ export class FaresRacingEngine {
           if (this.adaptiveLevel < 1) {
             this.adaptiveLevel = 1;
             this.applyRuntimeQualityState();
-          } else if (this.dynamicResScale > 0.88) {
+          } else if (isMob && this.dynamicResScale > 0.88) {
             this.dynamicResScale = 0.86;
             this.applyDynamicPixelRatio();
-          } else if (this.dynamicResScale > 0.76) {
-            this.dynamicResScale = 0.74;
+          } else if (!isMob && this.dynamicResScale > 0.92) {
+            this.dynamicResScale = 0.90;
+            this.applyDynamicPixelRatio();
+          } else if (isMob && this.dynamicResScale > 0.78) {
+            this.dynamicResScale = 0.78;
             this.applyDynamicPixelRatio();
           } else if (isMob && this.fpsEma < 36 && this.adaptiveLevel < 2) {
-            this.dynamicResScale = 0.68;
+            this.dynamicResScale = 0.72;
             this.adaptiveLevel = 2;
             this.applyRuntimeQualityState();
           }
@@ -6723,19 +6764,22 @@ export class FaresRacingEngine {
         const rearTipY = this.visualRideY + 0.34 * CAR_SCALE;
         const hwPipe = this.playerSpec.width * 0.6 * CAR_SCALE;
         const pipeSpread = this.playerSpec.tripleExhaust ? 0.11 : this.playerSpec.centerExhaust ? 0.16 : 0.54;
-        const flicker = 0.72 + Math.random() * 0.55;
-        const lenScale = nt ? flicker * 1.35 : flicker * 0.75;
+        const flicker = 0.80 + Math.random() * 0.42;
+        const lenScale = nt ? flicker * 1.28 : flicker * 0.68;
         this.nitroFlameGroup.position.set(px, 0, pz);
         this.nitroFlameGroup.rotation.y = this.heading;
-        this.nitroFlameCones[0].position.set(-hwPipe * pipeSpread, rearTipY, rearTipBase);
-        this.nitroFlameCones[1].position.set(hwPipe * pipeSpread, rearTipY, rearTipBase);
-        this.nitroFlameCones[0].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
-        this.nitroFlameCones[1].scale.set(nt ? 1.15 : 0.85, nt ? 1.15 : 0.85, lenScale);
-        this.nitroFlameMat.color.setHex(nt ? (Math.random() < 0.22 ? 0xfff0b5 : 0xff8a24) : 0xffa12b);
-        this.nitroFlameMat.opacity = nt ? 0.78 + Math.random() * 0.2 : 0.68;
+        // Tuck base slightly into the rear diffuser recess so flames emerge cleanly from the exhaust pipes
+        const pipeBaseZ = Math.max(0.8, rearTipBase - 0.14);
+        this.nitroFlameCones[0].position.set(-hwPipe * pipeSpread, rearTipY, pipeBaseZ);
+        this.nitroFlameCones[1].position.set(hwPipe * pipeSpread, rearTipY, pipeBaseZ);
+        this.nitroFlameCones[0].scale.set(nt ? 1.05 : 0.78, nt ? 1.05 : 0.78, lenScale);
+        this.nitroFlameCones[1].scale.set(nt ? 1.05 : 0.78, nt ? 1.05 : 0.78, lenScale);
+        this.nitroFlameMat.uniforms.uTime.value = this.elapsedSec;
+        this.nitroFlameMat.uniforms.uIntensity.value = nt ? 0.88 + Math.random() * 0.22 : 0.72;
+        this.nitroFlameMat.uniforms.uNitro.value = nt ? 1.0 : 0.15;
         if (this.nitroLight) {
-          const lightBoost = (nt ? 7.5 : 4.2) * (0.72 + Math.random() * 0.48) * (0.55 + this.dayCycleNightBlend * 0.85);
-          this.nitroLight.color.setHex(nt ? 0xff9a38 : 0xff7018);
+          const lightBoost = (nt ? 6.8 : 3.6) * (0.76 + Math.random() * 0.42) * (0.55 + this.dayCycleNightBlend * 0.85);
+          this.nitroLight.color.setHex(nt ? 0x6cb8ff : 0xff7c24);
           this.nitroLight.intensity = lightBoost;
           this.nitroLight.position.set(
             px - Math.sin(this.heading) * (rearTipBase + 0.65),
@@ -8005,7 +8049,7 @@ export class FaresRacingEngine {
       const showRain = this.rainIntensity > 0.03;
       this.rainLines.visible = showRain;
       if (showRain) {
-        this.rainMat.opacity = Math.min(0.62, this.rainIntensity * (0.5 + this.dayCycleNightBlend * 0.1));
+        this.rainMat.opacity = Math.min(0.28, this.rainIntensity * (0.22 + this.dayCycleNightBlend * 0.08));
         const arr = this.rainPosAttr.array as Float32Array;
         const cx = this.cam.position.x;
         const cy = this.cam.position.y;

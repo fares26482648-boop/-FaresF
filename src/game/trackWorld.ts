@@ -2557,7 +2557,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const planterGeo = new THREE.BoxGeometry(2.8, 0.42, 2.8);
     const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 3.8, 7);
     const canopyMainGeo = new THREE.DodecahedronGeometry(2.35, 1);
-    const canopySideGeo = new THREE.DodecahedronGeometry(1.65, 0);
+    canopyMainGeo.scale(1.24, 0.72, 1.18);
+    const canopySideGeo = new THREE.DodecahedronGeometry(1.65, 1);
+    canopySideGeo.scale(1.16, 0.78, 1.10);
     const waterReflRibbonGeo = new THREE.PlaneGeometry(58, 12);
     waterReflRibbonGeo.rotateX(-Math.PI / 2);
     hongKongSharedGeometries.push(
@@ -3017,14 +3019,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         for (let col = 0; col < 16; col++) {
           const x = col * 32 + 4;
           const v = wr();
-          // Architectural curtain-wall glass pane with realistic sky-tint depth
-          hkWinCtx.fillStyle = v > 0.68 ? '#476887' : v > 0.34 ? '#2f4862' : '#1f3246';
+          // Realistic daytime sky-reflective architectural curtain-wall glass (no pitch-black boxes)
+          hkWinCtx.fillStyle = v > 0.68 ? '#688fb0' : v > 0.34 ? '#4d6f8e' : '#395570';
           hkWinCtx.fillRect(x, y, 24, 13);
           // Subtle blinds / interior ceiling gradient inside window panes
-          hkWinCtx.fillStyle = v > 0.5 ? 'rgba(220,235,250,0.10)' : 'rgba(15,24,36,0.22)';
+          hkWinCtx.fillStyle = v > 0.5 ? 'rgba(225,240,255,0.16)' : 'rgba(28,42,58,0.18)';
           hkWinCtx.fillRect(x, y, 24, 4);
           // Glass roughness: smooth & reflective (0.10 - 0.19)
-          const rVal = Math.round(26 + v * 22);
+          const rVal = Math.round(24 + v * 20);
           hkWinRoughCtx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
           hkWinRoughCtx.fillRect(x, y, 24, 13);
           // Recessed window glass in bump map
@@ -3034,17 +3036,17 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           if (floorLit && v > 0.36) {
             const c = floorWarm
               ? (v > 0.78 ? '#ffd89a' : '#ffe8c4')
-              : (v > 0.72 ? '#9ee4ff' : '#d6ebff');
+              : (v > 0.72 ? '#a8e4ff' : '#d6ebff');
             hkWinEmCtx.fillStyle = c;
             hkWinEmCtx.fillRect(x + 1, y + 1, 22, 11);
           }
         }
-        // Horizontal spandrel aluminum beam
-        hkWinCtx.fillStyle = '#121b26';
+        // Brushed anodized aluminum spandrel beam
+        hkWinCtx.fillStyle = '#2d3947';
         hkWinCtx.fillRect(0, row * 21, 512, 3);
       }
       // Subtle vertical structural mullions across curtain wall
-      hkWinCtx.fillStyle = 'rgba(12,18,26,0.72)';
+      hkWinCtx.fillStyle = 'rgba(42,54,68,0.72)';
       for (let col = 0; col < 16; col++) hkWinCtx.fillRect(col * 32, 0, 2, 1024);
     }
     const hkTowerDiffuseTex = new THREE.CanvasTexture(hkWinCanvas);
@@ -3075,10 +3077,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       bumpScale: 0.14,
       emissive: 0xe6f4ff,
       emissiveMap: hkTowerEmissiveTex,
-      emissiveIntensity: 0.18,
-      roughness: 0.85,
-      metalness: 0.56,
-      envMapIntensity: 1.15,
+      emissiveIntensity: 0.12,
+      roughness: 0.78,
+      metalness: 0.58,
+      envMapIntensity: 1.32,
     });
     hkTowerMatRef = hkTowerMat;
     const hkTowerPodiumMat = new THREE.MeshStandardMaterial({
