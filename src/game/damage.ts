@@ -21,7 +21,7 @@ const _origV = new THREE.Vector3();
 const _sphere = new THREE.Sphere();
 
 /** Largest total displacement a vertex may have from its undamaged position (metres). */
-const MAX_TOTAL_DEFORM = 0.62;
+const MAX_TOTAL_DEFORM = 0.88;
 
 function isExcluded(mesh: THREE.Object3D, root: THREE.Object3D, exclude?: Set<THREE.Object3D>): boolean {
   let o: THREE.Object3D | null = mesh;
@@ -109,8 +109,10 @@ export function dentCar(
       if (d >= rLocal) continue;
       let f = 1 - d / rLocal;
       f = f * f * (3 - 2 * f);
-      const noise = 0.72 + 0.28 * Math.sin(_p.x * 17.3 + _p.y * 9.1 + _p.z * 13.7);
-      const crumple = 0.35 * Math.sin(_p.x * 23.1 + _p.z * 19.7) * dLocal * f;
+      const noise = 0.62 + 0.38 * Math.sin(_p.x * 17.3 + _p.y * 9.1 + _p.z * 13.7);
+      // Fold-like ridges create a less uniform, more sheet-metal crumple profile around the impact.
+      const foldWave = Math.sin(_p.x * 31.0 + _p.z * 24.0) * Math.cos(_p.y * 18.0 + _p.x * 9.0);
+      const crumple = (0.42 * Math.sin(_p.x * 23.1 + _p.z * 19.7) + 0.20 * foldWave) * dLocal * f;
       _disp.copy(_dir).multiplyScalar(dLocal * f * noise);
       _disp.x += crumple * 0.6;
       _disp.y += crumple * 0.5 * Math.cos(_p.z * 11.0);
