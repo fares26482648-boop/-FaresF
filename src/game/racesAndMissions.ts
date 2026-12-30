@@ -1,7 +1,7 @@
 import { AeroKit, HeadlightTint, RaceDifficulty } from './types';
 import { createMapWaypoints, type RaceMapId } from './raceMaps';
 
-export const STARTER_CAR_ID = 'chevrolet_camaro_1le';
+export const STARTER_CAR_ID = 'ford_f150_raptor_2024';
 export const INITIAL_MONEY_EGP = 150_000;
 
 export function formatEgp(amount: number): string {
@@ -9,7 +9,8 @@ export function formatEgp(amount: number): string {
 }
 
 export const CAR_PRICES_EGP: Record<string, number> = {
-  chevrolet_camaro_1le: 0, // Starter car (unlocked)
+  chevrolet_camaro_1le: 0,
+  ford_f150_raptor_2024: 0, // Starter car (unlocked)
   tuktuk_classic: 75_000,
   tuktuk_taxi: 120_000,
   tuktuk_detail: 95_000,
