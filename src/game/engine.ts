@@ -2556,6 +2556,18 @@ export class FaresRacingEngine {
     Object.assign(this.inputs, partial);
   }
 
+  public clearInputs() {
+    this.inputs.gas = false;
+    this.inputs.brake = false;
+    this.inputs.left = false;
+    this.inputs.right = false;
+    this.inputs.hb = false;
+    this.inputs.nitro = false;
+    this.inputs.speedBoost = false;
+    this.inputs.wheelAngle = 0;
+    this.inputs.wheelDragging = false;
+  }
+
   public attachMinimap(canvas: HTMLCanvasElement | null) {
     this.minimapCanvas = canvas;
     this.minimapCtx = canvas ? canvas.getContext('2d') : null;
@@ -3517,22 +3529,11 @@ export class FaresRacingEngine {
 
   private syncPhysicsVehicleConfig(resetPose = false) {
     const cfg = getVehiclePhysicsConfig(this.playerEffectiveSpec, this.playerUpgrades);
-    const layouts = this._physWheelLayoutBuf;
-    layouts.length = 0;
-    if (this.playerCar && this.playerCar.wheels.length > 0) {
-      for (let i = 0; i < this.playerCar.wheels.length && i < 6; i++) {
-        const w = this.playerCar.wheels[i];
-        const side: -1 | 0 | 1 = Math.abs(w.xLocal) < 0.08 ? 0 : w.side < 0 ? -1 : 1;
-        layouts.push({
-          xM: w.xLocal,
-          zM: w.zLocal,
-          side,
-          isFront: w.isFront,
-          radiusM: w.actualRadius || this.playerSpec.wheelRadius || cfg.tireRadiusM,
-        });
-      }
-    }
-    this.physics.setConfig(cfg, layouts.length > 0 ? layouts : undefined);
+    // Always use the perfectly symmetric CG-centered physics wheel geometry from VehiclePhysicsConfig.
+    // Raw GLB mesh bounding-box pivots can be off by a few cm between left/right wheels, which caused
+    // unwanted constant yaw torque pulling the car left or right on straight roads.
+    // Visual 3D wheel meshes remain untouched at their exact authored GLB positions.
+    this.physics.setConfig(cfg);
     if (resetPose && this.playerCar) {
       this.physics.reset(this.playerCar.group.position.x, this.playerCar.group.position.z, this.heading);
     }
@@ -3878,13 +3879,8 @@ export class FaresRacingEngine {
     if (impact > 5) {
       const col = (this.playerCar.paintMaterial.color as THREE.Color).getHex();
       this.emitDebris(wx, g.position.y + 0.5, wz, -nx, -nz, this.vx, this.vz, Math.min(15, Math.round(3 + impact * 0.52)), col);
-      // A heavy hit on one side leaves the car pulling toward that side.
-      const rx = Math.cos(this.heading);
-      const rz = -Math.sin(this.heading);
-      const lateral = (wx - g.position.x) * rx + (wz - g.position.z) * rz;
-      if (Math.abs(lateral) > 0.35 && impact > 6) {
-        this.damagePull = THREE.MathUtils.clamp(this.damagePull + Math.sign(lateral) * Math.min(0.6, impact * 0.03), -1, 1);
-      }
+      // Keep alignment neutral so collisions never hijack the car into pulling left/right on its own.
+      this.damagePull = 0;
       this.physics.applyDirectionalDamage(impact, wx, wz);
     }
   }
@@ -4499,7 +4495,7 @@ export class FaresRacingEngine {
         const pad = pads && (pads[0] || pads[1] || pads[2] || pads[3]);
         if (pad && pad.connected) {
           const rawAxis = pad.axes[0] ?? 0;
-          gpSteer = Math.abs(rawAxis) > 0.12 ? THREE.MathUtils.clamp(rawAxis, -1, 1) : 0;
+          gpSteer = Math.abs(rawAxis) > 0.18 ? THREE.MathUtils.clamp((Math.abs(rawAxis) - 0.18) / 0.82, 0, 1) * Math.sign(rawAxis) : 0;
           if (pad.buttons[14]?.pressed) gpSteer = -1;
           if (pad.buttons[15]?.pressed) gpSteer = 1;
           gpGas = (pad.buttons[7]?.value ?? 0) > 0.18 || Boolean(pad.buttons[12]?.pressed);
@@ -4521,8 +4517,8 @@ export class FaresRacingEngine {
     const hasFuel = this.fuel > 0.05;
     const gas = rawGas && hasFuel;
     const brk = this.inputs.brake || gpBrk;
-    const lf = this.inputs.left || gpSteer < -0.15;
-    const rg = this.inputs.right || gpSteer > 0.15;
+    const lf = this.inputs.left;
+    const rg = this.inputs.right;
     const hb = this.inputs.hb || gpHb;
     const nt = gas && (this.inputs.nitro || gpNt) && this.nitro > 1;
     if (nt && !this.prevNitro) {
@@ -4628,7 +4624,7 @@ export class FaresRacingEngine {
     }
     const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 62, -1, 1);
     const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.08) * this.wheelSensitivity;
-    const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
+    const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + gpSteer + curvedWheel, -1, 1);
 
     // Aerodynamic slipstream / drafting tow behind nearby traffic & rivals ahead
     let targetDraft = 0;
@@ -4687,7 +4683,7 @@ export class FaresRacingEngine {
     const nitroPowerMult = 1.42 + nitroStage * 0.09;
     const speedBoostPowerMult = speedBoost ? 2.4 : paidBoost ? 1.75 : 1 + this.slipstreamBoost * 0.10;
     const physWindFactor = Math.max(this.rainIntensity, this.sandIntensity);
-    const windMag = physWindFactor > 0.15 ? physWindFactor * 7.5 : 0;
+    const windMag = physWindFactor > 0.25 ? physWindFactor * 2.8 : 0;
 
     // Keep physics solver synced to external position/velocity/orientation
     this.physics.x = px;

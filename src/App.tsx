@@ -956,6 +956,13 @@ export default function App() {
     engineRef.current?.setShowroomMode(garageOpen || screen === 'lobby');
   }, [garageOpen, screen, ready]);
 
+  // Clear stuck driving inputs whenever leaving gameplay or opening any modal overlay
+  useEffect(() => {
+    if (screen !== 'playing' || garageOpen || racesOpen || mapsOpen || settingsOpen || adminOpen) {
+      engineRef.current?.clearInputs();
+    }
+  }, [screen, garageOpen, racesOpen, mapsOpen, settingsOpen, adminOpen]);
+
   // Boot Firestore connection check & track Firebase Auth state solely for Admin Panel (edxf542@gmail.com)
   useEffect(() => {
     void testFirestoreConnection();
@@ -2076,11 +2083,22 @@ export default function App() {
       keys[e.key.toLowerCase()] = false;
       syncKeys();
     };
+    const clearAllKeys = () => {
+      for (const prop of Object.keys(keys)) {
+        delete keys[prop];
+      }
+      activeEngine?.clearInputs();
+    };
+    const onVisibilityClear = () => {
+      if (document.hidden) clearAllKeys();
+    };
     const onPointerDown = () => activeEngine?.initAudio();
 
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearAllKeys);
+    document.addEventListener('visibilitychange', onVisibilityClear);
     window.addEventListener('pointerdown', onPointerDown);
 
     const initialUpgrades =
@@ -2242,6 +2260,8 @@ export default function App() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearAllKeys);
+      document.removeEventListener('visibilitychange', onVisibilityClear);
       window.removeEventListener('pointerdown', onPointerDown);
       activeEngine?.dispose();
       engineRef.current = null;

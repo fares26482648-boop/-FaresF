@@ -543,23 +543,16 @@ export class VehiclePhysicsSolver {
       this.damage.suspension = Math.max(0.42, this.damage.suspension - severity * (absR > 0.4 ? 0.30 : 0.16));
       if (absR > 0.4) {
         this.damage.steering = Math.max(0.42, this.damage.steering - severity * 0.28);
-        this.damage.steeringPull = clamp(
-          this.damage.steeringPull + Math.sign(localRight) * severity * 0.26,
-          -0.65,
-          0.65
-        );
       }
+      // Keep steering alignment neutral so bumps never hijack the car into pulling left/right on its own
+      this.damage.steeringPull = 0;
     } else if (absR > 0.45) {
-      // Side / corner impact -> suspension & steering alignment
+      // Side / corner impact -> suspension & steering durability
       this.damage.suspension = Math.max(0.40, this.damage.suspension - severity * 0.36);
       if (localFwd > -0.2) {
         this.damage.steering = Math.max(0.42, this.damage.steering - severity * 0.30);
-        this.damage.steeringPull = clamp(
-          this.damage.steeringPull + Math.sign(localRight) * severity * 0.28,
-          -0.65,
-          0.65
-        );
       }
+      this.damage.steeringPull = 0;
       this.damage.brakes = Math.max(0.48, this.damage.brakes - severity * 0.14);
     } else {
       // Rear impact
@@ -716,30 +709,35 @@ export class VehiclePhysicsSolver {
     const sSpeed = Math.abs(this.vf);
     const dirSign = this.vf >= -0.05 ? 1 : -1;
 
-    // 1) Steering rack & speed-sensitive Ackermann geometry
-    // Damage reduces steering authority smoothly and adds subtle alignment pull
-    const steerHealth = clamp(this.damage.steering, 0.35, 1.0);
-    const targetWithDamage = clamp(
-      controls.steerTarget + this.damage.steeringPull * 0.14 * Math.min(1, sSpeed / 18),
-      -1,
-      1
-    );
-    const switchingDir = targetWithDamage * this.steerNorm < -0.01;
-    const returning = Math.abs(targetWithDamage) < Math.abs(this.steerNorm) || switchingDir;
-    const highSpeedCalm = sSpeed > 32 ? Math.max(0.55, 1 - (sSpeed - 32) * 0.0065) : 1.0;
-    const rackRate = (returning ? 16.0 : 9.8 * highSpeedCalm) * (cfg.isHeavyBus ? 0.72 : 1.0);
-    const maxRackDelta = (returning ? 5.2 : 3.2 * highSpeedCalm) * dt;
-    const nextSteer = this.steerNorm + (targetWithDamage - this.steerNorm) * (1 - Math.exp(-rackRate * dt));
+    // 1) Steering rack & grip-aware speed-sensitive Ackermann geometry
+    // Player always has full clean neutral straight-line tracking (no automatic left/right pull).
+    const steerHealth = clamp(this.damage.steering, 0.45, 1.0);
+    const targetSteer = clamp(controls.steerTarget, -1, 1);
+    const switchingDir = targetSteer * this.steerNorm < -0.01;
+    const returning = Math.abs(targetSteer) < Math.abs(this.steerNorm) || switchingDir;
+    const highSpeedCalm = sSpeed > 26 ? Math.max(0.55, 1 - (sSpeed - 26) * 0.008) : 1.0;
+    const rackRate = (returning ? 18.0 : 10.5 * highSpeedCalm) * (cfg.isHeavyBus ? 0.72 : 1.0);
+    const maxRackDelta = (returning ? 6.2 : 3.5 * highSpeedCalm) * dt;
+    const nextSteer = this.steerNorm + (targetSteer - this.steerNorm) * (1 - Math.exp(-rackRate * dt));
     this.steerNorm += clamp(nextSteer - this.steerNorm, -maxRackDelta, maxRackDelta);
-    if (Math.abs(targetWithDamage) < 0.004 && Math.abs(this.steerNorm) < 0.005) {
+    if (Math.abs(targetSteer) < 0.004 && Math.abs(this.steerNorm) < 0.006) {
       this.steerNorm = 0;
     }
 
-    // Speed-sensitive max steering lock: large at low speed, calmer at highway speed
-    const speedBlend = 1 / (1 + Math.pow(sSpeed / Math.max(10, cfg.steeringSpeedHalfMs), 1.35));
-    const maxLockRad =
+    // Speed-sensitive max steering lock blended with physical tire-grip envelope:
+    // Full tight steering for parking/city turns, crisp controlled lock on highways (prevents snap spinouts).
+    const speedBlend = 1 / (1 + Math.pow(sSpeed / Math.max(8, cfg.steeringSpeedHalfMs * 0.52), 1.55));
+    const baseBlendLock =
       (cfg.steeringLimitHighRad + (cfg.steeringLimitLowRad - cfg.steeringLimitHighRad) * speedBlend) *
-      (0.76 + 0.24 * steerHealth);
+      (0.84 + 0.16 * steerHealth);
+    const gripFactor = controls.handbrake ? 2.4 : 1.45;
+    const gripMaxLatA = cfg.tireGripMu * GRAVITY * (cfg.isHeavyBus ? 0.72 : cfg.isOffroad4x4 ? 0.88 : 1.06);
+    const gripAwareLock =
+      sSpeed > 5.0
+        ? Math.atan((cfg.wheelbaseM * gripMaxLatA * gripFactor) / (sSpeed * sSpeed))
+        : cfg.steeringLimitLowRad;
+    const minHighwayLock = (cfg.isHeavyBus ? 2.2 : cfg.isSport || cfg.isHyper ? 2.8 : 2.6) * (Math.PI / 180);
+    const maxLockRad = Math.min(baseBlendLock, Math.max(minHighwayLock, gripAwareLock));
     const baseSteerRad = this.steerNorm * maxLockRad;
     const absTanBase = Math.abs(Math.tan(baseSteerRad));
     const ackBase = ((cfg.trackWidthM * 0.5) / Math.max(1.4, cfg.wheelbaseM)) * cfg.ackermannFactor;
@@ -864,7 +862,9 @@ export class VehiclePhysicsSolver {
       const axCount = l.isFront ? frontAxleCount : rearAxleCount;
       const axTotalN = l.isFront ? frontTargetTotalN : rearTargetTotalN;
       const axleShare = axTotalN / Math.max(1, axCount);
-      const latShare = l.side === 0 ? 0 : l.side * (latTransferN + slopeLatN * 0.28) * (l.isFront ? 0.52 : 0.48);
+      // During a RIGHT turn (latAccelMs2 > 0), weight transfers to the LEFT (outside, side = -1).
+      // During a RIGHT-side-up bank (sinSlopeRoll > 0), gravity loads the LEFT (lower, side = -1) wheels.
+      const latShare = l.side === 0 ? 0 : -l.side * (latTransferN + slopeLatN * 0.28) * (l.isFront ? 0.52 : 0.48);
 
       // Real suspension spring/damper bump delta shifts dynamic load instantaneously over bumps & potholes!
       const roadSpringDeltaN = (ws.compressionM - chassisCornerDrop) * axCfg.springRateNPerM * 0.22 + ws.compressionVelMs * axCfg.bumpDampingNsPerM * 0.06;
@@ -1000,7 +1000,9 @@ export class VehiclePhysicsSolver {
         sumFxCar += fcFwd;
         sumFyCar += fcLat;
         // Exact yaw moment around CG: Mz = a * fcLat - x * fcFwd where a = -zM (front > 0, rear < 0)
-        sumMzCar += -l.zM * fcLat - l.xM * fcFwd;
+        // Mildly soften lateral asymmetry from wheel-by-wheel surface edge brushing so hitting a curb doesn't yank violently
+        const asymScale = ws.surface !== env.uniformSurface ? 0.45 : 1.0;
+        sumMzCar += -l.zM * fcLat - l.xM * fcFwd * asymScale;
         const crr = getSurfaceCrr(ws.surface, cfg.rollingResistanceCrr, cfg.isOffroad4x4);
         sumRollResistN += crr * ws.normalLoadN;
       }
@@ -1124,14 +1126,14 @@ export class VehiclePhysicsSolver {
         this.escActive = true;
       }
 
-      // Mild, optional, user-adjustable steerAssist (0 = pure physics, 1 = gentle mobile help).
-      // Never overrides real tire forces or forces impossible turns.
+      // Gentle, responsive steering & yaw stability assist when enabled (0 = pure physics).
       const assistAmt = clamp(this.stability.steerAssist, 0, 1);
       if (assistAmt > 0.01) {
-        const maxGripYaw = (cfg.tireGripMu * GRAVITY) / Math.max(4.0, sSpeed);
-        const targetYaw = clamp(kinematicYaw, -maxGripYaw * 1.15, maxGripYaw * 1.15);
-        const assistTorque = (targetYaw - this.yawRate) * yawI * (assistAmt * 2.6);
-        sumMzCar += clamp(assistTorque, -yawI * 2.8, yawI * 2.8);
+        const maxGripYaw = (cfg.tireGripMu * GRAVITY * (cfg.isHeavyBus ? 0.72 : 1.05)) / Math.max(4.0, sSpeed);
+        const targetYaw = clamp(kinematicYaw, -maxGripYaw, maxGripYaw);
+        const assistGain = Math.abs(this.steerNorm) < 0.02 ? assistAmt * 3.8 : assistAmt * 2.4;
+        const assistTorque = (targetYaw - this.yawRate) * yawI * assistGain;
+        sumMzCar += clamp(assistTorque, -yawI * 3.2, yawI * 3.2);
       }
     }
 
@@ -1149,15 +1151,15 @@ export class VehiclePhysicsSolver {
     const totalFx =
       sumFxCar -
       dragForceN -
-      Math.sign(this.vf) * (sumRollResistN + (Math.abs(this.vf) > 0.1 ? 0 : 0)) -
+      Math.sign(this.vf) * sumRollResistN -
       mass * GRAVITY * env.sinSlopePitch +
       boostCapForceN;
 
-    const steepRoll = Math.abs(env.sinSlopeRoll) > 0.04 ? env.sinSlopeRoll - Math.sign(env.sinSlopeRoll) * 0.04 : 0;
+    const steepRoll = Math.abs(env.sinSlopeRoll) > 0.05 ? env.sinSlopeRoll - Math.sign(env.sinSlopeRoll) * 0.05 : 0;
     const totalFy = sumFyCar + crossWindForceN - mass * GRAVITY * steepRoll;
 
     // Gentle aerodynamic rotational damping prevents endless spinning in air or on ice
-    const aeroYawDamp = (env.isAirborne ? 0.65 : 0.35 + sSpeed * 0.008) * yawI;
+    const aeroYawDamp = (env.isAirborne ? 0.65 : 0.45 + sSpeed * 0.012) * yawI;
     const totalMz = sumMzCar - this.yawRate * aeroYawDamp;
 
     // Semi-implicit linear accelerations
@@ -1187,9 +1189,9 @@ export class VehiclePhysicsSolver {
       if (Math.abs(this.steerNorm) < 0.02 && Math.abs(nextVf) < 1.8) {
         nextVl *= Math.exp(-dt * 10.0);
         nextYaw *= Math.exp(-dt * 9.0);
-      } else if (Math.abs(this.steerNorm) < 0.015 && Math.abs(nextVl) < 0.18 && Math.abs(nextYaw) < 0.05) {
-        nextVl *= Math.exp(-dt * 6.0);
-        nextYaw *= Math.exp(-dt * 6.0);
+      } else if (Math.abs(this.steerNorm) < 0.015 && Math.abs(nextVl) < 0.25 && Math.abs(nextYaw) < 0.08) {
+        nextVl *= Math.exp(-dt * 7.5);
+        nextYaw *= Math.exp(-dt * 7.5);
       }
     }
 

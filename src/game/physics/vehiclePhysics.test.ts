@@ -232,7 +232,7 @@ test('collisions & damage: mass-aware impulse, directional subsystem degradation
   assert.ok(dmgCar.damage.engine < 0.9, 'Front crash must reduce engine health');
   dmgCar.applyDirectionalDamage(20, 0.9, -1.0); // front-right corner hit
   assert.ok(dmgCar.damage.steering < 0.95 && dmgCar.damage.suspension < 0.95, 'Side/corner hit must damage steering & suspension');
-  assert.ok(dmgCar.damage.steeringPull !== 0, 'Corner hit must create subtle steering pull');
+  assert.equal(dmgCar.damage.steeringPull, 0, 'Steering alignment must stay neutral (no unwanted auto-pull)');
 
   dmgCar.repairDamage();
   assert.equal(dmgCar.damage.engine, 1);
