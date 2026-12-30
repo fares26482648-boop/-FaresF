@@ -3471,6 +3471,7 @@ export default function App() {
         onOpenMaps={() => setMapsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onEmergencyRefuel={() => engineRef.current?.emergencyRefuel()}
+        onRepairCar={() => engineRef.current?.repairCarNow()}
         onToggleCruise={() => engineRef.current?.toggleCruiseControl()}
         activeRoomPotEgp={mpRaceActive && activeRoom ? activeRoom.potEgp : 0}
         onCycleRadio={() => {
