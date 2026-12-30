@@ -3428,6 +3428,17 @@ export class FaresRacingEngine {
     }
   }
 
+  public repairCarNow() {
+    if (!this.playerCar) return;
+    this.carHealth = 100;
+    this.repairPlayerCar();
+    this.carDust = 0;
+    this.playerCar.setDust(0);
+    this.hoodSmokeTimer = 0;
+    this.smokeTimer = 0;
+    this.say('🔧 تم إصلاح السيارة بالكامل!', 1900);
+  }
+
   public emergencyRefuel() {
     this.fuel = 100;
     this.carHealth = 100;
@@ -3755,8 +3766,9 @@ export class FaresRacingEngine {
     const g = this.playerCar.group;
     this.dentContact.set(wx, g.position.y + 0.6, wz);
     this.dentInto.set(nx, 0, nz);
-    const depth = THREE.MathUtils.clamp(impact * 0.028, 0.04, 0.5);
-    const radius = THREE.MathUtils.clamp(0.8 + impact * 0.05, 0.9, 2.0);
+    // Scale panel deformation with impact energy while keeping a conservative vertex displacement cap.
+    const depth = THREE.MathUtils.clamp(impact * 0.043, 0.055, 0.78);
+    const radius = THREE.MathUtils.clamp(0.92 + impact * 0.065, 1.0, 2.35);
     const wheelPivots = new Set<THREE.Object3D>();
     for (const w of this.playerCar.wheels) wheelPivots.add(w.steerPivot);
     try {
@@ -3766,7 +3778,7 @@ export class FaresRacingEngine {
     }
     if (impact > 5) {
       const col = (this.playerCar.paintMaterial.color as THREE.Color).getHex();
-      this.emitDebris(wx, g.position.y + 0.5, wz, -nx, -nz, this.vx, this.vz, Math.min(9, Math.round(2 + impact * 0.35)), col);
+      this.emitDebris(wx, g.position.y + 0.5, wz, -nx, -nz, this.vx, this.vz, Math.min(15, Math.round(3 + impact * 0.52)), col);
       // A heavy hit on one side leaves the car pulling toward that side.
       const rx = Math.cos(this.heading);
       const rz = -Math.sin(this.heading);
@@ -3778,7 +3790,7 @@ export class FaresRacingEngine {
   }
 
   private repairPlayerCar() {
-    if (!this.playerDented || !this.playerCar) return;
+    if (!this.playerCar) return;
     resetCarDamage(this.playerCar.group);
     this.playerDented = false;
     this.damagePull = 0;
