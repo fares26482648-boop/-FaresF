@@ -579,13 +579,14 @@ async function buildHongKongWorld(
       if (!m) return;
       sharedMaterials.add(m);
       const std = m as THREE.MeshStandardMaterial;
+      const isCoarseAniso = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches) ? 4 : 8;
       for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
         if (!tex) continue;
         if (tex === std.map || tex === std.emissiveMap) tex.colorSpace = THREE.SRGBColorSpace;
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = Math.max(tex.anisotropy || 1, 16);
+        tex.anisotropy = Math.min(isCoarseAniso, Math.max(tex.anisotropy || 1, isCoarseAniso));
         diffuseTextures.add(tex);
       }
       // Preserve doubleSided flag from the original Hong Kong GLB so thin facades, signs,
@@ -598,51 +599,54 @@ async function buildHongKongWorld(
         std.polygonOffset = true;
         std.polygonOffsetFactor = -2;
         std.polygonOffsetUnits = -2;
-        std.roughness = Math.max(0.48, Math.min(0.72, std.roughness || 0.58));
-        std.metalness = 0.04;
-        std.envMapIntensity = 0.72;
+        std.roughness = Math.max(0.56, Math.min(0.78, std.roughness || 0.66));
+        std.metalness = 0.02;
+        std.envMapIntensity = 0.55;
         std.needsUpdate = true;
       } else if (isChevronStrip) {
         if (!std.map) {
           std.map = hkChevronTex;
           std.color.setHex(0xffffff);
         }
-        std.roughness = 0.36;
-        std.metalness = 0.10;
-        std.envMapIntensity = 0.95;
+        std.roughness = 0.42;
+        std.metalness = 0.08;
+        std.envMapIntensity = 0.72;
         std.emissive.setHex(0x881120);
-        std.emissiveIntensity = 0.14;
+        std.emissiveIntensity = 0.04;
         std.needsUpdate = true;
         if (!chevronMats.includes(std)) chevronMats.push(std);
       } else if (isBarrier) {
         // Authentic concrete Jersey barriers / galvanized steel guardrails (not glowing red strips)
-        std.roughness = Math.max(0.62, Math.min(0.88, std.roughness || 0.74));
-        std.metalness = std.map ? Math.min(std.metalness || 0.15, 0.42) : 0.18;
-        std.envMapIntensity = 0.85;
+        std.roughness = Math.max(0.68, Math.min(0.92, std.roughness || 0.78));
+        std.metalness = std.map ? Math.min(std.metalness || 0.12, 0.36) : 0.14;
+        std.envMapIntensity = 0.68;
         std.emissive.setHex(0x000000);
         std.emissiveIntensity = 0;
         std.needsUpdate = true;
       } else if (isSidewalkOrCurb) {
-        std.roughness = Math.max(0.82, Math.min(0.95, std.roughness || 0.88));
-        std.metalness = 0.03;
-        std.envMapIntensity = 0.62;
+        std.roughness = Math.max(0.84, Math.min(0.96, std.roughness || 0.89));
+        std.metalness = 0.02;
+        std.envMapIntensity = 0.48;
         std.needsUpdate = true;
       } else if (isGlass) {
-        std.roughness = Math.min(std.roughness, 0.16);
-        std.metalness = Math.max(std.metalness, 0.58);
-        std.envMapIntensity = 1.45;
+        std.roughness = Math.min(Math.max(std.roughness || 0.14, 0.08), 0.22);
+        std.metalness = Math.max(Math.min(std.metalness || 0.52, 0.68), 0.44);
+        if (!std.map && std.color && std.color.getHex() < 0x1a222c) {
+          std.color.setHex(0x3e5468);
+        }
+        std.envMapIntensity = 0.98;
       } else if (isBridgeOrRoad) {
         // Realistic matte mineral asphalt by day; wet sheen & puddles drive reflections in rain
-        const baseRough = Math.max(0.76, Math.min(0.94, std.roughness || 0.86));
+        const baseRough = Math.max(0.78, Math.min(0.95, std.roughness || 0.88));
         std.roughness = baseRough;
-        std.metalness = Math.min(std.metalness || 0.02, 0.04);
-        std.envMapIntensity = 0.78;
+        std.metalness = Math.min(std.metalness || 0.02, 0.03);
+        std.envMapIntensity = 0.72;
         if (!roadMats.some((r) => r.mat === std)) {
           const uniforms = attachAsphaltRealismShader(std, false);
-          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, uniforms });
+          roadMats.push({ mat: std, baseRough, baseEnv: 0.72, uniforms });
         }
       } else {
-        std.envMapIntensity = Math.max(std.envMapIntensity || 0.9, 0.92);
+        std.envMapIntensity = Math.min(Math.max(std.envMapIntensity || 0.7, 0.55), 0.76);
       }
     });
 
@@ -724,10 +728,10 @@ async function buildHongKongWorld(
     const nrm = new THREE.Vector3();
     city.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.geometry) return;
+      if (!mesh.isMesh || !mesh.geometry || !mesh.visible || mesh.userData.hkBoundaryMarker) return;
       const nodeName = `${mesh.parent?.name ?? ''} ${mesh.name}`;
-      // Skip distant backdrop and flat painted decals/road markings only.
-      // Keep ALL buildings, bridge piers, abutments, concrete walls, parapets, guardrails & chevron barriers solid!
+      // Skip hidden outskirt chevron boards, distant backdrop and flat painted decals/road markings only.
+      // Keep ALL buildings, bridge piers, abutments, concrete walls, parapets & guardrails solid!
       const isActualBarrier = /barrier|guardrail|parapet|wall|fence|rail|pier|abut/i.test(nodeName);
       if (/backdrop/i.test(nodeName)) return;
       if (!isActualBarrier && /road.?mark|lane.?mark|decal|paint|zebra|arrow/i.test(nodeName)) return;
@@ -1329,38 +1333,38 @@ async function buildExtremeCityWorld(
       const isWindowGlass = /glass|window|vitrine/i.test(matName);
       if (isRoadMat) {
         isAsphaltMesh = true;
-        const baseRough = Math.max(0.76, Math.min(0.94, std.roughness || 0.86));
+        const baseRough = Math.max(0.78, Math.min(0.95, std.roughness || 0.88));
         std.roughness = baseRough;
-        std.metalness = Math.min(std.metalness || 0.02, 0.04);
-        std.envMapIntensity = 0.78;
+        std.metalness = Math.min(std.metalness || 0.02, 0.03);
+        std.envMapIntensity = 0.70;
         if (!roadMats.some((r) => r.mat === std)) {
           const uniforms = isCoarseMobile ? undefined : attachAsphaltRealismShader(std, false);
-          roadMats.push({ mat: std, baseRough, baseEnv: 0.78, baseColor: std.color.clone(), uniforms });
+          roadMats.push({ mat: std, baseRough, baseEnv: 0.70, baseColor: std.color.clone(), uniforms });
         }
       } else if (isSidewalkMat) {
-        std.roughness = 0.86;
+        std.roughness = 0.88;
         std.metalness = 0.02;
-        std.envMapIntensity = 0.62;
+        std.envMapIntensity = 0.48;
         if (!seenTintMats.has(std)) {
           seenTintMats.add(std);
-          cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.86, isSidewalk: true });
+          cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.88, isSidewalk: true });
         }
       } else if (isGrassMat) {
         std.roughness = 0.94;
         std.metalness = 0.01;
-        std.envMapIntensity = 0.45;
+        std.envMapIntensity = 0.40;
         if (!seenTintMats.has(std)) {
           seenTintMats.add(std);
           cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: 0.94, isSidewalk: false });
         }
       } else if (isWindowGlass) {
-        std.roughness = Math.min(std.roughness || 0.16, 0.18);
-        std.metalness = Math.max(std.metalness || 0.5, 0.55);
-        std.envMapIntensity = 1.45;
+        std.roughness = Math.min(Math.max(std.roughness || 0.14, 0.08), 0.22);
+        std.metalness = Math.max(Math.min(std.metalness || 0.50, 0.68), 0.42);
+        std.envMapIntensity = 0.98;
       } else if (inBuildings) {
-        std.roughness = Math.max(0.68, Math.min(0.88, std.roughness || 0.78));
-        std.metalness = Math.min(std.metalness || 0.08, 0.22);
-        std.envMapIntensity = 0.88;
+        std.roughness = Math.max(0.72, Math.min(0.92, std.roughness || 0.82));
+        std.metalness = Math.min(std.metalness || 0.06, 0.18);
+        std.envMapIntensity = 0.72;
         if (!seenTintMats.has(std)) {
           seenTintMats.add(std);
           cityTintMats.push({ mat: std, baseColor: std.color.clone(), baseRough: std.roughness, isSidewalk: false });
@@ -1924,27 +1928,29 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       window.matchMedia?.('(pointer: coarse)').matches ||
         (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 820)
     );
+  const defaultTexAniso = isCoarsePhoneEarly ? 4 : 8;
   const asphaltMaterial: THREE.MeshStandardMaterial = isCoarsePhoneEarly
     ? new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.90,
+        roughness: 0.92,
         metalness: 0.02,
-        envMapIntensity: 0.45,
+        envMapIntensity: 0.48,
       })
     : new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
-        roughness: 0.90,
+        roughness: 0.92,
         metalness: 0.02,
-        clearcoat: 0.09,
-        clearcoatRoughness: 0.66,
-        envMapIntensity: 0.82,
+        clearcoat: 0.04,
+        clearcoatRoughness: 0.72,
+        envMapIntensity: 0.72,
       });
   const asphaltShaderUniforms = isCoarsePhoneEarly
     ? null
     : attachAsphaltRealismShader(asphaltMaterial, true);
   let highwayRoadTime = 0;
-  // Procedural PBR asphalt: 1024x1024 on desktop, lightweight 512x512 on phones (4x faster load & lower VRAM)
+  // Procedural PBR asphalt: 1024x1024 on desktop, lightweight 512x512 albedo/rough + 256x256 normal on phones
   const aSize = isCoarsePhoneEarly ? 512 : 1024;
+  const nSize = isCoarsePhoneEarly ? 256 : 1024;
   const asphaltCanvas = document.createElement('canvas');
   asphaltCanvas.width = aSize;
   asphaltCanvas.height = aSize;
@@ -1953,113 +1959,172 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltRoughCanvas.width = aSize;
   asphaltRoughCanvas.height = aSize;
   const asphaltRoughCtx = asphaltRoughCanvas.getContext('2d');
-  const asphaltHeightData = new Uint8Array(isCoarsePhoneEarly ? 1 : aSize * aSize);
+  const asphaltHeightData = new Uint8Array(nSize * nSize);
 
   if (asphaltCtx && asphaltRoughCtx) {
-    asphaltCtx.fillStyle = '#32363a';
+    asphaltCtx.fillStyle = '#33363b';
     asphaltCtx.fillRect(0, 0, aSize, aSize);
-    asphaltRoughCtx.fillStyle = '#dedede';
+    asphaltRoughCtx.fillStyle = '#e0e0e0';
     asphaltRoughCtx.fillRect(0, 0, aSize, aSize);
     asphaltHeightData.fill(128);
 
     // Subtle longitudinal tarmac tonal variation so the straight feels organic
     let seed = 80421;
-    const blobCount = isCoarsePhoneEarly ? 20 : 48;
+    const blobCount = isCoarsePhoneEarly ? 24 : 54;
     for (let bi = 0; bi < blobCount; bi++) {
       seed = (seed * 1664525 + 1013904223) | 0;
       const bx = (seed >>> 16) & (aSize - 1);
       seed = (seed * 1664525 + 1013904223) | 0;
       const by = (seed >>> 16) & (aSize - 1);
-      const br = (isCoarsePhoneEarly ? 35 : 70) + ((seed >>> 8) & (isCoarsePhoneEarly ? 63 : 127));
+      const br = (isCoarsePhoneEarly ? 32 : 64) + ((seed >>> 8) & (isCoarsePhoneEarly ? 63 : 127));
       const bg = asphaltCtx.createRadialGradient(bx, by, 4, bx, by, br);
       const darker = (bi & 1) === 0;
-      bg.addColorStop(0, darker ? 'rgba(20,23,27,0.18)' : 'rgba(66,70,76,0.14)');
+      bg.addColorStop(0, darker ? 'rgba(20,23,27,0.20)' : 'rgba(68,72,78,0.16)');
       bg.addColorStop(1, 'rgba(46,50,54,0)');
       asphaltCtx.fillStyle = bg;
       asphaltCtx.fillRect(bx - br, by - br, br * 2, br * 2);
     }
 
+    // Rectangular asphalt repair patches with tar-sealed perimeter seams (no tiling repetition)
+    const patchCount = isCoarsePhoneEarly ? 4 : 7;
+    for (let pi = 0; pi < patchCount; pi++) {
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const px0 = ((seed >>> 16) & (aSize - 1)) * 0.72;
+      seed = (seed * 1664525 + 1013904223) | 0;
+      const py0 = (seed >>> 16) & (aSize - 1);
+      const pw = Math.round((0.08 + ((seed >>> 8) & 15) / 90) * aSize);
+      const ph = Math.round((0.04 + ((seed >>> 4) & 15) / 140) * aSize);
+      asphaltCtx.fillStyle = (pi & 1) === 0 ? 'rgba(34,37,42,0.52)' : 'rgba(62,65,70,0.44)';
+      asphaltCtx.fillRect(px0, py0, pw, ph);
+      asphaltCtx.strokeStyle = 'rgba(14,16,19,0.58)';
+      asphaltCtx.lineWidth = Math.max(1.5, aSize / 512);
+      asphaltCtx.strokeRect(px0, py0, pw, ph);
+      asphaltRoughCtx.fillStyle = (pi & 1) === 0 ? 'rgba(182,182,182,0.65)' : 'rgba(218,218,218,0.65)';
+      asphaltRoughCtx.fillRect(px0, py0, pw, ph);
+      asphaltRoughCtx.strokeStyle = 'rgba(72,72,72,0.85)';
+      asphaltRoughCtx.lineWidth = Math.max(1.5, aSize / 512);
+      asphaltRoughCtx.strokeRect(px0, py0, pw, ph);
+    }
+
     // Crisp mineral aggregate grain (quartz, basalt, tar flecks)
-    // Add a little more visible mineral aggregate on phone textures without enabling the costly per-pixel road shader.
-    const fleckCount = isCoarsePhoneEarly ? 24000 : 110000;
+    const fleckCount = isCoarsePhoneEarly ? 26000 : 120000;
     for (let i = 0; i < fleckCount; i++) {
       seed = (seed * 1664525 + 1013904223) | 0;
       const x = (seed >>> 16) & (aSize - 1);
       seed = (seed * 1664525 + 1013904223) | 0;
       const y = (seed >>> 16) & (aSize - 1);
       seed = (seed * 1664525 + 1013904223) | 0;
-      const v = seed & 63;
+      const v = seed & 67;
       const shade = 34 + v;
-      const alpha = 0.08 + ((seed >>> 8) & 15) / 110;
+      const alpha = 0.09 + ((seed >>> 8) & 15) / 100;
       const w = 1 + (seed & 1);
       const h = 1 + ((seed >>> 1) & 1);
       asphaltCtx.fillStyle = `rgba(${shade},${shade + 1},${shade + 3},${alpha})`;
       asphaltCtx.fillRect(x, y, w, h);
-      if (!isCoarsePhoneEarly) {
-        asphaltHeightData[y * aSize + x] = Math.max(40, Math.min(220, 100 + v * 2));
+      const nx = Math.min(nSize - 1, Math.floor((x / aSize) * nSize));
+      const ny = Math.min(nSize - 1, Math.floor((y / aSize) * nSize));
+      asphaltHeightData[ny * nSize + nx] = Math.max(36, Math.min(224, 96 + v * 2));
+    }
+
+    // Polished tire-track wear lanes aligned precisely to the 6 lanes at z = ±3.0, ±8.6, ±14.2 (road width 36m, repeat.y = 1)
+    const laneCenterNorms = [0.105, 0.261, 0.417, 0.583, 0.739, 0.895];
+    const halfRutPx = Math.round(0.022 * aSize);
+    for (const norm of laneCenterNorms) {
+      const centerPx = norm * aSize;
+      // Subtle center-lane oil/soot darkening between wheels
+      const oilGrad = asphaltCtx.createLinearGradient(0, centerPx - halfRutPx * 1.4, 0, centerPx + halfRutPx * 1.4);
+      oilGrad.addColorStop(0, 'rgba(12,14,16,0)');
+      oilGrad.addColorStop(0.5, 'rgba(12,14,16,0.16)');
+      oilGrad.addColorStop(1, 'rgba(12,14,16,0)');
+      asphaltCtx.fillStyle = oilGrad;
+      asphaltCtx.fillRect(0, centerPx - halfRutPx * 1.4, aSize, halfRutPx * 2.8);
+
+      for (const wheelOff of [-0.023 * aSize, 0.023 * aSize]) {
+        const laneY = centerPx + wheelOff;
+        const grad = asphaltCtx.createLinearGradient(0, laneY - halfRutPx, 0, laneY + halfRutPx);
+        grad.addColorStop(0, 'rgba(10,12,15,0)');
+        grad.addColorStop(0.5, 'rgba(10,12,15,0.28)');
+        grad.addColorStop(1, 'rgba(10,12,15,0)');
+        asphaltCtx.fillStyle = grad;
+        asphaltCtx.fillRect(0, laneY - halfRutPx, aSize, halfRutPx * 2);
+
+        const rGrad = asphaltRoughCtx.createLinearGradient(0, laneY - halfRutPx, 0, laneY + halfRutPx);
+        rGrad.addColorStop(0, 'rgba(182,182,182,0)');
+        rGrad.addColorStop(0.5, 'rgba(112,112,112,0.72)');
+        rGrad.addColorStop(1, 'rgba(182,182,182,0)');
+        asphaltRoughCtx.fillStyle = rGrad;
+        asphaltRoughCtx.fillRect(0, laneY - halfRutPx, aSize, halfRutPx * 2);
       }
     }
 
-    // Polished tire-track wear lanes: richer tonal & roughness separation for simulator tarmac realism
-    for (const laneZ of [250, 355, 670, 775]) {
-      const grad = asphaltCtx.createLinearGradient(0, laneZ - 28, 0, laneZ + 28);
-      grad.addColorStop(0, 'rgba(10,12,15,0)');
-      grad.addColorStop(0.5, 'rgba(10,12,15,0.32)');
-      grad.addColorStop(1, 'rgba(10,12,15,0)');
-      asphaltCtx.fillStyle = grad;
-      asphaltCtx.fillRect(0, laneZ - 28, aSize, 56);
+    // Subtle curb gutter dust/grime along both outer road edges
+    const gutterH = Math.round(aSize * 0.045);
+    const gTop = asphaltCtx.createLinearGradient(0, 0, 0, gutterH);
+    gTop.addColorStop(0, 'rgba(26,24,20,0.45)');
+    gTop.addColorStop(1, 'rgba(26,24,20,0)');
+    asphaltCtx.fillStyle = gTop;
+    asphaltCtx.fillRect(0, 0, aSize, gutterH);
+    const gBot = asphaltCtx.createLinearGradient(0, aSize, 0, aSize - gutterH);
+    gBot.addColorStop(0, 'rgba(26,24,20,0.45)');
+    gBot.addColorStop(1, 'rgba(26,24,20,0)');
+    asphaltCtx.fillStyle = gBot;
+    asphaltCtx.fillRect(0, aSize - gutterH, aSize, gutterH);
 
-      const rGrad = asphaltRoughCtx.createLinearGradient(0, laneZ - 28, 0, laneZ + 28);
-      rGrad.addColorStop(0, 'rgba(182,182,182,0)');
-      rGrad.addColorStop(0.5, 'rgba(98,98,98,0.78)');
-      rGrad.addColorStop(1, 'rgba(182,182,182,0)');
-      asphaltRoughCtx.fillStyle = rGrad;
-      asphaltRoughCtx.fillRect(0, laneZ - 28, aSize, 56);
-    }
-
-    // Subtle longitudinal paving joint & realistic tar-sealed expansion cracks
+    // Subtle longitudinal paving joint & realistic tar-sealed branching cracks with weathered halos
+    const midY = Math.round(aSize * 0.5);
     asphaltCtx.fillStyle = 'rgba(14,16,19,0.52)';
-    asphaltCtx.fillRect(0, 510, aSize, 4);
-    asphaltRoughCtx.fillStyle = 'rgba(72,72,72,0.85)';
-    asphaltRoughCtx.fillRect(0, 510, aSize, 4);
-    asphaltCtx.strokeStyle = 'rgba(16,18,22,0.48)';
-    asphaltCtx.lineWidth = 2;
-    asphaltRoughCtx.strokeStyle = 'rgba(68,68,68,0.82)';
-    asphaltRoughCtx.lineWidth = 2;
-    for (let cr = 0; cr < 7; cr++) {
-      let cx = ((cr * 173 + 64) & (aSize - 1));
-      let cy = ((cr * 139 + 30) & (aSize - 1));
+    asphaltCtx.fillRect(0, midY - 1, aSize, Math.max(2, Math.round(aSize / 300)));
+    asphaltRoughCtx.fillStyle = 'rgba(84,84,84,0.82)';
+    asphaltRoughCtx.fillRect(0, midY - 1, aSize, Math.max(2, Math.round(aSize / 300)));
+
+    for (let cr = 0; cr < (isCoarsePhoneEarly ? 6 : 11); cr++) {
+      let cx = (cr * 173 + 64) & (aSize - 1);
+      let cy = (cr * 139 + 30) & (aSize - 1);
+      // Weathered dark halo first
+      asphaltCtx.strokeStyle = 'rgba(18,20,24,0.28)';
+      asphaltCtx.lineWidth = Math.max(3, aSize / 180);
       asphaltCtx.beginPath();
       asphaltCtx.moveTo(cx, cy);
-      asphaltRoughCtx.beginPath();
-      asphaltRoughCtx.moveTo(cx, cy);
-      for (let seg = 0; seg < 6; seg++) {
+      const pts: [number, number][] = [[cx, cy]];
+      for (let seg = 0; seg < 7; seg++) {
         seed = (seed * 1664525 + 1013904223) | 0;
-        cx += ((seed >>> 16) & 63) - 12;
+        cx += ((seed >>> 16) & 63) - 14;
         cy += ((seed >>> 8) & 31) - 16;
+        pts.push([cx, cy]);
         asphaltCtx.lineTo(cx, cy);
-        asphaltRoughCtx.lineTo(cx, cy);
       }
       asphaltCtx.stroke();
+      // Crisp bitumen crack core
+      asphaltCtx.strokeStyle = 'rgba(10,12,15,0.68)';
+      asphaltCtx.lineWidth = Math.max(1.2, aSize / 512);
+      asphaltCtx.beginPath();
+      asphaltCtx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) asphaltCtx.lineTo(pts[k][0], pts[k][1]);
+      asphaltCtx.stroke();
+      asphaltRoughCtx.strokeStyle = 'rgba(66,66,66,0.85)';
+      asphaltRoughCtx.lineWidth = Math.max(1.5, aSize / 480);
+      asphaltRoughCtx.beginPath();
+      asphaltRoughCtx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) asphaltRoughCtx.lineTo(pts[k][0], pts[k][1]);
       asphaltRoughCtx.stroke();
     }
   }
 
-  // Convert micro-aggregate height buffer into a crisp tileable normal map (desktop only; saves huge load & GPU cost on mobile)
-  const normalBuf = isCoarsePhoneEarly ? new Uint8Array([128, 128, 255, 255]) : new Uint8Array(aSize * aSize * 4);
-  if (!isCoarsePhoneEarly) {
-    const strength = 1.12;
-    for (let y = 0; y < aSize; y++) {
-      const y0 = (y - 1 + aSize) & (aSize - 1);
-      const y1 = (y + 1) & (aSize - 1);
-      for (let x = 0; x < aSize; x++) {
-        const x0 = (x - 1 + aSize) & (aSize - 1);
-        const x1 = (x + 1) & (aSize - 1);
-        const dx = ((asphaltHeightData[y * aSize + x1] - asphaltHeightData[y * aSize + x0]) / 255) * strength;
-        const dy = ((asphaltHeightData[y1 * aSize + x] - asphaltHeightData[y0 * aSize + x]) / 255) * strength;
+  // Tileable aggregate normal map (1024px on desktop, lightweight 256px on phones so mobile tarmac isn't plastic!)
+  const normalBuf = new Uint8Array(nSize * nSize * 4);
+  {
+    const strength = isCoarsePhoneEarly ? 0.95 : 1.15;
+    for (let y = 0; y < nSize; y++) {
+      const y0 = (y - 1 + nSize) & (nSize - 1);
+      const y1 = (y + 1) & (nSize - 1);
+      for (let x = 0; x < nSize; x++) {
+        const x0 = (x - 1 + nSize) & (nSize - 1);
+        const x1 = (x + 1) & (nSize - 1);
+        const dx = ((asphaltHeightData[y * nSize + x1] - asphaltHeightData[y * nSize + x0]) / 255) * strength;
+        const dy = ((asphaltHeightData[y1 * nSize + x] - asphaltHeightData[y0 * nSize + x]) / 255) * strength;
         const nz = 1.0;
         const invLen = 1.0 / Math.hypot(dx, dy, nz);
-        const idx = (y * aSize + x) * 4;
+        const idx = (y * nSize + x) * 4;
         normalBuf[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
         normalBuf[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
         normalBuf[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
@@ -2072,37 +2137,30 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   asphaltTexture.colorSpace = THREE.SRGBColorSpace;
   asphaltTexture.wrapS = THREE.RepeatWrapping;
   asphaltTexture.wrapT = THREE.RepeatWrapping;
-  // Crisp ~24m tile along each 2000m section
-  asphaltTexture.repeat.set(84, 2);
-  asphaltTexture.anisotropy = 16;
+  // Crisp ~24m tile along each 2000m section; single span across full 36m width so 6 lane wheel tracks align cleanly!
+  asphaltTexture.repeat.set(84, 1);
+  asphaltTexture.anisotropy = defaultTexAniso;
 
-  const asphaltNormalMap = new THREE.DataTexture(
-    normalBuf,
-    isCoarsePhoneEarly ? 1 : aSize,
-    isCoarsePhoneEarly ? 1 : aSize,
-    THREE.RGBAFormat
-  );
+  const asphaltNormalMap = new THREE.DataTexture(normalBuf, nSize, nSize, THREE.RGBAFormat);
   asphaltNormalMap.wrapS = THREE.RepeatWrapping;
   asphaltNormalMap.wrapT = THREE.RepeatWrapping;
-  asphaltNormalMap.repeat.set(84, 2);
-  asphaltNormalMap.anisotropy = isCoarsePhoneEarly ? 1 : 16;
-  asphaltNormalMap.generateMipmaps = !isCoarsePhoneEarly;
-  asphaltNormalMap.minFilter = isCoarsePhoneEarly ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+  asphaltNormalMap.repeat.set(84, 1);
+  asphaltNormalMap.anisotropy = defaultTexAniso;
+  asphaltNormalMap.generateMipmaps = true;
+  asphaltNormalMap.minFilter = THREE.LinearMipmapLinearFilter;
   asphaltNormalMap.magFilter = THREE.LinearFilter;
   asphaltNormalMap.needsUpdate = true;
 
   const asphaltRoughnessMap = new THREE.CanvasTexture(asphaltRoughCanvas);
   asphaltRoughnessMap.wrapS = THREE.RepeatWrapping;
   asphaltRoughnessMap.wrapT = THREE.RepeatWrapping;
-  asphaltRoughnessMap.repeat.set(84, 2);
-  asphaltRoughnessMap.anisotropy = 16;
+  asphaltRoughnessMap.repeat.set(84, 1);
+  asphaltRoughnessMap.anisotropy = defaultTexAniso;
 
   asphaltMaterial.map = asphaltTexture;
-  if (!isCoarsePhoneEarly) {
-    asphaltMaterial.normalMap = asphaltNormalMap;
-    asphaltMaterial.normalScale.set(0.92, 0.92);
-    asphaltMaterial.roughnessMap = asphaltRoughnessMap;
-  }
+  asphaltMaterial.normalMap = asphaltNormalMap;
+  asphaltMaterial.normalScale.set(isCoarsePhoneEarly ? 0.65 : 0.94, isCoarsePhoneEarly ? 0.65 : 0.94);
+  asphaltMaterial.roughnessMap = asphaltRoughnessMap;
   let lastAppliedWetness = -1;
 
   // Procedural 512x512 ground texture (urban coastal rock/concrete plaza on HK; dry sunlit aggregate on straight)
@@ -2161,7 +2219,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   groundTexture.wrapS = THREE.RepeatWrapping;
   groundTexture.wrapT = THREE.RepeatWrapping;
   groundTexture.repeat.set(140, 60);
-  groundTexture.anisotropy = 16;
+  groundTexture.anisotropy = defaultTexAniso;
   groundMaterial.map = groundTexture;
 
   // Procedural 512x512 concrete shoulder texture with slab expansion joints & subtle curb grit
@@ -2193,23 +2251,94 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   shoulderTexture.wrapS = THREE.RepeatWrapping;
   shoulderTexture.wrapT = THREE.RepeatWrapping;
   shoulderTexture.repeat.set(160, 1);
-  shoulderTexture.anisotropy = 16;
+  shoulderTexture.anisotropy = defaultTexAniso;
+
+  // Lightweight shared tileable concrete normal + roughness maps (curbs, shoulders, bridges, barriers, sidewalks)
+  const cnSize = 256;
+  const cnHeight = new Uint8Array(cnSize * cnSize);
+  const cnRoughCanvas = document.createElement('canvas');
+  cnRoughCanvas.width = cnSize;
+  cnRoughCanvas.height = cnSize;
+  const cnRoughCtx = cnRoughCanvas.getContext('2d');
+  if (cnRoughCtx) {
+    cnRoughCtx.fillStyle = '#dadada';
+    cnRoughCtx.fillRect(0, 0, cnSize, cnSize);
+    cnHeight.fill(128);
+    let cs = 61231;
+    for (let i = 0; i < 14000; i++) {
+      cs = (cs * 1664525 + 1013904223) | 0;
+      const cx = (cs >>> 16) & (cnSize - 1);
+      cs = (cs * 1664525 + 1013904223) | 0;
+      const cy = (cs >>> 16) & (cnSize - 1);
+      const hv = 86 + (cs & 83);
+      cnHeight[cy * cnSize + cx] = hv;
+      const rv = 190 + (cs & 55);
+      cnRoughCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      cnRoughCtx.fillRect(cx, cy, 2, 2);
+    }
+    cnRoughCtx.fillStyle = 'rgba(130,130,130,0.65)';
+    for (let j = 0; j < cnSize; j += 64) {
+      cnRoughCtx.fillRect(j, 0, 2, cnSize);
+      cnRoughCtx.fillRect(0, j, cnSize, 2);
+      for (let k = 0; k < cnSize; k++) {
+        cnHeight[k * cnSize + j] = 64;
+        cnHeight[j * cnSize + k] = 64;
+      }
+    }
+  }
+  const cnBuf = new Uint8Array(cnSize * cnSize * 4);
+  for (let y = 0; y < cnSize; y++) {
+    const y0 = (y - 1 + cnSize) & (cnSize - 1);
+    const y1 = (y + 1) & (cnSize - 1);
+    for (let x = 0; x < cnSize; x++) {
+      const x0 = (x - 1 + cnSize) & (cnSize - 1);
+      const x1 = (x + 1) & (cnSize - 1);
+      const dx = ((cnHeight[y * cnSize + x1] - cnHeight[y * cnSize + x0]) / 255) * 0.9;
+      const dy = ((cnHeight[y1 * cnSize + x] - cnHeight[y0 * cnSize + x]) / 255) * 0.9;
+      const invLen = 1 / Math.hypot(dx, dy, 1);
+      const idx = (y * cnSize + x) * 4;
+      cnBuf[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      cnBuf[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      cnBuf[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      cnBuf[idx + 3] = 255;
+    }
+  }
+  const concreteNormalTex = new THREE.DataTexture(cnBuf, cnSize, cnSize, THREE.RGBAFormat);
+  concreteNormalTex.wrapS = THREE.RepeatWrapping;
+  concreteNormalTex.wrapT = THREE.RepeatWrapping;
+  concreteNormalTex.repeat.set(6, 2);
+  concreteNormalTex.generateMipmaps = true;
+  concreteNormalTex.minFilter = THREE.LinearMipmapLinearFilter;
+  concreteNormalTex.magFilter = THREE.LinearFilter;
+  concreteNormalTex.anisotropy = defaultTexAniso;
+  concreteNormalTex.needsUpdate = true;
+  const concreteRoughTex = new THREE.CanvasTexture(cnRoughCanvas);
+  concreteRoughTex.wrapS = THREE.RepeatWrapping;
+  concreteRoughTex.wrapT = THREE.RepeatWrapping;
+  concreteRoughTex.repeat.set(6, 2);
+  concreteRoughTex.anisotropy = defaultTexAniso;
 
   const shoulderMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: shoulderTexture,
-    roughness: 0.90,
-    metalness: 0.03,
-    envMapIntensity: 0.65,
+    normalMap: concreteNormalTex,
+    normalScale: new THREE.Vector2(0.52, 0.52),
+    roughnessMap: concreteRoughTex,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.48,
   });
   // Physical beveled concrete road curb along both carriageway edges (prevents flat-ribbon appearance)
   const curbGeo = new THREE.BoxGeometry(sectionLength + 0.4, 0.16, 0.42);
   const curbMaterial = new THREE.MeshStandardMaterial({
     color: 0xbec3c7,
     map: shoulderTexture,
-    roughness: 0.86,
-    metalness: 0.03,
-    envMapIntensity: 0.62,
+    normalMap: concreteNormalTex,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: concreteRoughTex,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.48,
   });
   const seamBaseMat = new THREE.MeshStandardMaterial({
     color: 0x202428,
@@ -2217,23 +2346,51 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     metalness: 0.0,
     envMapIntensity: 0.25,
   });
-  // PBR retroreflective road markings: crisp under daylight, softly reflective in headlights at night
+  // Subtle weathered grain texture so painted road markings blend physically onto asphalt instead of looking plastic
+  const mkCanvas = document.createElement('canvas');
+  mkCanvas.width = 128;
+  mkCanvas.height = 128;
+  const mkCtx = mkCanvas.getContext('2d');
+  if (mkCtx) {
+    mkCtx.fillStyle = '#ece8da';
+    mkCtx.fillRect(0, 0, 128, 128);
+    let ms = 90113;
+    for (let i = 0; i < 1800; i++) {
+      ms = (ms * 1664525 + 1013904223) | 0;
+      const mx = (ms >>> 16) & 127;
+      ms = (ms * 1664525 + 1013904223) | 0;
+      const my = (ms >>> 16) & 127;
+      mkCtx.fillStyle = (ms & 7) === 0 ? 'rgba(65,68,72,0.34)' : 'rgba(255,252,242,0.22)';
+      mkCtx.fillRect(mx, my, 2, 2);
+    }
+  }
+  const markingTex = new THREE.CanvasTexture(mkCanvas);
+  markingTex.colorSpace = THREE.SRGBColorSpace;
+  markingTex.wrapS = THREE.RepeatWrapping;
+  markingTex.wrapT = THREE.RepeatWrapping;
+  markingTex.repeat.set(4, 1);
+
+  // PBR retroreflective road markings: crisp weathered paint by day, softly reflective in headlights at night
   const markingMaterial = new THREE.MeshStandardMaterial({
     color: 0xf4f0df,
+    map: markingTex,
     emissive: 0xfff8dc,
-    emissiveIntensity: 0.06,
-    roughness: 0.56,
-    metalness: 0.04,
+    emissiveIntensity: 0.0,
+    roughness: 0.68,
+    metalness: 0.02,
+    envMapIntensity: 0.48,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
   const yellowMaterial = new THREE.MeshStandardMaterial({
-    color: 0xe6bd28,
+    color: 0xdcb42a,
+    map: markingTex,
     emissive: 0xffd24d,
-    emissiveIntensity: 0.08,
-    roughness: 0.54,
-    metalness: 0.05,
+    emissiveIntensity: 0.0,
+    roughness: 0.66,
+    metalness: 0.02,
+    envMapIntensity: 0.48,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -2426,9 +2583,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   poleTexture.colorSpace = THREE.SRGBColorSpace;
   poleTexture.wrapS = THREE.RepeatWrapping;
   poleTexture.wrapT = THREE.ClampToEdgeWrapping;
-  poleTexture.anisotropy = 16;
+  poleTexture.anisotropy = defaultTexAniso;
   const poleMaterial = new THREE.MeshStandardMaterial({
-    color: 0xb0b5b7, map: poleTexture, metalness: 0.78, roughness: 0.42,
+    color: 0xa4aaad, map: poleTexture, metalness: 0.78, roughness: 0.44, envMapIntensity: 0.72,
   });
   const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x555b60, metalness: 0.72, roughness: 0.58 });
   const armMaterial = new THREE.MeshStandardMaterial({ color: 0x555c61, metalness: 0.76, roughness: 0.4 });
@@ -2454,22 +2611,21 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   const lampLensGeometry = new THREE.BoxGeometry(0.72, 0.02, 0.3);
   const doorGeometry = new THREE.BoxGeometry(0.17, 0.55, 0.035);
   const lampLensMaterial = new THREE.MeshStandardMaterial({
-    color: 0xfff1d0, emissive: 0xffd98a, emissiveIntensity: 0.85,
-    metalness: 0.05, roughness: 0.28,
+    color: 0xf5e8c8, emissive: 0xffd98a, emissiveIntensity: 0.12,
+    metalness: 0.05, roughness: 0.30,
   });
 
-  // Broad, soft photometric-looking light pools across the asphalt. Instanced per
-  // 2 km section so the 80 km road keeps a low draw-call count on mobile.
+  // Directional photometric light pools aligned under each roadside pole arm (prevents doubled additive wash at z=0).
   const lampPoolCanvas = document.createElement('canvas');
   lampPoolCanvas.width = 512;
   lampPoolCanvas.height = 512;
   const lampPoolCtx = lampPoolCanvas.getContext('2d');
   if (lampPoolCtx) {
     const glow = lampPoolCtx.createRadialGradient(256, 256, 12, 256, 256, 250);
-    glow.addColorStop(0, 'rgba(255, 239, 196, 0.78)');
-    glow.addColorStop(0.28, 'rgba(255, 224, 157, 0.42)');
-    glow.addColorStop(0.62, 'rgba(255, 210, 130, 0.13)');
-    glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
+    glow.addColorStop(0, 'rgba(255, 232, 182, 0.72)');
+    glow.addColorStop(0.28, 'rgba(255, 214, 142, 0.36)');
+    glow.addColorStop(0.62, 'rgba(255, 198, 118, 0.10)');
+    glow.addColorStop(1, 'rgba(255, 190, 104, 0)');
     lampPoolCtx.fillStyle = glow;
     lampPoolCtx.fillRect(0, 0, 512, 512);
   }
@@ -2477,14 +2633,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   lampPoolTexture.colorSpace = THREE.SRGBColorSpace;
   const lampPoolMaterial = new THREE.MeshBasicMaterial({
     map: lampPoolTexture,
-    color: 0xffe7b8,
+    color: 0xffdfad,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    toneMapped: false,
+    toneMapped: true,
   });
-  const lampPoolGeometry = new THREE.PlaneGeometry(84, 34).rotateX(-Math.PI / 2);
+  const lampPoolGeometry = new THREE.PlaneGeometry(46, 24).rotateX(-Math.PI / 2);
 
   const poleSpacing = 120;
   const poleStart = roadStart + 60;
@@ -2562,8 +2718,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         dummy.updateMatrix();
         lensInstances.setMatrixAt(instance, dummy.matrix);
 
-        // Pool is centered over the carriageway; warm spill reaches both lanes.
-        dummy.position.set(localX, 0.035, 0);
+        // Pool aligned beneath each pole arm so warm streetlamp spill reads physically on the asphalt lanes.
+        dummy.position.set(localX, 0.032, side * 9.5);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -2735,7 +2891,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
   const buildingManagedTextures = new Set<THREE.Texture>();
   const isCoarsePhone = isCoarsePhoneEarly;
-  const initialBuildingAniso = isCoarsePhone ? 2 : 16;
+  const initialBuildingAniso = isCoarsePhone ? 2 : 8;
 
   onProgress?.(46, 'تم تحميل ملفات المباني، جاري إصلاح مواضعها وتحسينها...');
   for (let modelIndex = 0; modelIndex < loadedBuildings.length; modelIndex++) {
@@ -2756,7 +2912,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         std.side = THREE.FrontSide;
       }
       if ('envMapIntensity' in std && typeof std.envMapIntensity === 'number') {
-        std.envMapIntensity = Math.max(std.envMapIntensity, 1.05);
+        std.envMapIntensity = Math.min(Math.max(std.envMapIntensity, 0.58), 0.78);
       }
       for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
         if (!tex) continue;
@@ -3196,161 +3352,195 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const jerseyMat = new THREE.MeshStandardMaterial({
       color: 0xbac0c5,
       map: concreteTex,
-      roughness: 0.88,
-      metalness: 0.04,
-      envMapIntensity: 0.75,
+      normalMap: concreteNormalTex,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: concreteRoughTex,
+      roughness: 0.90,
+      metalness: 0.03,
+      envMapIntensity: 0.52,
     });
     const chevBarrierMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: chevTex,
-      roughness: 0.28,
-      metalness: 0.12,
+      roughness: 0.42,
+      metalness: 0.08,
       emissive: 0xb91c1c,
-      emissiveIntensity: 0.24,
-      envMapIntensity: 1.25,
+      emissiveIntensity: 0.04,
+      envMapIntensity: 0.72,
     });
     const chevPierMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: chevPierTex,
-      roughness: 0.28,
-      metalness: 0.12,
+      roughness: 0.42,
+      metalness: 0.08,
       emissive: 0xb91c1c,
-      emissiveIntensity: 0.24,
-      envMapIntensity: 1.2,
+      emissiveIntensity: 0.04,
+      envMapIntensity: 0.70,
     });
     const chevRumbleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: chevRumbleTex,
-      roughness: 0.76,
-      metalness: 0.04,
+      roughness: 0.80,
+      metalness: 0.03,
+      envMapIntensity: 0.48,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     const chevCapMat = new THREE.MeshStandardMaterial({
-      color: 0xd9dee3,
-      roughness: 0.34,
-      metalness: 0.82,
-      envMapIntensity: 1.15,
+      color: 0xd0d5da,
+      roughness: 0.40,
+      metalness: 0.78,
+      envMapIntensity: 0.78,
     });
     const rubyReflectorMat = new THREE.MeshStandardMaterial({
-      color: 0xff2233,
+      color: 0xdd2233,
       emissive: 0xff1122,
-      emissiveIntensity: 0.75,
-      roughness: 0.2,
+      emissiveIntensity: 0.12,
+      roughness: 0.24,
       metalness: 0.1,
     });
     const bridgeConcMat = new THREE.MeshStandardMaterial({
-      color: 0xc2c6ca,
+      color: 0xbec2c6,
       map: concreteTex,
-      roughness: 0.80,
-      metalness: 0.08,
-      envMapIntensity: 0.96,
+      normalMap: concreteNormalTex,
+      normalScale: new THREE.Vector2(0.62, 0.62),
+      roughnessMap: concreteRoughTex,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.56,
     });
     const bridgeSteelMat = new THREE.MeshStandardMaterial({
       color: 0x2d3a4b,
-      roughness: 0.32,
-      metalness: 0.86,
-      envMapIntensity: 1.38,
+      roughness: 0.38,
+      metalness: 0.82,
+      envMapIntensity: 0.86,
     });
     const bridgeSoffitLightMat = new THREE.MeshStandardMaterial({
-      color: 0xfff3d6,
+      color: 0xf4e8cb,
       emissive: 0xffd27a,
-      emissiveIntensity: 0.65,
-      roughness: 0.22,
-      metalness: 0.12,
+      emissiveIntensity: 0.12,
+      roughness: 0.26,
+      metalness: 0.10,
     });
     const sidewalkMat = new THREE.MeshStandardMaterial({
       color: 0x8a9096,
       map: concreteTex,
-      roughness: 0.86,
-      metalness: 0.04,
-      envMapIntensity: 0.78,
+      normalMap: concreteNormalTex,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: concreteRoughTex,
+      roughness: 0.90,
+      metalness: 0.02,
+      envMapIntensity: 0.48,
     });
     const hkWaterMat = isCoarsePhone
       ? new THREE.MeshStandardMaterial({
           color: 0xffffff,
           map: hkWaterTex,
-          roughness: 0.16,
-          metalness: 0.48,
-          envMapIntensity: 0.9,
+          roughness: 0.18,
+          metalness: 0.46,
+          envMapIntensity: 0.78,
         })
       : new THREE.MeshPhysicalMaterial({
           color: 0xffffff,
           map: hkWaterTex,
           normalMap: hkWaterNormalTex,
-          normalScale: new THREE.Vector2(0.68, 0.68),
-          roughness: 0.09,
-          metalness: 0.62,
-          clearcoat: 0.65,
-          clearcoatRoughness: 0.09,
+          normalScale: new THREE.Vector2(0.58, 0.58),
+          roughness: 0.12,
+          metalness: 0.58,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.12,
           ior: 1.333,
-          envMapIntensity: 1.9,
+          envMapIntensity: 1.15,
         });
     const peakMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       roughness: 0.94,
       metalness: 0.0,
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.38,
     });
     const hkSignMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: hkSignTex,
       emissive: 0x064e3b,
-      emissiveIntensity: 0.32,
-      roughness: 0.35,
-      metalness: 0.12,
+      emissiveIntensity: 0.06,
+      roughness: 0.40,
+      metalness: 0.10,
     });
 
     const hkPromRailMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      roughness: 0.28,
-      metalness: 0.88,
-      envMapIntensity: 1.4,
+      color: 0x8e9cab,
+      roughness: 0.34,
+      metalness: 0.84,
+      envMapIntensity: 0.85,
     });
     const hkBollardGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfff0c2,
+      color: 0xf4e6be,
       emissive: 0xffc864,
-      emissiveIntensity: 0.55,
-      roughness: 0.22,
-      metalness: 0.1,
+      emissiveIntensity: 0.10,
+      roughness: 0.28,
+      metalness: 0.08,
     });
     const hkTreeTrunkMat = new THREE.MeshStandardMaterial({
       color: 0x4b3b2c,
-      roughness: 0.94,
+      roughness: 0.95,
       metalness: 0.0,
     });
     const hkTreeLeafMat = new THREE.MeshStandardMaterial({
-      color: 0x215435,
-      roughness: 0.88,
+      color: 0x26583a,
+      roughness: 0.86,
       metalness: 0.02,
-      envMapIntensity: 0.52,
+      envMapIntensity: 0.42,
     });
     const hkPlanterMat = new THREE.MeshStandardMaterial({
       color: 0x5c646d,
       map: concreteTex,
-      roughness: 0.86,
-      metalness: 0.04,
+      normalMap: concreteNormalTex,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: concreteRoughTex,
+      roughness: 0.89,
+      metalness: 0.03,
     });
+    // Feathered soft wave-streak reflection texture (eliminates boxy floating neon rectangles on water)
+    const wrCanvas = document.createElement('canvas');
+    wrCanvas.width = 256;
+    wrCanvas.height = 64;
+    const wrCtx = wrCanvas.getContext('2d');
+    if (wrCtx) {
+      wrCtx.clearRect(0, 0, 256, 64);
+      const wg = wrCtx.createRadialGradient(128, 32, 4, 128, 32, 120);
+      wg.addColorStop(0, 'rgba(255,255,255,0.85)');
+      wg.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+      wg.addColorStop(1, 'rgba(255,255,255,0)');
+      wrCtx.fillStyle = wg;
+      wrCtx.fillRect(0, 0, 256, 64);
+    }
+    const waterReflTex = new THREE.CanvasTexture(wrCanvas);
+    waterReflTex.colorSpace = THREE.SRGBColorSpace;
+    hkManagedTextures.push(waterReflTex);
+
     const hkWaterReflCyanMat = new THREE.MeshBasicMaterial({
+      map: waterReflTex,
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.10,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const hkWaterReflPinkMat = new THREE.MeshBasicMaterial({
-      color: 0xf43f94,
+      map: waterReflTex,
+      color: 0xe85a98,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const hkWaterReflGoldMat = new THREE.MeshBasicMaterial({
-      color: 0xffc857,
+      map: waterReflTex,
+      color: 0xf5be5a,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.09,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -3358,9 +3548,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     hkChevronReflectiveMats.push(chevBarrierMat, chevPierMat, rubyReflectorMat);
     hkBridgeLightMats.push(bridgeSoffitLightMat, hkBollardGlowMat);
     hkWaterReflMats.push(
-      { mat: hkWaterReflCyanMat, base: 0.04, night: 0.22, phase: 0.0, lastGlow: 0 },
-      { mat: hkWaterReflPinkMat, base: 0.03, night: 0.18, phase: 2.1, lastGlow: 0 },
-      { mat: hkWaterReflGoldMat, base: 0.03, night: 0.19, phase: 4.2, lastGlow: 0 }
+      { mat: hkWaterReflCyanMat, base: 0.02, night: 0.18, phase: 0.0, lastGlow: 0 },
+      { mat: hkWaterReflPinkMat, base: 0.015, night: 0.14, phase: 2.1, lastGlow: 0 },
+      { mat: hkWaterReflGoldMat, base: 0.02, night: 0.16, phase: 4.2, lastGlow: 0 }
     );
     for (const m of [
       jerseyMat, chevBarrierMat, chevPierMat, chevRumbleMat, chevCapMat, rubyReflectorMat,
@@ -3371,19 +3561,29 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       hongKongSharedMaterials.add(m);
     }
 
-    // Shared geometries for Hong Kong harbourfront promenade, bollards, planters, trees & water reflections
+    // Shared geometries for Hong Kong harbourfront promenade, bollards, planters, organic trees & water reflections
     const promRailTopGeo = new THREE.BoxGeometry(sectionLength, 0.11, 0.14);
     const promRailMidGeo = new THREE.BoxGeometry(sectionLength, 0.07, 0.09);
     const promPostGeo = new THREE.BoxGeometry(0.14, 1.15, 0.14);
     const bollardBodyGeo = new THREE.CylinderGeometry(0.13, 0.16, 1.05, 8);
     const bollardLensGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.24, 8);
     const planterGeo = new THREE.BoxGeometry(2.8, 0.42, 2.8);
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 3.8, 7);
-    const canopyMainGeo = new THREE.DodecahedronGeometry(2.35, 1);
+    const trunkGeo = new THREE.CylinderGeometry(0.19, 0.34, 3.8, 8);
+    const displaceOrganic = (geo: THREE.BufferGeometry, amp: number, freq: number) => {
+      const p = geo.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+        const n = 1 + Math.sin(vx * freq + vy * freq * 0.7) * Math.cos(vz * freq * 1.1) * amp;
+        p.setXYZ(i, vx * n, vy * (0.94 + n * 0.08), vz * n);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const canopyMainGeo = displaceOrganic(new THREE.IcosahedronGeometry(2.35, 1), 0.18, 1.35);
     canopyMainGeo.scale(1.24, 0.72, 1.18);
-    const canopySideGeo = new THREE.DodecahedronGeometry(1.65, 1);
+    const canopySideGeo = displaceOrganic(new THREE.IcosahedronGeometry(1.65, 1), 0.16, 1.6);
     canopySideGeo.scale(1.16, 0.78, 1.10);
-    const waterReflRibbonGeo = new THREE.PlaneGeometry(58, 12);
+    const waterReflRibbonGeo = new THREE.PlaneGeometry(78, 18);
     waterReflRibbonGeo.rotateX(-Math.PI / 2);
     hongKongSharedGeometries.push(
       promRailTopGeo, promRailMidGeo, promPostGeo, bollardBodyGeo, bollardLensGeo,
@@ -3647,6 +3847,36 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       bridgePierGeo, bridgePlinthGeo, bridgeWrapGeo, bridgeCapBeamGeo, bridgeLightGeo, bridgeAbutGeo
     );
 
+    // Soft grounded underpass AO/shadow decal cast across the asphalt beneath every overpass deck
+    // (guarantees convincing bridge depth even on mobile phones with shadows disabled).
+    const bsCanvas = document.createElement('canvas');
+    bsCanvas.width = 128;
+    bsCanvas.height = 32;
+    const bsCtx = bsCanvas.getContext('2d');
+    if (bsCtx) {
+      const bg = bsCtx.createLinearGradient(0, 0, 128, 0);
+      bg.addColorStop(0, 'rgba(0,0,0,0)');
+      bg.addColorStop(0.22, 'rgba(0,0,0,0.48)');
+      bg.addColorStop(0.5, 'rgba(0,0,0,0.58)');
+      bg.addColorStop(0.78, 'rgba(0,0,0,0.48)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      bsCtx.fillStyle = bg;
+      bsCtx.fillRect(0, 0, 128, 32);
+    }
+    const bridgeShadowTex = new THREE.CanvasTexture(bsCanvas);
+    hkManagedTextures.push(bridgeShadowTex);
+    const bridgeShadowMat = new THREE.MeshBasicMaterial({
+      map: bridgeShadowTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const bridgeShadowGeo = new THREE.PlaneGeometry(24, roadHalfWidth * 2 + shoulderWidth * 2 + 4).rotateX(-Math.PI / 2);
+    hongKongSharedMaterials.add(bridgeShadowMat);
+    hongKongSharedGeometries.push(bridgeShadowGeo);
+
     const bridgePierZ = barrierOffsetZ + 3.8;
     const bridgeAbutZ = barrierOffsetZ + 45.0;
     for (let bx = roadStart + 260; bx < roadEnd - 240; bx += 960) {
@@ -3654,7 +3884,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const deck = new THREE.Mesh(bridgeDeckGeo, bridgeConcMat);
       deck.position.set(bx, 9.8, 0);
       deck.receiveShadow = true;
+      deck.castShadow = !isCoarsePhone;
       bGrp.add(deck);
+
+      const underShadow = new THREE.Mesh(bridgeShadowGeo, bridgeShadowMat);
+      underShadow.position.set(bx, 0.025, 0);
+      bGrp.add(underShadow);
 
       const fascia = new THREE.Mesh(bridgeFasciaGeo, bridgeSteelMat);
       fascia.position.set(bx, 9.15, 0);
@@ -3666,6 +3901,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       for (const edge of [-1, 1]) {
         const parapet = new THREE.Mesh(bridgeParapetGeo, bridgeConcMat);
         parapet.position.set(bx + edge * 7.15, 11.15, 0);
+        parapet.castShadow = !isCoarsePhone;
         bGrp.add(parapet);
 
         const chev = new THREE.Mesh(bridgeChevGeo, chevBarrierMat);
@@ -3687,6 +3923,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const pz = side * bridgePierZ;
         const capBeam = new THREE.Mesh(bridgeCapBeamGeo, bridgeConcMat);
         capBeam.position.set(bx, 8.65, pz);
+        capBeam.castShadow = !isCoarsePhone;
         bGrp.add(capBeam);
         addSolidBox({ x: bx, z: pz, hw: 6.8, hd: 1.8, h: 1.15, minY: 8.075, maxY: 9.225 });
 
@@ -3695,6 +3932,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           const pier = new THREE.Mesh(bridgePierGeo, bridgeConcMat);
           pier.position.set(pierX, 4.6, pz);
           pier.receiveShadow = true;
+          pier.castShadow = !isCoarsePhone;
           bGrp.add(pier);
 
           const plinth = new THREE.Mesh(bridgePlinthGeo, jerseyMat);
@@ -3711,6 +3949,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         // Solid concrete outer bridge abutments
         const abut = new THREE.Mesh(bridgeAbutGeo, bridgeConcMat);
         abut.position.set(bx, 4.8, side * bridgeAbutZ);
+        abut.castShadow = !isCoarsePhone;
         bGrp.add(abut);
         addSolidBox({ x: bx, z: side * bridgeAbutZ, hw: 7.7, hd: 4.1, h: 10.1, minY: 0, maxY: 10.1 });
       }
@@ -3899,34 +4138,37 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       map: hkTowerDiffuseTex,
       roughnessMap: hkTowerRoughTex,
       bumpMap: hkTowerBumpTex,
-      bumpScale: 0.10,
-      emissive: 0xe6f4ff,
+      bumpScale: 0.12,
+      emissive: 0xe6f2ff,
       emissiveMap: hkTowerEmissiveTex,
-      emissiveIntensity: 0.12,
-      roughness: 0.54,
+      emissiveIntensity: 0.0,
+      roughness: 0.56,
       metalness: 0.42,
-      envMapIntensity: 1.58,
+      envMapIntensity: 1.02,
     });
     hkTowerMatRef = hkTowerMat;
     const hkTowerPodiumMat = new THREE.MeshStandardMaterial({
       color: 0x5c646d,
       map: concreteTex,
-      roughness: 0.86,
-      metalness: 0.08,
-      envMapIntensity: 0.68,
+      normalMap: concreteNormalTex,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: concreteRoughTex,
+      roughness: 0.88,
+      metalness: 0.05,
+      envMapIntensity: 0.52,
     });
     const hkTowerCapMat = new THREE.MeshStandardMaterial({
       color: 0x1c2836,
-      roughness: 0.48,
-      metalness: 0.64,
-      envMapIntensity: 0.88,
+      roughness: 0.52,
+      metalness: 0.60,
+      envMapIntensity: 0.68,
     });
     const hkCrownNeonMat = new THREE.MeshStandardMaterial({
       color: 0xcbe8ff,
       emissive: 0x7dd3fc,
-      emissiveIntensity: 0.72,
-      roughness: 0.3,
-      metalness: 0.2,
+      emissiveIntensity: 0.12,
+      roughness: 0.34,
+      metalness: 0.18,
     });
     neonMaterials.push(hkCrownNeonMat);
     hongKongSharedMaterials.add(hkTowerMat);
@@ -4191,14 +4433,39 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     fenceRailInst.frustumCulled = false;
     root.add(fencePostInst, fenceRailInst);
 
-    // Distant sculpted desert mountain ridges flanking both sides of the straight road
-    const ridgeGeo = new THREE.ConeGeometry(165, 130, 7);
+    // Distant sculpted desert mountain ridges with smooth stratified rock shading (replaces flat low-poly cones)
+    const buildOrganicRidgeGeo = (radius: number, height: number, segs: number, baseCol: [number, number, number], crestCol: [number, number, number], seedOff: number) => {
+      const geo = new THREE.ConeGeometry(radius, height, segs, 6);
+      const pos = geo.getAttribute('position');
+      const colors = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const hNorm = Math.max(0, Math.min(1, (vy + height * 0.5) / height));
+        const ang = Math.atan2(vz, vx);
+        const erosion = 1 + Math.sin(ang * 5 + seedOff) * 0.22 + Math.cos(ang * 9 - hNorm * 4 + seedOff) * 0.14;
+        const flare = hNorm < 0.25 ? 1 + (0.25 - hNorm) * 0.9 : 1;
+        vx *= erosion * flare;
+        vz *= erosion * flare;
+        vy -= (1 - hNorm) * Math.abs(Math.sin(ang * 4 + seedOff)) * height * 0.12;
+        if (hNorm > 0.78) vy *= 0.82 + Math.cos(ang * 3 + seedOff) * 0.12; // Natural eroded ridge peak, not sharp cone tip
+        pos.setXYZ(i, vx, vy, vz);
+        const strata = 0.92 + 0.08 * Math.sin(hNorm * 18 + ang * 2);
+        colors[i * 3] = (baseCol[0] * (1 - hNorm) + crestCol[0] * hNorm) * strata;
+        colors[i * 3 + 1] = (baseCol[1] * (1 - hNorm) + crestCol[1] * hNorm) * strata;
+        colors[i * 3 + 2] = (baseCol[2] * (1 - hNorm) + crestCol[2] * hNorm) * strata;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const ridgeGeo = buildOrganicRidgeGeo(175, 130, 18, [0.46, 0.39, 0.31], [0.64, 0.56, 0.45], 1.2);
     ridgeGeo.scale(1.65, 1.0, 0.95);
     const ridgeMat = new THREE.MeshStandardMaterial({
-      color: 0x9b876d,
+      color: 0xffffff,
+      vertexColors: true,
       roughness: 0.96,
-      metalness: 0.02,
-      flatShading: true,
+      metalness: 0.0,
+      envMapIntensity: 0.32,
     });
     hongKongSharedGeometries.push(ridgeGeo);
     hongKongSharedMaterials.add(ridgeMat);
@@ -4216,7 +4483,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const sX = 0.8 + rRand() * 1.1;
         const sY = 0.65 + rRand() * 1.35;
         const sZ = 0.75 + rRand() * 0.85;
-        propDummy.position.set(rx + (rRand() - 0.5) * 140, 26 * sY - 14, side * (360 + rRand() * 240));
+        propDummy.position.set(rx + (rRand() - 0.5) * 140, 24 * sY - 16, side * (360 + rRand() * 240));
         propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
         propDummy.scale.set(sX, sY, sZ);
         propDummy.updateMatrix();
@@ -4229,13 +4496,14 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     root.add(ridgeInst);
 
     // Second far atmospheric mountain ridge layer for deep horizon parallax
-    const farRidgeGeo = new THREE.ConeGeometry(280, 210, 8);
+    const farRidgeGeo = buildOrganicRidgeGeo(290, 215, 20, [0.42, 0.46, 0.52], [0.56, 0.60, 0.66], 3.7);
     farRidgeGeo.scale(2.1, 1.0, 1.05);
     const farRidgeMat = new THREE.MeshStandardMaterial({
-      color: 0x7b8594,
+      color: 0xffffff,
+      vertexColors: true,
       roughness: 0.98,
       metalness: 0.0,
-      flatShading: true,
+      envMapIntensity: 0.28,
     });
     hongKongSharedGeometries.push(farRidgeGeo);
     hongKongSharedMaterials.add(farRidgeMat);
@@ -4248,7 +4516,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const sX = 0.9 + rRand() * 1.1;
         const sY = 0.8 + rRand() * 1.4;
         const sZ = 0.9 + rRand() * 0.7;
-        propDummy.position.set(rx + (rRand() - 0.5) * 260, 40 * sY - 22, side * (820 + rRand() * 320));
+        propDummy.position.set(rx + (rRand() - 0.5) * 260, 38 * sY - 24, side * (820 + rRand() * 320));
         propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
         propDummy.scale.set(sX, sY, sZ);
         propDummy.updateMatrix();
@@ -4260,11 +4528,29 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     farRidgeInst.frustumCulled = false;
     root.add(farRidgeInst);
 
-    // Shoulder desert rocks & scrub tufts flanking both sides behind the fence (instanced, zero collision)
-    const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x867a69, roughness: 0.95, metalness: 0.02, flatShading: true });
-    const bushGeo = new THREE.ConeGeometry(1.05, 1.5, 6);
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x586b46, roughness: 0.92, metalness: 0.0, flatShading: true });
+    // Shoulder desert weathered boulders & organic scrub tufts (smooth displaced normals, zero low-poly cones)
+    const rockGeo = new THREE.IcosahedronGeometry(1.35, 1);
+    {
+      const rp = rockGeo.getAttribute('position');
+      for (let i = 0; i < rp.count; i++) {
+        const vx = rp.getX(i), vy = rp.getY(i), vz = rp.getZ(i);
+        const d = 1 + Math.sin(vx * 1.9 + vz * 1.4) * 0.22 + Math.cos(vy * 2.3 - vx) * 0.14;
+        rp.setXYZ(i, vx * d, vy * (vy < 0 ? 0.58 : 0.88) * d, vz * d);
+      }
+      rockGeo.computeVertexNormals();
+    }
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a7d6c, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.35 });
+    const bushGeo = new THREE.IcosahedronGeometry(0.95, 1);
+    {
+      const bp = bushGeo.getAttribute('position');
+      for (let i = 0; i < bp.count; i++) {
+        const vx = bp.getX(i), vy = bp.getY(i), vz = bp.getZ(i);
+        const d = 1 + Math.sin(vx * 3.1 + vy * 2.4) * 0.25 + Math.cos(vz * 3.4) * 0.18;
+        bp.setXYZ(i, vx * d * 1.12, Math.max(-0.35, vy * 0.72 * d), vz * d * 1.08);
+      }
+      bushGeo.computeVertexNormals();
+    }
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x526444, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.32 });
     hongKongSharedGeometries.push(rockGeo, bushGeo);
     hongKongSharedMaterials.add(rockMat);
     hongKongSharedMaterials.add(bushMat);
@@ -4466,44 +4752,46 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const nb = Math.max(0, Math.min(1, nightBlend));
       const gb = Math.max(0, Math.min(1, goldenBlend));
       const lampOn = Math.max(nb, gb * 0.55);
-      lampLensMaterial.emissiveIntensity = 0.2 + lampOn * 6.2;
-      lampPoolMaterial.opacity = lampOn * 0.34;
-      barrierReflectorMaterial.emissiveIntensity = 0.1 + nb * 2.2;
-      markingMaterial.emissiveIntensity = 0.04 + lampOn * 0.42;
-      yellowMaterial.emissiveIntensity = 0.06 + lampOn * 0.56;
-      catEyeWhiteMat.emissiveIntensity = 0.18 + lampOn * 2.6;
-      catEyeAmberMat.emissiveIntensity = 0.22 + lampOn * 2.8;
+      lampLensMaterial.emissiveIntensity = 0.10 + lampOn * 2.4;
+      lampPoolMaterial.opacity = lampOn * 0.24;
+      barrierReflectorMaterial.emissiveIntensity = 0.04 + nb * 1.1;
+      markingMaterial.emissiveIntensity = lampOn * 0.24;
+      yellowMaterial.emissiveIntensity = lampOn * 0.28;
+      catEyeWhiteMat.emissiveIntensity = 0.06 + lampOn * 1.45;
+      catEyeAmberMat.emissiveIntensity = 0.08 + lampOn * 1.55;
       neonMaterials.forEach((mat) => {
-        mat.emissiveIntensity = 0.45 + lampOn * 2.2;
+        mat.emissiveIntensity = 0.12 + lampOn * 1.25;
       });
       hkChevronReflectiveMats.forEach((mat) => {
-        mat.emissiveIntensity = 0.2 + lampOn * 1.45;
+        mat.emissiveIntensity = 0.04 + lampOn * 0.52;
       });
       hkBridgeLightMats.forEach((mat) => {
-        mat.emissiveIntensity = 0.35 + lampOn * 4.2;
+        mat.emissiveIntensity = 0.10 + lampOn * 2.2;
       });
       hkWaterReflMats.forEach((entry) => {
         entry.lastGlow = lampOn;
         entry.mat.opacity = entry.base + lampOn * entry.night;
       });
       if (hkTowerMatRef) {
-        // Glass skyscrapers reflect sunlight by day and glow warmly with lit offices at dusk/night
-        hkTowerMatRef.emissiveIntensity = 0.14 + gb * 0.44 + nb * 1.48;
+        // Glass skyscrapers reflect sky/sunlight naturally by day and glow warmly with varied offices at dusk/night
+        hkTowerMatRef.emissiveIntensity = gb * 0.24 + nb * 0.98;
       }
       if (isHongKong && asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
         const curWet = Math.max(0, lastAppliedWetness);
-        asphaltMaterial.clearcoat = 0.09 + curWet * 0.84 + lampOn * 0.10;
-        asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.66 - curWet * 0.61 - lampOn * 0.08);
+        asphaltMaterial.clearcoat = 0.04 + curWet * 0.78 + lampOn * 0.06;
+        asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - curWet * 0.64 - lampOn * 0.08);
       }
     },
     setTextureAnisotropy: (anisotropy) => {
-      const a = Math.max(1, anisotropy);
+      const a = Math.max(1, Math.min(isCoarsePhone ? 4 : 8, anisotropy));
       for (const tex of [
         asphaltTexture,
         asphaltNormalMap,
         asphaltRoughnessMap,
         groundTexture,
         shoulderTexture,
+        concreteNormalTex,
+        concreteRoughTex,
         poleTexture,
         ...hkManagedTextures,
         ...buildingManagedTextures,
@@ -4547,12 +4835,12 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const base = isHongKong ? 0.86 : 1.0;
         const shade = base - w * 0.34;
         asphaltMaterial.color.setRGB(shade, shade, shade + w * 0.04);
-        asphaltMaterial.roughness = 0.90 - w * 0.76;
+        asphaltMaterial.roughness = 0.92 - w * 0.76;
         if (asphaltMaterial instanceof THREE.MeshPhysicalMaterial) {
-          asphaltMaterial.clearcoat = 0.09 + w * 0.84;
-          asphaltMaterial.clearcoatRoughness = Math.max(0.03, 0.66 - w * 0.61);
+          asphaltMaterial.clearcoat = 0.04 + w * 0.78;
+          asphaltMaterial.clearcoatRoughness = Math.max(0.04, 0.72 - w * 0.64);
         }
-        asphaltMaterial.envMapIntensity = 0.82 + w * 1.24;
+        asphaltMaterial.envMapIntensity = 0.72 + w * 1.12;
       }
       // Recompute section, micro-detail & building visibility only after meaningful movement.
       if (Math.abs(px - lastBuildingPlayerX) >= 90) {
@@ -4588,6 +4876,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       asphaltRoughnessMap.dispose();
       groundTexture.dispose();
       shoulderTexture.dispose();
+      concreteNormalTex.dispose();
+      concreteRoughTex.dispose();
+      markingTex.dispose();
       groundMaterial.dispose();
       asphaltMaterial.dispose();
       shoulderMaterial.dispose();

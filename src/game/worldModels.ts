@@ -49,8 +49,8 @@ const fallbackLampPoleGeo = new THREE.CylinderGeometry(0.095, 0.15, 7.6, 10);
 const fallbackLampBaseGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.22, 10);
 const fallbackLampArmGeo = new THREE.BoxGeometry(0.14, 0.12, 1.55);
 const fallbackLampHeadGeo = new THREE.BoxGeometry(0.38, 0.18, 0.62);
-const fallbackLampMetal = new THREE.MeshStandardMaterial({ color: 0x59636b, metalness: 0.72, roughness: 0.42 });
-const fallbackLampLight = new THREE.MeshStandardMaterial({ color: 0xffe6a1, emissive: 0xffc45a, emissiveIntensity: 1.1, roughness: 0.3 });
+const fallbackLampMetal = new THREE.MeshStandardMaterial({ color: 0x525b63, metalness: 0.72, roughness: 0.48, envMapIntensity: 0.75 });
+const fallbackLampLight = new THREE.MeshStandardMaterial({ color: 0xf4e4be, emissive: 0xffc45a, emissiveIntensity: 0.35, roughness: 0.28 });
 function addFallbackStreetLamp(holder: THREE.Group): void {
   const fallback = new THREE.Group();
   fallback.name = '__streetLampFallback';
@@ -137,16 +137,15 @@ export function loadModel(name: ModelName): Promise<GLTF> {
           if (!mat) continue;
           if (mat.map) {
             const targetAniso =
-              typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 8 : 16;
+              typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 4 : 8;
             if (mat.map.anisotropy !== targetAniso) {
               mat.map.anisotropy = targetAniso;
               mat.map.minFilter = THREE.LinearMipmapLinearFilter;
               mat.map.magFilter = THREE.LinearFilter;
               mat.map.needsUpdate = true;
             }
-            mat.emissiveMap = mat.map;
-            mat.emissive.set(0xffffff);
-            mat.emissiveIntensity = 0.07;
+            mat.emissiveIntensity = 0.0;
+            mat.envMapIntensity = 0.72;
           }
         }
       });

@@ -123,8 +123,8 @@ export function createSkyPlaneSystem(scene: THREE.Scene, anisotropy = 4): SkyPla
             m.opacity = 1;
             m.depthWrite = true;
             m.metalness = Math.min(m.metalness, 0.58);
-            m.roughness = Math.max(m.roughness, 0.28);
-            m.envMapIntensity = 1.45;
+            m.roughness = Math.max(m.roughness, 0.32);
+            m.envMapIntensity = 0.78;
           }
           return m;
         });

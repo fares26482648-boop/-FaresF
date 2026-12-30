@@ -202,7 +202,7 @@ export function addGroundVariation(mat: THREE.MeshStandardMaterial, strength: nu
           vec3 warmShift = vec3(1.06, 1.015, 0.95);
           vec3 coolShift = vec3(0.945, 0.985, 1.045);
           diffuseColor.rgb *= mix(coolShift, warmShift, clamp(0.5 + (broad + macro * 0.6) * 1.4, 0.0, 1.0));
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 1.34);
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 1.04);
         }`
       );
   };
@@ -259,7 +259,7 @@ export class HorizonRidge {
           vertexColors: true,
           fog: false,
           side: THREE.DoubleSide,
-          toneMapped: false,
+          toneMapped: true,
           transparent: d.opacity < 0.99,
           opacity: d.opacity,
           depthWrite: d.opacity > 0.9,

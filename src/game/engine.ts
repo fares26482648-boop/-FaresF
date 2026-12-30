@@ -2118,10 +2118,10 @@ export class FaresRacingEngine {
           sc.far = 840;
           sc.updateProjectionMatrix();
         }
-        // Soft natural penumbra with crisp grounding for car contours and nearby buildings
-        this.sunLight.shadow.radius = mobileViewport ? 1.5 : 2.1;
-        this.sunLight.shadow.bias = -0.00024;
-        this.sunLight.shadow.normalBias = 0.022;
+        // Soft natural penumbra with clean acne-free grounding on asphalt, curbs, bridges & cars
+        this.sunLight.shadow.radius = mobileViewport ? 1.6 : 2.3;
+        this.sunLight.shadow.bias = -0.00028;
+        this.sunLight.shadow.normalBias = 0.028;
         if (this.currentShadowMapSize !== targetMapSize) {
           this.currentShadowMapSize = targetMapSize;
           this.sunLight.shadow.mapSize.set(targetMapSize, targetMapSize);
