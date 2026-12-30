@@ -75,6 +75,7 @@ interface HudOverlayProps {
   onOpenMaps: () => void;
   onOpenSettings: () => void;
   onEmergencyRefuel?: () => void;
+  onRepairCar?: () => void;
   onToggleCruise: () => void;
   onCycleRadio?: () => void;
   onSelectRadioStation?: (station: 0 | 1 | 2 | 3) => void;
@@ -141,6 +142,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onOpenMaps,
   onOpenSettings,
   onEmergencyRefuel,
+  onRepairCar,
   onToggleCruise,
   onCycleRadio,
   onSelectRadioStation,
@@ -1233,6 +1235,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             >
               <Gauge className="w-5 h-5" />
             </button>
+            {onRepairCar && (
+              <button
+                type="button"
+                onClick={() => { if (!layoutEditMode) onRepairCar(); }}
+                disabled={layoutEditMode}
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-emerald-300/70 bg-emerald-700/75 active:bg-emerald-600 text-emerald-100 flex items-center justify-center shadow-lg cursor-pointer touch-none select-none disabled:opacity-50"
+                aria-label="إعادة تصليح السيارة"
+                title="إعادة تصليح السيارة"
+              >
+                <RotateCcw className="w-5 h-5" />
+              </button>
+            )}
             <button
               type="button"
               {...bindBtn('nitro')}
