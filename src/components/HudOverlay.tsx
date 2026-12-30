@@ -88,6 +88,8 @@ interface HudOverlayProps {
   onPhotoFilterChange?: (filter: PhotoFilterId) => void;
   onPhotoOrbit?: (dyaw: number, dpitch: number, ddist?: number) => void;
   onPhotoCapture?: () => void;
+  onShiftUp?: () => void;
+  onShiftDown?: () => void;
   minimapRef: React.RefObject<HTMLCanvasElement | null>;
 }
 
@@ -155,6 +157,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onPhotoFilterChange,
   onPhotoOrbit,
   onPhotoCapture,
+  onShiftUp,
+  onShiftDown,
   minimapRef,
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -439,6 +443,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <>
                   <span aria-hidden="true" className="text-white/25">·</span>
                   <span className="font-telemetry text-[8px] font-black text-amber-300">ABS</span>
+                </>
+              )}
+              {hud.tcsActive && (
+                <>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="font-telemetry text-[8px] font-black text-sky-300">TCS</span>
+                </>
+              )}
+              {hud.escActive && (
+                <>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  <span className="font-telemetry text-[8px] font-black text-rose-300">ESC</span>
                 </>
               )}
             </div>
@@ -1220,6 +1236,32 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 النيترو والدريفت
               </span>
             )}
+            {hud.manualTransmission && (
+              <div className="flex items-center gap-1 mr-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!layoutEditMode) onShiftDown?.();
+                  }}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-amber-300/70 bg-[#0b2335e6] active:bg-amber-600/80 text-amber-200 font-telemetry text-lg font-black flex items-center justify-center shadow-lg cursor-pointer touch-none select-none"
+                  aria-label="خفض الترس"
+                  title="خفض الترس (Q)"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!layoutEditMode) onShiftUp?.();
+                  }}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-emerald-300/70 bg-[#0b2335e6] active:bg-emerald-600/80 text-emerald-200 font-telemetry text-lg font-black flex items-center justify-center shadow-lg cursor-pointer touch-none select-none"
+                  aria-label="رفع الترس"
+                  title="رفع الترس (E)"
+                >
+                  +
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1413,6 +1455,72 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             >
               إغلاق
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Developer Engineering Telemetry Overlay (toggle with F8) */}
+      {hud.devTelemetry && (
+        <div
+          dir="ltr"
+          className="pointer-events-none fixed bottom-24 left-2 sm:left-3 z-50 w-[min(360px,calc(100vw-16px))] rounded-xl border border-emerald-400/50 bg-[#050c14]/90 backdrop-blur-sm p-2 font-mono text-[9px] leading-tight text-emerald-100 shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-emerald-400/30 pb-1 mb-1 text-[10px] font-bold text-emerald-300">
+            <span>PHYSICS TELEMETRY [F8]</span>
+            <span>
+              {hud.fps} FPS · {hud.devTelemetry.lastStepTimeMs.toFixed(2)}ms ({hud.devTelemetry.substepsLastFrame}x)
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 mb-1">
+            <div>SPD: {hud.devTelemetry.speedKmh.toFixed(1)} km/h</div>
+            <div>RPM: {Math.round(hud.devTelemetry.rpm)} / {Math.round(hud.devTelemetry.redlineRpm)}</div>
+            <div>GEAR: {hud.devTelemetry.gear < 0 ? 'R' : hud.devTelemetry.gear === 0 ? 'N' : hud.devTelemetry.gear}</div>
+            <div>G-LON: {hud.devTelemetry.longG.toFixed(2)}</div>
+            <div>G-LAT: {hud.devTelemetry.latG.toFixed(2)}</div>
+            <div>SLIP: {hud.devTelemetry.sideslipDeg.toFixed(1)}°</div>
+            <div>YAW: {hud.devTelemetry.yawRateDegS.toFixed(1)}°/s</div>
+            <div>TRB: {hud.devTelemetry.turboBoost.toFixed(2)}</div>
+            <div>ENG: {Math.round(hud.devTelemetry.engineTemp * 100)}%</div>
+            <div>DRAG: {Math.round(hud.devTelemetry.dragForceN)}N</div>
+            <div>DF: {Math.round(hud.devTelemetry.downforceN)}N</div>
+            <div>
+              F/R: {Math.round(hud.devTelemetry.frontLoadShare * 100)}/{Math.round(hud.devTelemetry.rearLoadShare * 100)}
+            </div>
+            <div>
+              TEMP: {(hud.devTelemetry.avgTireTemp * 100).toFixed(0)}% / BRK:{hud.devTelemetry.avgBrakeHeat.toFixed(2)}
+            </div>
+            <div className="col-span-2 flex gap-1.5">
+              <span className={hud.devTelemetry.absActive ? 'text-amber-300 font-bold' : 'text-slate-500'}>ABS</span>
+              <span className={hud.devTelemetry.tcsActive ? 'text-sky-300 font-bold' : 'text-slate-500'}>TCS</span>
+              <span className={hud.devTelemetry.escActive ? 'text-rose-300 font-bold' : 'text-slate-500'}>ESC</span>
+              <span className="text-slate-300">
+                DMG E{Math.round(hud.devTelemetry.damage.engine * 100)} S{Math.round(hud.devTelemetry.damage.suspension * 100)} B{Math.round(hud.devTelemetry.damage.brakes * 100)} St{Math.round(hud.devTelemetry.damage.steering * 100)}
+              </span>
+            </div>
+          </div>
+          <div className="border-t border-emerald-400/20 pt-1 space-y-0.5 text-[8.5px]">
+            {hud.devTelemetry.wheels.map((wt, i) => {
+              const label = `${wt.isFront ? 'F' : 'R'}${wt.side < 0 ? 'L' : wt.side > 0 ? 'R' : 'C'}`;
+              return (
+                <div
+                  key={i}
+                  className={`grid grid-cols-6 gap-1 ${wt.grounded ? 'text-emerald-100' : 'text-rose-300'}`}
+                >
+                  <span className="font-bold">
+                    {label} {wt.surface.slice(0, 3).toUpperCase()}
+                  </span>
+                  <span>Fz:{Math.round(wt.fzN)}</span>
+                  <span>Fx:{Math.round(wt.fxN)}</span>
+                  <span>Fy:{Math.round(wt.fyN)}</span>
+                  <span>
+                    κ:{(wt.slipRatio * 100).toFixed(0)}% α:{wt.slipAngleDeg.toFixed(1)}°
+                  </span>
+                  <span>
+                    {wt.grounded ? `${(wt.suspCompressionM * 100).toFixed(1)}cm` : 'AIR'} {wt.steerDeg.toFixed(0)}°
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

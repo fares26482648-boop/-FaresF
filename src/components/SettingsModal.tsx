@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import {
   ControlSettings,
   GraphicsSettings,
+  PhysicsAssistSettings,
   getGraphicsPresetOverrides,
 } from '../game/types';
 import { FullScreenShell } from './FullScreenShell';
@@ -18,8 +19,10 @@ interface SettingsModalProps {
   open: boolean;
   settings: GraphicsSettings;
   controlSettings: ControlSettings;
+  physicsAssists: PhysicsAssistSettings;
   onChange: (next: GraphicsSettings) => void;
   onControlSettingsChange: (next: ControlSettings) => void;
+  onPhysicsAssistsChange: (next: PhysicsAssistSettings) => void;
   onEnterLayoutEdit: () => void;
   /** Admin-only VPN speed switch; omitted for normal players. */
   adminVpn?: { enabled: boolean; onChange: (next: boolean) => void };
@@ -40,7 +43,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onChange,
   controlSettings,
+  physicsAssists,
   onControlSettingsChange,
+  onPhysicsAssistsChange,
   onEnterLayoutEdit,
 }) => {
   const [codeInput, setCodeInput] = React.useState('');
@@ -120,6 +125,90 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             تخصيص أماكن الأزرار على الشاشة
           </button>
+        </div>
+
+        <div className="rounded-xl border border-emerald-400/20 bg-white/5 px-3 py-3 text-right space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white">أنظمة الثبات والتحكم الفيزيائي</span>
+            <span className="text-[10px] font-semibold text-emerald-300">
+              {physicsAssists.manualTransmission ? 'ناقل يدوي (E/Q)' : 'أوتوماتيكي'}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([
+              ['absEnabled', 'ABS', 'مانع انغلاق'],
+              ['tcsEnabled', 'TCS', 'منع انزلاق'],
+              ['escEnabled', 'ESC', 'ثبات إلكتروني'],
+            ] as const).map(([key, code, label]) => {
+              const active = physicsAssists[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    onPhysicsAssistsChange({ ...physicsAssists, [key]: !active })
+                  }
+                  className={`min-h-[42px] rounded-lg px-1.5 py-1.5 border cursor-pointer transition-colors flex flex-col items-center justify-center touch-manipulation ${
+                    active
+                      ? 'bg-emerald-600/85 border-emerald-300 text-white'
+                      : 'bg-black/30 border-white/15 text-slate-300'
+                  }`}
+                >
+                  <span className="font-telemetry text-[11px] font-black leading-none" dir="ltr">
+                    {code}
+                  </span>
+                  <span className="text-[9px] mt-0.5 leading-none">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              [false, 'أوتوماتيكي'],
+              [true, 'يدوي (+ / -)'],
+            ] as const).map(([isManual, label]) => (
+              <button
+                key={String(isManual)}
+                type="button"
+                onClick={() =>
+                  onPhysicsAssistsChange({
+                    ...physicsAssists,
+                    manualTransmission: isManual,
+                  })
+                }
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-[11px] font-extrabold cursor-pointer border transition-colors touch-manipulation ${
+                  physicsAssists.manualTransmission === isManual
+                    ? 'bg-sky-500 border-sky-200 text-white'
+                    : 'bg-black/30 border-white/15 text-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-0.5">
+            <span className="text-[11px] font-bold text-slate-200 shrink-0">مساعد التوجيه</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={physicsAssists.steerAssist}
+              onChange={(e) =>
+                onPhysicsAssistsChange({
+                  ...physicsAssists,
+                  steerAssist: parseFloat(e.target.value),
+                })
+              }
+              className="flex-1 accent-emerald-400 cursor-pointer"
+            />
+            <span className="font-telemetry text-xs font-bold text-emerald-300 w-10 text-left" dir="ltr">
+              {Math.round(physicsAssists.steerAssist * 100)}%
+            </span>
+          </div>
+          <div className="text-[9px] text-slate-400">
+            اضبط مساعد التوجيه على 0% لتجربة فيزياء الإطارات الخالصة بدون تدخل.
+          </div>
         </div>
 
         <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-right space-y-2">

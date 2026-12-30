@@ -15,10 +15,20 @@ import {
   HudState,
   MissionResultSummary,
   PhotoFilterId,
+  PhysicsAssistSettings,
   RaceDifficulty,
   RaceResultSummary,
   RaceStatus,
 } from './types';
+import {
+  VehiclePhysicsSolver,
+  type EnvironmentInput,
+  type PhysicsTelemetry,
+  type VehicleControlsInput,
+  type WheelLayout,
+} from './physics/vehiclePhysics';
+import type { SurfaceType } from './physics/tireModel';
+import { getVehiclePhysicsConfig } from './physics/vehicleSpecs';
 import {
   computeRaceRewardEgp,
   DIFFICULTY_CONFIGS,
@@ -731,10 +741,38 @@ export class FaresRacingEngine {
   private camSlopePitch = 0;
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
-  /** 0..1 strength of the yaw-response assist that makes steering follow the wheel angle quickly. */
-  // Strength of the grip-limited yaw-response assist. Measured: >=3 lets every car reach its tyre-grip lateral G at full
-  // lock (0.78 left Aston/Jeep ~25% short, 6 gives no further gain). Per-substep gain is clamped below.
-  private steerAssist = 3.0;
+  /** Optional mild mobile steering assist (0 = pure physics, 1 = gentle stabilization). */
+  private steerAssist = 0.25;
+  private physics = new VehiclePhysicsSolver(getVehiclePhysicsConfig(CARS_CATALOG[0]));
+  private devTelemetryEnabled = false;
+  private readonly _physControls: VehicleControlsInput = {
+    throttle: 0,
+    brake: 0,
+    steerTarget: 0,
+    handbrake: false,
+    nitro: false,
+    nitroMult: 1.35,
+    speedBoostMult: 1.0,
+    speedLimitHintMs: Infinity,
+    locked: false,
+  };
+  private readonly _physWheelOffsets = new Float64Array(6);
+  private readonly _physWheelSurfaces: SurfaceType[] = ['asphalt', 'asphalt', 'asphalt', 'asphalt', 'asphalt', 'asphalt'];
+  private readonly _physEnv: EnvironmentInput = {
+    groundY: 0,
+    sinSlopePitch: 0,
+    sinSlopeRoll: 0,
+    wetness: 0,
+    windWorldX: 0,
+    windWorldZ: 0,
+    isAirborne: false,
+    airHeightM: 0,
+    verticalLoadScale: 1.0,
+    wheelGroundOffsets: undefined,
+    wheelSurfaces: undefined,
+    uniformSurface: 'asphalt',
+  };
+  private readonly _physWheelLayoutBuf: WheelLayout[] = [];
   private rearBumpTimer = 0;
   private rearBumpJolt = 0;
   private camHeading = 0;
@@ -1618,6 +1656,7 @@ export class FaresRacingEngine {
       onReady: this.compileObjectShadersAsync,
     });
     this.playerCar.group.position.set(0, 0, 0);
+    this.syncPhysicsVehicleConfig(true);
     // Soft grounded radial contact shadow decal (0.01 ms GPU) for phones where real shadow maps are off.
     if (!this.contactShadowMesh) {
       const shCanvas = document.createElement('canvas');
@@ -2443,6 +2482,7 @@ export class FaresRacingEngine {
     this.updateDayNightCycle(this.dayPhase, true);
     this.playerCar.setInteriorView(this.camMode === 2);
     this.scene.add(this.playerCar.group);
+    this.syncPhysicsVehicleConfig(true);
     if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -2628,6 +2668,7 @@ export class FaresRacingEngine {
     this.duneRoll = 0;
     this.playerCar.group.rotation.set(0, targetHeading, 0);
     this.playerCar.bodyTiltGroup.rotation.set(0, 0, 0);
+    this.physics.reset(x, z, targetHeading);
     this.wantedLevel = 0;
     this.pursuitTimer = 0;
     this.pursuitCount = 0;
@@ -3059,6 +3100,8 @@ export class FaresRacingEngine {
     const gridY = this.roadElevationAt(sx, sz);
     this.visualRideY = gridY;
     this.playerCar.group.position.set(sx, gridY + this.groundTrim, sz);
+    this.syncPhysicsVehicleConfig(true);
+    this.physics.reset(sx, sz, startHdg);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.suspOffsets.fill(0);
@@ -3397,6 +3440,7 @@ export class FaresRacingEngine {
     this.safePz = cp0.z;
     this.skidMarks.clearAll();
     this.playerCar.group.position.set(cp0.x, 0, cp0.z);
+    this.physics.reset(cp0.x, cp0.z, hdg);
     this.dunePitch = 0;
     this.duneRoll = 0;
     this.suspOffsets.fill(0);
@@ -3437,6 +3481,61 @@ export class FaresRacingEngine {
     this.hoodSmokeTimer = 0;
     this.smokeTimer = 0;
     this.say('🔧 تم إصلاح السيارة بالكامل!', 1900);
+  }
+
+  public setPhysicsAssistSettings(assist: PhysicsAssistSettings) {
+    this.physics.stability.absEnabled = assist.absEnabled;
+    this.physics.stability.tcsEnabled = assist.tcsEnabled;
+    this.physics.stability.escEnabled = assist.escEnabled;
+    this.physics.stability.steerAssist = THREE.MathUtils.clamp(assist.steerAssist, 0, 1);
+    this.physics.stability.manualTransmission = assist.manualTransmission;
+    this.steerAssist = this.physics.stability.steerAssist;
+  }
+
+  public shiftUp(): boolean {
+    if (!this.physics.stability.manualTransmission) return false;
+    return this.physics.shiftUp();
+  }
+
+  public shiftDown(): boolean {
+    if (!this.physics.stability.manualTransmission) return false;
+    return this.physics.shiftDown();
+  }
+
+  public setDevTelemetryEnabled(enabled: boolean) {
+    this.devTelemetryEnabled = enabled;
+  }
+
+  public toggleDevTelemetry(): boolean {
+    this.devTelemetryEnabled = !this.devTelemetryEnabled;
+    return this.devTelemetryEnabled;
+  }
+
+  public getPhysicsTelemetry(): PhysicsTelemetry {
+    return this.physics.telemetry;
+  }
+
+  private syncPhysicsVehicleConfig(resetPose = false) {
+    const cfg = getVehiclePhysicsConfig(this.playerEffectiveSpec, this.playerUpgrades);
+    const layouts = this._physWheelLayoutBuf;
+    layouts.length = 0;
+    if (this.playerCar && this.playerCar.wheels.length > 0) {
+      for (let i = 0; i < this.playerCar.wheels.length && i < 6; i++) {
+        const w = this.playerCar.wheels[i];
+        const side: -1 | 0 | 1 = Math.abs(w.xLocal) < 0.08 ? 0 : w.side < 0 ? -1 : 1;
+        layouts.push({
+          xM: w.xLocal,
+          zM: w.zLocal,
+          side,
+          isFront: w.isFront,
+          radiusM: w.actualRadius || this.playerSpec.wheelRadius || cfg.tireRadiusM,
+        });
+      }
+    }
+    this.physics.setConfig(cfg, layouts.length > 0 ? layouts : undefined);
+    if (resetPose && this.playerCar) {
+      this.physics.reset(this.playerCar.group.position.x, this.playerCar.group.position.z, this.heading);
+    }
   }
 
   public emergencyRefuel() {
@@ -3786,6 +3885,7 @@ export class FaresRacingEngine {
       if (Math.abs(lateral) > 0.35 && impact > 6) {
         this.damagePull = THREE.MathUtils.clamp(this.damagePull + Math.sign(lateral) * Math.min(0.6, impact * 0.03), -1, 1);
       }
+      this.physics.applyDirectionalDamage(impact, wx, wz);
     }
   }
 
@@ -3794,6 +3894,7 @@ export class FaresRacingEngine {
     resetCarDamage(this.playerCar.group);
     this.playerDented = false;
     this.damagePull = 0;
+    this.physics.repairDamage();
   }
 
   private ensureDebrisPool() {
@@ -3904,38 +4005,18 @@ export class FaresRacingEngine {
    * glancing hits scrape along the surface (Coulomb friction) while the car is turned parallel to it.
    */
   private applyStaticImpact(nx: number, nz: number, rx: number, rz: number): { impact: number; slide: number } | null {
-    const vn = this.vx * nx + this.vz * nz;
-    if (vn >= 0) return null;
-    const impact = -vn;
-    const k2 = 1.35;
-    const e = impact < 4 ? 0.06 : impact < 12 ? 0.16 : 0.24;
-    const arm = rz * nx - rx * nz;
-    const jn = (-(1 + e) * vn) / (1 + (arm * arm) / k2);
-    const tx = -nz;
-    const tz = nx;
-    const vt = this.vx * tx + this.vz * tz;
-    const armT = rz * tx - rx * tz;
-    const maxFriction = 0.32 * jn;
-    const jt = THREE.MathUtils.clamp(-vt / (1 + (armT * armT) / k2), -maxFriction, maxFriction);
-    const jx = jn * nx + jt * tx;
-    const jz = jn * nz + jt * tz;
-    this.vx += jx;
-    this.vz += jz;
-    const dOmega = (rz * jx - rx * jz) / k2;
-    this.angularVel = THREE.MathUtils.clamp(this.angularVel - dOmega * 0.8, -5, 5);
-    // Directional chassis shock on wall/barrier collision (nose-hit dips nose, side-hit rolls chassis)
-    if (impact > 2.2) {
-      const fxI = -Math.sin(this.heading);
-      const fzI = -Math.cos(this.heading);
-      const rxI = Math.cos(this.heading);
-      const rzI = -Math.sin(this.heading);
-      const frontDot = nx * fxI + nz * fzI;
-      const sideDot = nx * rxI + nz * rzI;
-      const shock = Math.min(1.6, impact * 0.048);
-      this.pitchVel += frontDot * shock;
-      this.rollVel += sideDot * shock * 0.9;
-    }
-    return { impact, slide: vt };
+    this.physics.vx = this.vx;
+    this.physics.vz = this.vz;
+    this.physics.heading = this.heading;
+    const res = this.physics.applyStaticImpact(nx, nz, rx, rz);
+    if (!res) return null;
+    this.vx = this.physics.vx;
+    this.vz = this.physics.vz;
+    this.vf = this.physics.vf;
+    this.angularVel = this.physics.extraAngularVel;
+    this.pitchVel = this.physics.pitchVel;
+    this.rollVel = this.physics.rollVel;
+    return res;
   }
 
   private roadSurfaceAt(x: number, z: number, rideY: number): number {
@@ -4519,6 +4600,17 @@ export class FaresRacingEngine {
     const normalLoadMult = THREE.MathUtils.clamp(this.wheelLoadScale * downforce, 0.28, 1.88);
     let a = 0;
 
+    // ── Realistic Rigid-Body Vehicle Dynamics Simulator (Fixed-Timestep Accumulator) ──
+    const gearbox = getGearboxProfile(effSpec);
+    const gearCount = this.physics.config.gearRatios.length;
+    const sinSlopePitch = Math.sin(this.dunePitch);
+    const sinSlopeRoll = Math.sin(this.duneRoll);
+    const isAwd4x4 = this.physics.config.drivetrain === 'AWD';
+    const isFwdCar = this.physics.config.drivetrain === 'FWD';
+    const isRwdSport = this.physics.config.drivetrain === 'RWD' && this.physics.config.isSport;
+    const isThreeWheelCar = effSpec.wheelCount === 3;
+    const isLongBusCar = this.physics.config.isHeavyBus;
+
     // Fuel consumption curve (~110-140s full-throttle range across highways)
     if (!locked) {
       const burnRate = nt ? 1.55 : driveThrottle ? (gas ? 0.42 : 0.28) + (sv / maxMs) * 0.42 : 0.015;
@@ -4529,94 +4621,16 @@ export class FaresRacingEngine {
       }
     }
 
-    // Realistic multi-speed gearbox driven by shared gear ratios, final drive & slope-aware shift logic
-    this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
-    const gearbox = getGearboxProfile(effSpec);
-    const gearCount = gearbox.ratios.length;
-    const topRatio = gearbox.ratios[gearCount - 1];
-    const sinSlopePitch = Math.sin(this.dunePitch);
-    const sinSlopeRoll = Math.sin(this.duneRoll);
-    if (gearCount === 1 || this.vf < -0.5) {
-      this.currentGearNum = 1;
-    } else {
-      this.currentGearNum = Math.min(gearCount, Math.max(1, this.currentGearNum));
-      const curIdx = this.currentGearNum - 1;
-      const curRedlineMs = vm * (topRatio / gearbox.ratios[curIdx]);
-      // Climbing holds gears longer for torque; descending off-throttle downshifts early for engine braking
-      const uphillHold = Math.max(0, sinSlopePitch) * 0.16;
-      const downhillHold = !gas && sinSlopePitch < -0.04 ? Math.min(0.14, -sinSlopePitch * 0.65) : 0;
-      const upshiftTrigger = curRedlineMs * Math.min(1.01, (gas ? 0.94 : 0.72) + uphillHold);
-      // Kickdown / downshift checks what RPM the lower gear would land at
-      const lowerRedlineMs = curIdx > 0 ? vm * (topRatio / gearbox.ratios[curIdx - 1]) : 0;
-      const downshiftTrigger = lowerRedlineMs * (gas ? 0.62 + uphillHold * 0.55 : 0.46 + Math.max(uphillHold, downhillHold) * 0.65);
-      if (this.currentGearNum < gearCount && this.vf > upshiftTrigger) {
-        this.currentGearNum++;
-        if (gas && gearbox.shiftCutSec > 0) this.shiftCutTimer = gearbox.shiftCutSec;
-      } else if (this.currentGearNum > 1 && this.vf < downshiftTrigger) {
-        this.currentGearNum--;
-      }
+    // Steering rack target (crisp self-centering & zero drift on straight asphalt)
+    if (!this.inputs.wheelDragging) {
+      this.inputs.wheelAngle *= Math.exp(-dt * 12.5);
+      if (Math.abs(this.inputs.wheelAngle) < 0.35) this.inputs.wheelAngle = 0;
     }
-    const estGearIdx = this.vf < -0.5 ? 0 : Math.min(gearCount - 1, Math.max(0, this.currentGearNum - 1));
-    const activeGearRatio = gearbox.ratios[estGearIdx];
-    const activeGearRedlineMs = Math.max(4, vm * (topRatio / activeGearRatio));
-    const rpmFrac = THREE.MathUtils.clamp((this.rpm - 900) / Math.max(1200, effSpec.redlineRpm - 900), 0, 1);
-    // Real torque multiplication scaled gently from gear ratio so 1st pulls strong and top gears stretch against wind drag
-    const gearRatioTorque = gearCount === 1 ? 1.08 : Math.min(1.52, Math.max(0.76, Math.pow(activeGearRatio / topRatio, 0.34)));
-    // Rotating flywheel/wheel inertia slows acceleration more noticeably in lower gears
-    const rotInertiaFactor = 1.0 + gearbox.rotatingInertia[estGearIdx];
-    // Real power-to-weight thrust modulation (hp / metric ton) so light supercars leap & heavy buses build momentum realistically
-    const hpPerTon = effSpec.horsepower / Math.max(0.30, effSpec.massKg / 1000);
-    const powerWeightMult = THREE.MathUtils.clamp(Math.pow(hpPerTon / 195, 0.22), 0.72, 1.32);
-    const torqueBand = sampleTorqueCurve(effSpec.engineType, rpmFrac);
-    // Soft electronic rev-limiter cut prevents unrealistic over-revving at redline
-    const revLimiterCut =
-      !nt && !speedBoost && !paidBoost && this.currentGearNum === gearCount && rpmFrac > 0.96
-        ? Math.max(0.15, 1.0 - ((rpmFrac - 0.96) / 0.05) * 0.85)
-        : 1.0;
-    const shiftCutMult = gearbox.shiftCutSec > 0 && this.shiftCutTimer > 0 ? 0.14 : 1.0;
+    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 62, -1, 1);
+    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.08) * this.wheelSensitivity;
+    const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel, -1, 1);
 
-    const isAwd4x4 = Boolean(effSpec.isBedouin4x4);
-    const isFwdCar = effSpec.brand === 'Renault' || effSpec.id.includes('megane');
-    const isRwdSport =
-      !isAwd4x4 &&
-      !isFwdCar &&
-      effSpec.wheelCount !== 3 &&
-      (effSpec.engineType === 'v8_sc' ||
-        effSpec.engineType === 'v8_fp' ||
-        effSpec.engineType === 'v6_tt' ||
-        effSpec.maxSpeedKmh >= 240);
-    // Warm tires slightly raise peak grip (realistic optimal tire window ~0.45..0.85)
-    const tireHeatGrip = 0.94 + 0.10 * Math.exp(-Math.pow((this.tireTemp - 0.65) / 0.36, 2));
-
-    // Progressive mechanical throttle actuator (crisp tip-in, natural rev hang & engine inertia)
-    const rawThrottleTarget = gas ? 1.0 : 0.0;
-    this.throttleSmooth = THREE.MathUtils.damp(
-      this.throttleSmooth,
-      rawThrottleTarget,
-      gas ? (effSpec.engineType === 'ev_metro' ? 28 : 16.5) : 13.5,
-      dt
-    );
-    // Progressive brake pedal actuator: light tap gives gentle modulation; sustained hold or panic engages full ABS force
-    if (brk && this.vf > 0.65) {
-      const panicBoost = hb || sv > 42 ? 1.8 : 1.0;
-      const rampTarget = 1.0;
-      if (this.brakePedal < 0.42) {
-        this.brakePedal = 0.42;
-      } else {
-        this.brakePedal = Math.min(rampTarget, this.brakePedal + dt * 3.4 * panicBoost);
-      }
-    } else {
-      this.brakePedal = Math.max(0, this.brakePedal - dt * 18.0);
-    }
-    // Weight impact on stopping distance: heavier vehicles carry far more kinetic momentum under braking
-    const massBrakeScale = THREE.MathUtils.clamp(Math.pow(1550 / Math.max(320, effSpec.massKg), 0.16), 0.72, 1.12);
-    // High-speed wet aquaplaning factor (mild, controllable softening rather than ice-skating)
-    const aquaplaneLoss =
-      wetness > 0.15 && sv > 32
-        ? Math.min(isAwd4x4 ? 0.06 : 0.12, ((sv - 32) / 55) * wetness * (isAwd4x4 ? 0.07 : 0.14))
-        : 0;
-
-    // Aerodynamic slipstream / drafting tow behind nearby traffic & rivals ahead (zero-GC scan)
+    // Aerodynamic slipstream / drafting tow behind nearby traffic & rivals ahead
     let targetDraft = 0;
     if (!isAirborneNow && sv > 22 && this.vf > 18) {
       const tCars = this.traffic?.cars;
@@ -4635,20 +4649,6 @@ export class FaresRacingEngine {
           if (strength > targetDraft) targetDraft = strength;
         }
       }
-      for (let i = 0; i < this.rivals.length; i++) {
-        const rv = this.rivals[i];
-        if (!rv.car.group.visible) continue;
-        const rPos = rv.car.group.position;
-        const dx = rPos.x - px;
-        const dz = rPos.z - pz;
-        const along = dx * fx + dz * fz;
-        if (along <= 6 || along >= 38) continue;
-        const lat = Math.abs(dx * rx + dz * rz);
-        if (lat >= 2.9) continue;
-        if (Math.cos(rv.heading - this.heading) <= 0.65) continue;
-        const strength = (1 - Math.abs(along - 17) / 21) * (1 - lat / 2.9);
-        if (strength > targetDraft) targetDraft = strength;
-      }
     }
     this.slipstreamBoost = THREE.MathUtils.damp(
       this.slipstreamBoost,
@@ -4656,602 +4656,118 @@ export class FaresRacingEngine {
       targetDraft > this.slipstreamBoost ? 5.5 : 3.2,
       dt
     );
-    const draftTowMult = 1 + this.slipstreamBoost * 0.14;
 
-    // Longitudinal acceleration driven by Torque Curve, Gear Ratios, Power-to-Weight, Rev Limiter, Slipstream & Surface Traction
-    if (gas || (this.throttleSmooth > 0.04 && !brk && this.vf >= 0)) {
-      if (gas) this.reverseHoldTimer = 0;
-      if (!isAirborneNow) {
-        if (gas && this.vf < -0.5) {
-          a = effSpec.braking * massBrakeScale * (0.94 + Math.max(0, -sinSlopePitch) * 0.22);
-        } else {
-          const surfaceTraction = onSandInit
-            ? (isAwd4x4 ? 0.96 : 0.75)
-            : 1 - wetness * (isAwd4x4 ? 0.05 : 0.14) - aquaplaneLoss * 0.5;
-          const launchBoost = 1 + 0.18 * Math.exp(-sv / 12.5);
-          const nitroBoost = 1.44 + nitroStage * 0.08;
-          const speedBoostAccel = speedBoost ? 3 : 1;
-          const accelBase = nt
-            ? effSpec.accelRate * nitroBoost * powerWeightMult
-            : effSpec.accelRate * launchBoost * speedBoostAccel * powerWeightMult;
-          // Authentic uphill/downhill axle-load traction:
-          const gradeTraction = isAwd4x4
-            ? 1 + THREE.MathUtils.clamp(sinSlopePitch * 0.12, -0.05, 0.10)
-            : isFwdCar
-            ? 1 - THREE.MathUtils.clamp(sinSlopePitch * 0.30, -0.10, 0.17)
-            : 1 + THREE.MathUtils.clamp(sinSlopePitch * 0.22, -0.10, 0.15);
-          const throttleMult = nt ? 1.0 : this.throttleSmooth;
-          // Speed envelope tapers smoothly into aerodynamic drag equilibrium (no unrealistic infinite pull)
-          const topSpeedTaper = Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / Math.max(1, vm * (1.02 + this.slipstreamBoost * 0.05)), 3.1));
-          a =
-            (accelBase *
-              throttleMult *
-              torqueBand *
-              gearRatioTorque *
-              surfaceTraction *
-              tireHeatGrip *
-              Math.min(1.22, 0.72 + normalLoadMult * 0.28) *
-              gradeTraction *
-              shiftCutMult *
-              revLimiterCut *
-              draftTowMult *
-              topSpeedTaper) /
-            rotInertiaFactor;
-        }
-      }
-    } else if (cruiseEngaged && !isAirborneNow) {
-      this.reverseHoldTimer = 0;
-      const speedErr = this.cruiseTargetMs - this.vf;
-      if (speedErr > -0.4) {
-        const gradeFeedFwd = THREE.MathUtils.clamp(sinSlopePitch * 9.81, -4.5, 9.5);
-        const cruiseThrottle = THREE.MathUtils.clamp(0.18 + speedErr * 0.26 + gradeFeedFwd * 0.06, 0, 0.96);
-        a =
-          (effSpec.accelRate * powerWeightMult * cruiseThrottle * torqueBand *
-            Math.max(0, 1 - Math.pow(Math.max(this.vf, 0) / vm, 2.6))) /
-          rotInertiaFactor;
-      } else if (sinSlopePitch < -0.03 && speedErr < -0.8) {
-        a = Math.max(-5.5, speedErr * 1.45);
-      }
-    }
-    if (brk) {
-      if (this.vf > 0.65) {
-        this.reverseHoldTimer = 0;
-        if (!isAirborneNow) {
-          // Progressive pedal modulation -> full ABS threshold braking scaled by vehicle mass, aero & slope load
-          const absMod = 1 - Math.abs(this.steer) * 0.11;
-          const wetBrakeMult = 1 - wetness * (isAwd4x4 ? 0.07 : 0.15);
-          const sandBrakeMult = onSandInit ? (isAwd4x4 ? 0.94 : 0.84) : 1.0;
-          const slopeBrakeMod = 1 - THREE.MathUtils.clamp(-sinSlopePitch * 0.22, -0.06, 0.12);
-          // Thermal brake fade when rotors glow past optimal heat window (max 14% fade so stops stay fair & tactile)
-          const brakeFadeMult = this.brakeHeat > 1.85 ? Math.max(0.86, 1 - (this.brakeHeat - 1.85) * 0.12) : 1.0;
-          const pedalForce = Math.max(0.42, this.brakePedal);
-          a =
-            -effSpec.braking *
-            massBrakeScale *
-            pedalForce *
-            (0.88 + 0.24 * Math.min(1, sv / 22)) *
-            (1 + (normalLoadMult - 1) * 0.46) *
-            absMod *
-            wetBrakeMult *
-            sandBrakeMult *
-            tireHeatGrip *
-            brakeFadeMult *
-            slopeBrakeMod;
-        }
-      } else if (!isAirborneNow && this.vf > -0.25 && !gas) {
-        // Smooth hill-hold before engaging Reverse gear (prevents sudden rollback on climbs)
-        this.vf = 0;
-        this.reverseHoldTimer += dt;
-        if (this.reverseHoldTimer >= 0.22) {
-          a = -8.2 * Math.max(0.68, massBrakeScale);
-        }
-      } else if (!isAirborneNow) {
-        a = -8.2 * Math.max(0.68, massBrakeScale);
-      }
-    } else if (!driveThrottle) {
-      this.reverseHoldTimer = 0;
-    }
-
-    // Steering rack target (crisp self-centering & direct proportional feel for both buttons and wheel)
-    if (!this.inputs.wheelDragging) {
-      this.inputs.wheelAngle *= Math.exp(-dt * 12.5);
-      if (Math.abs(this.inputs.wheelAngle) < 0.35) this.inputs.wheelAngle = 0;
-    }
-    const normWheel = THREE.MathUtils.clamp(this.inputs.wheelAngle / 62, -1, 1);
-    const curvedWheel = Math.sign(normWheel) * Math.pow(Math.abs(normWheel), 1.08) * this.wheelSensitivity;
-    // Dead-center straight driving on asphalt so roads never pull the car sideways
-    const camberSteerPull =
-      !isAirborneNow && onSandInit && sv > 5 && Math.abs(sinSlopeRoll) > 0.06
-        ? THREE.MathUtils.clamp(-sinSlopeRoll * 0.08, -0.025, 0.025)
-        : 0;
-    const rawTargetSteer = THREE.MathUtils.clamp((rg ? 1 : 0) - (lf ? 1 : 0) + curvedWheel + camberSteerPull, -1, 1);
-
-    // ── Per-Wheel Contact-Patch Surface Friction, Tire Pressure & Weight Setup ──
-    const isThreeWheelCar = effSpec.wheelCount === 3;
-    const isLongBusCar = effSpec.id === 'city_bus_eg' || effSpec.id.includes('bus') || effSpec.id.includes('coach');
-    const coldPressureBar = isLongBusCar
-      ? 3.40
-      : isAwd4x4
-      ? (onSandInit ? 1.95 : 2.35) // Lower off-road pressure softens sidewall & widens sand contact patch
-      : isRwdSport || isHyperAero
-      ? 2.25
-      : isThreeWheelCar
-      ? 1.95
-      : 2.40;
-    this.tirePressureOptBar = isLongBusCar ? 3.45 : isAwd4x4 ? (onSandInit ? 2.00 : 2.40) : isRwdSport || isHyperAero ? 2.32 : isThreeWheelCar ? 2.00 : 2.45;
-    // Simplified ideal-gas pressure build-up from tire temperature
-    const targetPressureBar = coldPressureBar * (1 + (this.tireTemp - 0.25) * 0.16);
-    this.tirePressureBar = THREE.MathUtils.damp(this.tirePressureBar, targetPressureBar, 2.2, dt);
-    const pDev = (this.tirePressureBar - this.tirePressureOptBar) / Math.max(0.5, this.tirePressureOptBar);
-    // Pressure shapes contact-patch stiffness, rolling resistance, and asphalt vs sand grip
-    const pressureGripAsphalt = THREE.MathUtils.clamp(1.02 - pDev * pDev * 0.36, 0.88, 1.03);
-    const pressureGripSand = THREE.MathUtils.clamp(1.0 + Math.max(0, -pDev) * 0.32 - Math.max(0, pDev) * 0.14, 0.90, 1.12);
-    const pressureCrrMult = THREE.MathUtils.clamp(1.0 + Math.max(0, -pDev) * 0.28 - Math.max(0, pDev) * 0.12, 0.90, 1.24);
-    const pressureStiffMult = THREE.MathUtils.clamp(1.0 + pDev * 0.36, 0.84, 1.16);
-
-    // Base peak friction coefficient per surface type (dry asphalt strongly grippy, wet significantly lower)
-    const dryAsphaltMu =
-      (isHyperAero ? 1.38 : isRwdSport ? 1.30 : isAwd4x4 ? 1.12 : isLongBusCar || isThreeWheelCar ? 1.06 : 1.21) *
-      (0.88 + effSpec.handling * 0.14);
-    const sandBaseMu = effSpec.desertGripBonus
-      ? 0.56 + (effSpec.desertGripBonus - 0.7) * 0.65
-      : isAwd4x4
-      ? 0.76
-      : 0.56;
-    const gravelBaseMu = Math.min(0.92, sandBaseMu + 0.16);
-    const wetPenalty = 1 - wetness * (isAwd4x4 ? 0.14 : 0.22) - aquaplaneLoss;
-    const wetAsphaltMu = Math.max(0.72, dryAsphaltMu * wetPenalty);
-
+    // Populate per-wheel surface type & ground height offset for the physics solver
     const pWheelsPhys = this.playerCar.wheels;
-    const wheelCountPhys = Math.max(1, pWheelsPhys.length);
+    const wheelCountPhys = Math.min(6, Math.max(1, pWheelsPhys.length));
     const cosHPhys = Math.cos(this.heading);
     const sinHPhys = Math.sin(this.heading);
-    // Only run per-wheel road surface queries near actual curb/shoulder transitions (10.5..20m) to eliminate wasted lane raycasts
     const nearSurfaceEdge = initRoadDist >= 9.8 && initRoadDist <= 21.5;
-    let avgSurfaceMu = 0;
-    let avgSurfaceCrr = 0;
-    let frontWheelCount = 0;
-    let rearWheelCount = 0;
-    let frontZSum = 0;
-    let rearZSum = 0;
-    let maxTrackHalf = 0.75;
-
+    const baseSurf: SurfaceType = initRoadDist > 20 ? 'sand' : initRoadDist > 14.5 ? 'gravel' : initRoadDist > 10.5 ? 'curb' : wetness > 0.14 ? 'wet' : 'asphalt';
     for (let wi = 0; wi < wheelCountPhys; wi++) {
-      const w = pWheelsPhys[wi];
-      if (w.isFront) {
-        frontWheelCount++;
-        frontZSum += w.zLocal * CAR_SCALE;
-      } else {
-        rearWheelCount++;
-        rearZSum += w.zLocal * CAR_SCALE;
-      }
-      const axLocal = Math.abs(w.xLocal * CAR_SCALE);
-      if (axLocal > maxTrackHalf) maxTrackHalf = axLocal;
-
       let wd = initRoadDist;
+      const w = pWheelsPhys[wi];
       if (nearSurfaceEdge && this.city) {
         const wxP = px + (w.xLocal * cosHPhys + w.zLocal * sinHPhys) * CAR_SCALE;
         const wzP = pz + (-w.xLocal * sinHPhys + w.zLocal * cosHPhys) * CAR_SCALE;
         const ws = this.city.getRoadSurfaceAt(wxP, wzP, 30, this.visualRideY);
         wd = ws ? ws.distance : 99;
       }
-
-      let wMu = wetAsphaltMu * pressureGripAsphalt;
-      let wCrr = (0.014 + wetness * 0.008) * pressureCrrMult;
-      let wIsSand = 0;
-      if (wd <= 10.5) {
-        // Pure asphalt (dry or wet)
-        wMu = wetAsphaltMu * pressureGripAsphalt;
-        wCrr = (0.014 + wetness * 0.008) * pressureCrrMult;
-      } else if (wd <= 14.5) {
-        // Asphalt shoulder / curb transition
-        const tEdge = (wd - 10.5) / 4.0;
-        const shoulderMu = Math.max(gravelBaseMu, wetAsphaltMu * 0.84) * pressureGripAsphalt;
-        wMu = wetAsphaltMu * pressureGripAsphalt * (1 - tEdge) + shoulderMu * tEdge;
-        wCrr = (0.014 + wetness * 0.008 + tEdge * 0.014) * pressureCrrMult;
-      } else if (wd <= 20.0) {
-        // Packed dirt / gravel shoulder
-        const tDirt = (wd - 14.5) / 5.5;
-        wMu = gravelBaseMu * pressureGripSand * (1 - tDirt) + sandBaseMu * pressureGripSand * tDirt;
-        wCrr = (isAwd4x4 ? 0.042 + tDirt * 0.024 : 0.058 + tDirt * 0.045) * pressureCrrMult;
-        wIsSand = 0.65;
-      } else {
-        // Deep desert sand / dunes
-        wMu = sandBaseMu * pressureGripSand;
-        wCrr = (isAwd4x4 ? 0.068 : 0.112) * pressureCrrMult;
-        wIsSand = 1.0;
-      }
-      wMu *= tireHeatGrip;
-      this.wheelSurfaceMu[wi] = wMu;
-      this.wheelSurfaceCrr[wi] = wCrr;
-      this.wheelSurfaceIsSand[wi] = wIsSand;
-      avgSurfaceMu += wMu;
-      avgSurfaceCrr += wCrr;
+      const wSurf: SurfaceType = wd > 20 ? 'sand' : wd > 14.5 ? 'gravel' : wd > 10.5 ? 'curb' : wetness > 0.14 ? 'wet' : 'asphalt';
+      this._physWheelSurfaces[wi] = wSurf;
+      this._physWheelOffsets[wi] = 0;
     }
-    avgSurfaceMu /= wheelCountPhys;
-    avgSurfaceCrr /= wheelCountPhys;
 
-    // Normalize geometry back to real-world meters (CAR_SCALE only scales the 3D mesh)
-    // so rotational inertia and yaw dynamics aren't made sluggish by the 1.62x visual scale.
-    const frontZMean = frontWheelCount > 0 ? frontZSum / frontWheelCount : -1.8;
-    const rearZMean = rearWheelCount > 0 ? rearZSum / rearWheelCount : 1.8;
-    const wheelBasePhys = Math.max(1.75, (rearZMean - frontZMean) / CAR_SCALE);
-    const trackWidthPhys = Math.max(1.2, (maxTrackHalf * 2) / CAR_SCALE);
-    const cgHeightPhys = isHyperAero ? 0.44 : isRwdSport ? 0.48 : isAwd4x4 ? 0.72 : isLongBusCar ? 1.05 : isThreeWheelCar ? 0.68 : 0.56;
-    const massKg = Math.max(320, effSpec.massKg);
-    const refWheelLoadN = (massKg * 9.81) / wheelCountPhys;
-    // Snappy yaw moment of inertia tuned for agile street cornering
-    const yawInertia = massKg * (isLongBusCar ? 0.16 : isAwd4x4 ? 0.13 : 0.105) * wheelBasePhys * wheelBasePhys;
-
-    // Per-class agile street steering calibration:
-    // High turn-in lock at low/mid speeds and generous sweep authority at highway speeds
-    const DEG = Math.PI / 180;
-    const isCamaroOrSport = isRwdSport || isHyperAero;
-    const steerLowRad = (isLongBusCar ? 38 : isThreeWheelCar ? 45 : isAwd4x4 ? 42 : isCamaroOrSport ? 44 : 42) * DEG;
-    const steerHighRad = (isLongBusCar ? 11.5 : isThreeWheelCar ? 15.0 : isAwd4x4 ? 13.5 : isCamaroOrSport ? 16.0 : 14.0) * DEG;
-    const steerHalfSpeedMs = isLongBusCar ? 32 : isThreeWheelCar ? 36 : isAwd4x4 ? 38 : isCamaroOrSport ? 42 : 39;
-
-    // Unified handling agility multiplier per car class + garage handling upgrade
-    const handlingStageBonus = 1 + (this.playerUpgrades.handlingStage ?? 0) * 0.06;
-    const classAgility = isLongBusCar ? 0.84 : isThreeWheelCar ? 1.18 : isAwd4x4 ? 1.02 : isCamaroOrSport ? 1.14 : 1.06;
-    const handlingAgility = THREE.MathUtils.clamp((0.80 + effSpec.handling * 0.24) * classAgility * handlingStageBonus, 0.78, 1.38);
-
-    const driftFactor = effSpec.driftBias;
-    // Fixed internal physics cadence capped at 3 substeps (1/90s) on mobile to cut CPU spikes while keeping crisp handling.
-    const clampedPhysDt = Math.min(dt, 0.045);
-    const FIXED_SUB_DT = isMob ? 1 / 90 : 1 / 120;
-    const subSteps = locked ? 1 : Math.min(isMob ? 3 : 5, Math.max(1, Math.round(clampedPhysDt / FIXED_SUB_DT)));
-    const subDt = clampedPhysDt / subSteps;
-    let avgAccel = a;
-
-    for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
-      const sSpeed = Math.abs(this.vf);
-      // Progressive real-world steering rack: smooth initial bite, crisp mid-stroke carve, instant counter-steer switching
-      const switchingDir = rawTargetSteer * this.steer < -0.01;
-      const returningInput = Math.abs(rawTargetSteer) < Math.abs(this.steer) || switchingDir;
-      const highSpeedCalm = sSpeed > 38 ? Math.max(0.68, 1 - (sSpeed - 38) * 0.0046) : 1.0;
-      const initialSmooth = !returningInput && Math.abs(this.steer) < 0.22 ? 0.86 : 1.0;
-      const steerResp = hb
-        ? 30.0
-        : switchingDir
-          ? 56.0
-          : returningInput
-            ? 46.0
-            : 32.0 * highSpeedCalm * initialSmooth;
-      const maxSteerRate =
-        (hb ? 28.0 : switchingDir ? 52.0 : returningInput ? 44.0 : 30.0 * highSpeedCalm) *
-        (isLongBusCar ? 0.82 : 1.0);
-      const maxDelta = maxSteerRate * subDt;
-      this.steerInputFiltered = rawTargetSteer;
-      const nextSteer = this.steer + (rawTargetSteer - this.steer) * (1 - Math.exp(-subDt * steerResp));
-      this.steer += THREE.MathUtils.clamp(nextSteer - this.steer, -maxDelta, maxDelta);
-      if (Math.abs(rawTargetSteer) < 0.005 && Math.abs(this.steer) < 0.006) {
-        this.steerInputFiltered = 0;
-        this.steer = 0;
-      }
-
-      const sDownforce = 1.0 + aeroDownforceAtSpeed(sSpeed) / 9.81;
-      const totalNormalN = massKg * 9.81 * THREE.MathUtils.clamp(this.wheelLoadScale * sDownforce, 0.36, 1.85);
-
-      // Speed-sensitive Ackermann steering angle (no choking cap that locks the wheels at street speeds!)
-      const speedBlend = 1 / (1 + Math.pow(sSpeed / steerHalfSpeedMs, 1.25));
-      const counterSteerRoom = this.steer * vl < -0.35 ? Math.min(0.14, Math.abs(vl) * 0.018) : 0;
-      const maxSteerRad = steerHighRad + (steerLowRad - steerHighRad) * speedBlend + counterSteerRoom;
-      const baseSteerRad = this.steer * maxSteerRad;
-      const absTanBase = Math.abs(Math.tan(baseSteerRad));
-      const ackFactor = (trackWidthPhys * 0.5) / wheelBasePhys;
-      const innerSteerRad = absTanBase > 0.002 ? Math.atan(absTanBase / Math.max(0.42, 1 - ackFactor * absTanBase)) : 0;
-      const outerSteerRad = absTanBase > 0.002 ? Math.atan(absTanBase / (1 + ackFactor * absTanBase)) : 0;
-      const steerSign = Math.sign(baseSteerRad);
-
-      // Dynamic weight transfer across front/rear and left/right wheel contact patches (48/52 planted rear bias)
-      const slopeWeightShift = sinSlopePitch * 0.36;
-      const frontLoadFrac = THREE.MathUtils.clamp(
-        0.48 - (this.prevAccel * cgHeightPhys) / (9.81 * wheelBasePhys * 0.85) - slopeWeightShift,
-        0.24,
-        0.74
-      );
-      const rearLoadFrac = 1.0 - frontLoadFrac;
-      const latAccelEst = this.vf * this.yawRate;
-      const latTransferFrac = THREE.MathUtils.clamp(
-        (latAccelEst * cgHeightPhys) / (9.81 * trackWidthPhys * 0.72) + sinSlopeRoll * 0.35,
-        -0.36,
-        0.36
-      );
-
-      // Longitudinal load fraction per axle for combined-slip traction circle
-      const longLoadRatio = THREE.MathUtils.clamp(Math.abs(this.prevAccel) / (9.81 * Math.max(0.55, avgSurfaceMu)), 0, 0.90);
-      const frontLongShare = brk && this.vf > 0.5 ? 0.78 : isFwdCar ? 0.92 : isAwd4x4 ? 0.46 : 0.08;
-      const rearLongShare = brk && this.vf > 0.5 ? 0.45 : isFwdCar ? 0.08 : isAwd4x4 ? 0.54 : 0.92;
-      const brakeBiasF = THREE.MathUtils.clamp(0.64 - sinSlopePitch * 0.20, 0.48, 0.80);
-
-      // Accumulate real forces & yaw torque directly from every wheel's contact patch
-      let sumFx = 0;
-      let sumFy = 0;
-      let sumMz = 0;
-      let sumCaLat = 0;
-      let sumCaYaw = 0;
-      let driveTracWeight = 0;
-
-      if (!isAirborneNow) {
-        // Real traction-loss drifting ONLY: never artificially slash rear grip just because steer + gas are pressed!
-        for (let wi = 0; wi < wheelCountPhys; wi++) {
-          const w = pWheelsPhys[wi];
-          const xi = w.xLocal;
-          const zi = w.zLocal;
-
-          // Compute exact Ackermann angle for this wheel (+ = turned RIGHT, - = turned LEFT)
-          let delta = 0;
-          if (w.isFront) {
-            const isCenter = isThreeWheelCar || Math.abs(w.xLocal) < 0.08;
-            if (isCenter || absTanBase <= 0.002) {
-              delta = baseSteerRad;
-            } else {
-              // w.side > 0 is right wheel; turning right (+steer) makes right wheel the INNER wheel
-              const isInner = w.side * steerSign > 0;
-              delta = steerSign * (isInner ? innerSteerRad : outerSteerRad);
-            }
-          } else {
-            // Subtle rear stability toe-in / passive bushing compliance
-            delta = gas && sSpeed > 8 ? -w.side * Math.min(0.010, sSpeed * 0.00018) : 0;
-          }
-          this.wheelSteerAngles[wi] = delta;
-
-          // Contact-patch velocity in car frame: F = -Z (fwd), R = +X (right), omega = -yawRate around +Y
-          const vwFwd = this.vf - this.yawRate * xi;
-          const vwLat = vl - this.yawRate * zi;
-          this.wheelGroundForward[wi] = vwFwd;
-
-          const cosD = Math.cos(delta);
-          const sinD = Math.sin(delta);
-          const vtFwd = vwFwd * cosD + vwLat * sinD;
-          const vtLat = vwLat * cosD - vwFwd * sinD;
-
-          // Normal load Fz on this specific wheel (weight * load transfer)
-          const axleShare = w.isFront ? frontLoadFrac / Math.max(1, frontWheelCount) : rearLoadFrac / Math.max(1, rearWheelCount);
-          const isCenterWheel = Math.abs(w.xLocal) < 0.08;
-          const sideMult = isCenterWheel ? 1.0 : THREE.MathUtils.clamp(1.0 + w.side * latTransferFrac, 0.28, 1.72);
-          const fzWheel = Math.max(refWheelLoadN * 0.12, totalNormalN * axleShare * sideMult);
-          this.wheelPatchLoads[wi] = fzWheel / Math.max(1, totalNormalN);
-
-          // Nonlinear tire load sensitivity (heavily loaded tires lose slight peak μ efficiency)
-          const loadRatio = THREE.MathUtils.clamp(fzWheel / Math.max(100, refWheelLoadN), 0.25, 2.2);
-          const loadSensMu = Math.pow(loadRatio, -0.075);
-
-          // Surface friction & pressure-calibrated Pacejka lateral curve
-          // Wider rear tire balance (1.14x) produces authentic, planted neutral-to-slight-understeer stability.
-          const wIsSand = this.wheelSurfaceIsSand[wi];
-          let muEff = this.wheelSurfaceMu[wi] * loadSensMu * (w.isFront ? 1.0 : 1.14);
-          if (!w.isFront && hb && sSpeed > 0.5) {
-            muEff *= THREE.MathUtils.clamp(0.44 / driftFactor, 0.28, 0.50);
-          }
-          const isDrivenW = isAwd4x4 ? true : isFwdCar ? w.isFront : !w.isFront;
-          if (isDrivenW) driveTracWeight += this.wheelPatchLoads[wi] * muEff;
-
-          // Combined-slip traction circle softened under throttle so accelerating through corners never causes instant spinouts
-          const wheelLongShare = (w.isFront ? frontLongShare : rearLongShare) * longLoadRatio;
-          const circleFrac = Math.max(0.66, Math.sqrt(Math.max(0.35, 1.0 - Math.min(0.56, Math.pow(wheelLongShare * 0.62, 2)))));
-          const fyMax = muEff * fzWheel * circleFrac;
-
-          // Exact slip angle with low-speed denominator stabilization
-          const vDenom = Math.max(2.4, Math.abs(vtFwd));
-          const slipAng = Math.atan2(vtLat, vDenom);
-          const absSlip = Math.min(1.38, Math.abs(slipAng));
-          // High cornering stiffness with progressive plateau (zero sudden cliff drop/ice-skating)
-          const pB = (wIsSand > 0.5 ? 7.5 : wetness > 0.15 ? 11.2 : isRwdSport ? 14.0 : 13.0) * pressureStiffMult;
-          const pC = wIsSand > 0.5 ? 1.32 : 1.30;
-          const pE = wIsSand > 0.5 ? -0.42 : -0.35;
-          const bx = pB * absSlip;
-          const pacejkaNorm = Math.sin(pC * Math.atan(bx - pE * (bx - Math.atan(bx))));
-          const phi = Math.min(1.0, Math.abs(pacejkaNorm));
-
-          // Lateral restoring force opposes vtLat; rotate back from tire (tR, tF) into car (R, F) frame:
-          // tR = (cos δ, -sin δ) -> Fc_lat = Ft_lat * cos δ, Fc_fwd = -Ft_lat * sin δ (retarding cornering drag)
-          const ftLat = -Math.sign(vtLat) * fyMax * phi;
-          const fcLat = ftLat * cosD;
-          const fcFwd = -ftLat * sinD * 0.55;
-
-          // Store approximate slip ratio for visual smoke/skids & spin response
-          this.wheelSlipRatio[wi] = THREE.MathUtils.clamp(
-            Math.abs(slipAng) * 1.15 + (isDrivenW && gas && sSpeed < 16 ? 0.35 : 0) + (!w.isFront && hb ? 0.85 : 0),
-            0,
-            1.5
-          );
-
-          sumFy += fcLat;
-          sumFx += fcFwd;
-          sumMz += -zi * fcLat;
-
-          // Linear cornering stiffness contribution for unconditionally stable semi-implicit damping
-          const cAlpha = (fyMax * pB * pC) / vDenom;
-          sumCaLat += cAlpha * cosD * cosD;
-          sumCaYaw += cAlpha * zi * zi * cosD * cosD;
-        }
-
-        // True Newton-Euler body-frame integration combined with a street-racing yaw controller:
-        // gives instant, sharp left/right street turning and rock-solid stability without plowing or spinouts.
-        const prevVfStep = this.vf;
-        const prevYawStep = this.yawRate;
-        const stabLat = Math.min(6.0, (sumCaLat * 0.72 / massKg) * subDt);
-        const stabYaw = Math.min(6.0, (sumCaYaw * 0.72 / yawInertia) * subDt);
-        const dVl = ((sumFy / massKg - prevVfStep * prevYawStep) * subDt) / (1 + stabLat);
-        const dYaw = ((sumMz / yawInertia) * subDt) / (1 + stabYaw);
-        vl += dVl;
-        this.yawRate += dYaw;
-
-        // Sim-cade street yaw curve: crisp 90° street turn-in paired with living Pacejka tire weight & slip feel
-        const dirSign = this.vf >= 0 ? 1 : -1;
-        const lowSpeedRamp = THREE.MathUtils.clamp(sSpeed / 3.8, 0, 1);
-        const surfaceTurnMult = (onSandInit ? (isAwd4x4 ? 0.96 : 0.78) : wetness > 0.15 ? 0.89 : 1.0) * (0.94 + 0.06 * tireHeatGrip);
-        const trailBrakeTurn = brk && !gas && sSpeed > 6 ? 1.24 : 1.0;
-        const maxTurnYaw =
-          (2.12 * handlingAgility * surfaceTurnMult * trailBrakeTurn) / (1 + sSpeed * 0.024);
-        const clampedMaxYaw = THREE.MathUtils.clamp(maxTurnYaw, 0.58 * handlingAgility, 2.38 * handlingAgility);
-
-        if (!hb) {
-          // Subtle catchable RWD power-oversteer bias on hard corner-exit throttle
-          const rwdPowerOver =
-            isRwdSport && gas && !brk && Math.abs(this.steer) > 0.35 && sSpeed > 14
-              ? 1 + Math.min(0.14, ((sSpeed - 14) / 40) * (0.09 + wetness * 0.08))
-              : 1.0;
-          const desiredYaw = this.steer * clampedMaxYaw * rwdPowerOver * lowSpeedRamp * dirSign;
-          const releasingOrCounter =
-            Math.abs(rawTargetSteer) < 0.04 ||
-            rawTargetSteer * this.yawRate * dirSign < -0.02;
-          // Surface-coupled yaw follow: crisp on dry tarmac, organically progressive on wet roads & loose desert sand
-          const surfaceYawResp = onSandInit ? (isAwd4x4 ? 11.4 : 9.4) : wetness > 0.15 ? 11.8 : 15.4;
-          const yawFollowRate = (releasingOrCounter ? 20.5 : surfaceYawResp) / (1 + sSpeed * 0.008);
-          this.yawRate += (desiredYaw - this.yawRate) * (1 - Math.exp(-subDt * yawFollowRate));
-          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -clampedMaxYaw * 1.16, clampedMaxYaw * 1.16);
-
-          // Living lateral tire slip: car tracks cleanly where the nose points while breathing naturally on load
-          const alignDamp = onSandInit ? (isAwd4x4 ? 6.4 : 4.0) : wetness > 0.15 ? 6.8 : 10.2;
-          const rwdExitSlip = isRwdSport && gas && !brk && sSpeed > 14 ? 1.45 : 1.0;
-          const slipBias =
-            Math.abs(this.steer) > 0.38 && sSpeed > 12
-              ? -this.steer *
-                rwdExitSlip *
-                Math.min(
-                  onSandInit ? 2.8 : wetness > 0.15 ? 1.65 : 0.92,
-                  sSpeed * (onSandInit ? 0.072 : wetness > 0.15 ? 0.040 : 0.022)
-                ) *
-                dirSign
-              : 0;
-          vl = slipBias + (vl - slipBias) * Math.exp(-subDt * alignDamp);
-          if (Math.abs(rawTargetSteer) < 0.02 && Math.abs(this.steer) < 0.04) {
-            vl *= Math.exp(-subDt * 12.5);
-            this.yawRate *= Math.exp(-subDt * 14.5);
-          }
-          // Natural slip ceiling prevents runaway spinouts while preserving authentic tire-edge feel
-          if (!onSandInit && sSpeed > 4) {
-            const maxGripSlip = Math.max(0.85, sSpeed * (wetness > 0.15 ? 0.165 : 0.115));
-            vl = THREE.MathUtils.clamp(vl, -maxGripSlip, maxGripSlip);
-          }
-        } else {
-          // Handbrake drift mode: controllable wide powerslide with extra rotation authority
-          const driftYawMax = Math.min(3.25, clampedMaxYaw * 1.52);
-          const driftTargetYaw = this.steer * driftYawMax * THREE.MathUtils.clamp(sSpeed / 3.2, 0, 1) * dirSign;
-          this.yawRate += (driftTargetYaw - this.yawRate) * (1 - Math.exp(-subDt * 11.5));
-          this.yawRate = THREE.MathUtils.clamp(this.yawRate, -driftYawMax, driftYawMax);
-          vl *= Math.exp(-subDt * 1.85);
-          if (sSpeed > 4) {
-            const maxDriftSlip = Math.max(4.8, sSpeed * 0.48);
-            vl = THREE.MathUtils.clamp(vl, -maxDriftSlip, maxDriftSlip);
-          }
-        }
-
-        // Mild forward/lateral induced cornering drag from front tire slip angle
-        sumFx /= massKg;
-      } else {
-        // Airborne: conserve world velocity momentum through body-frame rotation
-        const prevVfAir = this.vf;
-        const prevVlAir = vl;
-        vl -= prevVfAir * this.yawRate * subDt;
-        this.vf += prevVlAir * this.yawRate * subDt;
-        this.yawRate *= Math.exp(-subDt * 2.4);
-        for (let wi = 0; wi < wheelCountPhys; wi++) {
-          this.wheelSteerAngles[wi] = pWheelsPhys[wi].isFront ? baseSteerRad : 0;
-          this.wheelGroundForward[wi] = this.vf;
-          this.wheelSlipRatio[wi] = 0;
-        }
-      }
-
-      // Scale longitudinal drive traction gently by real wheel-contact μ sum
-      const contactDriveScale = isAirborneNow ? 0 : THREE.MathUtils.clamp(driveTracWeight / Math.max(0.25, (isAwd4x4 ? 1.0 : 0.5) * 1.15), 0.55, 1.15);
-
-      // Physical aerodynamic drag (0.5 * rho * CdA * v^2 / m) + rolling resistance (Crr * g * cos(slope))
-      // + gear-coupled engine braking + contact-patch cornering tire scrub
-      // Light cornering tire scrub so fast street turns stay fluid without stalling the car
-      const cornerScrub = isAirborneNow ? 0 : Math.min(2.6, Math.abs(vl) * 0.16 + Math.max(0, -sumFx) * 0.22);
-      const gearBrakeMult = 0.85 + (activeGearRatio / topRatio) * 0.32;
-      const downhillHoldExtra = sinSlopePitch < -0.04 ? 1.28 : 1.0;
-      const engineBrake =
-        !driveThrottle && !brk && !isAirborneNow && sSpeed > 1.2
-          ? (0.52 + Math.min(1.05, sSpeed / 40)) * gearBrakeMult * downhillHoldExtra
-          : 0;
-      const aeroDecel = (0.5 * 1.225 * gearbox.cda * this.vf * this.vf) / massKg;
-      const rollResist = isAirborneNow
-        ? 0.08
-        : avgSurfaceCrr * 9.81 * Math.max(0.75, Math.cos(this.dunePitch)) + 0.32 + engineBrake;
-      const awdDriveBonus = isAwd4x4 && (onSandInit || wetness > 0.15) && a > 0 ? 1.16 : 1.0;
-      const longDriveMult = a > 0 ? awdDriveBonus * (0.72 + 0.28 * contactDriveScale) : 1.0;
-      let stepA =
-        a * longDriveMult -
-        Math.sign(this.vf) * (rollResist + aeroDecel + cornerScrub + (hb && !isAirborneNow ? 6.2 : 0));
-
-      // Prevent unrealistic runaway acceleration past physical top speed (even downhill) unless boosting
-      if (!nt && !speedBoost && !paidBoost && this.vf > vm) {
-        stepA -= Math.min(18.0, (this.vf - vm) * 4.8);
-      }
-
-      // Gravity along longitudinal slopes and steep banked cross-slopes (small road crowns don't cause phantom side-slip!)
-      if (!isAirborneNow) {
-        stepA -= 9.81 * sinSlopePitch;
-        if (Math.abs(sinSlopeRoll) > 0.045 || hb) {
-          vl -= 9.81 * (Math.abs(sinSlopeRoll) > 0.045 ? sinSlopeRoll - Math.sign(sinSlopeRoll) * 0.045 : sinSlopeRoll) * subDt;
-        }
-      }
-      avgAccel = stepA;
-      this.prevAccel = THREE.MathUtils.damp(this.prevAccel, stepA, 13, subDt);
-      // Light energy coupling for natural corner feel without violent speed loss during sharp turns
-      const cornerEnergyCouple = isAirborneNow ? 0 : sumFx * 0.28 + Math.min(0, vl * this.yawRate * 0.15);
-      this.vf += (stepA + cornerEnergyCouple) * subDt;
-      if (this.vf < -13.0) this.vf = -13.0;
-
-      // ── Anti-Continuous-Side-Slip Static Friction Lock ──
-      // Eliminates phantom low-speed crabbing and straight-line residual drift!
-      if (!isAirborneNow && !hb) {
-        if (Math.abs(this.vf) < 2.2) {
-          vl *= Math.exp(-subDt * 18.0);
-          if (Math.abs(this.steer) < 0.05) this.yawRate *= Math.exp(-subDt * 14.0);
-        } else if (Math.abs(this.steer) < 0.03 && Math.abs(vl) < 0.55) {
-          vl *= Math.exp(-subDt * 14.0);
-          this.yawRate *= Math.exp(-subDt * 10.0);
-        }
-        // Prevent extreme runaway lateral sliding when speed drops or steering centers
-        if (Math.abs(this.steer) < 0.06 && Math.abs(vl) > 0.1) {
-          vl *= Math.exp(-subDt * (2.6 + avgSurfaceMu * 2.2));
-        }
-      }
-
-      if (!driveThrottle && !brk && !isAirborneNow) {
-        const steepSlope = Math.abs(sinSlopePitch) > 0.028;
-        if (!steepSlope) {
-          if (Math.abs(this.vf) < 1.55) {
-            this.vf *= Math.exp(-subDt * 8.2);
-          }
-          if (Math.abs(this.vf) < 0.34) {
-            this.vf = 0;
-            vl = 0;
-            this.yawRate = 0;
-            this.angularVel = 0;
-          }
-        } else if (Math.abs(this.vf) < 0.25) {
-          vl *= Math.exp(-subDt * 8.0);
-        }
-      }
-      if (locked) {
-        this.vf = 0;
-        vl = 0;
-        this.angularVel = 0;
-        this.yawRate = 0;
-      }
-
-      // Integrate heading & world position in the car's rotated frame per substep
-      this.angularVel *= Math.exp(-subDt * 7.6);
-      this.damagePull *= Math.exp(-subDt * 1.8);
-      const damageTurn = this.damagePull * damageFrac * 0.018 * Math.min(1, Math.abs(this.vf) / 25);
-      this.heading -= (this.yawRate + this.angularVel + damageTurn) * subDt;
-      const sFx = -Math.sin(this.heading);
-      const sFz = -Math.cos(this.heading);
-      const sRx = Math.cos(this.heading);
-      const sRz = -Math.sin(this.heading);
-      this.vx = sFx * this.vf + sRx * vl;
-      this.vz = sFz * this.vf + sRz * vl;
-      px += this.vx * subDt;
-      pz += this.vz * subDt;
+    // Compute throttle including cruise control & speed/turbo boost envelopes
+    let throttleCmd = gas ? 1.0 : 0.0;
+    if (!gas && cruiseEngaged) {
+      const speedErr = this.cruiseTargetMs - this.vf;
+      throttleCmd = THREE.MathUtils.clamp(0.18 + speedErr * 0.24 + sinSlopePitch * 0.55, 0, 0.95);
     }
-    a = avgAccel;
+    const nitroPowerMult = 1.42 + nitroStage * 0.09;
+    const speedBoostPowerMult = speedBoost ? 2.4 : paidBoost ? 1.75 : 1 + this.slipstreamBoost * 0.10;
+    const physWindFactor = Math.max(this.rainIntensity, this.sandIntensity);
+    const windMag = physWindFactor > 0.15 ? physWindFactor * 7.5 : 0;
+
+    // Keep physics solver synced to external position/velocity/orientation
+    this.physics.x = px;
+    this.physics.z = pz;
+    this.physics.heading = this.heading;
+    this.physics.vx = this.vx;
+    this.physics.vz = this.vz;
+    this.physics.syncBodyVelocityFromWorld();
+    this.physics.extraAngularVel = this.angularVel;
+
+    const pc = this._physControls;
+    pc.throttle = throttleCmd;
+    pc.brake = brk ? 1.0 : 0.0;
+    pc.steerTarget = rawTargetSteer;
+    pc.handbrake = hb;
+    pc.nitro = nt;
+    pc.nitroMult = nitroPowerMult;
+    pc.speedBoostMult = speedBoostPowerMult;
+    pc.speedLimitHintMs = speedBoost || paidBoost || nt ? vm : Infinity;
+    pc.locked = locked;
+
+    const pe = this._physEnv;
+    pe.groundY = this.visualRideY;
+    pe.sinSlopePitch = sinSlopePitch;
+    pe.sinSlopeRoll = sinSlopeRoll;
+    pe.wetness = wetness;
+    pe.windWorldX = Math.sin(now * 0.43) * windMag;
+    pe.windWorldZ = Math.cos(now * 0.37) * windMag * 0.7;
+    pe.isAirborne = isAirborneNow;
+    pe.airHeightM = this.airHeight;
+    pe.verticalLoadScale = this.wheelLoadScale;
+    pe.wheelGroundOffsets = this._physWheelOffsets;
+    pe.wheelSurfaces = this._physWheelSurfaces;
+    pe.uniformSurface = baseSurf;
+
+    // Execute Fixed-Timestep Accumulator Physics Step!
+    this.physics.advanceFrame(dt, pc, pe, isMob);
+
+    // Sync resulting rigid-body physics state back to engine rendering & gameplay variables
+    px = this.physics.x;
+    pz = this.physics.z;
+    this.heading = this.physics.heading;
+    this.vx = this.physics.vx;
+    this.vz = this.physics.vz;
+    this.vf = this.physics.vf;
+    vl = this.physics.vl;
+    this.yawRate = this.physics.yawRate;
+    this.angularVel = this.physics.extraAngularVel;
+    this.steer = this.physics.steerNorm;
+    this.steerInputFiltered = rawTargetSteer;
+    this.throttleSmooth = this.physics.drivetrain.throttle;
+    this.brakePedal = brk ? 1.0 : 0.0;
+    this.prevAccel = this.physics.longAccelMs2;
+    this.currentGearNum = this.physics.drivetrain.gear < 0 ? 1 : Math.max(1, this.physics.drivetrain.gear);
+    this.rpm = this.physics.drivetrain.rpm;
+    this.shiftCutTimer = this.physics.drivetrain.shiftTimerSec;
+    this.downshiftBlip = this.physics.drivetrain.downshiftBlip;
+    this.tireTemp = this.physics.telemetry.avgTireTemp;
+    this.tirePressureBar = this.physics.tirePressureBar;
+    this.brakeHeat = this.physics.telemetry.avgBrakeHeat;
+    a = this.physics.longAccelMs2;
+
+    for (let wi = 0; wi < wheelCountPhys; wi++) {
+      const ws = this.physics.wheels[wi];
+      this.wheelSteerAngles[wi] = ws.steerRad;
+      this.wheelSlipRatio[wi] = Math.abs(ws.slipRatio) + Math.abs(ws.slipAngleRad) * 0.7;
+      this.wheelPatchLoads[wi] = ws.normalLoadN / Math.max(1, this.physics.config.massKg * 9.81);
+      this.wheelGroundForward[wi] = ws.vGroundFwdMs;
+      this.wheelSurfaceMu[wi] = ws.surfaceMuScale * this.physics.config.tireGripMu;
+      this.wheelSurfaceIsSand[wi] = ws.surface === 'sand' ? 1.0 : ws.surface === 'gravel' ? 0.65 : 0.0;
+      this.wheelSpinVel[wi] = ws.omega * this.physics.wheelLayouts[wi].radiusM;
+      this.wheelAngles[wi] = ws.angleRad;
+    }
+
+    const activeGearRedlineMs = Math.max(4, vm);
+    const rpmFrac = THREE.MathUtils.clamp(
+      (this.rpm - this.physics.config.idleRpm) / Math.max(1200, effSpec.redlineRpm - this.physics.config.idleRpm),
+      0,
+      1
+    );
 
     const nitroDrain = 19 * (1 - nitroStage * 0.14);
     const nitroRegen = 9.0 * (1 + nitroStage * 0.25);
@@ -6338,7 +5854,7 @@ export class FaresRacingEngine {
       (launchSlipIntensity > 0.35 ? 0.09 : 0) +
       (sv > 22 ? Math.min(0.035, (sv - 22) * 0.0009) : 0);
     const heatCool = 0.028 + wetness * 0.055 + Math.min(0.03, sv / 800);
-    this.tireTemp = THREE.MathUtils.clamp(this.tireTemp + (heatGain - heatCool) * dt, 0.18, 1.0);
+    // tireTemp is owned by VehiclePhysicsSolver (synced above)
 
     const invCarScale = 1 / CAR_SCALE;
     const cosH = Math.cos(this.heading);
@@ -6364,37 +5880,19 @@ export class FaresRacingEngine {
       // Fix: never multiply CAR_SCALE twice when w.actualRadius is missing
       const effWr = (w.actualRadius || baseWrM) * CAR_SCALE;
 
-      // Per-wheel target angular speed driven by ACTUAL local contact-patch forward speed (outer spins faster in turns!)
+      // Wheel rotation synced 1:1 from physics solver angular velocity (real slip, ABS, handbrake lockup)
+      const physWheel = this.physics.wheels[idx];
       const patchFwd = this.wheelGroundForward[idx] ?? this.vf;
-      const wheelMuLocal = Math.max(0.45, this.wheelSurfaceMu[idx] ?? 1.15);
-      const lowMuSlipBoost = THREE.MathUtils.clamp(1.25 / wheelMuLocal, 0.9, 1.9);
-      let targetWheelSpeed = patchFwd;
-      const isDrivenWheel = isAwd4x4 ? true : isFwdCar ? w.isFront : !w.isFront;
-      if (this.airHeight > 0.14) {
-        targetWheelSpeed = gas
-          ? isDrivenWheel
-            ? this.vf + (nt ? 22 : 14)
-            : (this.wheelSpinVel[idx] ?? 0) * Math.exp(-dt * 2.5)
-          : brk
-          ? 0
-          : (this.wheelSpinVel[idx] ?? 0) * Math.exp(-dt * 1.4);
-      } else if (!w.isFront && hb && sv > 0.6) {
-        targetWheelSpeed = 0; // Handbrake locks rear wheels sharply
-      } else if (isHardBrakingNow) {
-        const bias = w.isFront ? frontBrakeLoad : 1 - frontBrakeLoad;
-        const lockFactor = THREE.MathUtils.clamp(1 - bias * (0.24 + (1.2 - Math.min(1.2, wheelMuLocal)) * 0.25) * (1.12 - absPulse), 0.18, 0.96);
-        targetWheelSpeed = patchFwd * lockFactor;
-      } else if (isDrivenWheel && launchSlipIntensity > 0.08) {
-        targetWheelSpeed = patchFwd * (1 + launchSlipIntensity * 0.52 * lowMuSlipBoost) + launchSlipIntensity * (isAwd4x4 ? 2.2 : 5.4) * lowMuSlipBoost;
-      } else if (isDrivenWheel && gas && nt && sv < 48) {
-        targetWheelSpeed = patchFwd * (1 + 0.08 * lowMuSlipBoost) + 1.8 * lowMuSlipBoost;
-      }
-
-      const spinLagRate = hb && !w.isFront ? 36 : isHardBrakingNow ? 22 : 16;
-      const nextSpinVel = THREE.MathUtils.damp(this.wheelSpinVel[idx] ?? targetWheelSpeed, targetWheelSpeed, spinLagRate, dt);
+      const isDrivenWheel =
+        this.physics.config.drivetrain === 'AWD'
+          ? true
+          : this.physics.config.drivetrain === 'FWD'
+            ? w.isFront
+            : !w.isFront;
+      const nextSpinVel = physWheel ? physWheel.omega * (this.physics.wheelLayouts[idx]?.radiusM ?? baseWrM) : patchFwd;
       this.wheelSpinVel[idx] = nextSpinVel;
       if (isDrivenWheel) maxDrivenWheelSpeed = Math.max(maxDrivenWheelSpeed, Math.abs(nextSpinVel));
-      const nextAngle = ((this.wheelAngles[idx] ?? w.spinGroup.rotation.x) - (nextSpinVel * dt) / Math.max(0.14, effWr)) % (Math.PI * 2);
+      const nextAngle = physWheel ? physWheel.angleRad : ((this.wheelAngles[idx] ?? w.spinGroup.rotation.x) - (nextSpinVel * dt) / Math.max(0.14, effWr)) % (Math.PI * 2);
       this.wheelAngles[idx] = nextAngle;
       w.spinGroup.rotation.x = nextAngle;
 
@@ -6576,13 +6074,18 @@ export class FaresRacingEngine {
       }
     }
 
-    // Animated cockpit steering wheel (full realistic lock-to-lock angle + tactile road/drift/ABS feedback)
+    // Animated cockpit steering wheel linked directly to actual front wheel angle * steering ratio
+    const avgFrontSteer =
+      this.playerCar.wheels.length >= 2
+        ? ((this.wheelSteerAngles[0] ?? 0) + (this.wheelSteerAngles[1] ?? 0)) * 0.5
+        : this.wheelSteerAngles[0] ?? 0;
     const wheelVib =
       this.airHeight <= 0.08
-        ? ((brk && sv > 14 ? 0.022 : 0) + (onSand && sv > 8 ? 0.028 : 0) + (Math.abs(vl) > 3.2 ? 0.018 : 0)) *
+        ? ((brk && sv > 14 ? 0.020 : 0) + (onSand && sv > 8 ? 0.026 : 0) + (Math.abs(vl) > 3.2 ? 0.016 : 0)) *
           Math.sin(now * 46)
         : 0;
-    this.playerCar.steeringWheel.rotation.z = -this.steer * 1.65 + wheelVib;
+    this.playerCar.steeringWheel.rotation.z =
+      THREE.MathUtils.clamp(-avgFrontSteer * Math.min(4.2, this.physics.config.steeringRatio * 0.28), -2.4, 2.4) + wheelVib;
 
     // Taillights with realistic ABS emergency strobe, white Reverse glow spill, glowing brake rotors, active wing & shift backfire
     const brakingNow = brk || hb;
@@ -6611,14 +6114,12 @@ export class FaresRacingEngine {
       tggMat.opacity = THREE.MathUtils.damp(tggMat.opacity, targetTailGround, 15, dt);
     }
 
-    const brakeMassFactor = 0.88 + massNorm * 0.32;
-    const coolingRate = 1.9 + Math.min(2.4, sv / 28) + this.roadWetness * 1.4;
-    const targetHeat = brakingNow && sv > 12 ? Math.min(2.95, (sv / 19) * brakeMassFactor) : 0;
-    this.brakeHeat = THREE.MathUtils.damp(this.brakeHeat, targetHeat, targetHeat > this.brakeHeat ? 7.2 : coolingRate, dt);
+    // Rotor glow driven directly by physics brakeHeat (heats and cools in VehiclePhysicsSolver)
+    const visualBrakeHeat = this.brakeHeat;
     this.playerCar.rotorMaterial.emissive.lerpColors(
       this._cRotorCool,
       this._cRotorHot,
-      THREE.MathUtils.clamp(this.brakeHeat / 2.2, 0, 1)
+      THREE.MathUtils.clamp(visualBrakeHeat / 2.2, 0, 1)
     );
     this.playerCar.rotorMaterial.emissiveIntensity = this.brakeHeat;
     this.playerCar.setBrakeHeat?.(this.brakeHeat, this.playerCar.rotorMaterial.emissive);
@@ -7714,23 +7215,12 @@ export class FaresRacingEngine {
     this.playerCar.group.position.x = px;
     this.playerCar.group.position.z = pz;
 
-    // Gears & RPM coupled directly to actual gear ratios & wheel speed (authentic RPM drop on every upshift!)
-    const gear: string | number = this.vf < -0.5 ? 'R' : this.currentGearNum;
+    // Gears & RPM coupled directly to the physics solver's drivetrain
+    const dtGear = this.physics.drivetrain.gear;
+    const gear: string | number = dtGear < 0 ? 'R' : dtGear === 0 ? 'N' : dtGear;
     const redline = effSpec.redlineRpm;
-    const effectiveRpmSpeed = Math.max(Math.abs(this.vf), maxDrivenWheelSpeed * 0.86);
-    const wheelRpmNorm =
-      gear === 'R'
-        ? Math.min(0.85, Math.abs(this.vf) / 14)
-        : THREE.MathUtils.clamp(effectiveRpmSpeed / activeGearRedlineMs, 0, 1.02);
-    this.downshiftBlip = Math.max(0, this.downshiftBlip - dt * 3.2);
-    const uphillRpmLoad = Math.max(0, sinSlopePitch) * 460;
-    const revIdle = effSpec.engineType === 'ev_metro' ? 0 : 880;
-    const revSlipAdd = gas ? (effSpec.engineType === 'ev_metro' ? 220 : 340 + uphillRpmLoad) : 0;
-    const targetRpm = Math.min(
-      redline * 1.02,
-      revIdle + wheelRpmNorm * (redline - revIdle - 120) + revSlipAdd + this.downshiftBlip * 1150
-    );
-    this.rpm = THREE.MathUtils.damp(this.rpm, targetRpm, gas ? 14.0 : 10.5, dt);
+    this.rpm = this.physics.drivetrain.rpm;
+    this.downshiftBlip = this.physics.drivetrain.downshiftBlip;
 
     // Exhaust backfire pop, turbo blow-off & downshift rev-match crackle
     const upshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear > this.prevGear && gas;
@@ -8437,7 +7927,7 @@ export class FaresRacingEngine {
       this.lastHudEmit = perfNow;
       const distName = this.city.nameAr;
       const speedLimitKmh = 120;
-      const absActive = (brk && !gas && sv > 6) || isFrontLockup;
+      const absActive = this.physics.absActive || ((brk && !gas && sv > 6) && isFrontLockup);
       const lightsOn = this.getEffectiveLightsOn();
       const overspeedAlert = speedKmh > speedLimitKmh;
       const totalMins = Math.floor(this.dayPhase * 1440) % 1440;
@@ -8479,6 +7969,10 @@ export class FaresRacingEngine {
         pursuitCount: this.pursuitCount,
         radarSpeedKmh: this.radarSpeedKmh,
         absActive,
+        tcsActive: this.physics.tcsActive,
+        escActive: this.physics.escActive,
+        manualTransmission: this.physics.stability.manualTransmission,
+        devTelemetry: this.devTelemetryEnabled ? this.physics.telemetry : null,
         lightsOn,
         overspeedAlert,
         speedLimitKmh,

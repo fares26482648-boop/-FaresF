@@ -19,12 +19,14 @@ import {
   ControlSettings,
   DEFAULT_CAR_UPGRADES,
   DEFAULT_CONTROL_SETTINGS,
+  DEFAULT_PHYSICS_ASSIST_SETTINGS,
   GhostSample,
   GraphicsSettings,
   HeadlightTint,
   HudState,
   MissionResultSummary,
   PhotoFilterId,
+  PhysicsAssistSettings,
   RaceDifficulty,
   RaceResultSummary,
   getGraphicsPresetOverrides,
@@ -197,6 +199,7 @@ interface SavedPrefs {
   completedMissionIds: string[];
   difficulty: RaceDifficulty;
   controlSettings: ControlSettings;
+  physicsAssists?: PhysicsAssistSettings;
   carId: string;
   colorHex: string;
   rimFinish: 'silver' | 'black' | 'gold';
@@ -269,6 +272,24 @@ function sanitizeControlSettings(rawCtrl: Record<string, unknown> | undefined): 
   };
 }
 
+function sanitizePhysicsAssists(rawVal: unknown): PhysicsAssistSettings {
+  const raw = (rawVal && typeof rawVal === 'object' ? rawVal : {}) as Record<string, unknown>;
+  const sa =
+    typeof raw.steerAssist === 'number' && Number.isFinite(raw.steerAssist)
+      ? Math.max(0, Math.min(1, raw.steerAssist))
+      : DEFAULT_PHYSICS_ASSIST_SETTINGS.steerAssist;
+  return {
+    absEnabled: typeof raw.absEnabled === 'boolean' ? raw.absEnabled : DEFAULT_PHYSICS_ASSIST_SETTINGS.absEnabled,
+    tcsEnabled: typeof raw.tcsEnabled === 'boolean' ? raw.tcsEnabled : DEFAULT_PHYSICS_ASSIST_SETTINGS.tcsEnabled,
+    escEnabled: typeof raw.escEnabled === 'boolean' ? raw.escEnabled : DEFAULT_PHYSICS_ASSIST_SETTINGS.escEnabled,
+    steerAssist: sa,
+    manualTransmission:
+      typeof raw.manualTransmission === 'boolean'
+        ? raw.manualTransmission
+        : DEFAULT_PHYSICS_ASSIST_SETTINGS.manualTransmission,
+  };
+}
+
 function loadPrefs(): SavedPrefs {
   const starter = getStarterCar();
   const defaultOwned: CarOwnedUpgrades = {
@@ -320,6 +341,7 @@ function loadPrefs(): SavedPrefs {
           : [],
         difficulty: diff,
         controlSettings: sanitizeControlSettings(parsed.controlSettings),
+        physicsAssists: sanitizePhysicsAssists(parsed.physicsAssists),
         carId: safeCarId,
         colorHex: !newStarter && typeof parsed.colorHex === 'string' ? parsed.colorHex : safeCarSpec.defaultColor,
         rimFinish:
@@ -493,6 +515,9 @@ export default function App() {
   const [difficulty, setDifficulty] = useState<RaceDifficulty>(initialPrefs.current.difficulty);
   const [controlSettings, setControlSettings] = useState<ControlSettings>(
     initialPrefs.current.controlSettings
+  );
+  const [physicsAssists, setPhysicsAssists] = useState<PhysicsAssistSettings>(
+    initialPrefs.current.physicsAssists ?? DEFAULT_PHYSICS_ASSIST_SETTINGS
   );
 
   // Main Waiting-Room Lobby & Online Multiplayer Betting State
@@ -784,6 +809,7 @@ export default function App() {
         completedMissionIds,
         difficulty,
         controlSettings,
+        physicsAssists,
         carId: selectedCarId,
         colorHex: selectedColor,
         rimFinish: selectedRim,
@@ -812,6 +838,7 @@ export default function App() {
     completedMissionIds,
     difficulty,
     controlSettings,
+    physicsAssists,
     selectedCarId,
     selectedColor,
     selectedRim,
@@ -919,6 +946,10 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setWheelSensitivity(controlSettings.wheelSensitivity);
   }, [controlSettings.wheelSensitivity, ready]);
+
+  useEffect(() => {
+    engineRef.current?.setPhysicsAssistSettings(physicsAssists);
+  }, [physicsAssists, ready]);
 
   // Live 3D Showroom Camera activates whenever Lobby or Garage is open
   useEffect(() => {
@@ -2025,6 +2056,19 @@ export default function App() {
         activeEngine.honkHorn();
         return;
       }
+      if (k === 'f8' && !e.repeat) {
+        e.preventDefault();
+        activeEngine.toggleDevTelemetry();
+        return;
+      }
+      if (k === 'e' && !e.repeat) {
+        activeEngine.shiftUp();
+        return;
+      }
+      if (k === 'q' && !e.repeat) {
+        activeEngine.shiftDown();
+        return;
+      }
       keys[k] = true;
       syncKeys();
     };
@@ -2162,6 +2206,9 @@ export default function App() {
             setGhostReplays((prev) => ({ ...prev, [trackId]: samples }));
           });
           engine.setWheelSensitivity(initialPrefs.current.controlSettings.wheelSensitivity);
+          engine.setPhysicsAssistSettings(
+            initialPrefs.current.physicsAssists ?? DEFAULT_PHYSICS_ASSIST_SETTINGS
+          );
           engine.attachMinimap(minimapRef.current);
           setReady(true);
           // Still running after 20 seconds: this graphics level is safe on this device
@@ -3533,6 +3580,8 @@ export default function App() {
             a.remove();
           }
         }}
+        onShiftUp={() => engineRef.current?.shiftUp()}
+        onShiftDown={() => engineRef.current?.shiftDown()}
         minimapRef={minimapRef}
       />
       )}
@@ -3595,11 +3644,13 @@ export default function App() {
         open={settingsOpen}
         settings={settings}
         controlSettings={controlSettings}
+        physicsAssists={physicsAssists}
         onChange={(next) => {
           setSettings(next);
           engineRef.current?.updateSettings(next);
         }}
         onControlSettingsChange={setControlSettings}
+        onPhysicsAssistsChange={setPhysicsAssists}
         onEnterLayoutEdit={() => setLayoutEditMode(true)}
         playerId={playerId || undefined}
         playerName={racerName}

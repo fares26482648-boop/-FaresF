@@ -232,6 +232,23 @@ export interface ControlSettings {
   };
 }
 
+export interface PhysicsAssistSettings {
+  absEnabled: boolean;
+  tcsEnabled: boolean;
+  escEnabled: boolean;
+  /** 0 = pure physics, 1 = mild mobile-friendly stabilization */
+  steerAssist: number;
+  manualTransmission: boolean;
+}
+
+export const DEFAULT_PHYSICS_ASSIST_SETTINGS: PhysicsAssistSettings = {
+  absEnabled: true,
+  tcsEnabled: true,
+  escEnabled: true,
+  steerAssist: 0.25,
+  manualTransmission: false,
+};
+
 export const DEFAULT_CONTROL_SETTINGS: ControlSettings = {
   buttonScale: 1.0,
   wheelSensitivity: 1.0,
@@ -301,6 +318,10 @@ export interface HudState {
   pursuitCount: number;
   radarSpeedKmh: number;
   absActive: boolean;
+  tcsActive?: boolean;
+  escActive?: boolean;
+  manualTransmission?: boolean;
+  devTelemetry?: import('./physics/vehiclePhysics').PhysicsTelemetry | null;
   lightsOn: boolean;
   overspeedAlert: boolean;
   speedLimitKmh: number;
