@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarSpec } from './types';
 import type { SharedCarAssets, WheelAssembly } from './carBuilder';
+import { sharedCarEnvUniforms } from './carEnv';
 
 THREE.Cache.enabled = true;
 
@@ -60,10 +61,124 @@ function getLoader(): GLTFLoader {
   return sharedLoader;
 }
 
+type PaintCalibrationKind = 'hero' | 'muscle' | 'fleet' | 'utility' | 'standard';
+
+interface CalibratedPaintParams {
+  metalness: number;
+  roughness: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  envMapIntensity: number;
+  flakeStrength: number;
+}
+
+/**
+ * Physically grounded per-color & per-car automotive paint calibration.
+ * Prevents white cars from turning grey/chrome in sun and keeps black cars
+ * deep piano-black with sculptural edge highlights even at night or in the garage.
+ */
+function computeCalibratedPaintParams(
+  color: THREE.Color,
+  kind: PaintCalibrationKind,
+  lightweight: boolean
+): CalibratedPaintParams {
+  const maxC = Math.max(color.r, color.g, color.b);
+  const minC = Math.min(color.r, color.g, color.b);
+  const sat = maxC - minC;
+  const lum = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
+
+  const isLightNeutral = lum >= 0.62 && sat <= 0.18;
+  const isDeepBlack = lum <= 0.095;
+  const isMetallicSilver = !isLightNeutral && !isDeepBlack && lum >= 0.34 && sat <= 0.14;
+
+  let metalness: number;
+  let roughness: number;
+  let clearcoatRoughness: number;
+  let envMapIntensity: number;
+  let flakeStrength: number;
+
+  if (kind === 'fleet' || kind === 'utility') {
+    // Commercial / fleet enamel lacquer (HiAce, Ambulance, Bus, TukTuk)
+    metalness = isLightNeutral ? 0.04 : isDeepBlack ? 0.14 : isMetallicSilver ? 0.42 : 0.12;
+    roughness = isLightNeutral ? 0.28 : isDeepBlack ? 0.22 : 0.25;
+    clearcoatRoughness = isLightNeutral ? 0.095 : 0.075;
+    envMapIntensity = isLightNeutral ? 0.42 : isDeepBlack ? 0.56 : 0.52;
+    flakeStrength = 0;
+  } else if (kind === 'hero' || kind === 'muscle') {
+    // Supercar & muscle automotive lacquer (true pigment color, restrained reflection)
+    if (isLightNeutral) {
+      metalness = 0.06;
+      roughness = 0.24;
+      clearcoatRoughness = 0.075;
+      envMapIntensity = 0.46;
+      flakeStrength = 0;
+    } else if (isDeepBlack) {
+      metalness = 0.22;
+      roughness = 0.18;
+      clearcoatRoughness = 0.048;
+      envMapIntensity = 0.66;
+      flakeStrength = 0.02;
+    } else if (isMetallicSilver) {
+      metalness = 0.52;
+      roughness = 0.21;
+      clearcoatRoughness = 0.055;
+      envMapIntensity = 0.68;
+      flakeStrength = 0.025;
+    } else {
+      metalness = kind === 'muscle' ? 0.26 : 0.24;
+      roughness = 0.20;
+      clearcoatRoughness = 0.055;
+      envMapIntensity = 0.60;
+      flakeStrength = 0.025;
+    }
+  } else {
+    // Standard street cars (Megane, fallback)
+    if (isLightNeutral) {
+      metalness = 0.05;
+      roughness = 0.26;
+      clearcoatRoughness = 0.085;
+      envMapIntensity = 0.44;
+      flakeStrength = 0;
+    } else if (isDeepBlack) {
+      metalness = 0.18;
+      roughness = 0.21;
+      clearcoatRoughness = 0.055;
+      envMapIntensity = 0.58;
+      flakeStrength = 0.015;
+    } else {
+      metalness = isMetallicSilver ? 0.46 : 0.18;
+      roughness = 0.23;
+      clearcoatRoughness = 0.065;
+      envMapIntensity = 0.54;
+      flakeStrength = 0.018;
+    }
+  }
+
+  if (lightweight) {
+    return {
+      metalness,
+      roughness: Math.min(0.42, roughness + 0.12),
+      clearcoat: 0,
+      clearcoatRoughness,
+      envMapIntensity: Math.max(0.32, envMapIntensity * 0.75),
+      flakeStrength: 0,
+    };
+  }
+
+  return {
+    metalness,
+    roughness,
+    clearcoat: kind === 'fleet' || kind === 'utility' ? 0.68 : 0.84,
+    clearcoatRoughness,
+    envMapIntensity,
+    flakeStrength,
+  };
+}
+
 /**
  * Physically-inspired laminated automotive glass shader (zero extra transmission render pass).
  * Keeps glass clear straight-on so cabins remain readable while ramping opacity and crisp
- * sky/horizon specular reflection at grazing angles via Schlick Fresnel.
+ * live time-of-day/showroom sky-horizon specular reflection at grazing angles via Schlick Fresnel.
  */
 function applyAutomotiveGlassShader(
   mat: THREE.MeshPhysicalMaterial,
@@ -76,16 +191,21 @@ function applyAutomotiveGlassShader(
   } = {}
 ): void {
   const baseAlpha = opts.baseAlpha ?? 0.30;
-  const edgeAlpha = opts.edgeAlpha ?? 0.94;
+  const edgeAlpha = opts.edgeAlpha ?? 0.92;
   const fresnelTint = new THREE.Color(opts.fresnelTint ?? 0xbcd8f8);
-  const sheenBoost = opts.sheenBoost ?? 0.54;
+  const sheenBoost = opts.sheenBoost ?? 0.48;
   const tag = opts.cacheTag ?? 'auto';
-  mat.customProgramCacheKey = () => `aaa-auto-glass-v2-${tag}`;
+  mat.customProgramCacheKey = () => `aaa-auto-glass-v3-${tag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGlassBaseA = { value: baseAlpha };
     shader.uniforms.uGlassEdgeA = { value: edgeAlpha };
     shader.uniforms.uGlassSheen = { value: sheenBoost };
     shader.uniforms.uGlassTint = { value: fresnelTint };
+    shader.uniforms.uEnvSkyTop = sharedCarEnvUniforms.uEnvSkyTop;
+    shader.uniforms.uEnvSkyHoriz = sharedCarEnvUniforms.uEnvSkyHoriz;
+    shader.uniforms.uEnvGround = sharedCarEnvUniforms.uEnvGround;
+    shader.uniforms.uEnvHorizGlow = sharedCarEnvUniforms.uEnvHorizGlow;
+    shader.uniforms.uEnvStrength = sharedCarEnvUniforms.uEnvStrength;
     shader.vertexShader =
       `varying vec3 vAaaGlassWPos;\nvarying vec3 vAaaGlassWNorm;\n` +
       shader.vertexShader.replace(
@@ -99,7 +219,7 @@ function applyAutomotiveGlassShader(
          vAaaGlassWNorm = normalize(mat3(modelMatrix) * objectNormal);`
       );
     shader.fragmentShader =
-      `varying vec3 vAaaGlassWPos;\nvarying vec3 vAaaGlassWNorm;\nuniform float uGlassBaseA;\nuniform float uGlassEdgeA;\nuniform float uGlassSheen;\nuniform vec3 uGlassTint;\n` +
+      `varying vec3 vAaaGlassWPos;\nvarying vec3 vAaaGlassWNorm;\nuniform float uGlassBaseA;\nuniform float uGlassEdgeA;\nuniform float uGlassSheen;\nuniform vec3 uGlassTint;\nuniform vec3 uEnvSkyTop;\nuniform vec3 uEnvSkyHoriz;\nuniform vec3 uEnvGround;\nuniform vec3 uEnvHorizGlow;\nuniform float uEnvStrength;\n` +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `{
@@ -109,14 +229,14 @@ function applyAutomotiveGlassShader(
            // Physically grounded Schlick Fresnel for laminated automotive glass (IOR ~1.52 -> F0 ~0.045)
            float gSchlick = 0.045 + 0.955 * pow(1.0 - gNdotV, 4.2);
            vec3 gR = reflect(-gV, gN);
-           vec3 gSky = mix(vec3(0.72, 0.80, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.68, max(gR.y, 0.0)));
-           vec3 gGnd = mix(vec3(0.24, 0.25, 0.28), vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.36, max(-gR.y, 0.0)));
+           vec3 gSky = mix(uEnvSkyHoriz, uEnvSkyTop, smoothstep(0.03, 0.68, max(gR.y, 0.0)));
+           vec3 gGnd = mix(uEnvGround, uEnvGround * 0.25, smoothstep(0.0, 0.36, max(-gR.y, 0.0)));
            float gHorizon = exp(-pow((gR.y - 0.02) * 14.0, 2.0));
-           vec3 gEnvCol = (gR.y >= 0.0 ? gSky : gGnd) + vec3(0.95, 0.90, 0.84) * gHorizon * 0.45;
-           gEnvCol = mix(gEnvCol, uGlassTint, 0.26);
+           vec3 gEnvCol = (gR.y >= 0.0 ? gSky : gGnd) + uEnvHorizGlow * gHorizon * 0.36;
+           gEnvCol = mix(gEnvCol, uGlassTint * (0.28 + 0.72 * uEnvStrength), 0.16);
            float gAlpha = mix(uGlassBaseA, uGlassEdgeA, clamp(gSchlick * 1.15, 0.0, 1.0));
            diffuseColor.a = max(diffuseColor.a, gAlpha);
-           outgoingLight += gEnvCol * (gSchlick * uGlassSheen);
+           outgoingLight += gEnvCol * (gSchlick * uGlassSheen * uEnvStrength);
          }
          #include <opaque_fragment>`
       );
@@ -128,8 +248,8 @@ function applyAutomotiveGlassShader(
  * Physically-grounded dual-layer automotive metallic paint shader:
  * - Two-tone metallic flop operates on the basecoat albedo (#include <color_fragment>)
  *   so clearcoat Fresnel specular reflections remain pure and razor-bright at grazing angles.
- * - Smooth world-reflected sky-edge lift + anti-aliased dual-scale micro-flake pearlescence
- *   (zero voxel cubes, zero shimmering at distance).
+ * - Live world-reflected sky-edge lift + anti-aliased dual-scale micro-flake pearlescence
+ *   (zero voxel cubes, zero shimmering at distance, reacts to night/golden/showroom lighting).
  */
 function applyMetallicPaintFlopShader(
   mat: THREE.MeshPhysicalMaterial,
@@ -140,12 +260,17 @@ function applyMetallicPaintFlopShader(
   } = {}
 ): void {
   const flopStrength = opts.flopStrength ?? 0.18;
-  const flakeStrength = opts.flakeStrength ?? 0.085;
+  const flakeStrength = opts.flakeStrength ?? 0.072;
   const tag = opts.cacheTag ?? 'std';
-  mat.customProgramCacheKey = () => `aaa-metal-flop-v2-${tag}`;
+  const flakeUniform = { value: flakeStrength };
+  mat.userData.__uFlakeStr = flakeUniform;
+  mat.customProgramCacheKey = () => `aaa-metal-flop-v3-${tag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uFlopStr = { value: flopStrength };
-    shader.uniforms.uFlakeStr = { value: flakeStrength };
+    shader.uniforms.uFlakeStr = flakeUniform;
+    shader.uniforms.uEnvSkyTop = sharedCarEnvUniforms.uEnvSkyTop;
+    shader.uniforms.uEnvSkyHoriz = sharedCarEnvUniforms.uEnvSkyHoriz;
+    shader.uniforms.uEnvStrength = sharedCarEnvUniforms.uEnvStrength;
     shader.vertexShader =
       `varying vec3 vAaaPaintObjPos;\nvarying vec3 vAaaPaintWPos;\nvarying vec3 vAaaPaintWNorm;\n` +
       shader.vertexShader.replace(
@@ -160,7 +285,7 @@ function applyMetallicPaintFlopShader(
          vAaaPaintWNorm = normalize(mat3(modelMatrix) * objectNormal);`
       );
     shader.fragmentShader =
-      `varying vec3 vAaaPaintObjPos;\nvarying vec3 vAaaPaintWPos;\nvarying vec3 vAaaPaintWNorm;\nuniform float uFlopStr;\nuniform float uFlakeStr;\n` +
+      `varying vec3 vAaaPaintObjPos;\nvarying vec3 vAaaPaintWPos;\nvarying vec3 vAaaPaintWNorm;\nuniform float uFlopStr;\nuniform float uFlakeStr;\nuniform vec3 uEnvSkyTop;\nuniform vec3 uEnvSkyHoriz;\nuniform float uEnvStrength;\n` +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -169,8 +294,8 @@ function applyMetallicPaintFlopShader(
              vec3 pN0 = normalize(vAaaPaintWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
              vec3 pV0 = normalize(cameraPosition - vAaaPaintWPos);
              float pNV0 = clamp(dot(pN0, pV0), 0.0, 1.0);
-             // Two-tone metallic basecoat flop: vibrant straight-on, richer & deeper across curved fenders
-             float pFlopBase = mix(1.0 - uFlopStr * 0.42, 1.0 + uFlopStr * 0.16, pow(pNV0, 0.72));
+             // Two-tone metallic basecoat flop: never boosts albedo above 1.0 so colors stay true and grounded
+             float pFlopBase = mix(1.0 - uFlopStr * 0.85, 1.0, pow(pNV0, 0.78));
              diffuseColor.rgb *= pFlopBase;
            }`
         )
@@ -182,15 +307,15 @@ function applyMetallicPaintFlopShader(
              float pNdotV = clamp(dot(pN, pV), 0.0, 1.0);
              float pFres = 0.04 + 0.96 * pow(1.0 - pNdotV, 4.4);
              vec3 pR = reflect(-pV, pN);
-             vec3 pSkyLift = mix(vec3(0.42, 0.48, 0.58), vec3(0.62, 0.78, 1.0), smoothstep(0.0, 0.55, max(pR.y, 0.0)));
-             outgoingLight += pSkyLift * (pFres * 0.18);
-             float pDistFade = smoothstep(32.0, 3.8, length(vViewPosition));
+             vec3 pSkyLift = mix(uEnvSkyHoriz * 0.62, uEnvSkyTop * 0.92, smoothstep(0.0, 0.58, max(pR.y, 0.0)));
+             outgoingLight += pSkyLift * (pFres * 0.035 * uEnvStrength);
+             float pDistFade = smoothstep(26.0, 3.8, length(vViewPosition));
              if (pDistFade > 0.01 && uFlakeStr > 0.001) {
-               // Continuous smooth dual-scale pearlescent micro-flake (no blocky squares)
+               // Subtle dual-scale pearlescent micro-flake (no blinding white sparkle)
                float f1 = sin(vAaaPaintObjPos.x * 510.0 + sin(vAaaPaintObjPos.y * 440.0) * 1.4) * sin(vAaaPaintObjPos.z * 530.0 + cos(vAaaPaintObjPos.x * 390.0) * 1.3);
                float f2 = sin(vAaaPaintObjPos.y * 620.0 - vAaaPaintObjPos.z * 480.0) * cos(vAaaPaintObjPos.x * 580.0 + vAaaPaintObjPos.y * 410.0);
-               float pSparkle = smoothstep(0.62, 0.99, f1 * 0.58 + f2 * 0.48) * pow(pNdotV, 1.8);
-               outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.99, 0.96), 0.52) * (pSparkle * uFlakeStr * pDistFade);
+               float pSparkle = smoothstep(0.68, 0.99, f1 * 0.58 + f2 * 0.48) * pow(pNdotV, 1.8);
+               outgoingLight += mix(diffuseColor.rgb, vec3(0.96, 0.96, 0.94), 0.35) * (pSparkle * uFlakeStr * pDistFade * (0.45 + 0.55 * uEnvStrength));
              }
            }
            #include <opaque_fragment>`
@@ -2076,22 +2201,22 @@ function buildHighDetailWheelUpgrade(
   }
 
   const rimTint = isCommercial
-    ? 0xdce2ea
+    ? 0xcbd2dc
     : rimFinish === 'black'
-      ? 0x191d24
+      ? 0x161a21
       : rimFinish === 'gold'
-        ? 0xe2b254
-        : 0xeaf0f8;
+        ? 0xc89d47
+        : 0xd4dce6;
   const rimMatKey = `rim_${isCommercial ? 'c' : rimFinish}`;
   const createRimMat = () =>
     new THREE.MeshPhysicalMaterial({
       color: rimTint,
-      metalness: isCommercial ? 0.94 : 0.99,
-      roughness: rimFinish === 'black' ? 0.11 : isCommercial ? 0.095 : 0.055,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.011,
-      anisotropy: 0.78,
-      envMapIntensity: 2.18,
+      metalness: isCommercial ? 0.84 : 0.88,
+      roughness: rimFinish === 'black' ? 0.24 : isCommercial ? 0.22 : 0.16,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.05,
+      anisotropy: 0.55,
+      envMapIntensity: 0.76,
       side: THREE.DoubleSide,
     });
   const rimMat = assets
@@ -2105,9 +2230,9 @@ function buildHighDetailWheelUpgrade(
   const createHubMat = () =>
     new THREE.MeshStandardMaterial({
       color: 0x141820,
-      metalness: 0.88,
-      roughness: 0.16,
-      envMapIntensity: 1.42,
+      metalness: 0.78,
+      roughness: 0.30,
+      envMapIntensity: 0.48,
     });
   const darkHubMat = assets
     ? getSharedWheelMaterial(assets, 'dark_hub', createHubMat)
@@ -2129,11 +2254,11 @@ function buildHighDetailWheelUpgrade(
               map: assets.rotorTex,
               normalMap: assets.rotorNormal,
               normalScale: new THREE.Vector2(2.25, 2.25),
-              color: 0xf4f7fc,
-              metalness: 0.99,
-              roughness: 0.11,
-              anisotropy: 0.84,
-              envMapIntensity: 2.08,
+              color: 0xdce2ea,
+              metalness: 0.85,
+              roughness: 0.30,
+              anisotropy: 0.65,
+              envMapIntensity: 0.68,
             })
           );
     wheel.spinGroup.add(new THREE.Mesh(geos.rotorGeo, rotorMat));
@@ -2142,11 +2267,11 @@ function buildHighDetailWheelUpgrade(
     const calMat = getSharedWheelMaterial(assets, `cal_${calColor}`, () =>
       new THREE.MeshPhysicalMaterial({
         color: calColor,
-        metalness: 0.52,
-        roughness: 0.07,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.010,
-        envMapIntensity: 2.15,
+        metalness: 0.22,
+        roughness: 0.20,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.045,
+        envMapIntensity: 0.64,
       })
     );
     wheel.suspPivot.add(new THREE.Mesh(geos.caliperGeo, calMat));
@@ -2321,15 +2446,15 @@ function hardenAndCloneGlbMaterial(
       if ('ior' in phys && !lightweight) phys.ior = 1.52;
       if (!lightweight) {
         applyAutomotiveGlassShader(phys, {
-          baseAlpha: isLightGlass ? 0.20 : isRedGlass ? 0.42 : mat.opacity,
-          edgeAlpha: isLightGlass ? 0.72 : 0.92,
-          fresnelTint: isRedGlass ? 0xff9aa4 : isLightGlass ? 0xeaf4ff : 0xaad0f5,
-          sheenBoost: isLightGlass ? 0.36 : isRedGlass ? 0.28 : 0.48,
+          baseAlpha: isLightGlass ? 0.22 : isRedGlass ? 0.46 : mat.opacity,
+          edgeAlpha: isLightGlass ? 0.68 : 0.88,
+          fresnelTint: isRedGlass ? 0xdc7a84 : isLightGlass ? 0xd2e2f0 : 0x8eaac4,
+          sheenBoost: isLightGlass ? 0.20 : isRedGlass ? 0.16 : 0.26,
           cacheTag: isRedGlass ? 'red' : isLightGlass ? 'light' : 'win',
         });
       }
     }
-    phys.envMapIntensity = lightweight ? 1.25 : isRedGlass ? 1.55 : isLightGlass ? 1.85 : 1.95;
+    phys.envMapIntensity = lightweight ? 0.52 : isRedGlass ? 0.68 : isLightGlass ? 0.78 : 0.84;
     if (isRedGlass) tailMaterials.push(mat);
     mat.needsUpdate = true;
     saveSharedIfAllowed(isRedGlass);
@@ -2361,8 +2486,8 @@ function hardenAndCloneGlbMaterial(
   if (isTailLight) {
     tailMaterials.push(mat);
   } else if (isHeadLight) {
-    mat.emissive.setRGB(0.92, 0.96, 1.0);
-    mat.emissiveIntensity = 1.65;
+    mat.emissive.setRGB(0.88, 0.92, 0.98);
+    mat.emissiveIntensity = 0.62;
   } else if (!/sw_emiss|emiss_int|seg1_lights|seg2_lights|interior_lights/i.test(name)) {
     mat.emissive.setRGB(0, 0, 0);
     mat.emissiveIntensity = 0;
@@ -2382,213 +2507,216 @@ function hardenAndCloneGlbMaterial(
   };
 
   if (isTireMat) {
-    // True matte-satin vulcanized rubber: clear bad glTF metalness/roughness factors (fixes metallic Lotus/Aston tires!)
+    // True deep matte vulcanized rubber: zero shiny gray sheen
     mat.metalness = 0.0;
-    mat.roughness = 0.86;
+    mat.roughness = 0.90;
     if (mat.metalnessMap) mat.metalnessMap = null;
     if (mat.roughnessMap) mat.roughness = 1.0;
-    mat.envMapIntensity = 0.44;
+    mat.envMapIntensity = 0.18;
     if (!mat.normalMap && assets?.tireGrainNormal) {
       mat.normalMap = assets.tireGrainNormal;
-      mat.normalScale = new THREE.Vector2(lightweight ? 1.55 : 2.35, lightweight ? 1.55 : 2.35);
+      mat.normalScale = new THREE.Vector2(lightweight ? 1.45 : 2.1, lightweight ? 1.45 : 2.1);
     } else if (mat.normalMap) {
-      mat.normalScale = new THREE.Vector2(lightweight ? 2.2 : 2.95, lightweight ? 2.2 : 2.95);
+      mat.normalScale = new THREE.Vector2(lightweight ? 2.0 : 2.5, lightweight ? 2.0 : 2.5);
     }
     if (!lightweight) {
       if ('sheen' in phys) {
-        phys.sheen = 0.36;
-        phys.sheenRoughness = 0.68;
-        phys.sheenColor = new THREE.Color(0x3f4756);
+        phys.sheen = 0.14;
+        phys.sheenRoughness = 0.80;
+        phys.sheenColor = new THREE.Color(0x282d36);
       }
       mat.userData.baseColor = mat.color.clone();
     }
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!isTukTukTrim && !lightweight) tireMaterials.push(mat);
   } else if (isMixedWheelMat) {
-    mat.metalness = 0.36;
-    mat.roughness = mat.roughnessMap ? 1.0 : 0.48;
-    mat.envMapIntensity = 0.92;
+    mat.metalness = 0.24;
+    mat.roughness = mat.roughnessMap ? 1.0 : 0.56;
+    mat.envMapIntensity = 0.48;
     if (!lightweight) {
       if (mat.normalMap) {
-        mat.normalScale = new THREE.Vector2(2.2, 2.2);
+        mat.normalScale = new THREE.Vector2(2.0, 2.0);
       } else if (assets?.tireGrainNormal) {
         mat.normalMap = assets.tireGrainNormal;
-        mat.normalScale = new THREE.Vector2(1.55, 1.55);
+        mat.normalScale = new THREE.Vector2(1.45, 1.45);
       }
       mat.userData.baseColor = mat.color.clone();
       tireMaterials.push(mat);
     }
   } else if (isRimMat) {
-    // Clear dark glTF tint/roughness multiplication so forged alloy rims gleam realistically
+    // Grounded machined alloy rims (clear metallic sheen without mirror white blowout)
     if (mat.roughnessMap) mat.roughnessMap = null;
     if (mat.metalnessMap) mat.metalnessMap = null;
-    mat.metalness = 0.99;
-    mat.roughness = lightweight ? (rimFinish === 'black' ? 0.14 : 0.09) : rimFinish === 'black' ? 0.11 : rimFinish === 'gold' ? 0.068 : 0.055;
+    mat.metalness = 0.88;
+    mat.roughness = lightweight
+      ? rimFinish === 'black' ? 0.28 : 0.20
+      : rimFinish === 'black' ? 0.26 : rimFinish === 'gold' ? 0.18 : 0.16;
     if (!/notint/i.test(name)) {
-      if (rimFinish === 'black') mat.color.setHex(0x181c24);
-      else if (rimFinish === 'gold') mat.color.setHex(0xe4b856);
-      else if (rimFinish === 'silver') mat.color.setHex(0xecf2fa);
+      if (rimFinish === 'black') mat.color.setHex(0x1a1e25);
+      else if (rimFinish === 'gold') mat.color.setHex(0xc99f44);
+      else if (rimFinish === 'silver') mat.color.setHex(0xcbd3dc);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.012;
-      if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.78;
-      phys.envMapIntensity = lightweight ? 1.38 : 2.18;
+      phys.clearcoat = lightweight ? 0 : 0.45;
+      phys.clearcoatRoughness = 0.07;
+      if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.65;
+      phys.envMapIntensity = lightweight ? 0.62 : 0.90;
     } else {
-      mat.envMapIntensity = 1.38;
+      mat.envMapIntensity = 0.62;
     }
   } else if (isRotorMat) {
-    mat.metalness = 0.99;
-    mat.roughness = 0.12;
+    // Realistic brushed cast-iron/steel brake disc
+    mat.metalness = 0.85;
+    mat.roughness = 0.30;
     if (!lightweight && !mat.normalMap && assets?.rotorNormal) {
       mat.normalMap = assets.rotorNormal;
-      mat.normalScale = new THREE.Vector2(2.25, 2.25);
+      mat.normalScale = new THREE.Vector2(2.0, 2.0);
     }
-    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.84;
-    mat.envMapIntensity = lightweight ? 1.32 : 2.08;
+    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.78;
+    mat.envMapIntensity = lightweight ? 0.56 : 0.78;
     if (!lightweight && rotorMaterials) {
       rotorMaterials.push(mat);
     }
   } else if (isCaliperMat) {
-    // Rich enameled clearcoat Brembo-style brake calipers (prevent rm/mm from muting paint finish)
+    // Enameled Brembo-style brake calipers
     if (mat.roughnessMap) mat.roughnessMap = null;
     if (mat.metalnessMap) mat.metalnessMap = null;
-    mat.metalness = 0.50;
-    mat.roughness = 0.075;
+    mat.metalness = 0.22;
+    mat.roughness = 0.20;
     if (!lightweight && caliperColorOverride) {
       mat.color.set(caliperColorOverride);
     }
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.011;
-      phys.envMapIntensity = lightweight ? 1.28 : 2.12;
+      phys.clearcoat = lightweight ? 0 : 0.65;
+      phys.clearcoatRoughness = 0.06;
+      phys.envMapIntensity = lightweight ? 0.52 : 0.72;
     } else {
-      mat.envMapIntensity = 1.28;
+      mat.envMapIntensity = 0.52;
     }
   } else if (/^badges$/i.test(name) || /^badging_alpha$/i.test(name)) {
-    mat.metalness = 0.92;
-    mat.roughness = 0.14;
+    mat.metalness = 0.88;
+    mat.roughness = 0.20;
     if ('clearcoat' in phys && !lightweight) {
-      phys.clearcoat = 1.0;
-      phys.clearcoatRoughness = 0.018;
-    }
-    mat.envMapIntensity = lightweight ? 1.15 : 1.95;
-  } else if (/^material_11$|^material_16$|^material_21$/i.test(name)) {
-    // Aston Martin machined aluminum / brushed titanium hardware & aero mounts
-    mat.metalness = 0.92;
-    mat.roughness = lightweight ? 0.28 : 0.22;
-    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.68;
-    if ('clearcoat' in phys && !lightweight) {
-      phys.clearcoat = 0.35;
+      phys.clearcoat = 0.5;
       phys.clearcoatRoughness = 0.05;
     }
-    mat.envMapIntensity = lightweight ? 1.0 : 1.56;
+    mat.envMapIntensity = lightweight ? 0.62 : 0.96;
+  } else if (/^material_11$|^material_16$|^material_21$/i.test(name)) {
+    // Aston Martin machined aluminum / brushed titanium hardware & aero mounts
+    mat.metalness = 0.86;
+    mat.roughness = lightweight ? 0.34 : 0.28;
+    if ('anisotropy' in phys && !lightweight) phys.anisotropy = 0.60;
+    if ('clearcoat' in phys && !lightweight) {
+      phys.clearcoat = 0.22;
+      phys.clearcoatRoughness = 0.08;
+    }
+    mat.envMapIntensity = lightweight ? 0.56 : 0.80;
   } else if (/^misc$|^light$/i.test(name)) {
     // Aston Martin misc hardware / reflector housings
-    mat.metalness = /^light$/i.test(name) ? 0.85 : 0.55;
-    mat.roughness = /^light$/i.test(name) ? 0.10 : 0.32;
+    mat.metalness = /^light$/i.test(name) ? 0.78 : 0.45;
+    mat.roughness = /^light$/i.test(name) ? 0.16 : 0.38;
     if ('clearcoat' in phys && !lightweight) {
-      phys.clearcoat = /^light$/i.test(name) ? 0.9 : 0.35;
-      phys.clearcoatRoughness = 0.03;
+      phys.clearcoat = /^light$/i.test(name) ? 0.55 : 0.22;
+      phys.clearcoatRoughness = 0.06;
     }
-    mat.envMapIntensity = lightweight ? 0.9 : 1.48;
+    mat.envMapIntensity = lightweight ? 0.48 : 0.76;
   } else if (/plastic_dull|glass_surr|rubber|weatherstrip/i.test(name)) {
-    // Fix wrongly-metallic black trim & window rubber surrounds (Lotus & Aston Martin!)
-    mat.metalness = 0.04;
-    mat.roughness = 0.78;
+    // Matte black trim & window rubber surrounds (Lotus & Aston Martin!)
+    mat.metalness = 0.02;
+    mat.roughness = 0.84;
     if ('clearcoat' in phys) phys.clearcoat = 0;
-    mat.envMapIntensity = 0.36;
+    mat.envMapIntensity = 0.20;
   } else if (/plastic_gloss/i.test(name)) {
     // Deep automotive piano-black trim & diffuser accents
-    mat.metalness = 0.08;
-    mat.roughness = lightweight ? 0.22 : 0.10;
+    mat.metalness = 0.06;
+    mat.roughness = lightweight ? 0.28 : 0.18;
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 0.95;
-      phys.clearcoatRoughness = 0.028;
+      phys.clearcoat = lightweight ? 0 : 0.72;
+      phys.clearcoatRoughness = 0.06;
     }
-    mat.envMapIntensity = lightweight ? 0.72 : 1.28;
+    mat.envMapIntensity = lightweight ? 0.40 : 0.62;
   } else if (/^cloth$/i.test(name) && isTukTukTrim) {
     // Woven matte canvas tuk-tuk canopy roof (zero plastic shine)
     mat.metalness = 0.0;
-    mat.roughness = 0.95;
+    mat.roughness = 0.96;
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if ('sheen' in phys) {
-      phys.sheen = 0.55;
-      phys.sheenRoughness = 0.82;
-      phys.sheenColor = new THREE.Color(0x555c66);
+      phys.sheen = 0.32;
+      phys.sheenRoughness = 0.86;
+      phys.sheenColor = new THREE.Color(0x454c56);
     }
-    mat.envMapIntensity = 0.26;
+    mat.envMapIntensity = 0.14;
   } else if (/^interior_opaque$|^mat00$|^mat04$/i.test(name) || (/leather|seat|dash/i.test(name) && !lightweight)) {
-    // Authentic matte interior leather, alcantara & dash plastics (fixes 69% metallic Lotus/Aston cabins!)
-    mat.metalness = 0.04;
-    mat.roughness = 0.76;
+    // Authentic matte interior leather, alcantara & dash plastics
+    mat.metalness = 0.02;
+    mat.roughness = 0.82;
     if ('clearcoat' in phys) phys.clearcoat = 0;
     if (!lightweight && assets && !mat.normalMap) {
       mat.normalMap = assets.leatherNormal;
-      mat.normalScale = new THREE.Vector2(0.58, 0.58);
+      mat.normalScale = new THREE.Vector2(0.55, 0.55);
     }
-    mat.envMapIntensity = 0.32;
+    mat.envMapIntensity = 0.18;
   } else if (/^chassis(_opaque)?$/i.test(name)) {
     // Satin powder-coated chassis / underbody carbon-aluminum
-    mat.metalness = 0.38;
-    mat.roughness = 0.48;
-    mat.envMapIntensity = 0.68;
+    mat.metalness = 0.28;
+    mat.roughness = 0.56;
+    mat.envMapIntensity = 0.36;
   } else if (/carbon/i.test(name) && !lightweight && assets) {
     if (!mat.map) mat.map = assets.carbonTex;
     if (!mat.normalMap) {
       mat.normalMap = assets.carbonNormal;
-      mat.normalScale = new THREE.Vector2(1.2, 1.2);
+      mat.normalScale = new THREE.Vector2(1.1, 1.1);
     }
-    mat.metalness = 0.28;
-    mat.roughness = 0.22;
+    mat.metalness = 0.20;
+    mat.roughness = 0.28;
     if ('clearcoat' in phys) {
-      phys.clearcoat = 0.88;
-      phys.clearcoatRoughness = 0.04;
+      phys.clearcoat = 0.62;
+      phys.clearcoatRoughness = 0.07;
     }
-    mat.envMapIntensity = 1.32;
+    mat.envMapIntensity = 0.64;
   } else if (/chrome|alum|steel|mirror|exhaust|pipe|badge_metal/i.test(name) && !/tire|tyre|rubber|glass|matte|plastic|interior|seat|dash/i.test(name)) {
-    // Mirror-grade automotive chrome & brushed stainless exhaust tips
+    // Calm realistic automotive chrome & brushed stainless exhaust tips
     const isExhaust = /exhaust|pipe/i.test(name);
-    mat.metalness = isExhaust ? 0.96 : 1.0;
-    mat.roughness = lightweight ? 0.16 : isExhaust ? 0.14 : 0.038;
+    mat.metalness = isExhaust ? 0.90 : 0.94;
+    mat.roughness = lightweight ? 0.24 : isExhaust ? 0.22 : 0.12;
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : isExhaust ? 0.32 : 0.65;
-      phys.clearcoatRoughness = 0.02;
+      phys.clearcoat = lightweight ? 0 : isExhaust ? 0.18 : 0.38;
+      phys.clearcoatRoughness = 0.05;
     }
-    mat.envMapIntensity = lightweight ? 1.0 : isExhaust ? 1.56 : 1.88;
+    mat.envMapIntensity = lightweight ? 0.58 : isExhaust ? 0.84 : 1.02;
   } else if (/jeep_gladiator.*paint_material|jeep_gladiator.*coloured_material/i.test(name)) {
-    // Preserve Jeep's original livery & decals with deep showroom metallic clearcoat & flop
-    const r = lightweight ? 0.18 : 0.095;
-    const envI = lightweight ? 1.18 : 1.78;
-    mat.metalness = 0.62;
-    mat.roughness = r;
+    // Preserve Jeep's original livery & decals with calibrated deep metallic clearcoat & flop
+    const p = computeCalibratedPaintParams(mat.color, 'muscle', lightweight);
+    mat.metalness = p.metalness;
+    mat.roughness = p.roughness;
+    mat.userData.__paintKind = 'muscle';
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 1.0;
-      phys.clearcoatRoughness = 0.016;
+      phys.clearcoat = p.clearcoat;
+      phys.clearcoatRoughness = p.clearcoatRoughness;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = 0.88;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.98;
-      phys.envMapIntensity = envI;
-      if (!lightweight) applyMetallicPaintFlopShader(phys, { flopStrength: 0.16, flakeStrength: 0.08, cacheTag: 'jeep' });
+      if ('reflectivity' in phys) phys.reflectivity = 0.86;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = 0.96;
+      phys.envMapIntensity = p.envMapIntensity;
+      if (!lightweight) applyMetallicPaintFlopShader(phys, { flopStrength: 0.16, flakeStrength: p.flakeStrength, cacheTag: 'jeep' });
     } else {
-      mat.envMapIntensity = envI;
+      mat.envMapIntensity = p.envMapIntensity;
     }
-    recordBasePaint(r, lightweight ? 0 : 1.0, 0.016, envI);
+    recordBasePaint(p.roughness, p.clearcoat, p.clearcoatRoughness, p.envMapIntensity);
     paintMaterials.push(mat);
   } else if (/^exterior_seg[123]?(?:_|$)/i.test(name)) {
     // Brisbane bus exterior: crisp glossy automotive fleet lacquer preserving original colors
-    const r = lightweight ? 0.20 : 0.15;
-    const envI = lightweight ? 1.12 : 1.54;
-    mat.metalness = 0.36;
-    mat.roughness = r;
+    const p = computeCalibratedPaintParams(mat.color, 'fleet', lightweight);
+    mat.metalness = p.metalness;
+    mat.roughness = p.roughness;
+    mat.userData.__paintKind = 'fleet';
     if ('clearcoat' in phys) {
-      phys.clearcoat = lightweight ? 0 : 0.96;
-      phys.clearcoatRoughness = 0.032;
-      phys.envMapIntensity = envI;
+      phys.clearcoat = p.clearcoat;
+      phys.clearcoatRoughness = p.clearcoatRoughness;
+      phys.envMapIntensity = p.envMapIntensity;
     } else {
-      mat.envMapIntensity = envI;
+      mat.envMapIntensity = p.envMapIntensity;
     }
-    recordBasePaint(r, lightweight ? 0 : 0.96, 0.032, envI);
+    recordBasePaint(p.roughness, p.clearcoat, p.clearcoatRoughness, p.envMapIntensity);
     paintMaterials.push(mat);
   } else if (
     // Tailored photorealistic clearcoat upgrades for preserveOriginalMaterials GLB hero cars
@@ -2599,70 +2727,77 @@ function hardenAndCloneGlbMaterial(
     (isMeganeSpec && !isGlassLike && !isDecalOrAdditive) ||
     (preserveOriginalMaterials && isTukTukTrim && /^body$/i.test(name))
   ) {
+    const paintKind: PaintCalibrationKind =
+      isLotusSpec || isAstonSpec ? 'hero' : isAmbulanceSpec ? 'fleet' : isTukTukTrim ? 'utility' : 'standard';
+    const sampleCol = isAmbulanceSpec ? new THREE.Color(0xf4f5f7) : mat.color;
+    const p = computeCalibratedPaintParams(sampleCol, paintKind, lightweight);
     const isHeroMetal = isLotusSpec || isAstonSpec;
-    const r = lightweight
-      ? isHeroMetal
-        ? 0.22
-        : 0.28
-      : isLotusSpec
-        ? 0.082
-        : isAstonSpec
-          ? 0.105
-          : isAmbulanceSpec
-            ? 0.15
-            : isMeganeSpec
-              ? 0.165
-              : 0.15;
-    const m = isLotusSpec ? 0.78 : isAstonSpec ? 0.56 : isAmbulanceSpec ? 0.28 : isMeganeSpec ? 0.34 : 0.38;
-    const cc = lightweight ? 0 : isHeroMetal ? 1.0 : isAmbulanceSpec ? 0.96 : isMeganeSpec ? 0.94 : 0.95;
-    const ccr = isLotusSpec ? 0.012 : isAstonSpec ? 0.016 : isAmbulanceSpec ? 0.026 : isMeganeSpec ? 0.028 : 0.032;
-    const envI = lightweight
-      ? isHeroMetal
-        ? 0.95
-        : 0.80
-      : isLotusSpec
-        ? 1.88
-        : isAstonSpec
-          ? 1.78
-          : isAmbulanceSpec
-            ? 1.56
-            : isMeganeSpec
-              ? 1.48
-              : 1.50;
-    mat.metalness = m;
-    mat.roughness = r;
+    mat.metalness = p.metalness;
+    mat.roughness = p.roughness;
+    mat.userData.__paintKind = paintKind;
     if ('clearcoat' in phys) {
-      phys.clearcoat = cc;
-      phys.clearcoatRoughness = ccr;
+      phys.clearcoat = p.clearcoat;
+      phys.clearcoatRoughness = p.clearcoatRoughness;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.90 : 0.76;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isHeroMetal ? 1.0 : 0.88;
-      phys.envMapIntensity = envI;
+      if ('reflectivity' in phys) phys.reflectivity = isHeroMetal ? 0.88 : 0.74;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isHeroMetal ? 0.96 : 0.84;
+      phys.envMapIntensity = p.envMapIntensity;
       if (!lightweight && isHeroMetal) {
         applyMetallicPaintFlopShader(phys, {
-          flopStrength: isLotusSpec ? 0.20 : 0.16,
-          flakeStrength: isLotusSpec ? 0.10 : 0.08,
+          flopStrength: isLotusSpec ? 0.18 : 0.16,
+          flakeStrength: p.flakeStrength,
           cacheTag: isLotusSpec ? 'lotus' : 'aston',
         });
       } else if (!lightweight && (isMeganeSpec || isAmbulanceSpec)) {
-        phys.customProgramCacheKey = () => (isMeganeSpec ? 'aaa-megane-atlas-v1' : 'aaa-amb-atlas-v1');
+        phys.customProgramCacheKey = () => (isMeganeSpec ? 'aaa-megane-atlas-v2' : 'aaa-amb-atlas-v2');
         phys.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-             float _atLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-             float _atSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-             // Dark neutral areas are window glass or matte trim; keep reflections sharp on panels
-             float _atDark = 1.0 - smoothstep(0.06, 0.20, _atLum);
-             float _atWin = _atDark * (1.0 - smoothstep(0.02, 0.10, _atSat));
-             roughnessFactor = mix(roughnessFactor, 0.035, _atWin * 0.85);`
-          );
+          shader.uniforms.uEnvSkyTop = sharedCarEnvUniforms.uEnvSkyTop;
+          shader.uniforms.uEnvSkyHoriz = sharedCarEnvUniforms.uEnvSkyHoriz;
+          shader.uniforms.uEnvStrength = sharedCarEnvUniforms.uEnvStrength;
+          shader.vertexShader =
+            `varying vec3 vAtWNorm;\nvarying vec3 vAtWPos;\n` +
+            shader.vertexShader.replace(
+              '#include <worldpos_vertex>',
+              `#include <worldpos_vertex>
+               vec4 _atWp = vec4(transformed, 1.0);
+               #ifdef USE_INSTANCING
+                 _atWp = instanceMatrix * _atWp;
+               #endif
+               vAtWPos = (modelMatrix * _atWp).xyz;
+               vAtWNorm = normalize(mat3(modelMatrix) * objectNormal);`
+            );
+          shader.fragmentShader =
+            `varying vec3 vAtWNorm;\nvarying vec3 vAtWPos;\nuniform vec3 uEnvSkyTop;\nuniform vec3 uEnvSkyHoriz;\nuniform float uEnvStrength;\n` +
+            shader.fragmentShader
+              .replace(
+                '#include <roughnessmap_fragment>',
+                `#include <roughnessmap_fragment>
+                 float _atLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                 float _atSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                 // Dark neutral areas are window glass or matte trim; keep reflections sharp on glass panels
+                 float _atDark = 1.0 - smoothstep(0.06, 0.20, _atLum);
+                 float _atWin = _atDark * (1.0 - smoothstep(0.02, 0.10, _atSat));
+                 roughnessFactor = mix(roughnessFactor, 0.028, _atWin * 0.88);`
+              )
+              .replace(
+                '#include <opaque_fragment>',
+                `{
+                   vec3 _aN = normalize(vAtWNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+                   vec3 _aV = normalize(cameraPosition - vAtWPos);
+                   float _aNV = clamp(dot(_aN, _aV), 0.0, 1.0);
+                   float _aSchlick = 0.045 + 0.955 * pow(1.0 - _aNV, 4.0);
+                   vec3 _aR = reflect(-_aV, _aN);
+                   vec3 _aSky = mix(uEnvSkyHoriz, uEnvSkyTop, smoothstep(0.03, 0.65, max(_aR.y, 0.0)));
+                   outgoingLight += _aSky * (_aSchlick * 0.20 * _atWin * uEnvStrength);
+                 }
+                 #include <opaque_fragment>`
+              );
         };
       }
     } else {
-      mat.envMapIntensity = envI;
+      mat.envMapIntensity = p.envMapIntensity;
     }
-    recordBasePaint(r, cc, ccr, envI);
+    recordBasePaint(p.roughness, p.clearcoat, p.clearcoatRoughness, p.envMapIntensity);
     paintMaterials.push(mat);
   } else if (isWheelMesh) {
     mat.normalScale = new THREE.Vector2(1.55, 1.55);
@@ -2702,27 +2837,26 @@ function hardenAndCloneGlbMaterial(
     } else {
       mat.color.copy(paint.value);
     }
-    // Realistic automotive metallic paint: mirror clearcoat reflection + object-space flop & micro-flake
-    const r = lightweight ? 0.17 : isTukTukTrim ? 0.15 : 0.088;
-    const cc = lightweight ? 0 : isTukTukTrim ? 0.96 : 1.0;
-    const ccr = isTukTukTrim ? 0.028 : 0.014;
-    const envI = lightweight ? 1.18 : isTukTukTrim ? 1.56 : 1.88;
-    mat.roughness = r;
-    mat.metalness = isTukTukTrim ? 0.42 : 0.76;
+    // Realistic calibrated automotive metallic paint: mirror clearcoat reflection + object-space flop & micro-flake
+    const paintKind: PaintCalibrationKind = isTukTukTrim ? 'utility' : 'hero';
+    const p = computeCalibratedPaintParams(paint.value, paintKind, lightweight);
+    mat.roughness = p.roughness;
+    mat.metalness = p.metalness;
+    mat.userData.__paintKind = paintKind;
     if ('clearcoat' in phys) {
-      phys.clearcoat = cc;
-      phys.clearcoatRoughness = ccr;
+      phys.clearcoat = p.clearcoat;
+      phys.clearcoatRoughness = p.clearcoatRoughness;
       if ('ior' in phys && !lightweight) phys.ior = 1.54;
-      if ('reflectivity' in phys) phys.reflectivity = 0.88;
-      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isTukTukTrim ? 0.86 : 0.98;
-      phys.envMapIntensity = envI;
+      if ('reflectivity' in phys) phys.reflectivity = 0.86;
+      if ('specularIntensity' in phys && !lightweight) phys.specularIntensity = isTukTukTrim ? 0.84 : 0.96;
+      phys.envMapIntensity = p.envMapIntensity;
       if (!lightweight && !isTukTukTrim) {
-        applyMetallicPaintFlopShader(phys, { flopStrength: 0.18, flakeStrength: 0.09, cacheTag: 'paint' });
+        applyMetallicPaintFlopShader(phys, { flopStrength: 0.17, flakeStrength: p.flakeStrength, cacheTag: 'paint' });
       }
     } else {
-      mat.envMapIntensity = envI;
+      mat.envMapIntensity = p.envMapIntensity;
     }
-    recordBasePaint(r, cc, ccr, envI);
+    recordBasePaint(p.roughness, p.clearcoat, p.clearcoatRoughness, p.envMapIntensity);
     if (!(isTukTukTrim && mat.map)) {
       paintMaterials.push(mat);
     }
@@ -2907,11 +3041,11 @@ function attachHiaceLightsAndDetails(
   );
   const chromeMat = trackM(
     new THREE.MeshPhysicalMaterial({
-      color: 0xe6edf6,
-      metalness: 0.98,
-      roughness: 0.06,
-      clearcoat: 0.8,
-      envMapIntensity: 1.85,
+      color: 0xd8e0ea,
+      metalness: 0.92,
+      roughness: 0.10,
+      clearcoat: 0.45,
+      envMapIntensity: 0.84,
     })
   );
   const headCoreMat = trackM(
@@ -2956,43 +3090,43 @@ function attachHiaceLightsAndDetails(
       emissiveIntensity: 0.42,
       roughness: 0.10,
       metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      envMapIntensity: 1.65,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 0.62,
     })
   );
   tailMaterials.push(tailMat);
 
   const lensMat = trackM(
     new THREE.MeshPhysicalMaterial({
-      color: 0xeaf4ff,
+      color: 0xe2eef8,
       metalness: 0.02,
-      roughness: 0.015,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.01,
+      roughness: 0.035,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.03,
       ior: 1.52,
-      reflectivity: 0.96,
+      reflectivity: 0.78,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
-      envMapIntensity: 1.9,
+      envMapIntensity: 0.74,
     })
   );
   applyAutomotiveGlassShader(lensMat, {
     baseAlpha: 0.22,
-    edgeAlpha: 0.78,
-    fresnelTint: 0xe6f2ff,
-    sheenBoost: 0.38,
+    edgeAlpha: 0.76,
+    fresnelTint: 0xd4e6f8,
+    sheenBoost: 0.20,
     cacheTag: 'hiace-lens',
   });
 
   const mirrorGlassMat = trackM(
     new THREE.MeshPhysicalMaterial({
-      color: 0xdce8f4,
-      metalness: 0.96,
-      roughness: 0.03,
-      clearcoat: 1.0,
-      envMapIntensity: 2.0,
+      color: 0xcddae8,
+      metalness: 0.90,
+      roughness: 0.06,
+      clearcoat: 0.45,
+      envMapIntensity: 0.84,
     })
   );
 
@@ -3830,22 +3964,22 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
       color: 0x162638,
       metalness: 0.05,
       roughness: 0.014,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.010,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.03,
       ior: 1.52,
-      reflectivity: 0.96,
-      specularIntensity: 1.0,
+      reflectivity: 0.76,
+      specularIntensity: 0.78,
       transparent: true,
       opacity: 0.42,
-      envMapIntensity: 2.0,
+      envMapIntensity: 0.68,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     applyAutomotiveGlassShader(fbGlass, {
       baseAlpha: 0.36,
-      edgeAlpha: 0.92,
-      fresnelTint: 0xaad0f5,
-      sheenBoost: 0.48,
+      edgeAlpha: 0.90,
+      fresnelTint: 0x99bddf,
+      sheenBoost: 0.22,
       cacheTag: 'fb-win',
     });
     mats = {
@@ -3855,94 +3989,95 @@ function getFallbackSharedResources(rimFinish: 'silver' | 'black' | 'gold', asse
         normalScale: new THREE.Vector2(2.15, 2.15),
         roughnessMap: assets?.tireRoughness ?? null,
         color: 0xffffff,
-        roughness: assets?.tireRoughness ? 1.0 : 0.88,
+        roughness: assets?.tireRoughness ? 1.0 : 0.90,
         metalness: 0.0,
-        sheen: 0.30,
-        sheenRoughness: 0.72,
-        sheenColor: new THREE.Color(0x3a4250),
-        envMapIntensity: 0.46,
+        sheen: 0.14,
+        sheenRoughness: 0.78,
+        sheenColor: new THREE.Color(0x2f3642),
+        envMapIntensity: 0.18,
         side: THREE.DoubleSide,
       }),
       rimSilver: new THREE.MeshPhysicalMaterial({
-        color: 0xe8edf6,
-        metalness: 0.98,
-        roughness: 0.07,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.016,
-        anisotropy: 0.65,
-        envMapIntensity: 1.92,
+        color: 0xd4dce6,
+        metalness: 0.88,
+        roughness: 0.16,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.045,
+        anisotropy: 0.55,
+        envMapIntensity: 0.74,
         side: THREE.DoubleSide,
       }),
       rimBlack: new THREE.MeshPhysicalMaterial({
-        color: 0x181c24,
-        metalness: 0.90,
-        roughness: 0.14,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        anisotropy: 0.5,
-        envMapIntensity: 1.68,
+        color: 0x161a21,
+        metalness: 0.84,
+        roughness: 0.24,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.05,
+        anisotropy: 0.45,
+        envMapIntensity: 0.60,
         side: THREE.DoubleSide,
       }),
       rimGold: new THREE.MeshPhysicalMaterial({
-        color: 0xe2b554,
-        metalness: 0.96,
-        roughness: 0.09,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.016,
-        anisotropy: 0.65,
-        envMapIntensity: 1.88,
+        color: 0xc89d47,
+        metalness: 0.88,
+        roughness: 0.18,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.045,
+        anisotropy: 0.55,
+        envMapIntensity: 0.72,
         side: THREE.DoubleSide,
       }),
       glassMat: fbGlass,
       darkTrimMat: new THREE.MeshStandardMaterial({
         color: 0x14171d,
-        roughness: 0.62,
-        metalness: 0.14,
-        envMapIntensity: 0.52,
+        roughness: 0.70,
+        metalness: 0.10,
+        envMapIntensity: 0.24,
         side: THREE.DoubleSide,
       }),
       matteBlackMat: new THREE.MeshStandardMaterial({
         color: 0x101318,
-        roughness: 0.82,
-        metalness: 0.06,
+        roughness: 0.86,
+        metalness: 0.04,
+        envMapIntensity: 0.18,
         side: THREE.DoubleSide,
       }),
       chromeMat: new THREE.MeshPhysicalMaterial({
-        color: 0xf1f5fa,
-        metalness: 1.0,
-        roughness: 0.045,
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.02,
-        envMapIntensity: 2.1,
+        color: 0xdce3ec,
+        metalness: 0.92,
+        roughness: 0.08,
+        clearcoat: 0.40,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 0.88,
         side: THREE.DoubleSide,
       }),
       headMat: new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: 0xf4f9ff,
-        emissiveIntensity: 1.4,
-        roughness: 0.1,
+        emissiveIntensity: 0.75,
+        roughness: 0.12,
         side: THREE.DoubleSide,
       }),
       amberMat: new THREE.MeshStandardMaterial({
         color: 0xf59e0b,
         emissive: 0xff8c00,
-        emissiveIntensity: 1.1,
-        roughness: 0.18,
+        emissiveIntensity: 0.75,
+        roughness: 0.20,
         side: THREE.DoubleSide,
       }),
       cyanLedMat: new THREE.MeshStandardMaterial({
         color: 0x0284c7,
         emissive: 0x0369a1,
-        emissiveIntensity: 0.25,
-        roughness: 0.22,
-        metalness: 0.48,
-        envMapIntensity: 1.6,
+        emissiveIntensity: 0.22,
+        roughness: 0.28,
+        metalness: 0.35,
+        envMapIntensity: 0.58,
         side: THREE.DoubleSide,
       }),
       tailBaseMat: new THREE.MeshStandardMaterial({
         color: 0x450606,
-        emissive: 0xff1818,
-        emissiveIntensity: 0.55,
+        emissive: 0xc81212,
+        emissiveIntensity: 0.42,
         roughness: 0.18,
         side: THREE.DoubleSide,
       }),
@@ -4010,9 +4145,9 @@ function buildJeepGladiatorHull(
   const steelBumperMat = trackM(
     new THREE.MeshStandardMaterial({
       color: 0x1b1f27,
-      roughness: 0.44,
-      metalness: 0.68,
-      envMapIntensity: 1.35,
+      roughness: 0.48,
+      metalness: 0.62,
+      envMapIntensity: 0.56,
       side: THREE.DoubleSide,
     })
   );
@@ -4054,39 +4189,40 @@ function buildJeepGladiatorHull(
       color: 0x142436,
       metalness: 0.05,
       roughness: 0.014,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.010,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.03,
       ior: 1.52,
-      reflectivity: 0.96,
-      specularIntensity: 1.0,
+      reflectivity: 0.76,
+      specularIntensity: 0.78,
       transparent: true,
       opacity: 0.44,
-      envMapIntensity: 2.0,
+      envMapIntensity: 0.68,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
   );
   applyAutomotiveGlassShader(jeepGlassMat, {
     baseAlpha: 0.36,
-    edgeAlpha: 0.92,
-    fresnelTint: 0xaad0f5,
-    sheenBoost: 0.48,
+    edgeAlpha: 0.90,
+    fresnelTint: 0x99bddf,
+    sheenBoost: 0.22,
     cacheTag: 'jeep-win',
   });
 
-  // Rich showroom metallic clearcoat boost for JT Rubicon
-  paintMat.metalness = 0.62;
-  paintMat.roughness = lightweight ? 0.24 : 0.13;
+  // Rich balanced metallic clearcoat for JT Rubicon
+  paintMat.metalness = 0.24;
+  paintMat.roughness = lightweight ? 0.28 : 0.22;
   if ('clearcoat' in paintMat) {
-    paintMat.clearcoat = lightweight ? 0.25 : 1.0;
-    paintMat.clearcoatRoughness = 0.025;
-    paintMat.ior = 1.52;
-    paintMat.reflectivity = 0.76;
+    paintMat.clearcoat = lightweight ? 0.22 : 0.82;
+    paintMat.clearcoatRoughness = 0.055;
+    paintMat.ior = 1.50;
+    paintMat.reflectivity = 0.65;
   }
+  paintMat.envMapIntensity = lightweight ? 0.40 : 0.54;
   paintMat.userData.__basePaintRough = paintMat.roughness;
   paintMat.userData.__basePaintCoat = paintMat.clearcoat;
   paintMat.userData.__basePaintCoatRough = paintMat.clearcoatRoughness;
-  paintMat.userData.__basePaintEnv = lightweight ? 0.9 : 1.72;
+  paintMat.userData.__basePaintEnv = paintMat.envMapIntensity;
 
   // =========================================================================
   // 1. UNDERBODY CHASSIS: Boxed Ladder Frame, Dana 44 Axles, Red Diff Covers,
@@ -4980,11 +5116,11 @@ function buildBrisbaneMetroBusHull(
   const obsidianMaskMat = trackM(
     new THREE.MeshPhysicalMaterial({
       color: 0x0a0f18,
-      metalness: 0.25,
-      roughness: 0.14,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 2.1,
+      metalness: 0.18,
+      roughness: 0.20,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 0.64,
       side: THREE.DoubleSide,
     })
   );
@@ -5374,23 +5510,23 @@ function buildProceduralFallbackCar(
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paintColor.clone(),
-    metalness: 0.64,
-    roughness: 0.10,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.016,
-    ior: 1.54,
-    reflectivity: 0.88,
-    specularIntensity: 0.98,
-    envMapIntensity: 1.84,
+    metalness: 0.22,
+    roughness: 0.22,
+    clearcoat: 0.80,
+    clearcoatRoughness: 0.06,
+    ior: 1.50,
+    reflectivity: 0.65,
+    specularIntensity: 0.72,
+    envMapIntensity: 0.54,
     side: THREE.DoubleSide,
   });
   if (!lightweight) {
-    applyMetallicPaintFlopShader(paintMat, { flopStrength: 0.17, flakeStrength: 0.08, cacheTag: 'fb-paint' });
+    applyMetallicPaintFlopShader(paintMat, { flopStrength: 0.12, flakeStrength: 0.02, cacheTag: 'fb-paint' });
   }
-  paintMat.userData.__basePaintRough = 0.10;
-  paintMat.userData.__basePaintCoat = 1.0;
-  paintMat.userData.__basePaintCoatRough = 0.016;
-  paintMat.userData.__basePaintEnv = 1.84;
+  paintMat.userData.__basePaintRough = 0.22;
+  paintMat.userData.__basePaintCoat = 0.80;
+  paintMat.userData.__basePaintCoatRough = 0.06;
+  paintMat.userData.__basePaintEnv = 0.54;
   disposableMats.push(paintMat);
   paintMaterials.push(paintMat);
 
@@ -5528,12 +5664,12 @@ function buildProceduralFallbackCar(
             bumpMap: jeepTireTexSet.bumpMap ?? null,
             bumpScale: 0.044,
             color: 0xffffff,
-            roughness: 0.82,
-            metalness: 0.03,
-            sheen: 0.45,
-            sheenRoughness: 0.56,
-            sheenColor: new THREE.Color(0x434d5e),
-            envMapIntensity: 0.72,
+            roughness: 0.88,
+            metalness: 0.02,
+            sheen: 0.16,
+            sheenRoughness: 0.72,
+            sheenColor: new THREE.Color(0x343c48),
+            envMapIntensity: 0.20,
             side: THREE.DoubleSide,
           })
         )
@@ -5542,9 +5678,9 @@ function buildProceduralFallbackCar(
     ? trackM(
         new THREE.MeshStandardMaterial({
           color: 0x161920,
-          metalness: 0.78,
-          roughness: 0.24,
-          envMapIntensity: 1.65,
+          metalness: 0.72,
+          roughness: 0.30,
+          envMapIntensity: 0.58,
           side: THREE.DoubleSide,
         })
       )
@@ -5552,12 +5688,12 @@ function buildProceduralFallbackCar(
   const jeepBeadlockMat = isPickup
     ? trackM(
         new THREE.MeshPhysicalMaterial({
-          color: 0xe3e9f2,
-          metalness: 0.96,
-          roughness: 0.12,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.02,
-          envMapIntensity: 2.2,
+          color: 0xd0d8e2,
+          metalness: 0.88,
+          roughness: 0.18,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.045,
+          envMapIntensity: 0.76,
           side: THREE.DoubleSide,
         })
       )
@@ -5700,27 +5836,27 @@ export function attachCarModel(
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     const d = THREE.MathUtils.clamp(dust, 0, 1) * (1 - w * 0.85);
     for (const m of paintMaterials) {
-      const baseR = typeof m.userData.__basePaintRough === 'number' ? m.userData.__basePaintRough : (lightweight ? 0.26 : 0.15);
-      const baseCC = typeof m.userData.__basePaintCoat === 'number' ? m.userData.__basePaintCoat : (lightweight ? 0 : 0.96);
-      const baseCCR = typeof m.userData.__basePaintCoatRough === 'number' ? m.userData.__basePaintCoatRough : 0.03;
-      const baseEnv = typeof m.userData.__basePaintEnv === 'number' ? m.userData.__basePaintEnv : (lightweight ? 0.85 : 1.48);
-      m.roughness = THREE.MathUtils.clamp(baseR - w * 0.065 + d * 0.26, 0.065, 0.58);
+      const baseR = typeof m.userData.__basePaintRough === 'number' ? m.userData.__basePaintRough : (lightweight ? 0.28 : 0.22);
+      const baseCC = typeof m.userData.__basePaintCoat === 'number' ? m.userData.__basePaintCoat : (lightweight ? 0 : 0.76);
+      const baseCCR = typeof m.userData.__basePaintCoatRough === 'number' ? m.userData.__basePaintCoatRough : 0.06;
+      const baseEnv = typeof m.userData.__basePaintEnv === 'number' ? m.userData.__basePaintEnv : (lightweight ? 0.42 : 0.54);
+      m.roughness = THREE.MathUtils.clamp(baseR - w * 0.065 + d * 0.26, 0.10, 0.62);
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
-        phys.clearcoat = lightweight ? Math.min(baseCC, 0.34) : Math.max(0.36, baseCC - d * 0.42 + w * 0.08);
-        phys.clearcoatRoughness = THREE.MathUtils.clamp(baseCCR - w * 0.018 + d * 0.20, 0.010, 0.34);
-        // Preserve each car's tailored showroom reflection intensity while gleaming vividly when rain-soaked.
+        phys.clearcoat = lightweight ? Math.min(baseCC, 0.30) : Math.max(0.28, baseCC - d * 0.40 + w * 0.10);
+        phys.clearcoatRoughness = THREE.MathUtils.clamp(baseCCR - w * 0.02 + d * 0.20, 0.025, 0.36);
+        // Preserve each car's natural paint reflection level without over-boosting dry clearcoat.
         phys.envMapIntensity = envEnabled
-          ? Math.max(0.55, baseEnv + w * 0.34 - d * (lightweight ? 0.25 : 0.52))
+          ? Math.max(0.24, baseEnv + w * 0.22 - d * (lightweight ? 0.16 : 0.24))
           : 0;
       } else {
-        m.envMapIntensity = envEnabled ? Math.max(0.55, baseEnv + w * 0.26 - d * 0.38) : 0;
+        m.envMapIntensity = envEnabled ? Math.max(0.24, baseEnv + w * 0.18 - d * 0.20) : 0;
       }
     }
     for (const tMat of tireMaterials) {
-      const baseR = tMat.roughnessMap ? 1.0 : 0.88;
-      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.42 + d * 0.12, 0.44, 1.0);
-      tMat.envMapIntensity = envEnabled ? Math.max(0.18, 0.36 + w * 0.42 - d * 0.14) : 0;
+      const baseR = tMat.roughnessMap ? 1.0 : 0.90;
+      tMat.roughness = THREE.MathUtils.clamp(baseR - w * 0.42 + d * 0.10, 0.46, 1.0);
+      tMat.envMapIntensity = envEnabled ? Math.max(0.12, 0.18 + w * 0.26 - d * 0.08) : 0;
       const baseCol = tMat.userData.baseColor as THREE.Color | undefined;
       if (baseCol) {
         // Wet vulcanized rubber darkens deeply; road dust adds subtle warm-gray tint.
@@ -5840,6 +5976,10 @@ export function attachCarModel(
                 }
               }
 
+              const camPaint = computeCalibratedPaintParams(paint.value, 'muscle', lightweight);
+              const uCamPaintMetal = { value: camPaint.metalness };
+              const uCamPaintRough = { value: camPaint.roughness };
+              const uCamFlake = { value: camPaint.flakeStrength };
               const bodyMat = new THREE.MeshPhysicalMaterial({
                 map: source.map,
                 normalMap: source.normalMap ?? null,
@@ -5848,30 +5988,42 @@ export function attachCarModel(
                   : new THREE.Vector2(1, 1),
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
-                roughness: lightweight ? 0.22 : 0.11,
-                metalness: 0.80,
-                clearcoat: lightweight ? 0.30 : 1.0,
-                clearcoatRoughness: lightweight ? 0.022 : 0.010,
+                roughness: camPaint.roughness,
+                metalness: camPaint.metalness,
+                clearcoat: lightweight ? 0.25 : 1.0,
+                clearcoatRoughness: camPaint.clearcoatRoughness,
                 ior: 1.54,
-                reflectivity: 0.94,
-                specularIntensity: 1.0,
-                envMapIntensity: envEnabled ? (lightweight ? 0.96 : 2.18) : 0,
+                reflectivity: 0.90,
+                specularIntensity: 0.98,
+                envMapIntensity: envEnabled ? camPaint.envMapIntensity : 0,
                 side: THREE.DoubleSide,
                 transparent: false,
                 opacity: 1.0,
                 depthWrite: true,
               });
-              bodyMat.userData.__basePaintRough = bodyMat.roughness;
+              bodyMat.userData.__paintKind = 'muscle';
+              bodyMat.userData.__uCamPaintMetal = uCamPaintMetal;
+              bodyMat.userData.__uCamPaintRough = uCamPaintRough;
+              bodyMat.userData.__uFlakeStr = uCamFlake;
+              bodyMat.userData.__basePaintRough = camPaint.roughness;
               bodyMat.userData.__basePaintCoat = bodyMat.clearcoat;
-              bodyMat.userData.__basePaintCoatRough = bodyMat.clearcoatRoughness;
-              bodyMat.userData.__basePaintEnv = lightweight ? 0.96 : 2.18;
-              bodyMat.customProgramCacheKey = () => 'camaro-body-v4';
+              bodyMat.userData.__basePaintCoatRough = camPaint.clearcoatRoughness;
+              bodyMat.userData.__basePaintEnv = camPaint.envMapIntensity;
+              bodyMat.customProgramCacheKey = () => 'camaro-body-v5';
               disposableMats.push(bodyMat);
 
               bodyMat.onBeforeCompile = (shader) => {
                 shader.uniforms.uPaint = paint;
                 shader.uniforms.uTailGlow = tailGlow;
                 shader.uniforms.uEyeCut = eyeCut;
+                shader.uniforms.uPaintMetal = uCamPaintMetal;
+                shader.uniforms.uPaintRough = uCamPaintRough;
+                shader.uniforms.uFlakeStr = uCamFlake;
+                shader.uniforms.uEnvSkyTop = sharedCarEnvUniforms.uEnvSkyTop;
+                shader.uniforms.uEnvSkyHoriz = sharedCarEnvUniforms.uEnvSkyHoriz;
+                shader.uniforms.uEnvGround = sharedCarEnvUniforms.uEnvGround;
+                shader.uniforms.uEnvHorizGlow = sharedCarEnvUniforms.uEnvHorizGlow;
+                shader.uniforms.uEnvStrength = sharedCarEnvUniforms.uEnvStrength;
                 shader.vertexShader =
                   `varying vec3 vCamObjPos;\nvarying vec3 vCamWPos;\nvarying vec3 vCamWNorm;\n` +
                   shader.vertexShader.replace(
@@ -5886,7 +6038,7 @@ export function attachCarModel(
                      vCamWNorm = normalize(mat3(modelMatrix) * objectNormal);`
                   );
                 shader.fragmentShader =
-                  `varying vec3 vCamObjPos;\nvarying vec3 vCamWPos;\nvarying vec3 vCamWNorm;\nuniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\n` +
+                  `varying vec3 vCamObjPos;\nvarying vec3 vCamWPos;\nvarying vec3 vCamWNorm;\nuniform vec3 uPaint;\nuniform float uTailGlow;\nuniform float uEyeCut;\nuniform float uPaintMetal;\nuniform float uPaintRough;\nuniform float uFlakeStr;\nuniform vec3 uEnvSkyTop;\nuniform vec3 uEnvSkyHoriz;\nuniform vec3 uEnvGround;\nuniform vec3 uEnvHorizGlow;\nuniform float uEnvStrength;\n` +
                   shader.fragmentShader
                     .replace(
                       '#include <map_fragment>',
@@ -5899,29 +6051,30 @@ export function attachCarModel(
                        float camLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
                        float paintArea = smoothstep(0.12, 0.30, diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.82));
                        float camGlassMask = (1.0 - smoothstep(0.05, 0.17, camLum)) * (1.0 - smoothstep(0.02, 0.09, camSat)) * (1.0 - paintArea);
-                       // Two-tone metallic flop strictly on basecoat albedo (clearcoat specular stays pure & razor-bright)
-                       float camFlopBase = mix(0.84, 1.08, pow(cNV0, 0.72));
-                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * clamp(diffuseColor.b * 1.48, 0.0, 1.34) * camFlopBase, paintArea);`
+                       // Grounded basecoat tone (fixes blown-out Camaro colors!)
+                       float camFlopBase = mix(0.80, 1.0, pow(cNV0, 0.78));
+                       float camBaseTone = clamp(diffuseColor.b * 1.04, 0.0, 0.96);
+                       diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * camBaseTone * camFlopBase, paintArea);`
                     )
                     .replace(
                       '#include <roughnessmap_fragment>',
                       `#include <roughnessmap_fragment>
-                       // Mirror-smooth paint & laminated glass; rich matte-satin rubber/grille/splitter
-                       float camRoughBase = mix(0.72, 0.068, paintArea);
-                       roughnessFactor = mix(mix(roughnessFactor, camRoughBase, 0.72), 0.014, camGlassMask * 0.94);`
+                       // Color-calibrated glossy paint & laminated glass; rich matte-satin rubber/grille/splitter
+                       float camRoughBase = mix(0.84, uPaintRough, paintArea);
+                       roughnessFactor = mix(mix(roughnessFactor, camRoughBase, 0.78), 0.035, camGlassMask * 0.90);`
                     )
                     .replace(
                       '#include <metalnessmap_fragment>',
                       `#include <metalnessmap_fragment>
-                       metalnessFactor = mix(mix(metalnessFactor, 0.10, 1.0 - paintArea), 0.78, paintArea);
-                       metalnessFactor = mix(metalnessFactor, 0.08, camGlassMask);`
+                       metalnessFactor = mix(mix(metalnessFactor, 0.06, 1.0 - paintArea), uPaintMetal, paintArea);
+                       metalnessFactor = mix(metalnessFactor, 0.04, camGlassMask);`
                     )
                     .replace(
                       '#include <emissivemap_fragment>',
                       `#include <emissivemap_fragment>
                        float maxGB = max(diffuseColor.g, diffuseColor.b);
                        float tailArea = smoothstep(0.28, 0.52, diffuseColor.r - maxGB * 1.45) * smoothstep(0.26, 0.52, diffuseColor.r);
-                       totalEmissiveRadiance += vec3(1.0, 0.035, 0.025) * tailArea * uTailGlow;`
+                       totalEmissiveRadiance += vec3(0.90, 0.03, 0.02) * tailArea * (uTailGlow * 0.65);`
                     )
                     .replace(
                       '#include <opaque_fragment>',
@@ -5931,21 +6084,21 @@ export function attachCarModel(
                          float cNdotV = clamp(dot(cN, cV), 0.0, 1.0);
                          float cSchlick = 0.045 + 0.955 * pow(1.0 - cNdotV, 4.2);
                          vec3 cR = reflect(-cV, cN);
-                         vec3 cSky = mix(vec3(0.72, 0.80, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.68, max(cR.y, 0.0)));
-                         vec3 cGnd = mix(vec3(0.24, 0.25, 0.28), vec3(0.04, 0.05, 0.07), smoothstep(0.0, 0.36, max(-cR.y, 0.0)));
+                         vec3 cSky = mix(uEnvSkyHoriz, uEnvSkyTop, smoothstep(0.03, 0.68, max(cR.y, 0.0)));
+                         vec3 cGnd = mix(uEnvGround, uEnvGround * 0.25, smoothstep(0.0, 0.36, max(-cR.y, 0.0)));
                          float cHoriz = exp(-pow((cR.y - 0.02) * 14.0, 2.0));
-                         vec3 cEnv = (cR.y >= 0.0 ? cSky : cGnd) + vec3(0.95, 0.90, 0.84) * cHoriz * 0.45;
-                         // Real world-reflected Fresnel sky/horizon sheen on Camaro laminated window panes
-                         outgoingLight += cEnv * (cSchlick * 0.62 * camGlassMask);
-                         // Pure grazing-angle clearcoat sky-edge lift along fenders, hood creases & roof
-                         outgoingLight += cSky * (cSchlick * 0.16 * paintArea);
-                         // Smooth dual-scale pearlescent micro-flake shimmer (zero blocky voxel cubes)
-                         float cDist = smoothstep(32.0, 3.8, length(vViewPosition));
-                         if (cDist > 0.01 && paintArea > 0.1) {
+                         vec3 cEnv = (cR.y >= 0.0 ? cSky : cGnd) + uEnvHorizGlow * cHoriz * 0.24;
+                         // Restrained live Fresnel reflection on Camaro window panes
+                         outgoingLight += cEnv * (cSchlick * 0.26 * camGlassMask * uEnvStrength);
+                         // Gentle grazing-angle edge lift along fenders, hood creases & roof
+                         outgoingLight += cSky * (cSchlick * 0.032 * paintArea * uEnvStrength);
+                         // Subtle dual-scale pearlescent micro-flake shimmer
+                         float cDist = smoothstep(26.0, 3.8, length(vViewPosition));
+                         if (cDist > 0.01 && paintArea > 0.1 && uFlakeStr > 0.001) {
                            float cf1 = sin(vCamObjPos.x * 510.0 + sin(vCamObjPos.y * 440.0) * 1.4) * sin(vCamObjPos.z * 530.0 + cos(vCamObjPos.x * 390.0) * 1.3);
                            float cf2 = sin(vCamObjPos.y * 620.0 - vCamObjPos.z * 480.0) * cos(vCamObjPos.x * 580.0 + vCamObjPos.y * 410.0);
-                           float cSp = smoothstep(0.62, 0.99, cf1 * 0.58 + cf2 * 0.48) * pow(cNdotV, 1.8);
-                           outgoingLight += mix(diffuseColor.rgb, vec3(1.0, 0.99, 0.96), 0.52) * (cSp * 0.088 * paintArea * cDist);
+                           float cSp = smoothstep(0.68, 0.99, cf1 * 0.58 + cf2 * 0.48) * pow(cNdotV, 1.8);
+                           outgoingLight += mix(diffuseColor.rgb, vec3(0.96, 0.96, 0.94), 0.35) * (cSp * uFlakeStr * paintArea * cDist * (0.45 + 0.55 * uEnvStrength));
                          }
                        }
                        #include <opaque_fragment>`
@@ -5974,23 +6127,23 @@ export function attachCarModel(
                 const wb = mesh.geometry.boundingBox;
                 const wSize = wb ? wb.getSize(new THREE.Vector3()) : new THREE.Vector3(0.3, 0.66, 0.66);
                 const wOuterR = Math.max(0.24, Math.max(wSize.y, wSize.z) * 0.5);
-                const rimHex = rimFinish === 'black' ? 0x1a1f28 : rimFinish === 'gold' ? 0xe4b856 : 0xeaf0f8;
+                const rimHex = rimFinish === 'black' ? 0x1a1e25 : rimFinish === 'gold' ? 0xc99f44 : 0xcbd3dc;
                 const wheelPhys = new THREE.MeshPhysicalMaterial({
                   map: source.map,
                   normalMap: source.normalMap ?? null,
                   normalScale: new THREE.Vector2(1.9, 1.9),
                   roughnessMap: source.roughnessMap,
                   metalnessMap: source.metalnessMap,
-                  roughness: 0.42,
-                  metalness: 0.5,
-                  clearcoat: lightweight ? 0 : 0.85,
-                  clearcoatRoughness: 0.015,
-                  envMapIntensity: envEnabled ? (lightweight ? 0.92 : 2.12) : 0,
+                  roughness: 0.48,
+                  metalness: 0.42,
+                  clearcoat: lightweight ? 0 : 0.42,
+                  clearcoatRoughness: 0.065,
+                  envMapIntensity: envEnabled ? (lightweight ? 0.56 : 0.88) : 0,
                   side: THREE.DoubleSide,
                 });
-                wheelPhys.customProgramCacheKey = () => `camaro-wheel-v1-${rimFinish}`;
+                wheelPhys.customProgramCacheKey = () => `camaro-wheel-v2-${rimFinish}`;
                 const rimCol = new THREE.Color(rimHex);
-                const rimRough = rimFinish === 'black' ? 0.12 : 0.058;
+                const rimRough = rimFinish === 'black' ? 0.24 : 0.16;
                 wheelPhys.onBeforeCompile = (shader) => {
                   shader.uniforms.uWheelR = { value: wOuterR };
                   shader.uniforms.uRimCol = { value: rimCol };
@@ -6061,6 +6214,7 @@ export function attachCarModel(
                   if (dirty) tex.needsUpdate = true;
                 }
               }
+              const hiPaint = computeCalibratedPaintParams(paint.value, 'fleet', lightweight);
               const hiaceMat = new THREE.MeshPhysicalMaterial({
                 map: source.map,
                 normalMap: source.normalMap ?? null,
@@ -6068,19 +6222,24 @@ export function attachCarModel(
                 roughnessMap: source.roughnessMap,
                 metalnessMap: source.metalnessMap,
                 color: paint.value.clone(),
-                roughness: lightweight ? 0.22 : 0.13,
-                metalness: 0.38,
-                clearcoat: lightweight ? 0 : 1.0,
-                clearcoatRoughness: 0.018,
+                roughness: hiPaint.roughness,
+                metalness: hiPaint.metalness,
+                clearcoat: hiPaint.clearcoat,
+                clearcoatRoughness: hiPaint.clearcoatRoughness,
                 ior: 1.52,
-                reflectivity: 0.88,
-                specularIntensity: 0.96,
-                envMapIntensity: envEnabled ? (lightweight ? 0.88 : 1.86) : 0,
+                reflectivity: 0.84,
+                specularIntensity: 0.92,
+                envMapIntensity: envEnabled ? hiPaint.envMapIntensity : 0,
                 side: THREE.DoubleSide,
               });
+              hiaceMat.userData.__paintKind = 'fleet';
               if (!lightweight) {
-                hiaceMat.customProgramCacheKey = () => 'aaa-hiace-atlas-v2';
+                hiaceMat.customProgramCacheKey = () => 'aaa-hiace-atlas-v3';
                 hiaceMat.onBeforeCompile = (shader) => {
+                  shader.uniforms.uEnvSkyTop = sharedCarEnvUniforms.uEnvSkyTop;
+                  shader.uniforms.uEnvSkyHoriz = sharedCarEnvUniforms.uEnvSkyHoriz;
+                  shader.uniforms.uEnvGround = sharedCarEnvUniforms.uEnvGround;
+                  shader.uniforms.uEnvStrength = sharedCarEnvUniforms.uEnvStrength;
                   shader.vertexShader =
                     `varying vec3 vHiWPos;\nvarying vec3 vHiWNorm;\n` +
                     shader.vertexShader.replace(
@@ -6094,7 +6253,7 @@ export function attachCarModel(
                        vHiWNorm = normalize(mat3(modelMatrix) * objectNormal);`
                     );
                   shader.fragmentShader =
-                    `varying vec3 vHiWPos;\nvarying vec3 vHiWNorm;\n` +
+                    `varying vec3 vHiWPos;\nvarying vec3 vHiWNorm;\nuniform vec3 uEnvSkyTop;\nuniform vec3 uEnvSkyHoriz;\nuniform vec3 uEnvGround;\nuniform float uEnvStrength;\n` +
                     shader.fragmentShader
                       .replace(
                         '#include <map_fragment>',
@@ -6117,18 +6276,18 @@ export function attachCarModel(
                            float hNV = clamp(dot(hN, hV), 0.0, 1.0);
                            float hSchlick = 0.045 + 0.955 * pow(1.0 - hNV, 4.0);
                            vec3 hR = reflect(-hV, hN);
-                           vec3 hSky = mix(vec3(0.70, 0.78, 0.92), vec3(0.18, 0.44, 0.92), smoothstep(0.03, 0.65, max(hR.y, 0.0)));
-                           vec3 hEnv = hR.y >= 0.0 ? hSky : vec3(0.10, 0.12, 0.15);
-                           outgoingLight += hEnv * (hSchlick * 0.56 * hiWin);
+                           vec3 hSky = mix(uEnvSkyHoriz, uEnvSkyTop, smoothstep(0.03, 0.65, max(hR.y, 0.0)));
+                           vec3 hEnv = hR.y >= 0.0 ? hSky : uEnvGround;
+                           outgoingLight += hEnv * (hSchlick * 0.24 * hiWin * uEnvStrength);
                          }
                          #include <opaque_fragment>`
                       );
                 };
               }
-              hiaceMat.userData.__basePaintRough = hiaceMat.roughness;
-              hiaceMat.userData.__basePaintCoat = hiaceMat.clearcoat;
-              hiaceMat.userData.__basePaintCoatRough = hiaceMat.clearcoatRoughness;
-              hiaceMat.userData.__basePaintEnv = lightweight ? 0.88 : 1.86;
+              hiaceMat.userData.__basePaintRough = hiPaint.roughness;
+              hiaceMat.userData.__basePaintCoat = hiPaint.clearcoat;
+              hiaceMat.userData.__basePaintCoatRough = hiPaint.clearcoatRoughness;
+              hiaceMat.userData.__basePaintEnv = hiPaint.envMapIntensity;
               disposableMats.push(hiaceMat);
               paintMaterials.push(hiaceMat as unknown as THREE.MeshStandardMaterial);
               mesh.material = hiaceMat;
@@ -6147,11 +6306,11 @@ export function attachCarModel(
             if (!calMat) {
               calMat = new THREE.MeshPhysicalMaterial({
                 color: calColor,
-                metalness: 0.48,
-                roughness: 0.09,
-                clearcoat: 1.0,
-                clearcoatRoughness: 0.014,
-                envMapIntensity: envEnabled ? 1.85 : 0,
+                metalness: 0.22,
+                roughness: 0.20,
+                clearcoat: 0.65,
+                clearcoatRoughness: 0.045,
+                envMapIntensity: envEnabled ? 0.64 : 0,
                 side: THREE.DoubleSide,
               });
               clonedMatMap.set(calKey, calMat);
@@ -6465,31 +6624,42 @@ export function attachCarModel(
     setPaintColor: (hex: string) => {
       paint.value.set(hex);
       enrichPaintSaturation(paint.value);
+      const canRecolor =
+        !spec.preserveOriginalMaterials ||
+        spec.id === 'toyota_hiace_microbus' ||
+        spec.id === 'jeep_gladiator_2020';
       paintMaterials.forEach((m) => {
-        if (
-          (!spec.preserveOriginalMaterials ||
-            spec.id === 'toyota_hiace_microbus' ||
-            spec.id === 'jeep_gladiator_2020') &&
-          m instanceof THREE.MeshStandardMaterial
-        ) {
+        if (canRecolor && m instanceof THREE.MeshStandardMaterial) {
           m.color.copy(paint.value);
+        }
+        if (canRecolor || m.userData.__uCamPaintMetal) {
+          const kind = (m.userData.__paintKind as PaintCalibrationKind | undefined) ?? 'standard';
+          const p = computeCalibratedPaintParams(paint.value, kind, lightweight);
+          m.metalness = p.metalness;
+          m.userData.__basePaintRough = p.roughness;
+          m.userData.__basePaintCoat = p.clearcoat;
+          m.userData.__basePaintCoatRough = p.clearcoatRoughness;
+          m.userData.__basePaintEnv = p.envMapIntensity;
+          const uCamM = m.userData.__uCamPaintMetal as { value: number } | undefined;
+          const uCamR = m.userData.__uCamPaintRough as { value: number } | undefined;
+          const uFlake = m.userData.__uFlakeStr as { value: number } | undefined;
+          if (uCamM) uCamM.value = p.metalness;
+          if (uCamR) uCamR.value = p.roughness;
+          if (uFlake) uFlake.value = p.flakeStrength;
         }
       });
       proxyPaintMats.forEach((m) => {
-        if (
-          !spec.preserveOriginalMaterials ||
-          spec.id === 'toyota_hiace_microbus' ||
-          spec.id === 'jeep_gladiator_2020'
-        ) {
+        if (canRecolor) {
           m.color.copy(paint.value);
         }
       });
+      applySurfaceSheen();
     },
     setTailGlow: (glow: number) => {
       tailGlow.value = glow;
       tailMaterials.forEach((m) => {
-        m.emissive.setHex(0xff1818);
-        m.emissiveIntensity = 0.2 + glow * 2.5;
+        m.emissive.setHex(0xc81212);
+        m.emissiveIntensity = 0.14 + glow * 1.35;
       });
     },
     setBrakeHeat: (heat: number, color: THREE.Color) => {

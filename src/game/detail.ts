@@ -22,115 +22,115 @@ function bakeOutdoorEnv(renderer: THREE.WebGLRenderer, mode: EnvTimeMode): THREE
         float isDay = 1.0 - isGold - isNight;
 
         // Physically calibrated HDR sky dome matched to Day, Golden Hour Sunset, and Night City Neon
-        vec3 zenith = vec3(0.032, 0.21, 0.88) * isDay
-          + vec3(0.070, 0.105, 0.42) * isGold
-          + vec3(0.012, 0.032, 0.12) * isNight;
-        vec3 midSky = vec3(0.18, 0.56, 1.18) * isDay
-          + vec3(0.84, 0.36, 0.44) * isGold
-          + vec3(0.048, 0.102, 0.29) * isNight;
-        vec3 horizon = vec3(1.12, 1.16, 1.24) * isDay
-          + vec3(2.45, 0.96, 0.34) * isGold
-          + vec3(0.14, 0.24, 0.48) * isNight;
+        vec3 zenith = vec3(0.028, 0.14, 0.48) * isDay
+          + vec3(0.045, 0.068, 0.24) * isGold
+          + vec3(0.008, 0.020, 0.072) * isNight;
+        vec3 midSky = vec3(0.12, 0.34, 0.68) * isDay
+          + vec3(0.46, 0.20, 0.24) * isGold
+          + vec3(0.028, 0.062, 0.165) * isNight;
+        vec3 horizon = vec3(0.56, 0.60, 0.66) * isDay
+          + vec3(0.88, 0.42, 0.18) * isGold
+          + vec3(0.085, 0.135, 0.26) * isNight;
         float up = max(d.y, 0.0);
-        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.22, up));
-        sky = mix(sky, zenith, smoothstep(0.18, 0.82, up));
+        vec3 sky = mix(horizon, midSky, smoothstep(0.0, 0.24, up));
+        sky = mix(sky, zenith, smoothstep(0.20, 0.84, up));
 
         // Ground asphalt & warm road bounce so curved lower doors & bumpers show sculpted real-world weight
-        vec3 gHorizon = vec3(0.28, 0.27, 0.26) * isDay
-          + vec3(0.44, 0.26, 0.17) * isGold
-          + vec3(0.11, 0.12, 0.17) * isNight;
-        vec3 gMid = vec3(0.085, 0.092, 0.108) * isDay
-          + vec3(0.11, 0.075, 0.072) * isGold
-          + vec3(0.032, 0.040, 0.068) * isNight;
-        vec3 gNadir = vec3(0.018, 0.022, 0.032) * isDay
-          + vec3(0.026, 0.018, 0.020) * isGold
-          + vec3(0.008, 0.011, 0.022) * isNight;
+        vec3 gHorizon = vec3(0.18, 0.17, 0.16) * isDay
+          + vec3(0.24, 0.15, 0.11) * isGold
+          + vec3(0.06, 0.07, 0.10) * isNight;
+        vec3 gMid = vec3(0.06, 0.065, 0.075) * isDay
+          + vec3(0.07, 0.05, 0.048) * isGold
+          + vec3(0.02, 0.026, 0.042) * isNight;
+        vec3 gNadir = vec3(0.015, 0.018, 0.025) * isDay
+          + vec3(0.018, 0.014, 0.015) * isGold
+          + vec3(0.006, 0.008, 0.016) * isNight;
         float dn = max(-d.y, 0.0);
         vec3 ground = mix(gHorizon, gMid, smoothstep(0.0, 0.18, dn));
         ground = mix(ground, gNadir, smoothstep(0.16, 0.72, dn));
-        // Subtle asphalt specular bounce line right below the horizon (authentic Forza/GT flank reflection)
+        // Subtle asphalt specular bounce line right below the horizon
         float roadBounce = exp(-pow((dn - 0.045) * 14.0, 2.0));
-        ground += (vec3(0.16, 0.18, 0.22) * isDay + vec3(0.32, 0.18, 0.10) * isGold + vec3(0.06, 0.11, 0.22) * isNight) * roadBounce;
+        ground += (vec3(0.09, 0.10, 0.12) * isDay + vec3(0.16, 0.09, 0.05) * isGold + vec3(0.035, 0.06, 0.12) * isNight) * roadBounce;
         vec3 c = d.y >= 0.0 ? sky : ground;
 
-        // Smooth multi-octave sculpted cloud ribbons gliding cleanly across hoods, roofs & fenders
+        // Soft multi-octave cloud ribbons gliding subtly across hoods, roofs & fenders
         float cWave1 = sin(d.x * 4.8 + d.z * 2.2) * cos(d.z * 5.8 - d.x * 1.8);
         float cWave2 = sin(d.x * 9.2 - d.z * 4.4 + cWave1 * 0.85) * 0.5 + 0.5;
-        float band1 = smoothstep(0.24, 0.86, cWave1 * 0.5 + 0.5) * smoothstep(0.28, 0.88, cWave2);
-        float band2 = smoothstep(0.46, 0.94, cos(d.x * 7.2 - d.z * 3.6 + d.y * 2.0) * 0.5 + 0.5);
+        float band1 = smoothstep(0.28, 0.88, cWave1 * 0.5 + 0.5) * smoothstep(0.32, 0.90, cWave2);
+        float band2 = smoothstep(0.48, 0.95, cos(d.x * 7.2 - d.z * 3.6 + d.y * 2.0) * 0.5 + 0.5);
         float cloudMask = smoothstep(0.06, 0.24, d.y) * smoothstep(0.92, 0.28, d.y);
-        vec3 cloudCol1 = vec3(1.12, 1.15, 1.22) * isDay
-          + vec3(1.95, 0.92, 0.50) * isGold
-          + vec3(0.19, 0.29, 0.52) * isNight;
-        vec3 cloudCol2 = vec3(0.44, 0.52, 0.66) * isDay
-          + vec3(0.92, 0.42, 0.52) * isGold
-          + vec3(0.10, 0.16, 0.30) * isNight;
-        c += cloudCol1 * band1 * cloudMask * 0.78;
-        c += cloudCol2 * band2 * smoothstep(0.10, 0.36, d.y) * smoothstep(0.86, 0.38, d.y) * 0.52;
+        vec3 cloudCol1 = vec3(0.56, 0.58, 0.62) * isDay
+          + vec3(0.76, 0.42, 0.24) * isGold
+          + vec3(0.10, 0.15, 0.26) * isNight;
+        vec3 cloudCol2 = vec3(0.24, 0.28, 0.36) * isDay
+          + vec3(0.40, 0.20, 0.24) * isGold
+          + vec3(0.06, 0.09, 0.16) * isNight;
+        c += cloudCol1 * band1 * cloudMask * 0.42;
+        c += cloudCol2 * band2 * smoothstep(0.10, 0.36, d.y) * smoothstep(0.86, 0.38, d.y) * 0.28;
 
-        // Iconic automotive horizon break line: dark grounded lower band + crisp bright sky lip carves every body crease
+        // Subtle automotive horizon break line: dark lower band + calm sky lip carves body creases without glare
         float horizonDark = exp(-pow((d.y + 0.012) * 52.0, 2.0));
-        c = mix(c, vec3(0.012, 0.020, 0.036), horizonDark * (0.92 * isDay + 0.86 * isGold + 0.92 * isNight));
-        float chromeRim = exp(-pow((d.y - 0.015) * 64.0, 2.0));
-        vec3 rimTint = vec3(2.15, 2.05, 1.90) * isDay
-          + vec3(3.60, 1.72, 0.82) * isGold
-          + vec3(0.88, 1.32, 2.15) * isNight;
-        c += rimTint * chromeRim * 0.92;
+        c = mix(c, vec3(0.012, 0.018, 0.030), horizonDark * (0.85 * isDay + 0.82 * isGold + 0.88 * isNight));
+        float chromeRim = exp(-pow((d.y - 0.015) * 60.0, 2.0));
+        vec3 rimTint = vec3(0.68, 0.66, 0.62) * isDay
+          + vec3(1.05, 0.56, 0.28) * isGold
+          + vec3(0.34, 0.50, 0.82) * isNight;
+        c += rimTint * chromeRim * 0.55;
 
-        // Dual HDR directional specular lobes: crisp sun/moon disc + broad corona + cool atmospheric sky fill
+        // Realistic directional sun/moon glint + restrained corona (zero white wash across panels)
         vec3 sunDir = normalize(
           vec3(0.48, 0.56, 0.36) * isDay
           + vec3(-0.76, 0.19, -0.58) * isGold
           + vec3(0.52, 0.54, -0.62) * isNight
         );
         float sunDot = max(dot(d, sunDir), 0.0);
-        vec3 sunHot = vec3(15.5, 13.8, 11.2) * isDay
-          + vec3(17.5, 7.6, 2.8) * isGold
-          + vec3(5.8, 7.6, 10.6) * isNight;
-        vec3 sunHalo = vec3(2.15, 1.82, 1.38) * isDay
-          + vec3(3.85, 1.56, 0.56) * isGold
-          + vec3(0.68, 0.96, 1.54) * isNight;
-        c += sunHot * pow(sunDot, 1200.0) + sunHalo * pow(sunDot, 16.0);
+        vec3 sunHot = vec3(4.2, 3.85, 3.25) * isDay
+          + vec3(4.8, 2.35, 0.95) * isGold
+          + vec3(1.85, 2.4, 3.3) * isNight;
+        vec3 sunHalo = vec3(0.72, 0.62, 0.48) * isDay
+          + vec3(1.05, 0.48, 0.20) * isGold
+          + vec3(0.24, 0.34, 0.54) * isNight;
+        c += sunHot * pow(sunDot, 1200.0) + sunHalo * pow(sunDot, 22.0);
 
-        // Cool opposing skylight fill gives unmistakable warm-vs-cool sculpting across curved car panels
+        // Gentle opposing skylight fill for natural warm-vs-cool panel separation
         float fillDot = max(dot(d, normalize(vec3(-0.62, 0.44, -0.44))), 0.0);
-        vec3 fillTint = vec3(1.38, 1.72, 2.38) * isDay
-          + vec3(0.92, 1.06, 2.05) * isGold
-          + vec3(0.42, 0.68, 1.42) * isNight;
-        c += fillTint * pow(fillDot, 7.5);
+        vec3 fillTint = vec3(0.36, 0.46, 0.64) * isDay
+          + vec3(0.28, 0.34, 0.62) * isGold
+          + vec3(0.16, 0.26, 0.52) * isNight;
+        c += fillTint * pow(fillDot, 9.0);
 
-        // Crisp overhead zenith sky-sheet reflection so car roofs, hoods & decklids never look flat
+        // Subtle overhead sky gradient on roofs & hoods
         float zenithSoft = smoothstep(0.42, 0.96, d.y);
-        c += (vec3(0.32, 0.52, 0.88) * isDay + vec3(0.34, 0.28, 0.58) * isGold + vec3(0.08, 0.14, 0.30) * isNight) * zenithSoft;
+        c += (vec3(0.14, 0.22, 0.38) * isDay + vec3(0.14, 0.12, 0.26) * isGold + vec3(0.04, 0.07, 0.14) * isNight) * zenithSoft;
 
-        // Smooth anti-aliased urban skyline reflection & warm/cool neon bounce (zero jagged window sparkle)
+        // Smooth anti-aliased urban skyline reflection & calm warm/cool neon bounce
         float skyAng = atan(d.z, d.x);
         float skyCell = floor(skyAng * 20.0);
         float skyHash = fract(sin(skyCell * 91.7) * 43758.5453);
         float skyH = 0.022 + 0.098 * skyHash * skyHash;
         float inSkyline = smoothstep(-0.008, 0.006, d.y) * smoothstep(skyH + 0.012, skyH - 0.008, d.y);
-        vec3 skylineBase = mix(vec3(0.032, 0.048, 0.088), vec3(0.14, 0.20, 0.30), fract(skyHash * 7.0)) * (1.0 - isNight * 0.58);
+        vec3 skylineBase = mix(vec3(0.024, 0.036, 0.064), vec3(0.09, 0.13, 0.19), fract(skyHash * 7.0)) * (1.0 - isNight * 0.58);
         float winBand = smoothstep(0.45, 0.85, sin(skyAng * 80.0) * 0.5 + 0.5) * smoothstep(0.42, 0.86, sin(d.y * 155.0) * 0.5 + 0.5) * inSkyline;
         float winWarm = fract(skyHash * 17.3);
-        vec3 winCol = mix(vec3(1.65, 1.28, 0.78), vec3(0.55, 1.38, 1.95), step(0.62, winWarm));
-        skylineBase += winCol * winBand * (0.35 * isDay + 1.15 * isGold + 2.75 * isNight);
+        vec3 winCol = mix(vec3(0.85, 0.66, 0.40), vec3(0.32, 0.72, 1.05), step(0.62, winWarm));
+        skylineBase += winCol * winBand * (0.16 * isDay + 0.45 * isGold + 0.95 * isNight);
         float cyanBounce = exp(-abs(d.z - 0.85) * 4.2) * exp(-abs(d.y - 0.038) * 14.0);
         float amberBounce = exp(-abs(d.z + 0.85) * 4.2) * exp(-abs(d.y - 0.038) * 14.0);
         float magentaBounce = exp(-abs(d.x - 0.82) * 4.6) * exp(-abs(d.y - 0.032) * 16.0);
-        c = mix(c, skylineBase, inSkyline * 0.85);
-        c += vec3(0.18, 0.84, 1.44) * cyanBounce * (0.32 * isDay + 0.85 * isGold + 2.85 * isNight);
-        c += vec3(1.44, 0.70, 0.22) * amberBounce * (0.30 * isDay + 1.38 * isGold + 2.45 * isNight);
-        c += vec3(1.40, 0.22, 0.96) * magentaBounce * (0.10 * isDay + 0.38 * isGold + 1.85 * isNight);
+        c = mix(c, skylineBase, inSkyline * 0.82);
+        c += vec3(0.10, 0.44, 0.76) * cyanBounce * (0.10 * isDay + 0.28 * isGold + 0.92 * isNight);
+        c += vec3(0.76, 0.38, 0.12) * amberBounce * (0.10 * isDay + 0.46 * isGold + 0.82 * isNight);
+        c += vec3(0.70, 0.14, 0.50) * magentaBounce * (0.04 * isDay + 0.16 * isGold + 0.62 * isNight);
 
-        // Smooth curved sky/studio highlight ribbons for liquid-smooth automotive hood & fender specular lines
-        float arc1 = smoothstep(0.13, 0.014, abs(d.x - 0.22)) * smoothstep(0.28, 0.54, d.y) * smoothstep(0.98, 0.76, d.y);
-        float arc2 = smoothstep(0.13, 0.014, abs(d.x + 0.34)) * smoothstep(0.26, 0.52, d.y) * smoothstep(0.98, 0.76, d.y);
-        float sideBand = smoothstep(0.052, 0.009, abs(d.y - 0.165)) * (0.45 + 0.55 * abs(d.z));
-        float lowRim = smoothstep(0.036, 0.007, abs(d.y + 0.115)) * (0.38 + 0.62 * abs(d.x));
-        vec3 arcCol1 = vec3(3.3, 3.55, 3.95) * isDay + vec3(3.9, 2.55, 1.65) * isGold + vec3(2.8, 3.25, 4.1) * isNight;
-        vec3 arcCol2 = vec3(2.25, 2.55, 3.0) * isDay + vec3(1.95, 2.25, 3.25) * isGold + vec3(1.8, 2.45, 3.65) * isNight;
-        vec3 sideCol = vec3(1.55, 1.72, 1.96) * isDay + vec3(2.25, 1.42, 0.94) * isGold + vec3(1.15, 1.56, 2.22) * isNight;
-        vec3 lowCol = vec3(0.54, 0.60, 0.72) * isDay + vec3(0.88, 0.52, 0.36) * isGold + vec3(0.36, 0.56, 0.92) * isNight;
+        // Restrained sky highlight ribbons (prevents white plastic streaks on outdoor paintwork)
+        float arc1 = smoothstep(0.12, 0.016, abs(d.x - 0.22)) * smoothstep(0.30, 0.54, d.y) * smoothstep(0.98, 0.76, d.y);
+        float arc2 = smoothstep(0.12, 0.016, abs(d.x + 0.34)) * smoothstep(0.28, 0.52, d.y) * smoothstep(0.98, 0.76, d.y);
+        float sideBand = smoothstep(0.050, 0.010, abs(d.y - 0.165)) * (0.45 + 0.55 * abs(d.z));
+        float lowRim = smoothstep(0.036, 0.008, abs(d.y + 0.115)) * (0.38 + 0.62 * abs(d.x));
+        vec3 arcCol1 = vec3(0.72, 0.78, 0.88) * isDay + vec3(0.88, 0.60, 0.40) * isGold + vec3(0.62, 0.74, 0.95) * isNight;
+        vec3 arcCol2 = vec3(0.50, 0.58, 0.70) * isDay + vec3(0.48, 0.56, 0.80) * isGold + vec3(0.42, 0.58, 0.86) * isNight;
+        vec3 sideCol = vec3(0.42, 0.48, 0.56) * isDay + vec3(0.58, 0.38, 0.26) * isGold + vec3(0.30, 0.42, 0.60) * isNight;
+        vec3 lowCol = vec3(0.20, 0.23, 0.28) * isDay + vec3(0.28, 0.18, 0.14) * isGold + vec3(0.14, 0.22, 0.36) * isNight;
         c += arcCol1 * arc1 + arcCol2 * arc2 + sideCol * sideBand + lowCol * lowRim;
 
         gl_FragColor = vec4(c, 1.0);

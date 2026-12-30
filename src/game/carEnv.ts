@@ -30,6 +30,105 @@ function collect(root: THREE.Object3D): THREE.MeshStandardMaterial[] {
   return [...seen];
 }
 
+export interface SharedCarEnvUniforms {
+  uEnvSkyTop: { value: THREE.Color };
+  uEnvSkyHoriz: { value: THREE.Color };
+  uEnvGround: { value: THREE.Color };
+  uEnvHorizGlow: { value: THREE.Color };
+  uEnvStrength: { value: number };
+  uEnvNight: { value: number };
+}
+
+/**
+ * Shared live uniforms referenced by custom car glass/paint/Camaro/HiAce GLSL shaders.
+ * Mutated in-place (zero per-frame allocations, zero shader recompiles) when time-of-day,
+ * weather, or Garage Showroom mode changes.
+ */
+export const sharedCarEnvUniforms: SharedCarEnvUniforms = {
+  uEnvSkyTop: { value: new THREE.Color(0.18, 0.44, 0.90) },
+  uEnvSkyHoriz: { value: new THREE.Color(0.72, 0.82, 0.94) },
+  uEnvGround: { value: new THREE.Color(0.16, 0.17, 0.20) },
+  uEnvHorizGlow: { value: new THREE.Color(0.95, 0.92, 0.86) },
+  uEnvStrength: { value: 1.0 },
+  uEnvNight: { value: 0.0 },
+};
+
+export function updateSharedCarEnvUniforms(state: {
+  nightBlend: number;
+  goldenBlend: number;
+  showroom?: boolean;
+  rainIntensity?: number;
+  sandIntensity?: number;
+}): void {
+  const nb = Math.max(0, Math.min(1, state.nightBlend));
+  const gb = Math.max(0, Math.min(1, state.goldenBlend)) * (1 - nb);
+  const db = Math.max(0, 1 - nb - gb);
+  const rain = Math.max(0, Math.min(1, state.rainIntensity ?? 0));
+  const sand = Math.max(0, Math.min(1, state.sandIntensity ?? 0));
+
+  if (state.showroom) {
+    // Crisp dark photography cyclorama with restrained neutral overhead softbox reflection
+    sharedCarEnvUniforms.uEnvSkyTop.value.setRGB(0.14, 0.17, 0.23);
+    sharedCarEnvUniforms.uEnvSkyHoriz.value.setRGB(0.42, 0.46, 0.52);
+    sharedCarEnvUniforms.uEnvGround.value.setRGB(0.05, 0.06, 0.07);
+    sharedCarEnvUniforms.uEnvHorizGlow.value.setRGB(0.68, 0.66, 0.62);
+    sharedCarEnvUniforms.uEnvStrength.value = 0.50;
+    sharedCarEnvUniforms.uEnvNight.value = 0.0;
+    return;
+  }
+
+  let topR = 0.12 * db + 0.16 * gb + 0.025 * nb;
+  let topG = 0.28 * db + 0.20 * gb + 0.05 * nb;
+  let topB = 0.56 * db + 0.38 * gb + 0.14 * nb;
+
+  let horR = 0.46 * db + 0.64 * gb + 0.10 * nb;
+  let horG = 0.54 * db + 0.42 * gb + 0.15 * nb;
+  let horB = 0.64 * db + 0.28 * gb + 0.26 * nb;
+
+  let gndR = 0.12 * db + 0.14 * gb + 0.03 * nb;
+  let gndG = 0.13 * db + 0.11 * gb + 0.04 * nb;
+  let gndB = 0.15 * db + 0.10 * gb + 0.06 * nb;
+
+  let glowR = 0.66 * db + 0.72 * gb + 0.28 * nb;
+  let glowG = 0.64 * db + 0.48 * gb + 0.40 * nb;
+  let glowB = 0.60 * db + 0.26 * gb + 0.58 * nb;
+
+  if (rain > 0.01) {
+    const rk = rain * 0.55;
+    topR = topR * (1 - rk) + 0.24 * rk;
+    topG = topG * (1 - rk) + 0.28 * rk;
+    topB = topB * (1 - rk) + 0.34 * rk;
+    horR = horR * (1 - rk) + 0.36 * rk;
+    horG = horG * (1 - rk) + 0.40 * rk;
+    horB = horB * (1 - rk) + 0.46 * rk;
+    glowR = glowR * (1 - rk) + 0.44 * rk;
+    glowG = glowG * (1 - rk) + 0.48 * rk;
+    glowB = glowB * (1 - rk) + 0.54 * rk;
+  }
+
+  if (sand > 0.01) {
+    const sk = sand * 0.62;
+    topR = topR * (1 - sk) + 0.50 * sk;
+    topG = topG * (1 - sk) + 0.38 * sk;
+    topB = topB * (1 - sk) + 0.24 * sk;
+    horR = horR * (1 - sk) + 0.58 * sk;
+    horG = horG * (1 - sk) + 0.44 * sk;
+    horB = horB * (1 - sk) + 0.28 * sk;
+  }
+
+  sharedCarEnvUniforms.uEnvSkyTop.value.setRGB(topR, topG, topB);
+  sharedCarEnvUniforms.uEnvSkyHoriz.value.setRGB(horR, horG, horB);
+  sharedCarEnvUniforms.uEnvGround.value.setRGB(gndR, gndG, gndB);
+  sharedCarEnvUniforms.uEnvHorizGlow.value.setRGB(glowR, glowG, glowB);
+  sharedCarEnvUniforms.uEnvStrength.value = 0.48 * db + 0.52 * gb + (0.42 + rain * 0.08) * nb;
+  sharedCarEnvUniforms.uEnvNight.value = nb;
+}
+
+export function invalidateCarEnvironment(root: THREE.Object3D | null | undefined) {
+  if (!root) return;
+  caches.delete(root);
+}
+
 export function syncCarEnvironment(root: THREE.Object3D | null | undefined, env: THREE.Texture | null, level: number) {
   if (!root) return;
   let cache = caches.get(root);
@@ -54,7 +153,7 @@ export function syncCarEnvironment(root: THREE.Object3D | null | undefined, env:
     if (data.__envBase === undefined || data.__envLast === undefined || Math.abs(mat.envMapIntensity - data.__envLast) > 1e-6) {
       data.__envBase = mat.envMapIntensity;
     }
-    const v = Math.min(3.2, data.__envBase * level);
+    const v = Math.min(1.25, data.__envBase * level);
     mat.envMapIntensity = v;
     data.__envLast = v;
   }
@@ -62,8 +161,8 @@ export function syncCarEnvironment(root: THREE.Object3D | null | undefined, env:
 
 /**
  * Generates an AAA automotive photography studio HDR environment (dark cyclorama walls,
- * smooth overhead arched softbox strips, warm key panel & cool horizon rim) for crisp,
- * dramatic showroom thumbnails in the Lobby and Garage.
+ * calm overhead softbox strips, warm key panel & cool horizon rim) for crisp,
+ * true-to-color showroom presentation in the live Garage/Lobby and card thumbnails.
  */
 export function createShowroomStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const scene = new THREE.Scene();
@@ -78,38 +177,38 @@ export function createShowroomStudioEnvironment(renderer: THREE.WebGLRenderer): 
         float up = max(d.y, 0.0);
         float dn = max(-d.y, 0.0);
 
-        // Deep charcoal cyclorama base for liquid-smooth dark reflections along flanks & lower bumpers
-        vec3 c = mix(vec3(0.052, 0.068, 0.095), vec3(0.015, 0.022, 0.036), smoothstep(0.0, 0.65, up));
-        vec3 floorCol = mix(vec3(0.095, 0.102, 0.118), vec3(0.010, 0.012, 0.017), smoothstep(0.0, 0.48, dn));
+        // Deep neutral charcoal cyclorama for natural dark reflections along flanks & lower bumpers
+        vec3 c = mix(vec3(0.052, 0.060, 0.078), vec3(0.018, 0.022, 0.032), smoothstep(0.0, 0.65, up));
+        vec3 floorCol = mix(vec3(0.085, 0.090, 0.102), vec3(0.012, 0.015, 0.020), smoothstep(0.0, 0.48, dn));
         float floorBounce = exp(-pow((dn - 0.055) * 16.0, 2.0));
-        floorCol += vec3(0.24, 0.27, 0.34) * floorBounce;
+        floorCol += vec3(0.10, 0.11, 0.14) * floorBounce;
         c = d.y >= 0.0 ? c : floorCol;
 
-        // Razor-crisp horizon cyclorama break-line that carves every fender & door shoulder crease
-        float horizonLine = exp(-pow((d.y - 0.026) * 34.0, 2.0));
-        c += vec3(1.45, 1.55, 1.75) * horizonLine;
-        float horizonDark = exp(-pow((d.y + 0.020) * 42.0, 2.0));
-        c = mix(c, vec3(0.005, 0.007, 0.012), horizonDark * 0.90);
+        // Subtle horizon cyclorama break-line that carves every fender & door shoulder crease
+        float horizonLine = exp(-pow((d.y - 0.026) * 32.0, 2.0));
+        c += vec3(0.46, 0.49, 0.54) * horizonLine;
+        float horizonDark = exp(-pow((d.y + 0.020) * 40.0, 2.0));
+        c = mix(c, vec3(0.008, 0.010, 0.014), horizonDark * 0.85);
 
-        // Broad overhead curved automotive softbox bank (smooth liquid highlight down hood, roof & decklid)
-        float bankMain = smoothstep(0.32, 0.03, abs(d.x - 0.04)) * smoothstep(0.30, 0.56, d.y) * smoothstep(0.99, 0.72, d.y);
-        c += vec3(5.6, 5.75, 6.1) * bankMain;
-        float bankSplit = smoothstep(0.11, 0.015, abs(d.x - 0.34)) * smoothstep(0.42, 0.68, d.y) * smoothstep(0.96, 0.76, d.y);
-        c += vec3(3.2, 3.55, 4.2) * bankSplit;
+        // Restrained overhead curved automotive softbox bank (preserves true pigment & white detail)
+        float bankMain = smoothstep(0.30, 0.04, abs(d.x - 0.04)) * smoothstep(0.32, 0.56, d.y) * smoothstep(0.99, 0.72, d.y);
+        c += vec3(1.50, 1.54, 1.62) * bankMain;
+        float bankSplit = smoothstep(0.10, 0.018, abs(d.x - 0.34)) * smoothstep(0.42, 0.68, d.y) * smoothstep(0.96, 0.76, d.y);
+        c += vec3(0.92, 1.00, 1.15) * bankSplit;
 
-        // Dual sculpted side softbox strips for unmistakable coupe/muscle flank reflections
-        float leftStrip = smoothstep(0.10, 0.012, abs(d.x + 0.58)) * smoothstep(0.08, 0.32, d.y) * smoothstep(0.88, 0.54, d.y);
-        float rightStrip = smoothstep(0.10, 0.012, abs(d.x - 0.62)) * smoothstep(0.10, 0.34, d.y) * smoothstep(0.88, 0.54, d.y);
-        c += vec3(3.6, 4.1, 5.2) * leftStrip;
-        c += vec3(4.4, 3.9, 3.3) * rightStrip;
+        // Dual sculpted side softbox strips
+        float leftStrip = smoothstep(0.10, 0.016, abs(d.x + 0.58)) * smoothstep(0.08, 0.32, d.y) * smoothstep(0.88, 0.54, d.y);
+        float rightStrip = smoothstep(0.10, 0.016, abs(d.x - 0.62)) * smoothstep(0.10, 0.34, d.y) * smoothstep(0.88, 0.54, d.y);
+        c += vec3(0.92, 1.04, 1.24) * leftStrip;
+        c += vec3(1.08, 0.98, 0.88) * rightStrip;
 
         // Front warm key softbox & crisp rear cool rim accent + lower silhouette kick
         float frontKey = max(dot(d, normalize(vec3(0.44, 0.42, -0.79))), 0.0);
         float rearRim = max(dot(d, normalize(vec3(-0.56, 0.28, 0.77))), 0.0);
         float lowKick = smoothstep(0.045, 0.008, abs(d.y + 0.11)) * (0.4 + 0.6 * abs(d.x));
-        c += vec3(5.2, 4.85, 4.35) * pow(frontKey, 28.0);
-        c += vec3(1.65, 2.55, 4.2) * pow(rearRim, 18.0);
-        c += vec3(0.65, 0.76, 0.96) * lowKick;
+        c += vec3(1.25, 1.18, 1.08) * pow(frontKey, 24.0);
+        c += vec3(0.58, 0.76, 1.12) * pow(rearRim, 16.0);
+        c += vec3(0.22, 0.26, 0.34) * lowKick;
 
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -122,4 +221,5 @@ export function createShowroomStudioEnvironment(renderer: THREE.WebGLRenderer): 
   mat.dispose();
   return tex;
 }
+
 

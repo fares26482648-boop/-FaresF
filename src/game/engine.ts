@@ -71,7 +71,7 @@ import {
   waitForCarModelReady,
 } from './carModel';
 import { createTimeOfDayEnvironments, type EnvTimeMode, HorizonRidge } from './detail';
-import { syncCarEnvironment } from './carEnv';
+import { createShowroomStudioEnvironment, invalidateCarEnvironment, syncCarEnvironment, updateSharedCarEnvUniforms } from './carEnv';
 import { SkidMarkSystem } from './skidMarks';
 import { RainGroundSystem } from './rainSystem';
 import { dentCar, resetCarDamage } from './damage';
@@ -171,6 +171,7 @@ function buildCarWithoutSceneLighting(
     ...opts,
     onReady: (group) => {
       group.traverse((object) => object.layers.set(1));
+      invalidateCarEnvironment(group);
       if (car) cacheCarDimensions(car);
       opts.onReady?.(group);
     },
@@ -433,6 +434,7 @@ export class FaresRacingEngine {
   private rimLight: THREE.DirectionalLight | null = null;
   private envTex: THREE.Texture | null = null;
   private envTexByMode: Record<EnvTimeMode, THREE.Texture> | null = null;
+  private showroomEnvTex: THREE.Texture | null = null;
   private activeEnvMode: EnvTimeMode = 'day';
   private composer: EffectComposer | null = null;
   private clarityPass: ShaderPass | null = null;
@@ -1025,7 +1027,7 @@ export class FaresRacingEngine {
     const viewH = Math.max(1, container.clientHeight || window.innerHeight || 600);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.isMobileViewport() ? 1.10 : 1.05;
+    this.renderer.toneMappingExposure = this.isMobileViewport() ? 0.94 : 0.92;
     this.renderer.shadowMap.enabled = false;
     this.applyRendererQuality();
     this.renderer.setSize(viewW, viewH);
@@ -1653,7 +1655,14 @@ export class FaresRacingEngine {
       dashboardCluster: this.dashCluster,
       rimFinish: this.playerRimFinish,
       upgrades: this.playerUpgrades,
-      onReady: this.compileObjectShadersAsync,
+      onReady: (group) => {
+        const env = this.settings.reflections
+          ? (this.showroomMode && this.showroomEnvTex ? this.showroomEnvTex : this.envTex)
+          : null;
+        const level = this.showroomMode ? 0.68 : this.carEnvLevel;
+        syncCarEnvironment(group, env, level);
+        this.compileObjectShadersAsync(group);
+      },
     });
     this.playerCar.group.position.set(0, 0, 0);
     this.syncPhysicsVehicleConfig(true);
@@ -2149,7 +2158,9 @@ export class FaresRacingEngine {
     this.renderer.domElement.style.filter = '';
 
     // Keep car-only metallic envMap on phones while disabling scene-wide PMREM IBL on buildings/roads/water
-    const carEnv = this.settings.reflections ? this.envTex : null;
+    const activeCarEnvTex =
+      this.showroomMode && this.showroomEnvTex ? this.showroomEnvTex : this.envTex;
+    const carEnv = this.settings.reflections ? activeCarEnvTex : null;
     if (this.scene && this.envTex) {
       this.scene.environment = mobileViewport ? null : carEnv;
     }
@@ -2259,7 +2270,9 @@ export class FaresRacingEngine {
     setMixed(this.hemiLight.groundColor, this._cDayHemiGnd, this._cGoldHemiGnd, this._cNightHemiGnd);
     const flashBoost = this.lightningFlash > 0.01 ? this.lightningFlash * (0.7 + 0.3 * Math.sin(this.lightningFlash * 28)) : 0;
     const overcastFill = 1 + this.rainIntensity * 0.16;
-    this.hemiLight.intensity = (1.02 * db + 0.80 * gb + 0.50 * nb) * overcastFill + flashBoost * 1.1;
+    const showroomFill = this.showroomMode ? 0.82 : 1.0;
+    // Calm balanced fill keeps cars true-to-color in day & readable at night without washing out dark tones
+    this.hemiLight.intensity = ((0.78 * db + 0.68 * gb + 0.50 * nb) * overcastFill + flashBoost * 0.9) * showroomFill;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
     if (this.rainIntensity > 0.01) {
@@ -2268,42 +2281,66 @@ export class FaresRacingEngine {
     if (this.sandIntensity > 0.01) {
       this.sunLight.color.lerp(this._cSandSun, this.sandIntensity * 0.55);
     }
-    const weatherSunAtten = Math.max(0.38, 1 - this.rainIntensity * 0.52 - this.sandIntensity * 0.36);
-    this.sunLight.intensity = (3.35 * db + 2.78 * gb + 0.54 * nb) * weatherSunAtten + flashBoost * 1.8;
+    const weatherSunAtten = Math.max(0.42, 1 - this.rainIntensity * 0.48 - this.sandIntensity * 0.34);
+    this.sunLight.intensity = (2.25 * db + 1.98 * gb + 0.54 * nb) * weatherSunAtten + flashBoost * 1.4;
 
     if (this.rimLight) {
-      this.rimLight.intensity = (0.94 * db + 1.15 * gb + 0.78 * nb) * (1 + this.rainIntensity * 0.24);
+      this.rimLight.intensity = (0.42 * db + 0.52 * gb + 0.44 * nb) * (1 + this.rainIntensity * 0.20) * (this.showroomMode ? 0.72 : 1.0);
       this.rimLight.color.setHex(
-        nb > 0.5 ? 0x6cb0ff : this.rainIntensity > 0.35 ? 0xaad0f5 : gb > 0.4 ? 0xffac52 : 0x94d0ff
+        this.showroomMode
+          ? 0xd6e4f2
+          : nb > 0.5
+            ? 0x72b4ff
+            : this.rainIntensity > 0.35
+              ? 0xaad0f5
+              : gb > 0.4
+                ? 0xffac52
+                : 0x94c8f2
       );
     }
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
+    // Keep live custom glass/paint/Camaro/HiAce shader reflections matched to time-of-day, weather & Garage studio
+    updateSharedCarEnvUniforms({
+      nightBlend: nb,
+      goldenBlend: st.goldenBlend,
+      showroom: this.showroomMode,
+      rainIntensity: this.rainIntensity,
+      sandIntensity: this.sandIntensity,
+    });
+
     const isMobEnv = this.isMobileViewport();
-    // Swap baked HDR sky/neon environment map automatically across Day / Golden Hour / Night
+    // Swap baked HDR sky/neon environment map automatically across Day / Golden Hour / Night (or studio in Showroom)
     if (this.envTexByMode) {
       const nextMode: EnvTimeMode = nb > 0.52 ? 'night' : gb > 0.34 ? 'golden' : 'day';
       if (nextMode !== this.activeEnvMode) {
         this.activeEnvMode = nextMode;
         this.envTex = this.envTexByMode[nextMode];
-        if (this.settings.reflections && !isMobEnv) {
-          this.scene.environment = this.envTex;
-        } else if (isMobEnv) {
-          this.scene.environment = null;
-        }
-        if (this.carAssets) {
-          setSharedCarEnvMap(this.carAssets, this.settings.reflections ? this.envTex : null);
-        }
       }
     }
+    const desiredCarEnv =
+      this.showroomMode && this.showroomEnvTex ? this.showroomEnvTex : this.envTex;
+    if (this.settings.reflections && !isMobEnv) {
+      if (this.scene.environment !== this.envTex) {
+        this.scene.environment = this.envTex;
+      }
+    } else if (isMobEnv) {
+      this.scene.environment = null;
+    }
+    if (this.carAssets) {
+      setSharedCarEnvMap(this.carAssets, this.settings.reflections ? desiredCarEnv : null);
+    }
 
-    // Crisp showroom-glossy HDR reflections across metallic paint, chrome trim, alloy rims & tinted glass
-    this.scene.environmentIntensity = 1.08 * db + 1.0 * gb + 0.78 * nb;
-    this.carEnvLevel = this.scene.environmentIntensity * ((isMobEnv ? 1.38 : 1.32) + nb * 0.18 + gb * 0.10);
+    // Restrained natural reflections so car paint keeps its real pigment color
+    this.scene.environmentIntensity = 0.72 * db + 0.70 * gb + 0.62 * nb;
+    const modeEnvScale = this.showroomMode
+      ? 0.94
+      : (isMobEnv ? 0.98 : 0.96) + nb * 0.20 + gb * 0.10;
+    this.carEnvLevel = this.scene.environmentIntensity * modeEnvScale;
     {
-      const env = (this.settings.reflections ? this.envTex : null) as THREE.Texture | null;
+      const env = (this.settings.reflections ? desiredCarEnv : null) as THREE.Texture | null;
       if (
         forceCityUpdate ||
         this.lastSyncedCarEnvTex !== env ||
@@ -2314,13 +2351,22 @@ export class FaresRacingEngine {
         syncCarEnvironment(this.playerCar?.group, env, this.carEnvLevel);
         for (const r of this.rivals) syncCarEnvironment(r.car.group, env, this.carEnvLevel);
         this.remoteRacers.forEach((entry) => syncCarEnvironment(entry.car.group, env, this.carEnvLevel));
-        this.traffic?.cars.forEach((tc) => syncCarEnvironment(tc.car.group, env, this.carEnvLevel));
+        const pPos = this.playerCar?.group.position;
+        this.traffic?.cars.forEach((tc) => {
+          if (!forceCityUpdate && pPos) {
+            const dx = tc.car.group.position.x - pPos.x;
+            const dz = tc.car.group.position.z - pPos.z;
+            // Distance-LOD: skip per-change env updates on far traffic (>140m) to stay smooth on Android
+            if (dx * dx + dz * dz > 19600) return;
+          }
+          syncCarEnvironment(tc.car.group, env, this.carEnvLevel);
+        });
       }
     }
-    const mobileExpBoost = isMobEnv ? 1.05 : 1.0;
-    const qualityExposure = (this.settings.quality === 'extreme' ? 1.04 : this.settings.quality === 'ultra' ? 1.03 : this.settings.quality === 'high' ? 1.02 : 1.00) * mobileExpBoost;
+    const mobileExpBoost = isMobEnv ? 1.02 : 1.0;
+    const qualityExposure = (this.settings.quality === 'extreme' ? 0.93 : this.settings.quality === 'ultra' ? 0.92 : this.settings.quality === 'high' ? 0.91 : 0.90) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (1.02 * db + 1.04 * gb + 1.07 * nb);
+      qualityExposure * (0.98 * db + 1.01 * gb + 1.06 * nb) * (this.showroomMode ? 0.98 : 1.0);
 
     if (
       this.city &&
@@ -2397,6 +2443,14 @@ export class FaresRacingEngine {
       if (this.playerColor !== nextColor) {
         this.playerColor = nextColor;
         this.playerCar.setPaintColor(nextColor);
+        invalidateCarEnvironment(this.playerCar.group);
+        const env = this.settings.reflections
+          ? (this.showroomMode && this.showroomEnvTex ? this.showroomEnvTex : this.envTex)
+          : null;
+        const level = this.showroomMode ? 0.68 : this.carEnvLevel;
+        syncCarEnvironment(this.playerCar.group, env, level);
+        this.lastSyncedCarEnvTex = env;
+        this.lastSyncedCarEnvLevel = level;
       }
       this.say(`تم تجهيز ${spec.arLabel}`, 1400);
       return;
@@ -2473,7 +2527,15 @@ export class FaresRacingEngine {
       dashboardCluster: this.dashCluster,
       rimFinish,
       upgrades: this.playerUpgrades,
-      onReady: this.compileObjectShadersAsync,
+      onReady: (group) => {
+        invalidateCarEnvironment(group);
+        const env = this.settings.reflections
+          ? (this.showroomMode && this.showroomEnvTex ? this.showroomEnvTex : this.envTex)
+          : null;
+        const level = this.showroomMode ? 0.68 : this.carEnvLevel;
+        syncCarEnvironment(group, env, level);
+        this.compileObjectShadersAsync(group);
+      },
     });
     this.playerCar.group.position.copy(pos);
     this.dunePitch = 0;
@@ -2756,14 +2818,38 @@ export class FaresRacingEngine {
     this.showroomViewCache.viewW = -1;
     if (active) {
       this.showroomYaw = this.heading + 0.65;
-      this.showroomPitch = 0.16;
-      this.showroomDist = 4.9;
+      this.showroomPitch = 0.15;
+      this.showroomDist = 4.6;
+      if (!this.showroomEnvTex && !this.isSoftwareGl && this.renderer) {
+        try {
+          this.showroomEnvTex = createShowroomStudioEnvironment(this.renderer);
+        } catch {
+          this.showroomEnvTex = null;
+        }
+      }
     } else {
       this.cam.fov = 62;
       this.cam.clearViewOffset();
       this.cam.updateProjectionMatrix();
       this.snapCam = true;
     }
+    updateSharedCarEnvUniforms({
+      nightBlend: this.dayCycleNightBlend,
+      goldenBlend: this.dayCycleGoldenBlend,
+      showroom: active,
+      rainIntensity: this.rainIntensity,
+      sandIntensity: this.sandIntensity,
+    });
+    const desiredEnv = this.settings.reflections
+      ? (active && this.showroomEnvTex ? this.showroomEnvTex : this.envTex)
+      : null;
+    if (this.carAssets) {
+      setSharedCarEnvMap(this.carAssets, desiredEnv);
+    }
+    const level = active ? 0.68 : this.carEnvLevel;
+    syncCarEnvironment(this.playerCar?.group, desiredEnv, level);
+    this.lastSyncedCarEnvTex = desiredEnv;
+    this.lastSyncedCarEnvLevel = level;
     this.syncShadowAutoUpdate();
     if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -4282,22 +4368,22 @@ export class FaresRacingEngine {
           this.cam.updateProjectionMatrix();
           // Use the exact camera FOV and full rotated diagonal so bumpers, mirrors, wheels, and roof never clip at any 360° angle.
           const diagSpan = Math.hypot(targetLen, targetW);
-          const fitSpan = Math.max(4.4, diagSpan * 1.08);
+          const fitSpan = Math.max(4.2, diagSpan * 1.02);
           const pitchProjExtra =
-            diagSpan * Math.abs(Math.sin(Math.min(0.45, Math.max(0.16, this.showroomPitch)))) * 0.32;
+            diagSpan * Math.abs(Math.sin(Math.min(0.45, Math.max(0.15, this.showroomPitch)))) * 0.28;
           const fitHVal = Math.max(
-            (isBusShowroom ? 3.8 : 2.6) * CAR_SCALE,
-            showroomRoofH * 1.5 + pitchProjExtra
+            (isBusShowroom ? 3.7 : 2.45) * CAR_SCALE,
+            showroomRoofH * 1.44 + pitchProjExtra
           );
           const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * 0.5)));
-          const frontCornerOffset = diagSpan * 0.28;
-          const minSafeDist = Math.max(5.8, diagSpan * 0.92 + showroomRoofH * 0.45);
+          const frontCornerOffset = diagSpan * 0.22;
+          const minSafeDist = Math.max(5.2, diagSpan * 0.86 + showroomRoofH * 0.40);
           cache.fitDist = THREE.MathUtils.clamp(
             Math.max(
               minSafeDist,
               focal * Math.max(fitSpan / fitW, fitHVal / fitH) + frontCornerOffset
             ),
-            5.8,
+            5.2,
             78
           );
         }
@@ -8061,6 +8147,10 @@ export class FaresRacingEngine {
     } else {
       this.envTex?.dispose();
       this.envTex = null;
+    }
+    if (this.showroomEnvTex) {
+      this.showroomEnvTex.dispose();
+      this.showroomEnvTex = null;
     }
     this.ghostMat?.dispose();
     this.fxSparks.forEach((s) => (s.material as THREE.Material).dispose());

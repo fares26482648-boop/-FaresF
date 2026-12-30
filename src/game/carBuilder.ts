@@ -156,9 +156,9 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       clearcoat: 1.0,
       clearcoatRoughness: 0.012,
       ior: 1.52,
-      reflectivity: 0.95,
-      specularIntensity: 1.0,
-      envMapIntensity: 1.85,
+      reflectivity: 0.78,
+      specularIntensity: 0.78,
+      envMapIntensity: 0.72,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
@@ -179,10 +179,10 @@ export function createSharedCarAssets(anisotropy: number): SharedCarAssets {
       map: rotorTex,
       normalMap: rotorNormal,
       normalScale: new THREE.Vector2(1.85, 1.85),
-      color: 0xf4f7fb,
-      roughness: 0.19,
-      metalness: 0.97,
-      envMapIntensity: 1.58,
+      color: 0xdce2ea,
+      roughness: 0.30,
+      metalness: 0.85,
+      envMapIntensity: 0.68,
       emissive: 0xff3b00,
       emissiveIntensity: 0,
     }),
@@ -398,33 +398,33 @@ export function buildDetailedCar(
       trackMat(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
     const dashMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x161a22,
+        color: 0x181c24,
         map: assets.leatherDarkTex,
         normalMap: assets.leatherNormal,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughness: 0.62,
-        metalness: 0.06,
+        normalScale: new THREE.Vector2(0.62, 0.62),
+        roughness: 0.72,
+        metalness: 0.04,
       })
     );
     const leatherMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1b1e24,
+        color: 0x1d2027,
         map: assets.leatherDarkTex,
         normalMap: assets.leatherNormal,
-        normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.76,
-        metalness: 0.04,
+        normalScale: new THREE.Vector2(0.78, 0.78),
+        roughness: 0.78,
+        metalness: 0.03,
       })
     );
-    const seamMat = interiorMat(0x3a414d, 0.68);
-    const metalMat = interiorMat(0x8894a2, 0.26, 0.82);
+    const seamMat = interiorMat(0x3a414d, 0.70, 0.02);
+    const metalMat = interiorMat(0x8894a2, 0.28, 0.80);
     const mirrorGlassMat = trackMat(
       new THREE.MeshPhysicalMaterial({
         color: 0xcfe4f8,
         metalness: 0.92,
-        roughness: 0.06,
-        clearcoat: 0.5,
-        envMapIntensity: 1.35,
+        roughness: 0.08,
+        clearcoat: 0.45,
+        envMapIntensity: 0.76,
       })
     );
     const dashTex = opts.dashboardCluster?.texture ?? null;
@@ -571,7 +571,7 @@ export function buildDetailedCar(
     new THREE.MeshBasicMaterial({
       map: assets.contactShadowTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.80,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -917,12 +917,12 @@ export function buildDetailedCar(
   const paintMaterial = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: opts.colorHex ?? spec.defaultColor,
-      metalness: 0.28,
-      roughness: 0.30,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.22,
-      reflectivity: 0.68,
-      envMapIntensity: opts.lightweightPaint ? 0.72 : 1.0,
+      metalness: 0.24,
+      roughness: 0.22,
+      clearcoat: 0.84,
+      clearcoatRoughness: 0.06,
+      reflectivity: 0.65,
+      envMapIntensity: opts.lightweightPaint ? 0.44 : 0.58,
     })
   );
   const tailMaterial = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b0000 }));
@@ -989,17 +989,17 @@ export function buildDetailedCar(
       if (Math.abs(amount - currentBeamAmount) < 0.005) return;
       currentBeamAmount = amount;
       for (const spot of headSpots) {
-        spot.intensity = amount * 190;
+        spot.intensity = amount * 145;
         spot.visible = amount > 0.02;
       }
-      headBeamMat.emissiveIntensity = amount * 5.2;
+      headBeamMat.emissiveIntensity = amount * 2.8;
       headBeamMat.color.setRGB(
         beamColor.r * (0.86 + amount * 0.14),
         beamColor.g * (0.86 + amount * 0.14),
         beamColor.b * (0.86 + amount * 0.14)
       );
-      headGroundMat.opacity = amount * 0.60;
-      headVolMat.opacity = amount * 0.072;
+      headGroundMat.opacity = amount * 0.50;
+      headVolMat.opacity = amount * 0.055;
       const showPools = amount > 0.04;
       for (const pool of headGroundPools) pool.visible = showPools;
       for (const cone of headBeams) cone.visible = showPools;
