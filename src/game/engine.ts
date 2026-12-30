@@ -75,7 +75,7 @@ import { createShowroomStudioEnvironment, invalidateCarEnvironment, syncCarEnvir
 import { SkidMarkSystem } from './skidMarks';
 import { RainGroundSystem } from './rainSystem';
 import { dentCar, resetCarDamage } from './damage';
-import { RacingAudioEngine } from './audio';
+import { AudioMixVolumes, RacingAudioEngine, SpatialVehicleSample } from './audio';
 import { preloadWorldModels } from './worldModels';
 import type { RemoteRacerPose } from './multiplayer';
 
@@ -827,6 +827,12 @@ export class FaresRacingEngine {
   private wetSprayTimer = 0;
   private lastScrapeTime = -9;
   private camMode: CameraMode = 0;
+  private readonly _spatialAudioPool: SpatialVehicleSample[] = [
+    { x: 0, z: 0, vx: 0, vz: 0, speed: 0, engineKind: 'car' },
+    { x: 0, z: 0, vx: 0, vz: 0, speed: 0, engineKind: 'car' },
+  ];
+  private readonly _spatialAudioScratch: SpatialVehicleSample[] = [];
+  private lastNearMissPassAt = -9;
   private coins: ReturnType<typeof createCoinTrail> | null = null;
   private snapCam = true;
   private toastText = '';
@@ -2647,6 +2653,14 @@ export class FaresRacingEngine {
     this.audio.init();
     this.audio.setMuted(!this.audio.muted);
     return this.audio.muted;
+  }
+
+  public setAudioVolumes(partial: Partial<AudioMixVolumes>) {
+    this.audio.setVolumes(partial);
+  }
+
+  public getAudioVolumes(): AudioMixVolumes {
+    return this.audio.getVolumes();
   }
 
   private getEffectiveLightsOn(): boolean {
@@ -7304,11 +7318,24 @@ export class FaresRacingEngine {
     this.rpm = this.physics.drivetrain.rpm;
     this.downshiftBlip = this.physics.drivetrain.downshiftBlip;
 
-    // Exhaust backfire pop, turbo blow-off & downshift rev-match crackle
-    const upshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear > this.prevGear && gas;
-    const downshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear < this.prevGear && sv > 8;
-    const liftOffPop = this.prevGas && !gas && this.rpm > redline * 0.64 && sv > 14;
+    // Exhaust backfire pop, turbo blow-off & transmission-aware upshift/downshift audio synced to physics drivetrain
+    const upshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear > this.prevGear;
+    const downshift = typeof gear === 'number' && typeof this.prevGear === 'number' && gear < this.prevGear && sv > 6;
+    const liftOffPop = this.prevGas && !gas && this.rpm > redline * 0.62 && sv > 12;
     const engKind = effSpec.engineType;
+    const physBoost = this.physics.drivetrain.turboBoost;
+    const isSportTrans =
+      engKind === 'v12' ||
+      engKind === 'v10' ||
+      engKind === 'v8_fp' ||
+      engKind === 'flat6' ||
+      engKind === 'i6_tt' ||
+      engKind === 'v6_tt';
+    const transFeel: 'manual' | 'auto' | 'dct' = this.physics.stability.manualTransmission
+      ? 'manual'
+      : isSportTrans
+        ? 'dct'
+        : 'auto';
     const isTurboEng =
       engKind === 'diesel_turbo' ||
       engKind === 'i6_tt' ||
@@ -7318,38 +7345,46 @@ export class FaresRacingEngine {
       (this.playerUpgrades.turboTier ?? 0) > 0;
 
     if (upshift) {
-      this.shiftKick = engKind === 'ev_metro' ? 0.14 : 0.45;
+      this.shiftKick = engKind === 'ev_metro' ? 0.14 : transFeel === 'auto' ? 0.28 : 0.45;
       if (engKind !== 'ev_metro') {
-        this.shiftCutTimer = 0.075;
-        this.backfireTimer = 0.11;
-        this.audio.playShiftPop(0.75);
-        if (isTurboEng) this.audio.playTurboBlowOff(0.7);
+        this.shiftCutTimer = transFeel === 'manual' ? 0.13 : transFeel === 'auto' ? 0.095 : 0.06;
+        if (gas || transFeel === 'dct') {
+          this.backfireTimer = 0.11;
+          this.audio.playShift('up', transFeel, gas ? 0.8 : 0.45);
+        } else {
+          this.audio.playShift('up', 'auto', 0.4);
+        }
+        if (isTurboEng && (gas || physBoost > 0.24)) {
+          this.audio.playTurboBlowOff(gas ? 0.72 : 0.5, physBoost);
+        }
       }
     } else if (downshift) {
       this.downshiftBlip = 1.0;
-      if (engKind !== 'ev_metro' && engKind !== 'tuktuk_2s' && now - this.lastCrackleAt > 1.2) {
-        this.lastCrackleAt = now;
-        this.backfireTimer = 0.09;
-        this.audio.playExhaustCrackle(3);
+      if (engKind !== 'ev_metro') {
+        this.audio.playShift('down', transFeel, Math.min(1, 0.48 + sv / 50));
+        if (engKind !== 'tuktuk_2s' && now - this.lastCrackleAt > 0.8) {
+          this.lastCrackleAt = now;
+          this.backfireTimer = 0.085;
+        }
       }
     } else if (liftOffPop && engKind !== 'ev_metro') {
       this.backfireTimer = 0.085;
-      if (isTurboEng) {
-        this.audio.playTurboBlowOff(0.55);
+      if (isTurboEng && physBoost > 0.2) {
+        this.audio.playTurboBlowOff(0.58, physBoost);
       }
       if (now - this.lastCrackleAt > 1.35) {
         this.lastCrackleAt = now;
         this.audio.playExhaustCrackle(2);
       } else {
-        this.audio.playShiftPop(0.45);
+        this.audio.playShiftPop(0.42);
       }
     } else if (
       engKind !== 'ev_metro' &&
       effSpec.wheelCount !== 3 &&
       !isAwd4x4 &&
       this.backfireTimer <= 0 &&
-      ((!gas && !brk && this.rpm > redline * 0.66 && sv > 18 && Math.random() < dt * 2.2) ||
-        (gas && !nt && this.currentGearNum === gearCount && rpmFrac > 0.96 && Math.random() < dt * 5.2))
+      ((!gas && !brk && this.rpm > redline * 0.66 && sv > 18 && Math.random() < dt * 2.0) ||
+        (gas && !nt && this.currentGearNum === gearCount && rpmFrac > 0.96 && Math.random() < dt * 4.8))
     ) {
       // Sustained overrun deceleration crackle & redline rev-limiter pops
       this.backfireTimer = 0.065;
@@ -7375,22 +7410,34 @@ export class FaresRacingEngine {
     }
     const surfaceAudioKind: 'asphalt' | 'sand' | 'wet' =
       onSand ? 'sand' : this.roadWetness > 0.15 ? 'wet' : 'asphalt';
+    const isAirborneAudio = this.airHeight > 0.14;
+    const isAudioBraking = !isAirborneAudio && brk && !gas;
+    const absAudioActive =
+      this.physics.absActive || (isAudioBraking && sv > 6 && isFrontLockup);
     this.audio.update(
       this.rpm,
       driveThrottle,
       nt,
-      this.airHeight > 0.14 ? 0 : isDrifting ? Math.min(1, slipSpeed / 14) : 0,
-      this.airHeight <= 0.14 && brk && !gas,
+      isAirborneAudio ? 0 : isDrifting ? Math.min(1, slipSpeed / 14) : 0,
+      isAudioBraking,
       sv,
       surfaceAudioKind,
       this.roadWetness,
       {
         redlineRpm: redline,
         isCockpit: this.camMode === 2,
+        cameraMode: this.camMode,
+        throttle: this.physics.drivetrain.throttle,
+        absActive: absAudioActive,
+        boost: physBoost,
+        gear,
+        transmissionType: transFeel,
+        rainIntensity: this.rainIntensity,
+        gravel: baseSurf === 'gravel',
         tuningStage: this.playerUpgrades.engineStage ?? 0,
         turboTier: this.playerUpgrades.turboTier ?? 0,
         shiftCut: this.shiftCutTimer > 0,
-        airborne: this.airHeight > 0.14,
+        airborne: isAirborneAudio,
       }
     );
 
@@ -7398,6 +7445,92 @@ export class FaresRacingEngine {
     this.inTunnel = overheadCeil !== null && overheadCeil - this.visualRideY < 11.5;
     this.tunnelEchoSmooth = THREE.MathUtils.damp(this.tunnelEchoSmooth, this.inTunnel ? 0.85 : 0.0, 5.5, dt);
     this.audio.setTunnelEcho(this.tunnelEchoSmooth);
+
+    // Zero-GC pooled spatial Doppler engine audio for the 2 closest moving traffic/friend vehicles + close pass whoosh
+    this._spatialAudioScratch.length = 0;
+    let bestD0 = 52 * 52;
+    let bestD1 = 52 * 52;
+    let found0 = false;
+    let found1 = false;
+    const p0 = this._spatialAudioPool[0];
+    const p1 = this._spatialAudioPool[1];
+    if (this.traffic && this.traffic.cars.length > 0) {
+      const tCars = this.traffic.cars;
+      for (let ti = 0; ti < tCars.length; ti++) {
+        const tc = tCars[ti];
+        if (!tc.placed || tc.speed < 1.2) continue;
+        const dx = tc.x - px;
+        const dz = tc.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > bestD1) continue;
+        const kind: SpatialVehicleSample['engineKind'] =
+          tc.spec.engineType === 'ev_metro'
+            ? 'ev'
+            : tc.spec.engineType === 'diesel_turbo'
+              ? 'heavy'
+              : tc.spec.engineType === 'v12' || tc.spec.engineType === 'v10' || tc.spec.engineType === 'v8_fp'
+                ? 'sport'
+                : 'car';
+        if (dSq < bestD0) {
+          if (found0) {
+            bestD1 = bestD0;
+            p1.x = p0.x; p1.z = p0.z; p1.vx = p0.vx; p1.vz = p0.vz; p1.speed = p0.speed; p1.engineKind = p0.engineKind;
+            found1 = true;
+          }
+          bestD0 = dSq;
+          p0.x = tc.x; p0.z = tc.z; p0.vx = tc.velX; p0.vz = tc.velZ; p0.speed = tc.speed; p0.engineKind = kind;
+          found0 = true;
+        } else {
+          bestD1 = dSq;
+          p1.x = tc.x; p1.z = tc.z; p1.vx = tc.velX; p1.vz = tc.velZ; p1.speed = tc.speed; p1.engineKind = kind;
+          found1 = true;
+        }
+        // Subtle aerodynamic near-miss whoosh on high-speed very-close passes
+        if (dSq < 18.5 && sv > 26 && now - this.lastNearMissPassAt > 0.65) {
+          const relSpd = Math.hypot(tc.velX - this.vx, tc.velZ - this.vz);
+          if (relSpd > 22) {
+            this.lastNearMissPassAt = now;
+            this.audio.playNearMissWhoosh(Math.min(1.2, relSpd / 42));
+          }
+        }
+      }
+    }
+    if (this.multiplayerActive && this.remoteRacers.size > 0) {
+      this.remoteRacers.forEach((entry) => {
+        const gp = entry.car.group.position;
+        const spd = Math.hypot(entry.velX, entry.velZ);
+        if (spd < 1.2) return;
+        const dx = gp.x - px;
+        const dz = gp.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > bestD1) return;
+        if (dSq < bestD0) {
+          if (found0) {
+            bestD1 = bestD0;
+            p1.x = p0.x; p1.z = p0.z; p1.vx = p0.vx; p1.vz = p0.vz; p1.speed = p0.speed; p1.engineKind = p0.engineKind;
+            found1 = true;
+          }
+          bestD0 = dSq;
+          p0.x = gp.x; p0.z = gp.z; p0.vx = entry.velX; p0.vz = entry.velZ; p0.speed = spd; p0.engineKind = 'sport';
+          found0 = true;
+        } else {
+          bestD1 = dSq;
+          p1.x = gp.x; p1.z = gp.z; p1.vx = entry.velX; p1.vz = entry.velZ; p1.speed = spd; p1.engineKind = 'sport';
+          found1 = true;
+        }
+      });
+    }
+    if (found0) this._spatialAudioScratch.push(p0);
+    if (found1) this._spatialAudioScratch.push(p1);
+    this.audio.updateSpatialTraffic(
+      this._spatialAudioScratch,
+      px,
+      pz,
+      this.heading,
+      this.vx,
+      this.vz,
+      this.camMode === 2
+    );
 
     // Urban Speed Bumps (realistic front-then-rear axle suspension jolt & deep damper thump)
     if (this.speedBumpCooldown > 0) this.speedBumpCooldown -= dt;
