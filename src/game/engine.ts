@@ -135,6 +135,12 @@ function wrapAngle(a: number): number {
   return a;
 }
 
+function getWheelMotionBlurOpacity(speedMs: number): number {
+  // Keep rims crisp at city speeds; fade in a restrained radial blur only when spoke aliasing becomes visible.
+  const speed = Math.max(0, Number.isFinite(speedMs) ? speedMs : 0);
+  return THREE.MathUtils.clamp((speed - 18) / 42, 0, 0.16);
+}
+
 // Put car meshes on a separate render layer so world lights do not illuminate them.
 // This preserves the original car geometry and materials without editing either car model.
 function cacheCarDimensions(car: BuiltCar) {
@@ -5992,9 +5998,10 @@ export class FaresRacingEngine {
       this.wheelAngles[idx] = nextAngle;
       w.spinGroup.rotation.x = nextAngle;
 
-      // Keep real 3D rims, spokes, lug nuts & tire treads razor-sharp at every speed
-      w.blurDisc.visible = false;
-      w.blurMat.opacity = 0;
+      // Preserve crisp wheel details at low/medium speed; use a subtle speed fade to reduce spoke flicker at highway speed.
+      const wheelBlur = getWheelMotionBlurOpacity(Math.abs(nextSpinVel));
+      w.blurDisc.visible = wheelBlur > 0.008;
+      w.blurMat.opacity = wheelBlur;
 
       // Single-source-of-truth Ackermann front steering angle matched 1:1 with the physics contact-patch solver
       const isCenterFront = w.isFront && (isThreeWheel || Math.abs(w.xLocal) < 0.08);
@@ -6954,8 +6961,9 @@ export class FaresRacingEngine {
           const w = rWheels[wi];
           const effRwr = (w.actualRadius || rBaseWrM) * CAR_SCALE;
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - (r.v * dt) / Math.max(0.14, effRwr)) % (Math.PI * 2);
-          w.blurDisc.visible = false;
-          w.blurMat.opacity = 0;
+          const rivalWheelBlur = getWheelMotionBlurOpacity(Math.abs(r.v));
+          w.blurDisc.visible = rivalWheelBlur > 0.008;
+          w.blurMat.opacity = rivalWheelBlur;
           const isRCenterFront = w.isFront && (r.spec.wheelCount === 3 || Math.abs(w.xLocal) < 0.08);
           const rCamber = -r.roll * (isRCenterFront ? 0.18 : 0.32);
           if (w.isFront) {
@@ -7624,8 +7632,9 @@ export class FaresRacingEngine {
           const w = mWheels[wi];
           const effWr = (w.actualRadius || 0.34) * CAR_SCALE;
           w.spinGroup.rotation.x = (w.spinGroup.rotation.x - fwdDist / effWr) % (Math.PI * 2);
-          w.blurDisc.visible = false;
-          w.blurMat.opacity = 0;
+          const trafficWheelBlur = getWheelMotionBlurOpacity(estSpeed);
+          w.blurDisc.visible = trafficWheelBlur > 0.008;
+          w.blurMat.opacity = trafficWheelBlur;
           if (w.isFront) {
             w.steerPivot.rotation.y = THREE.MathUtils.damp(w.steerPivot.rotation.y, steerTarget, 10, dt);
           }
