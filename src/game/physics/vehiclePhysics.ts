@@ -23,6 +23,8 @@ import {
 export const MAX_WHEELS = 6;
 const GRAVITY = 9.81;
 const AIR_DENSITY = 1.225;
+/** Distance a tire must roll to build up lateral force (m) */
+const TIRE_RELAXATION_M = 0.3;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -604,9 +606,9 @@ export class VehiclePhysicsSolver {
     this.vf = this.vx * fx + this.vz * fz;
     this.vl = this.vx * rxC + this.vz * rzC;
 
-    // Torque around CG divided by true yaw inertia (clamped to prevent explosive spinning)
+    // Torque around CG divided by true yaw inertia. Goes into yawRate so the tires react to it.
     const dOmega = (rzWorld * jx - rxWorld * jz) * invI;
-    this.extraAngularVel = clamp(this.extraAngularVel - dOmega * 0.72, -3.5, 3.5);
+    this.yawRate = clamp(this.yawRate - dOmega * 0.72, -5.5, 5.5);
 
     // Directional chassis pitch/roll shock
     if (impact > 2.0) {
@@ -707,7 +709,6 @@ export class VehiclePhysicsSolver {
     }
 
     const sSpeed = Math.abs(this.vf);
-    const dirSign = this.vf >= -0.05 ? 1 : -1;
 
     // 1) Steering rack & grip-aware speed-sensitive Ackermann geometry
     // Player always has full clean neutral straight-line tracking (no automatic left/right pull).
@@ -793,12 +794,24 @@ export class VehiclePhysicsSolver {
     const frontAxleCount = cfg.wheelCount === 3 ? 1 : 2;
     const rearAxleCount = Math.max(1, nW - frontAxleCount);
 
-    // Weight transfer from longitudinal & lateral acceleration + slope + downforce
+    // Weight transfer from acceleration + slope (moment = force x CG height / base)
     const cgH = cfg.centerOfMassHeightM;
-    const longTransferN = (this.longAccelMs2 * mass * cgH) / Math.max(1.5, cfg.wheelbaseM);
-    const latTransferN = (this.latAccelMs2 * mass * cgH) / Math.max(1.1, cfg.trackWidthM);
-    const slopeLongN = mass * GRAVITY * env.sinSlopePitch;
-    const slopeLatN = mass * GRAVITY * env.sinSlopeRoll;
+    const longTransferN =
+      ((this.longAccelMs2 + GRAVITY * env.sinSlopePitch) * mass * cgH) / Math.max(1.5, cfg.wheelbaseM);
+    const latTransferN =
+      ((this.latAccelMs2 + GRAVITY * env.sinSlopeRoll) * mass * cgH) / Math.max(1.1, cfg.trackWidthM);
+
+    // Split lateral transfer between axles by roll stiffness
+    let frontSide = 0;
+    let rearSide = 0;
+    for (let i = 0; i < nW; i++) {
+      if (this.wheelLayouts[i].side === 0) continue;
+      if (this.wheelLayouts[i].isFront) frontSide++;
+      else rearSide++;
+    }
+    const kF = cfg.frontSuspension.springRateNPerM + cfg.frontSuspension.antiRollBarNPerM;
+    const kR = cfg.rearSuspension.springRateNPerM + cfg.rearSuspension.antiRollBarNPerM;
+    const frontRollShare = frontSide === 0 ? 0 : rearSide === 0 ? 1 : kF / (kF + kR);
 
     const totalBaseWeight = mass * GRAVITY * clamp(env.verticalLoadScale, 0.0, 2.2);
     const frontStaticN = totalBaseWeight * cfg.weightDistFront;
@@ -806,8 +819,8 @@ export class VehiclePhysicsSolver {
     const frontAeroN = downforceN * cfg.downforceFrontShare;
     const rearAeroN = downforceN * (1 - cfg.downforceFrontShare);
 
-    const frontTargetTotalN = frontStaticN + frontAeroN - longTransferN - slopeLongN * 0.45;
-    const rearTargetTotalN = rearStaticN + rearAeroN + longTransferN + slopeLongN * 0.45;
+    const frontTargetTotalN = frontStaticN + frontAeroN - longTransferN;
+    const rearTargetTotalN = rearStaticN + rearAeroN + longTransferN;
     const refWheelLoadN = (mass * GRAVITY) / Math.max(1, nW);
 
     let sumFrontLoadN = 0;
@@ -858,13 +871,18 @@ export class VehiclePhysicsSolver {
       ws.compressionVelMs = clamp(ws.compressionVelMs + aWheel * dt, -4.0, 4.0);
       ws.compressionM = clamp(ws.compressionM + ws.compressionVelMs * dt, -axCfg.maxExtensionM, axCfg.maxCompressionM);
 
-      // Static share + weight transfer + lateral roll transfer + anti-roll contribution
+      // Static share + weight transfer + lateral roll transfer
       const axCount = l.isFront ? frontAxleCount : rearAxleCount;
       const axTotalN = l.isFront ? frontTargetTotalN : rearTargetTotalN;
       const axleShare = axTotalN / Math.max(1, axCount);
       // During a RIGHT turn (latAccelMs2 > 0), weight transfers to the LEFT (outside, side = -1).
       // During a RIGHT-side-up bank (sinSlopeRoll > 0), gravity loads the LEFT (lower, side = -1) wheels.
-      const latShare = l.side === 0 ? 0 : -l.side * (latTransferN + slopeLatN * 0.28) * (l.isFront ? 0.52 : 0.48);
+      const latShare =
+        l.side === 0
+          ? 0
+          : -l.side *
+            latTransferN *
+            (l.isFront ? frontRollShare / (frontSide / 2) : (1 - frontRollShare) / (rearSide / 2));
 
       // Real suspension spring/damper bump delta shifts dynamic load instantaneously over bumps & potholes!
       const roadSpringDeltaN = (ws.compressionM - chassisCornerDrop) * axCfg.springRateNPerM * 0.22 + ws.compressionVelMs * axCfg.bumpDampingNsPerM * 0.06;
@@ -985,7 +1003,9 @@ export class VehiclePhysicsSolver {
       ws.slipAngleRad = tireOut.slipAngleRad;
       ws.utilization = tireOut.utilization;
       ws.fxTireN = tireOut.fx;
-      ws.fyTireN = tireOut.fy;
+      // Relaxation length: lateral force builds up as the tire rolls, not instantly
+      const relax = 1 - Math.exp((-Math.max(Math.abs(vxTire), 3) * dt) / TIRE_RELAXATION_M);
+      ws.fyTireN += (tireOut.fy - ws.fyTireN) * relax;
 
       // Tire temperature thermodynamics (heats with slip work, cools with airflow & water)
       const heatGain = tireOut.slipHeatRate * 0.24 + (ws.grounded && sSpeed > 18 ? (sSpeed - 18) * 0.00045 : 0);
@@ -993,8 +1013,8 @@ export class VehiclePhysicsSolver {
       ws.tireTemp = clamp(ws.tireTemp + (heatGain - heatCool) * dt, 0.18, 1.0);
 
       // Rotate tire forces back into car frame (+R = fcLat, +F = fcFwd)
-      const fcFwd = tireOut.fx * cosD - tireOut.fy * sinD;
-      const fcLat = tireOut.fy * cosD + tireOut.fx * sinD;
+      const fcFwd = tireOut.fx * cosD - ws.fyTireN * sinD;
+      const fcLat = ws.fyTireN * cosD + tireOut.fx * sinD;
 
       if (ws.grounded) {
         sumFxCar += fcFwd;
@@ -1036,8 +1056,8 @@ export class VehiclePhysicsSolver {
         anyTcs = true;
       }
 
-      // Service brake torque (distributed front/rear via EBD when moving forward)
-      const isForwardBraking = brakePedalForce > 0.02 && this.vf > 0.35;
+      // Service brake torque (distributed front/rear via EBD). Works at any speed, including standstill.
+      const isForwardBraking = brakePedalForce > 0.02 && this.drivetrain.gear >= 0;
       const isReversingThrottle = this.drivetrain.gear < 0 && brakePedalForce > 0.02;
       let brakeMag = 0;
       if (isForwardBraking) {
@@ -1072,7 +1092,14 @@ export class VehiclePhysicsSolver {
       }
 
       // Integrate wheel angular velocity semi-implicitly (prevents oscillation for light wheels)
-      const invIw = 1 / Math.max(0.2, cfg.wheelInertiaKgM2);
+      // Driven wheels also carry the engine's inertia, multiplied by the gear ratio squared
+      const engineI = cfg.isHeavyBus ? 1.2 : 0.18; // kg·m², estimate
+      const ratio = this._dtResult.totalRatio;
+      const reflectedI =
+        isDriven && this.drivetrain.gear !== 0 && !this._dtResult.inShiftCut
+          ? (engineI * ratio * ratio) / Math.max(1, drivenCount)
+          : 0;
+      const invIw = 1 / Math.max(0.2, cfg.wheelInertiaKgM2 + reflectedI);
       const roadReactionT = ws.grounded ? -tireOut.fx * l.radiusM : 0;
       const engineBrakeT = isDriven && !controls.handbrake ? -Math.sign(ws.omega) * engineBrakePerDriven : 0;
       const totalDriveT = driveT + engineBrakeT + roadReactionT;
@@ -1108,32 +1135,35 @@ export class VehiclePhysicsSolver {
     this.absActive = anyAbs;
     this.tcsActive = anyTcs;
 
-    // 6) Optional Electronic Stability Control (ESC) + mild adjustable mobile steering assist
-    // ESC applies subtle physical corrective yaw torque ONLY when the car is sliding far past its neutral heading
+    // 6) Electronic Stability Control (ESC) + optional steering assist, both limited by available grip
     this.escActive = false;
     if (!env.isAirborne && sSpeed > 4.0 && !controls.handbrake) {
-      // Theoretical neutral bicycle-model yaw rate for current steering angle
+      let muSum = 0;
+      let groundedCount = 0;
+      for (let i = 0; i < nW; i++) {
+        if (!this.wheels[i].grounded) continue;
+        muSum += this.wheels[i].surfaceMuScale;
+        groundedCount++;
+      }
+      const mu = cfg.tireGripMu * (groundedCount ? muSum / groundedCount : 0);
       const wheelBase = Math.max(1.6, cfg.wheelbaseM);
       const understeerGrad = cfg.isOffroad4x4 ? 0.004 : cfg.isHeavyBus ? 0.006 : cfg.isSport ? 0.0012 : 0.0022;
       const kinematicYaw = (this.vf * Math.tan(baseSteerRad)) / (wheelBase * (1 + understeerGrad * this.vf * this.vf));
-      const yawError = kinematicYaw - this.yawRate;
+      const gripYaw = (mu * GRAVITY) / sSpeed;
+      const targetYaw = clamp(kinematicYaw, -gripYaw, gripYaw);
+      const yawError = targetYaw - this.yawRate;
 
-      if (this.stability.escEnabled && Math.abs(yawError) > 0.28 && Math.abs(this.vl) > 1.2) {
-        const escTorque = clamp(yawError * yawI * 3.4, -yawI * 3.8, yawI * 3.8);
-        sumMzCar += escTorque;
-        // ESC gently trims excess sideways speed like selective single-wheel braking
-        sumFxCar -= Math.sign(this.vf) * Math.min(mass * 2.4, Math.abs(yawError) * mass * 0.85);
+      if (this.stability.escEnabled && Math.abs(yawError) > 0.18) {
+        const maxMz = mu * mass * GRAVITY * cfg.trackWidthM * 0.25;
+        sumMzCar += clamp(yawError * yawI * 3, -maxMz, maxMz);
+        sumFxCar -= Math.sign(this.vf) * Math.min(mu * mass * GRAVITY * 0.2, Math.abs(yawError) * mass * 0.8);
         this.escActive = true;
       }
 
-      // Gentle, responsive steering & yaw stability assist when enabled (0 = pure physics).
       const assistAmt = clamp(this.stability.steerAssist, 0, 1);
       if (assistAmt > 0.01) {
-        const maxGripYaw = (cfg.tireGripMu * GRAVITY * (cfg.isHeavyBus ? 0.72 : 1.05)) / Math.max(4.0, sSpeed);
-        const targetYaw = clamp(kinematicYaw, -maxGripYaw, maxGripYaw);
-        const assistGain = Math.abs(this.steerNorm) < 0.02 ? assistAmt * 3.8 : assistAmt * 2.4;
-        const assistTorque = (targetYaw - this.yawRate) * yawI * assistGain;
-        sumMzCar += clamp(assistTorque, -yawI * 3.2, yawI * 3.2);
+        const limit = mu * yawI;
+        sumMzCar += clamp(yawError * yawI * assistAmt * 2, -limit, limit);
       }
     }
 
@@ -1158,8 +1188,8 @@ export class VehiclePhysicsSolver {
     const steepRoll = Math.abs(env.sinSlopeRoll) > 0.05 ? env.sinSlopeRoll - Math.sign(env.sinSlopeRoll) * 0.05 : 0;
     const totalFy = sumFyCar + crossWindForceN - mass * GRAVITY * steepRoll;
 
-    // Gentle aerodynamic rotational damping prevents endless spinning in air or on ice
-    const aeroYawDamp = (env.isAirborne ? 0.65 : 0.45 + sSpeed * 0.012) * yawI;
+    // Small aerodynamic rotational damping; the tires provide the real yaw damping
+    const aeroYawDamp = (env.isAirborne ? 0.15 : 0.05) * yawI;
     const totalMz = sumMzCar - this.yawRate * aeroYawDamp;
 
     // Semi-implicit linear accelerations
@@ -1167,7 +1197,6 @@ export class VehiclePhysicsSolver {
     const aLat = totalFy * invMass - prevVf * prevYaw;
     const alphaYaw = totalMz / yawI;
 
-    // Stability clamping on low-speed lateral/yaw stiffness so explicit step never explodes at rest
     let nextVf = this.vf + aLong * dt;
     let nextVl = this.vl + aLat * dt;
     let nextYaw = this.yawRate + alphaYaw * dt;
@@ -1175,24 +1204,27 @@ export class VehiclePhysicsSolver {
     // Limit reverse speed realistically
     if (nextVf < -14.0) nextVf = -14.0;
 
-    // Clean static friction settle when virtually stopped (no phantom creeping or crabbing)
-    if (!env.isAirborne && controls.throttle < 0.03 && brakePedalForce < 0.03 && Math.abs(env.sinSlopePitch) < 0.025) {
-      if (Math.abs(nextVf) < 0.35 && Math.abs(nextVl) < 0.35) {
-        nextVf = 0;
-        nextVl = 0;
-        nextYaw = 0;
-      } else if (Math.abs(nextVf) < 1.2) {
-        nextVf *= Math.exp(-dt * 4.5);
-      }
+    // Low-speed damping, only when the WHOLE car is slow (so sideways slides are not frozen)
+    if (!env.isAirborne && !controls.handbrake && Math.abs(this.steerNorm) < 0.02 && Math.hypot(nextVf, nextVl) < 1.5) {
+      nextVl *= Math.exp(-dt * 6.0);
+      nextYaw *= Math.exp(-dt * 6.0);
     }
-    if (!env.isAirborne && !controls.handbrake) {
-      if (Math.abs(this.steerNorm) < 0.02 && Math.abs(nextVf) < 1.8) {
-        nextVl *= Math.exp(-dt * 10.0);
-        nextYaw *= Math.exp(-dt * 9.0);
-      } else if (Math.abs(this.steerNorm) < 0.015 && Math.abs(nextVl) < 0.25 && Math.abs(nextYaw) < 0.08) {
-        nextVl *= Math.exp(-dt * 7.5);
-        nextYaw *= Math.exp(-dt * 7.5);
-      }
+
+    // Static friction hold when virtually stopped
+    const reversing = this.drivetrain.gear < 0 && brakePedalForce > 0.02;
+    const holding = brakePedalForce > 0.05 || controls.handbrake;
+    const isHeld =
+      !env.isAirborne &&
+      controls.throttle < 0.03 &&
+      !reversing &&
+      Math.hypot(nextVf, nextVl) < 0.35 &&
+      Math.abs(nextYaw) < 0.3 &&
+      (holding || Math.abs(env.sinSlopePitch) < 0.025);
+
+    if (isHeld) {
+      nextVf = 0;
+      nextVl = 0;
+      nextYaw = 0;
     }
 
     this.vf = nextVf;
@@ -1200,8 +1232,8 @@ export class VehiclePhysicsSolver {
     this.yawRate = clamp(nextYaw, -5.5, 5.5);
 
     // Filtered chassis accelerations for weight transfer & sprung body motion
-    const rawLongA = (nextVf - prevVf) / Math.max(1e-5, dt);
-    const rawLatA = this.vf * this.yawRate + (nextVl - prevVl) / Math.max(1e-5, dt);
+    const rawLongA = isHeld ? 0 : totalFx * invMass;
+    const rawLatA = isHeld ? 0 : totalFy * invMass;
     const accFilter = 1 - Math.exp(-dt * 14.0);
     this.longAccelMs2 += (clamp(rawLongA, -28, 28) - this.longAccelMs2) * accFilter;
     this.latAccelMs2 += (clamp(rawLatA, -28, 28) - this.latAccelMs2) * accFilter;
@@ -1221,7 +1253,8 @@ export class VehiclePhysicsSolver {
       (cfg.trackWidthM * cfg.trackWidthM * 0.25);
 
     const pitchTorque = env.isAirborne ? 0 : this.longAccelMs2 * mass * cgH - this.pitchRad * kPitchTotal;
-    const rollTorque = env.isAirborne ? 0 : -this.latAccelMs2 * mass * cgH - this.rollRad * kRollTotal;
+    // Body leans to the OUTSIDE of the corner (+roll = left down, so a right turn gives +roll)
+    const rollTorque = env.isAirborne ? 0 : this.latAccelMs2 * mass * cgH - this.rollRad * kRollTotal;
 
     const cPitchTotal = 2 * (0.76 * (0.7 + 0.3 * suspHealth)) * Math.sqrt(Math.max(100, kPitchTotal * pitchI));
     const cRollTotal = 2 * (0.78 * (0.7 + 0.3 * suspHealth)) * Math.sqrt(Math.max(100, kRollTotal * rollI));

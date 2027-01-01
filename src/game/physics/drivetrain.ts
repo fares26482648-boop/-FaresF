@@ -4,9 +4,15 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/**
- * Linearly interpolates a vehicle's real engine torque curve at rpmFrac in [0, 1].
- */
+const RAD_S_PER_RPM = (Math.PI * 2) / 60;
+/** Time for the clutch to take up torque again after a shift (s) */
+const CLUTCH_ENGAGE_SEC = 0.22;
+/** Minimum time between two automatic shifts, prevents gear hunting (s) */
+const SHIFT_COOLDOWN_SEC = 0.7;
+/** Reverse is geared for manoeuvring only (m/s) */
+const MAX_REVERSE_MS = 8.5;
+
+/** Linearly interpolates the engine torque curve at rpmFrac in [0, 1]. */
 export function sampleVehicleTorqueCurve(curve: readonly TorqueCurvePoint[], rpmFrac: number): number {
   const r = clamp(rpmFrac, 0, 1);
   if (curve.length === 0) return 0.7;
@@ -23,29 +29,33 @@ export function sampleVehicleTorqueCurve(curve: readonly TorqueCurvePoint[], rpm
   return curve[curve.length - 1].torqueFactor;
 }
 
+/** Full-throttle engine torque at a given RPM, limited by both the torque curve and rated power. */
+function engineTorqueAt(config: VehiclePhysicsConfig, rpm: number): number {
+  const span = Math.max(1000, config.redlineRpm - config.idleRpm);
+  const byCurve = config.maxTorqueNm * sampleVehicleTorqueCurve(config.torqueCurve, (rpm - config.idleRpm) / span);
+  const byPower = (config.maxPowerKw * 1000) / Math.max(1, rpm * RAD_S_PER_RPM);
+  return Math.min(byCurve, byPower);
+}
+
 export interface DrivetrainState {
-  /** Current gear: -1 = Reverse, 0 = Neutral, 1..N = Forward gear */
+  /** -1 = Reverse, 0 = Neutral, 1..N = forward gear */
   gear: number;
-  /** Engine speed (RPM) */
   rpm: number;
-  /** Remaining gear-shift torque cut time (seconds) */
   shiftTimerSec: number;
-  /** Pending target gear while shift cut is active */
   pendingGear: number;
-  /** Turbo boost build-up (0..1) */
   turboBoost: number;
-  /** Engine operating temperature (0.2 cold .. 0.65 optimal .. 1.0 hot) */
+  /** 0.2 cold .. 0.65 optimal .. 1.0 hot */
   engineTemp: number;
-  /** Smoothed throttle opening (0..1) */
   throttle: number;
-  /** Rev limiter active flag */
   revLimiterActive: boolean;
-  /** Current output torque at engine flywheel (Nm) */
   engineTorqueNm: number;
-  /** Recent upshift/downshift event flag for audio/effects */
   lastShiftDir: -1 | 0 | 1;
-  /** Downshift rev-match blip timer */
   downshiftBlip: number;
+  /** 0 = clutch just released after a shift, 1 = fully engaged */
+  clutchEngage: number;
+  shiftCooldownSec: number;
+  /** Set once the brake is released at a standstill; the next press selects reverse */
+  reverseArmed: boolean;
 }
 
 export function createDrivetrainState(config: VehiclePhysicsConfig): DrivetrainState {
@@ -61,6 +71,9 @@ export function createDrivetrainState(config: VehiclePhysicsConfig): DrivetrainS
     engineTorqueNm: 0,
     lastShiftDir: 0,
     downshiftBlip: 0,
+    clutchEngage: 1,
+    shiftCooldownSec: 0,
+    reverseArmed: false,
   };
 }
 
@@ -71,57 +84,102 @@ export function getActiveGearRatio(config: VehiclePhysicsConfig, gear: number): 
   return config.gearRatios[idx];
 }
 
+function startShift(st: DrivetrainState, gear: number, delaySec: number): void {
+  const prev = st.gear;
+  st.pendingGear = gear;
+  st.shiftTimerSec = Math.max(0, delaySec);
+  st.shiftCooldownSec = SHIFT_COOLDOWN_SEC;
+  if (st.shiftTimerSec <= 0.001) {
+    st.shiftTimerSec = 0;
+    st.gear = gear;
+    st.lastShiftDir = gear > prev ? 1 : -1;
+  }
+}
+
 export function requestShiftUp(dtState: DrivetrainState, config: VehiclePhysicsConfig): boolean {
   if (dtState.shiftTimerSec > 0) return false;
   if (dtState.gear >= config.gearRatios.length) return false;
-  const nextGear = dtState.gear < 0 ? 0 : dtState.gear === 0 ? 1 : dtState.gear + 1;
-  dtState.pendingGear = nextGear;
-  dtState.shiftTimerSec = Math.max(0, config.shiftDelaySec);
-  if (dtState.shiftTimerSec <= 0.001) {
-    dtState.gear = nextGear;
-    dtState.lastShiftDir = 1;
-  }
+  const nextGear = dtState.gear < 0 ? 0 : dtState.gear + 1;
+  startShift(dtState, nextGear, config.shiftDelaySec);
   return true;
 }
 
 export function requestShiftDown(dtState: DrivetrainState, config: VehiclePhysicsConfig, vehicleForwardMs: number): boolean {
   if (dtState.shiftTimerSec > 0) return false;
   if (dtState.gear <= -1) return false;
-  // Prevent shifting into reverse while moving fast forward
-  if (dtState.gear === 1 && vehicleForwardMs > 3.5) return false;
-  if (dtState.gear === 0 && vehicleForwardMs > 3.5) return false;
+  if (dtState.gear <= 1 && vehicleForwardMs > 3.5) return false;
   const nextGear = dtState.gear - 1;
-  // Avoid money-shifting beyond redline in manual mode
+  // Block money-shifts that would over-rev the engine
   if (nextGear >= 1) {
-    const targetRatio = config.gearRatios[nextGear - 1] * config.finalDriveRatio;
-    const estWheelOmega = Math.max(0, vehicleForwardMs) / Math.max(0.15, config.tireRadiusM);
-    const estRpm = (estWheelOmega * targetRatio * 60) / (Math.PI * 2);
-    if (estRpm > config.redlineRpm * 1.12) return false;
+    const ratio = config.gearRatios[nextGear - 1] * config.finalDriveRatio;
+    const estRpm = (Math.max(0, vehicleForwardMs) / Math.max(0.15, config.tireRadiusM)) * ratio / RAD_S_PER_RPM;
+    if (estRpm > config.redlineRpm * 1.08) return false;
   }
-  dtState.pendingGear = nextGear;
-  dtState.shiftTimerSec = Math.max(0, config.shiftDelaySec * 0.85);
   dtState.downshiftBlip = 1.0;
-  if (dtState.shiftTimerSec <= 0.001) {
-    dtState.gear = nextGear;
-    dtState.lastShiftDir = -1;
-  }
+  startShift(dtState, nextGear, config.shiftDelaySec * 0.85);
   return true;
 }
 
 export interface DrivetrainStepResult {
-  /** Total torque delivered to the driven wheels (Nm, signed with forward motion) */
   totalWheelTorqueNm: number;
-  /** Applied engine braking torque at driven wheels (Nm, opposes wheel spin) */
   engineBrakeWheelTorqueNm: number;
-  /** Active total ratio (gear * finalDrive) */
   totalRatio: number;
-  /** Whether torque is currently cut for a gear shift */
   inShiftCut: boolean;
 }
 
-/**
- * Updates engine RPM, torque curve, turbo spool, gearbox shifting, and returns wheel torque.
- */
+/** Automatic gearbox: decides from ROAD speed, so wheelspin cannot trick it into shifting. */
+function autoShift(
+  st: DrivetrainState,
+  config: VehiclePhysicsConfig,
+  forwardSpeedMs: number,
+  throttle: number,
+  braking: boolean,
+  sinSlopePitch: number
+): void {
+  const count = config.gearRatios.length;
+  if (count < 2 || st.shiftCooldownSec > 0) return;
+
+  const span = Math.max(1200, config.redlineRpm - config.idleRpm);
+  const shaft = Math.max(0, forwardSpeedMs) / Math.max(0.15, config.tireRadiusM) / RAD_S_PER_RPM;
+  const rpmIn = (gear: number) => shaft * config.gearRatios[gear - 1] * config.finalDriveRatio;
+  const frac = (rpm: number) => (rpm - config.idleRpm) / span;
+
+  const demand = throttle * throttle;
+  const uphill = Math.max(0, sinSlopePitch) * 0.6;
+  // Gentle driving shifts early, full throttle holds to the top of the rev range
+  const upshiftAt = Math.min(0.94, 0.3 + 0.64 * demand + uphill);
+  const current = frac(rpmIn(st.gear));
+
+  if (st.gear < count && forwardSpeedMs > 2) {
+    let up = current > upshiftAt;
+    // At full throttle also shift once the next gear would push harder
+    if (!up && throttle > 0.9 && current > 0.7) {
+      const nowNm = engineTorqueAt(config, rpmIn(st.gear)) * config.gearRatios[st.gear - 1];
+      const nextNm = engineTorqueAt(config, rpmIn(st.gear + 1)) * config.gearRatios[st.gear];
+      up = nextNm > nowNm;
+    }
+    // Do not upshift into a gear that would immediately bog down
+    if (up && !braking && frac(rpmIn(st.gear + 1)) > 0.08) {
+      startShift(st, st.gear + 1, config.shiftDelaySec);
+      return;
+    }
+  }
+
+  if (st.gear > 1) {
+    const lower = frac(rpmIn(st.gear - 1));
+    const downshiftAt = braking ? 0.28 : 0.14 + 0.5 * demand + uphill;
+    // Never downshift into a state that would upshift again straight away (gear hunting)
+    const ceiling = braking ? 0.65 : upshiftAt - 0.06;
+    const pullNow = engineTorqueAt(config, rpmIn(st.gear)) * config.gearRatios[st.gear - 1];
+    const pullLower = engineTorqueAt(config, rpmIn(st.gear - 1)) * config.gearRatios[st.gear - 2];
+    const worthIt = braking || throttle < 0.6 || pullLower > pullNow * 1.08;
+    if (current < downshiftAt && lower < ceiling && worthIt) {
+      st.downshiftBlip = 0.85;
+      startShift(st, st.gear - 1, config.shiftDelaySec * 0.8);
+    }
+  }
+}
+
 export function stepDrivetrain(
   st: DrivetrainState,
   config: VehiclePhysicsConfig,
@@ -140,127 +198,107 @@ export function stepDrivetrain(
 ): void {
   st.lastShiftDir = 0;
   st.downshiftBlip = Math.max(0, st.downshiftBlip - dt * 3.4);
+  st.shiftCooldownSec = Math.max(0, st.shiftCooldownSec - dt);
+  const isEv = config.engineType === 'ev_metro';
 
-  // Smooth progressive throttle actuator (EV instant, petrol/diesel mechanical response)
-  const thRate = throttleInput > st.throttle ? (config.engineType === 'ev_metro' ? 28 : 14.5) : 13.0;
-  st.throttle += (clamp(throttleInput, 0, 1) - st.throttle) * (1 - Math.exp(-thRate * dt));
+  // Throttle body response (pedal travel is already handled by the vehicle solver)
+  const pedal = clamp(throttleInput, 0, 1);
+  st.throttle += (pedal - st.throttle) * (1 - Math.exp(-(isEv ? 30 : 18) * dt));
 
-  // Turbo spool dynamics (builds with throttle & RPM, vents off-throttle)
-  if (config.turboSpoolRate > 0) {
-    const rpmSpool = clamp((st.rpm - config.idleRpm) / Math.max(1000, config.redlineRpm * 0.38 - config.idleRpm), 0, 1);
-    const boostTarget = st.throttle * (0.28 + 0.72 * rpmSpool) * (st.shiftTimerSec > 0 ? 0.35 : 1.0);
-    const rate = boostTarget > st.turboBoost ? config.turboSpoolRate : config.turboSpoolRate * 1.9;
-    st.turboBoost += (boostTarget - st.turboBoost) * (1 - Math.exp(-rate * dt));
-  } else {
-    st.turboBoost = 0;
-  }
-
-  // Handle active shift delay (torque cut)
+  // Finish a running shift
   if (st.shiftTimerSec > 0) {
     st.shiftTimerSec = Math.max(0, st.shiftTimerSec - dt);
     if (st.shiftTimerSec <= 0) {
       const prev = st.gear;
       st.gear = st.pendingGear;
       st.lastShiftDir = st.gear > prev ? 1 : st.gear < prev ? -1 : 0;
+      st.clutchEngage = 0;
     }
   } else if (!manualMode) {
-    // Automatic transmission shifting based on actual wheel speed, RPM, load & slope
-    if (config.gearRatios.length === 1) {
-      // Single-speed EV: auto switch between D(1) and R(-1)
-      if (brakeInput && forwardSpeedMs < 0.45 && throttleInput < 0.05) {
-        st.gear = -1;
-      } else if (throttleInput > 0.05 && forwardSpeedMs > -0.45 && st.gear < 1) {
-        st.gear = 1;
-      }
-    } else if (st.gear === -1) {
-      if (throttleInput > 0.1 && forwardSpeedMs > -0.6) {
-        st.pendingGear = 1;
-        st.shiftTimerSec = config.shiftDelaySec;
-      }
+    // Reverse needs a fresh press of the brake, so holding the brake simply keeps the car stopped
+    const stopped = Math.abs(forwardSpeedMs) < 0.4;
+    if (!stopped) st.reverseArmed = false;
+    else if (!brakeInput) st.reverseArmed = true;
+
+    if (st.gear === -1) {
+      if (pedal > 0.1 && forwardSpeedMs > -0.6) startShift(st, 1, config.shiftDelaySec);
     } else {
       if (st.gear < 1) st.gear = 1;
-      if (brakeInput && throttleInput < 0.05 && forwardSpeedMs < 0.25 && st.gear === 1) {
-        // Stay ready for reverse once stopped
+      if (brakeInput && pedal < 0.05 && stopped && st.reverseArmed) {
+        st.reverseArmed = false;
         st.gear = -1;
+      } else if (stopped && st.gear > 1) {
+        st.gear = 1;
       } else {
-        const gearCount = config.gearRatios.length;
-        const rpmSpan = Math.max(1200, config.redlineRpm - config.idleRpm);
-        const curRpmFrac = (st.rpm - config.idleRpm) / rpmSpan;
-        const uphillHold = Math.max(0, sinSlopePitch) * 0.10;
-        const upshiftAt = Math.min(0.97, (throttleInput > 0.55 ? 0.90 : 0.62) + uphillHold);
-        if (st.gear < gearCount && curRpmFrac > upshiftAt && forwardSpeedMs > 2.0) {
-          st.pendingGear = st.gear + 1;
-          st.shiftTimerSec = config.shiftDelaySec;
-        } else if (st.gear > 1) {
-          const lowerRatio = config.gearRatios[st.gear - 2] * config.finalDriveRatio;
-          const lowerRpm = (Math.abs(drivenAvgOmega) * lowerRatio * 60) / (Math.PI * 2);
-          const lowerFrac = (lowerRpm - config.idleRpm) / rpmSpan;
-          const kickdownThresh = throttleInput > 0.72 ? 0.78 : 0.52;
-          if (lowerFrac < kickdownThresh && curRpmFrac < (throttleInput > 0.72 ? 0.58 : 0.36 + uphillHold)) {
-            st.pendingGear = st.gear - 1;
-            st.shiftTimerSec = config.shiftDelaySec * 0.8;
-            st.downshiftBlip = 0.85;
-          }
-        }
+        autoShift(st, config, forwardSpeedMs, pedal, brakeInput, sinSlopePitch);
       }
     }
   }
 
-  const gearRatio = getActiveGearRatio(config, st.gear);
-  const totalRatio = gearRatio * config.finalDriveRatio;
   const inShiftCut = st.shiftTimerSec > 0;
+  if (!inShiftCut) st.clutchEngage = Math.min(1, st.clutchEngage + dt / CLUTCH_ENGAGE_SEC);
 
-  // Couple engine RPM directly to driven wheel speed through the active gear ratio & final drive
+  const totalRatio = getActiveGearRatio(config, st.gear) * config.finalDriveRatio;
   const absRatio = Math.abs(totalRatio);
-  const wheelRpm = absRatio > 0.01 ? (Math.abs(drivenAvgOmega) * absRatio * 60) / (Math.PI * 2) : config.idleRpm;
-  const clutchSlipFloor =
-    config.engineType === 'ev_metro'
-      ? 0
-      : config.idleRpm + st.throttle * Math.min(1800, (config.redlineRpm - config.idleRpm) * 0.24);
-  const rawTargetRpm =
-    st.gear === 0
-      ? config.idleRpm + st.throttle * (config.redlineRpm - config.idleRpm) * 0.85
-      : Math.max(clutchSlipFloor, wheelRpm) + st.downshiftBlip * 950;
-  const clampedRpm = clamp(rawTargetRpm, config.idleRpm, config.redlineRpm * 1.03);
-  const rpmFollow = st.gear === 0 ? 10 : st.throttle > 0.1 ? 14 : 9;
-  st.rpm += (clampedRpm - st.rpm) * (1 - Math.exp(-rpmFollow * dt));
-
-  const rpmSpan = Math.max(1000, config.redlineRpm - config.idleRpm);
-  const rpmFrac = clamp((st.rpm - config.idleRpm) / rpmSpan, 0, 1);
-
-  // Soft electronic rev-limiter cut
-  st.revLimiterActive = !nitroActive && speedBoostMult <= 1.01 && rpmFrac > 0.965;
-  const limiterMult = st.revLimiterActive ? clamp(1 - (rpmFrac - 0.965) / 0.04, 0.08, 1.0) : 1.0;
-
-  // Engine temperature slowly stabilizes toward 0.62, slightly higher under sustained boost/load
-  const tempTarget = 0.56 + st.throttle * 0.18 + (nitroActive ? 0.14 : 0);
-  st.engineTemp += (tempTarget - st.engineTemp) * (1 - Math.exp(-dt * 0.08));
-  // Slight thermal power loss if engine is cold or overheating
-  const tempPowerMult = st.engineTemp > 0.88 ? clamp(1 - (st.engineTemp - 0.88) * 0.55, 0.88, 1.0) : 1.0;
-
-  // Real torque curve lookup * turbo boost factor * damage degradation * shift cut * rev limiter
-  const curveVal = sampleVehicleTorqueCurve(config.torqueCurve, rpmFrac);
-  const turboMult = config.turboSpoolRate > 0 ? 0.82 + 0.18 * st.turboBoost : 1.0;
-  const damageMult = clamp(0.45 + 0.55 * engineHealthFrac, 0.45, 1.0);
-  const shiftMult = inShiftCut ? 0.12 : 1.0;
-  const boostFactor = nitroActive ? nitroMult : 1.0;
+  const wheelRpm = (Math.abs(drivenAvgOmega) * absRatio) / RAD_S_PER_RPM;
 
   const isReversing = st.gear < 0;
-  const driveInput = isReversing ? (brakeInput ? 1.0 : 0.0) : st.throttle;
-  const rawEngineTorque =
-    config.maxTorqueNm * curveVal * turboMult * damageMult * tempPowerMult * limiterMult * shiftMult * driveInput * boostFactor * speedBoostMult;
+  let driveInput = isReversing ? (brakeInput ? 0.6 : 0) : st.throttle;
+  if (isReversing) driveInput *= clamp((MAX_REVERSE_MS + forwardSpeedMs) / 2, 0, 1);
 
-  st.engineTorqueNm = rawEngineTorque;
+  // Engine speed: follows the wheels, with clutch / converter slip when pulling away
+  const launchRpm = isEv ? 0 : config.idleRpm + driveInput * Math.min(2200, (config.redlineRpm - config.idleRpm) * 0.35);
+  const targetRpm =
+    st.gear === 0
+      ? config.idleRpm + st.throttle * (config.redlineRpm - config.idleRpm)
+      : Math.max(launchRpm, wheelRpm) + st.downshiftBlip * 700;
+  const follow = st.gear === 0 ? 7 : 16;
+  st.rpm += (clamp(targetRpm, config.idleRpm, config.redlineRpm * 1.03) - st.rpm) * (1 - Math.exp(-follow * dt));
 
-  // Torque delivered to driven wheels through gearbox, final drive & drivetrain efficiency
-  out.totalWheelTorqueNm = rawEngineTorque * totalRatio * config.drivetrainEfficiency;
+  const span = Math.max(1000, config.redlineRpm - config.idleRpm);
+  const rpmFrac = clamp((st.rpm - config.idleRpm) / span, 0, 1);
+
+  // Turbo lag: boost needs both exhaust flow (rpm) and load (throttle)
+  if (config.turboSpoolRate > 0) {
+    const flow = clamp(rpmFrac / 0.3, 0, 1);
+    const boostTarget = driveInput * (0.2 + 0.8 * flow) * (inShiftCut ? 0.5 : 1);
+    const rate = boostTarget > st.turboBoost ? config.turboSpoolRate * 0.6 : config.turboSpoolRate * 1.9;
+    st.turboBoost += (boostTarget - st.turboBoost) * (1 - Math.exp(-rate * dt));
+  } else {
+    st.turboBoost = 0;
+  }
+
+  // Rev limiter (also covers wheels spinning faster than the redline allows)
+  const boosted = nitroActive || speedBoostMult > 1.01;
+  const limit = config.redlineRpm * (boosted ? 1.08 : 1.0);
+  st.revLimiterActive = Math.max(st.rpm, wheelRpm) > limit - 60;
+  const limiterMult = clamp((limit + 60 - wheelRpm) / 120, 0, 1);
+
+  const tempTarget = 0.56 + st.throttle * 0.18 + (nitroActive ? 0.14 : 0);
+  st.engineTemp += (tempTarget - st.engineTemp) * (1 - Math.exp(-dt * 0.08));
+  const tempMult = st.engineTemp > 0.88 ? clamp(1 - (st.engineTemp - 0.88) * 0.55, 0.88, 1) : 1;
+
+  const turboMult = config.turboSpoolRate > 0 ? 0.68 + 0.32 * st.turboBoost : 1;
+  const damageMult = clamp(0.45 + 0.55 * engineHealthFrac, 0.45, 1);
+  const clutchMult = inShiftCut ? 0 : 0.3 + 0.7 * st.clutchEngage;
+
+  st.engineTorqueNm =
+    st.gear === 0
+      ? 0
+      : engineTorqueAt(config, st.rpm) * driveInput * turboMult * damageMult * tempMult * limiterMult * clutchMult *
+        (nitroActive ? nitroMult : 1) * speedBoostMult;
+
+  out.totalWheelTorqueNm = st.engineTorqueNm * totalRatio * config.drivetrainEfficiency;
   out.totalRatio = totalRatio;
   out.inShiftCut = inShiftCut;
 
-  // Engine braking opposes wheel rotation when throttle is off and car is in gear
+  // Engine braking off throttle. The clutch opens near idle, so it fades out as the car stops.
   if (st.gear !== 0 && driveInput < 0.06 && !inShiftCut) {
-    const ebScale = 0.30 + 0.70 * rpmFrac;
-    out.engineBrakeWheelTorqueNm = config.engineBrakeTorqueNm * ebScale * Math.abs(totalRatio) * config.drivetrainEfficiency;
+    const clutchClosed = isEv
+      ? clamp((Math.abs(forwardSpeedMs) - 1) / 3, 0, 1)
+      : clamp((wheelRpm - config.idleRpm * 0.8) / Math.max(200, config.idleRpm * 0.6), 0, 1);
+    out.engineBrakeWheelTorqueNm =
+      config.engineBrakeTorqueNm * (0.3 + 0.7 * rpmFrac) * absRatio * clutchClosed * st.clutchEngage;
   } else {
     out.engineBrakeWheelTorqueNm = 0;
   }
