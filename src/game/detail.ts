@@ -274,10 +274,13 @@ export class HorizonRidge {
 
   update(px: number, pz: number, sunDir?: THREE.Vector3) {
     const fog = this.scene.fog;
+    // The ridges ignore scene fog, so they have to be hidden when fog closes in.
+    const thickFog = fog instanceof THREE.Fog && fog.far < 900;
     const lowSun = sunDir ? Math.max(0, 1 - Math.abs(sunDir.y - 0.18) / 0.36) : 0;
     for (let i = 0; i < this.layers.length; i++) {
       const { mesh, tint } = this.layers[i];
       mesh.position.set(px, 0, pz);
+      mesh.visible = !thickFog;
       const mat = mesh.material as THREE.MeshBasicMaterial;
       if (fog) {
         this.tmpColor.copy(fog.color).multiply(tint);

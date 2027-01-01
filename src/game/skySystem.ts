@@ -239,6 +239,8 @@ const SKY_DOME_VERT = `
 const SKY_DOME_FRAG = `
   uniform float uTime;
   uniform vec3 uZenith;
+  uniform float uFog;
+  uniform vec3 uFogTint;
   uniform vec3 uMid;
   uniform vec3 uHorizon;
   uniform vec3 uGroundFade;
@@ -455,6 +457,9 @@ const SKY_DOME_FRAG = `
       vec3 overcastCol = mix(vec3(stormLuma * 0.72), stormDeck, 0.62);
       sky = mix(sky, overcastCol, clamp(uRainOvercast * (0.48 + 0.30 * (1.0 - h)), 0.0, 0.80));
     }
+    if (uFog > 0.01) {
+      sky = mix(sky, uFogTint, clamp(uFog * (1.0 - 0.35 * smoothstep(0.2, 0.9, h)), 0.0, 1.0));
+    }
     if (uSandHaze > 0.01) {
       vec3 dustHorizon = mix(vec3(0.76, 0.56, 0.35), vec3(0.22, 0.16, 0.11), uMoonMode);
       float dustMask = clamp(uSandHaze * (0.36 + 0.64 * pow(1.0 - h, 1.85)), 0.0, 0.90);
@@ -651,6 +656,8 @@ export class SkyCloudSystem {
       uniforms: {
         uTime: { value: 0 },
         uZenith: { value: pal.zenith.clone() },
+        uFog: { value: 0 },
+        uFogTint: { value: pal.fogColor.clone() },
         uMid: { value: pal.mid.clone() },
         uHorizon: { value: pal.horizon.clone() },
         uGroundFade: { value: pal.groundFade.clone() },
@@ -852,7 +859,9 @@ export class SkyCloudSystem {
     this.cloudMesh.visible = showClouds;
   }
 
-  public update(elapsedSec: number, camPos: THREE.Vector3, rainIntensity = 0, sandIntensity = 0) {
+  public update(elapsedSec: number, camPos: THREE.Vector3, rainIntensity = 0, sandIntensity = 0, fogIntensity = 0) {
+    this.skyMat.uniforms.uFog.value = THREE.MathUtils.clamp(fogIntensity, 0, 1);
+    this.skyMat.uniforms.uFogTint.value.copy(this.cycleState.fogColor).convertLinearToSRGB();
     this.skyMesh.position.set(camPos.x, 0, camPos.z);
     this.skyMat.uniforms.uTime.value = elapsedSec;
     this.skyMat.uniforms.uRainOvercast.value = THREE.MathUtils.clamp(rainIntensity, 0, 1);
@@ -872,7 +881,7 @@ export class SkyCloudSystem {
     this.skyMat.uniforms.uPhotoMix.value = mix;
     // Keep soft foreground drifting volumetric clouds lightly layered on desktop while mobile uses the drifting sky photo.
     this.puffMat.uniforms.uFade.value = THREE.MathUtils.lerp(1.0, 0.44, mix);
-    this.cloudMesh.visible = this.showClouds;
+    this.cloudMesh.visible = this.showClouds && fogIntensity < 0.5;
   }
 
   public dispose() {

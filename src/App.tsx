@@ -231,7 +231,7 @@ function sanitizeSettings(rawSettings: Record<string, unknown> | undefined): Gra
   // One fixed maximum preset: players no longer choose or lower graphics settings.
   return {
     ...getGraphicsPresetOverrides('ultra'),
-    weatherMode: ['auto', 'clear', 'rain', 'sandstorm'].includes(String(raw.weatherMode))
+    weatherMode: ['auto', 'clear', 'rain', 'sandstorm', 'fog'].includes(String(raw.weatherMode))
       ? (raw.weatherMode as GraphicsSettings['weatherMode'])
       : 'auto',
     steeringUi: raw.steeringUi === 'wheel' ? 'wheel' : 'buttons',

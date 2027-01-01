@@ -478,6 +478,7 @@ export class FaresRacingEngine {
     );
   private readonly rainCount = FaresRacingEngine.IS_PHONE_HINT ? 220 : 1350;
   private rainIntensity = 0;
+  private fogIntensity = 0;
   private horizon: HorizonRidge | null = null;
   private roadWetness = 0.0;
   private sandPoints: THREE.Points | null = null;
@@ -2276,6 +2277,9 @@ export class FaresRacingEngine {
       // Keep the car and ~300-550m of road razor-sharp while fading distant blocks and mountains with aerial depth.
       this.scene.fog.far = Math.max(850, Math.min(rawFar, farLimit));
       this.scene.fog.near = Math.max(180, Math.min(rawNear, this.scene.fog.far * 0.58));
+      // Thick fog pulls visibility in to a few hundred metres, below the usual clear-weather limits.
+      this.scene.fog.near = THREE.MathUtils.lerp(this.scene.fog.near, 25, this.fogIntensity);
+      this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, 420, this.fogIntensity);
     }
 
     setMixed(this.hemiLight.color, this._cDayHemiSky, this._cGoldHemiSky, this._cNightHemiSky);
@@ -2293,7 +2297,7 @@ export class FaresRacingEngine {
     if (this.sandIntensity > 0.01) {
       this.sunLight.color.lerp(this._cSandSun, this.sandIntensity * 0.55);
     }
-    const weatherSunAtten = Math.max(0.42, 1 - this.rainIntensity * 0.48 - this.sandIntensity * 0.34);
+    const weatherSunAtten = Math.max(0.42, 1 - this.rainIntensity * 0.48 - this.sandIntensity * 0.34 - this.fogIntensity * 0.45);
     this.sunLight.intensity = (2.25 * db + 1.98 * gb + 0.54 * nb) * weatherSunAtten + flashBoost * 1.4;
 
     if (this.rimLight) {
@@ -4528,7 +4532,7 @@ export class FaresRacingEngine {
         ? 0.0
         : this.settings.weatherMode === 'rain'
         ? 1.0
-        : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'sandstorm'
+        : this.settings.weatherMode === 'clear' || this.settings.weatherMode === 'sandstorm' || this.settings.weatherMode === 'fog'
           ? 0.0
           : weatherCycle > 145 && weatherCycle < 192
             ? 0.92
@@ -4544,6 +4548,9 @@ export class FaresRacingEngine {
           0.0;
     this.rainIntensity = THREE.MathUtils.damp(this.rainIntensity, targetRain, 1.4, dt);
     this.sandIntensity = THREE.MathUtils.damp(this.sandIntensity, targetSand, 1.2, dt);
+    // Fog is only ever chosen by the player, and rooms stay clear like the rest of the weather.
+    const targetFog = !this.multiplayerActive && this.settings.weatherMode === 'fog' ? 1.0 : 0.0;
+    this.fogIntensity = THREE.MathUtils.damp(this.fogIntensity, targetFog, 1.2, dt);
     if (this.lightningFlash > 0) {
       this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.8);
     }
@@ -4567,6 +4574,8 @@ export class FaresRacingEngine {
         ? 'عاصفة رملية'
         : this.rainIntensity > 0.35
           ? 'ممطر'
+          : this.fogIntensity > 0.35
+          ? 'ضباب'
           : Math.abs(this.dayPhase - 0.28) < 0.06
             ? 'ضباب الفجر'
             : 'صحو';
@@ -4578,7 +4587,7 @@ export class FaresRacingEngine {
     this.dayPhase = this.multiplayerActive
       ? 0.5
       : (DAY_CYCLE_START_PHASE + this.elapsedSec / DAY_CYCLE_SECONDS) % 1;
-    const weatherSig = this.rainIntensity + this.sandIntensity * 2 + this.lightningFlash * 3;
+    const weatherSig = this.rainIntensity + this.sandIntensity * 2 + this.fogIntensity * 4 + this.lightningFlash * 3;
     if (
       Math.abs(this.dayPhase - this.lastDayCyclePhase) > (isMob || this.adaptiveLevel > 0 ? 0.0006 : 0.0003) ||
       Math.abs(weatherSig - this.lastDayCycleWeather) > 0.015
@@ -8039,7 +8048,7 @@ export class FaresRacingEngine {
     }
 
     // Update atmospheric sky dome, drifting volumetric clouds & flying jet
-    this.skySystem.update(now, this.cam.position, this.rainIntensity, this.sandIntensity);
+    this.skySystem.update(now, this.cam.position, this.rainIntensity, this.sandIntensity, this.fogIntensity);
     this.skyPlane?.update(dt, now, this.dayCycleNightBlend);
 
     // Refresh shadow map adaptively when autoUpdate is off (phones & adaptive desktop; skip redundant passes while parked)
