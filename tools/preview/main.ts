@@ -65,7 +65,8 @@ async function run() {
     camera.position.set(...view.pos);
     camera.lookAt(...view.look);
     world.update(1.3, 0, 1, view.pos[0], view.pos[2], view.wet ?? 0);
-    skySystem.setDayCycle(night ? 0 : 0.5);
+    const cycle = skySystem.setDayCycle(night ? 0 : 0.5);
+    if (view.foggy) fog.color.copy(cycle.fogColor);
     skySystem.update(1.3, camera.position, 0, 0, view.foggy ? 1 : 0);
     horizon.update(view.pos[0], view.pos[2]);
     renderer.render(scene, camera);

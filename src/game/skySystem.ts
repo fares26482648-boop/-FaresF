@@ -458,7 +458,7 @@ const SKY_DOME_FRAG = `
       sky = mix(sky, overcastCol, clamp(uRainOvercast * (0.48 + 0.30 * (1.0 - h)), 0.0, 0.80));
     }
     if (uFog > 0.01) {
-      sky = mix(sky, uFogTint, clamp(uFog * (1.0 - 0.35 * h), 0.0, 0.96));
+      sky = mix(sky, uFogTint, clamp(uFog * (1.0 - 0.35 * smoothstep(0.2, 0.9, h)), 0.0, 1.0));
     }
     if (uSandHaze > 0.01) {
       vec3 dustHorizon = mix(vec3(0.76, 0.56, 0.35), vec3(0.22, 0.16, 0.11), uMoonMode);
@@ -861,7 +861,7 @@ export class SkyCloudSystem {
 
   public update(elapsedSec: number, camPos: THREE.Vector3, rainIntensity = 0, sandIntensity = 0, fogIntensity = 0) {
     this.skyMat.uniforms.uFog.value = THREE.MathUtils.clamp(fogIntensity, 0, 1);
-    this.skyMat.uniforms.uFogTint.value.copy(this.cycleState.fogColor);
+    this.skyMat.uniforms.uFogTint.value.copy(this.cycleState.fogColor).convertLinearToSRGB();
     this.skyMesh.position.set(camPos.x, 0, camPos.z);
     this.skyMat.uniforms.uTime.value = elapsedSec;
     this.skyMat.uniforms.uRainOvercast.value = THREE.MathUtils.clamp(rainIntensity, 0, 1);
