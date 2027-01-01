@@ -272,12 +272,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-right">
           <div className="text-xs font-bold text-white mb-1.5">الطقس (في القيادة الحرة)</div>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-5 gap-1.5">
             {([
               ['auto', 'تلقائي'],
               ['clear', 'صافي'],
               ['rain', 'مطر'],
               ['sandstorm', 'عاصفة رملية'],
+              ['fog', 'ضباب'],
             ] as const).map(([mode, label]) => (
               <button
                 key={mode}

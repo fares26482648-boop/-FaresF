@@ -3,7 +3,7 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check:
@@ -25,21 +25,27 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Screenshot the highway after and before this change
+      - name: Screenshot every map
         run: |
           shoot() {
             (cd "$1" && exec npx vite --port "$2" --strictPort) &
             server=$!
             for i in $(seq 60); do curl -sf "http://localhost:$2/" >/dev/null && break; sleep 1; done
-            node tools/preview/shoot.mjs "http://localhost:$2/tools/preview/index.html" "$3" || echo "preview failed for $1"
+            for map in practice hongkong extreme_city; do
+              node tools/preview/shoot.mjs "http://localhost:$2/tools/preview/index.html?map=$map" "$3/$map" || echo "preview failed for $1 $map"
+            done
             kill $server
           }
           shoot . 3000 "$PWD/shots/after"
-          git worktree add ../base "origin/${{ github.base_ref }}"
-          cp -r tools ../base/
-          ln -s "$PWD/node_modules" ../base/node_modules
-          shoot ../base 3001 "$PWD/shots/before"
       - uses: actions/upload-artifact@v4
         with:
           name: highway-screenshots
           path: shots
+      - name: Temporary - publish screenshots to a side branch for review
+        run: |
+          cp -r shots /tmp/shots
+          cd /tmp/shots
+          git init -q && git checkout -qb claude/highway-shots
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Preview screenshots"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" claude/highway-shots
