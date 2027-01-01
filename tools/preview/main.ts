@@ -1,6 +1,8 @@
 // Renders the straight highway from fixed viewpoints so CI can screenshot it and count draw calls.
 import * as THREE from 'three';
 import { buildTrackWorld } from '../../src/game/trackWorld';
+import { SkyCloudSystem } from '../../src/game/skySystem';
+import { HorizonRidge } from '../../src/game/detail';
 
 async function run() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -44,6 +46,9 @@ async function run() {
       night: { pos: eye, look: ahead, night: true },
     });
   }
+  // The game's own sky and horizon, so their shaders are compiled and checked too.
+  const skySystem = new SkyCloudSystem(scene, 0.5);
+  const horizon = new HorizonRidge(scene);
   const stats: Record<string, { calls: number; triangles: number }> = {};
 
   (window as any).__show = (name: string) => {
@@ -60,6 +65,9 @@ async function run() {
     camera.position.set(...view.pos);
     camera.lookAt(...view.look);
     world.update(1.3, 0, 1, view.pos[0], view.pos[2], view.wet ?? 0);
+    skySystem.setDayCycle(night ? 0 : 0.5);
+    skySystem.update(1.3, camera.position, 0, 0, view.foggy ? 1 : 0);
+    horizon.update(view.pos[0], view.pos[2]);
     renderer.render(scene, camera);
     stats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     return stats[name];
