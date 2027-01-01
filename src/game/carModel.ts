@@ -2334,7 +2334,7 @@ function hardenAndCloneGlbMaterial(
 
   // Hero cars: plain glTF standard materials are upgraded to physical ones so paint, glass, rims, trim,
   // canopy cloth, and chrome get real automotive clearcoat / sheen without altering any texture or shape.
-  const isFordRaptorSpec = specId === 'ford_f150_raptor_r_2024';
+  const isFordRaptorSpec = specId === 'ford_f150_raptor_2024';
   const isMeganeSpec = specId === 'renault_megane_grand_tour_2009';
   const isAstonSpec = specId === 'aston_martin_vantage_gte_2018';
   const isAmbulanceSpec = specId === 'ford_e450_ambulance_2003';
