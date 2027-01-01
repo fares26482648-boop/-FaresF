@@ -13,11 +13,13 @@ for (const [device, options] of Object.entries({
   const page = await browser.newPage(options);
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 600)));
+  const logs = [];
+  page.on('console', (m) => m.text().startsWith('streetscape') && logs.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 600)));
   await page.goto(url, { timeout: 120000 });
   await page.waitForFunction(() => window.__views || window.__failed, null, { timeout: 300000 });
   const views = await page.evaluate(() => window.__views ?? []);
-  report[device] = { errors, views: {} };
+  report[device] = { errors, logs, views: {} };
   for (const view of views) {
     await page.evaluate((v) => window.__show(v), view);
     await page.waitForTimeout(2500); // let textures finish uploading
