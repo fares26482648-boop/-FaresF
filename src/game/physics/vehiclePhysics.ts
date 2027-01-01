@@ -647,23 +647,18 @@ export class VehiclePhysicsSolver {
     const maxSubsteps = isMobile ? 4 : 6;
     const clampedFrameDt = clamp(frameDt, 0, 0.05);
 
-    this.accumulator += clampedFrameDt;
-    let steps = 0;
+    // Split the frame into equal substeps that add up to it exactly. A leftover carried between frames
+    // made the car move a different distance on alternate frames (1 step, then 2), which looked like stutter.
+    const steps = clampedFrameDt > 0 ? Math.min(maxSubsteps, Math.ceil(clampedFrameDt / fixedDt - 1e-6)) : 0;
 
-    while (this.accumulator >= fixedDt && steps < maxSubsteps) {
+    for (let i = 0; i < steps; i++) {
       this.syncPose(this.prevPose);
-      this.stepFixed(fixedDt, controls, env);
+      this.stepFixed(clampedFrameDt / steps, controls, env);
       this.syncPose(this.currPose);
-      this.accumulator -= fixedDt;
-      steps++;
     }
 
-    // Prevent runaway accumulator backlog after extreme lag spikes
-    if (this.accumulator > fixedDt) {
-      this.accumulator = fixedDt;
-    }
-
-    this.interpAlpha = clamp(this.accumulator / fixedDt, 0, 1);
+    this.accumulator = 0;
+    this.interpAlpha = 1;
     this.lastSubsteps = steps;
     if (typeof performance !== 'undefined') {
       this.lastStepTimeMs = performance.now() - t0;

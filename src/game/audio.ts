@@ -568,7 +568,9 @@ export function synthesizeCombustionBuffers(
   const sr = ctx.sampleRate;
   const revPerSec = p.baseRpm / 60;
   // Each 4-stroke cycle is 2 crankshaft revolutions (720°)
-  const duration = p.cycles * (2 / revPerSec);
+  // Three times longer than the profile's loop, so the repeat is much harder to hear (EV keeps its own).
+  const cycles = type === 'ev_metro' ? p.cycles : p.cycles * 3;
+  const duration = cycles * (2 / revPerSec);
   const length = Math.max(256, Math.round(sr * duration));
   const coreBuf = ctx.createBuffer(1, length, sr);
   const mechBuf = ctx.createBuffer(1, length, sr);
@@ -595,7 +597,7 @@ export function synthesizeCombustionBuffers(
     return { coreBuf, mechBuf };
   }
 
-  const totalDeg = p.cycles * 720;
+  const totalDeg = cycles * 720;
   const numPulsesPerCycle = p.firingAnglesDeg.length;
   const avgSpacingDeg = 720 / numPulsesPerCycle;
   const degToSamples = length / totalDeg;
@@ -613,19 +615,23 @@ export function synthesizeCombustionBuffers(
   const ord3 = type === 'v12' ? 0.34 : type === 'v10' ? 0.36 : type === 'i6_tt' ? 0.28 : type === 'v8_sc' ? 0.22 : 0.26;
   const ord4 = type === 'v12' ? 0.22 : type === 'v10' ? 0.18 : type === 'v8_fp' ? 0.24 : 0.15;
 
-  for (let c = 0; c < p.cycles; c++) {
+  // Real engines never fire every cylinder equally; this is what gives the uneven, throaty beat.
+  const cylinderGain = p.firingAnglesDeg.map(() => 0.84 + rand() * 0.32);
+  let roar = 0;
+
+  for (let c = 0; c < cycles; c++) {
     // Organic low-frequency cam lope & intake breathing across full loop cycles
-    const cycPhase = (c / p.cycles) * Math.PI * 2;
+    const cycPhase = (c / cycles) * Math.PI * 2;
     const lope =
       1 +
       p.camLopeDepth *
-        (0.72 * Math.sin(cycPhase * (p.cycles >= 6 ? 2 : 1)) + 0.28 * Math.cos(cycPhase));
+        (0.72 * Math.sin(cycPhase * (cycles >= 6 ? 2 : 1)) + 0.28 * Math.cos(cycPhase));
     for (let k = 0; k < numPulsesPerCycle; k++) {
       const misfire = p.misfireChance > 0 && rand() < p.misfireChance;
       const jitter = (rand() * 2 - 1) * p.jitterDeg * (isCleanSport ? 0.45 : 0.85);
       const startDeg = c * 720 + p.firingAnglesDeg[k] + jitter;
       const startIdx = Math.floor(startDeg * degToSamples);
-      const amp = p.pulseAmps[k] * lope * (misfire ? 0.34 : 0.96 + rand() * 0.08);
+      const amp = p.pulseAmps[k] * cylinderGain[k] * lope * (misfire ? 0.34 : 0.88 + rand() * 0.24);
       const width = p.pulseWidths[k] * (0.96 + rand() * 0.08);
       const bright = p.pulseBrightness[k] * (0.95 + rand() * 0.10);
       const localDecay = (p.decayRate * (isCleanSport ? 0.88 : 1.0)) / Math.max(0.6, width);
@@ -646,7 +652,9 @@ export function synthesizeCombustionBuffers(
         const w2 = Math.sin(u * Math.PI * 4 * (0.9 + 0.1 * bright) + 0.25) * ord2;
         const w3 = Math.sin(u * Math.PI * 6 * (0.92 + 0.08 * bright) + 0.6) * ord3 * 0.62;
         const subWave = win * Math.sin(u * Math.PI * 2) * Math.exp(-localDecay * 0.45 * u) * p.subWeight * 0.92;
-        core[idx] += (env * (w1 * 0.92 + w2 * 0.45 + w3 * 0.26) + subWave) * amp;
+        // Turbulent exhaust gas: soft noise that only sounds while the pulse is blowing out
+        roar += ((rand() * 2 - 1) - roar) * 0.16;
+        core[idx] += (env * (w1 * 0.92 + w2 * 0.45 + w3 * 0.26 + roar * (isCleanSport ? 1.1 : 1.5)) + subWave) * amp;
 
         // Clean band-limited header harmonic scream (replaces gritty raw white-noise buzz!)
         const mechEnv = win * Math.exp(-localDecay * 1.85 * u);
@@ -663,12 +671,12 @@ export function synthesizeCombustionBuffers(
 
   // Blend continuous crankshaft & half-order firing resonance for silky seamless continuity
   for (let i = 0; i < length; i++) {
-    const ph = (i / length) * Math.PI * 2 * p.cycles;
+    const ph = (i / length) * Math.PI * 2 * cycles;
     const fOrder = ph * (numPulsesPerCycle / 2);
     core[i] +=
-      Math.sin(ph) * p.subWeight * 0.20 +
-      Math.sin(fOrder) * (isCleanSport ? 0.14 : 0.08) +
-      Math.sin(fOrder * 2 + 0.35) * (isCleanSport ? 0.07 : 0.03);
+      Math.sin(ph) * p.subWeight * 0.09 +
+      Math.sin(fOrder) * (isCleanSport ? 0.07 : 0.04) +
+      Math.sin(fOrder * 2 + 0.35) * (isCleanSport ? 0.03 : 0.015);
     mech[i] +=
       Math.sin(fOrder * 2) * (isCleanSport ? 0.12 : 0.04) +
       Math.sin(fOrder * 3 + 0.5) * (isCleanSport ? 0.09 : 0.03);
@@ -1813,7 +1821,7 @@ export class RacingAudioEngine {
         this.engineType === 'v6_tt';
       const gwAmt = isEv
         ? 0.015 * Math.pow(spdNorm, 0.85)
-        : (isSportWhine ? 0.012 : 0.005) * Math.pow(spdNorm, 1.2) * (0.4 + this.engineLoad * 0.6) * shiftMul;
+        : (isSportWhine ? 0.005 : 0.002) * Math.pow(spdNorm, 1.2) * (0.4 + this.engineLoad * 0.6) * shiftMul;
       const gwFreq = isEv ? 240 + spdNorm * 1160 : 210 + spdNorm * 820;
       this.gearWhineOsc.frequency.setTargetAtTime(gwFreq, now, 0.04);
       this.gearWhineGain.gain.setTargetAtTime(
@@ -1830,7 +1838,7 @@ export class RacingAudioEngine {
       : (0.14 + rpmNorm * 0.40 + this.engineLoad * 0.25 + tuningStage * 0.042) * (isOverrun ? 0.84 : 1);
     const subMix = isEv
       ? spdNorm * 0.06
-      : p.subWeight * (0.58 + (1 - rpmNorm) * 0.34 + this.engineLoad * 0.24);
+      : p.subWeight * (0.58 + (1 - rpmNorm) * 0.34 + this.engineLoad * 0.24) * 0.55;
 
     this.coreGain?.gain.setTargetAtTime(coreMix, now, 0.028);
     this.mechGain?.gain.setTargetAtTime(mechMix, now, 0.028);
