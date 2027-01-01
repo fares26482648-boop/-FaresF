@@ -385,6 +385,76 @@ async function mergeStaticCityMeshes(
   return { before, after, merged };
 }
 
+// Classified by looking at each material's texture in assets/hongkong_city.glb.
+const HK_ASPHALT_MATERIALS = new Set([46, 47, 48, 64, 71].map((n) => `material_041_${n}`));
+const HK_PAVING_MATERIALS = new Set([26, 44, 45, 80].map((n) => `material_041_${n}`));
+const HK_GLASS_MATERIALS = new Set([52, 84].map((n) => `material_041_${n}`));
+const WALL_STEP_HEIGHT = 0.3;
+const WALL_SLAB_M = 8;
+
+/**
+ * Turns one steep triangle into 2D wall segments whose height range is the height of the triangle *in that
+ * stretch*. Giving every piece the whole triangle's range made long sloped parapets and ramp sides block
+ * roads far above or below them (invisible walls).
+ */
+function pushWallTriangle(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  c: THREE.Vector3,
+  push: (ax: number, az: number, bx: number, bz: number, minY: number, maxY: number) => void
+) {
+  let from = a;
+  let to = b;
+  let span = Math.hypot(b.x - a.x, b.z - a.z);
+  const bc = Math.hypot(c.x - b.x, c.z - b.z);
+  const ca = Math.hypot(a.x - c.x, a.z - c.z);
+  if (bc > span) { from = b; to = c; span = bc; }
+  if (ca > span) { from = c; to = a; span = ca; }
+  if (span < 1e-6) return;
+  const ux = (to.x - from.x) / span;
+  const uz = (to.z - from.z) / span;
+  const pts = [a, b, c].map((p) => ({
+    u: (p.x - from.x) * ux + (p.z - from.z) * uz,
+    v: (p.z - from.z) * ux - (p.x - from.x) * uz,
+    y: p.y,
+  }));
+  const u0 = Math.min(pts[0].u, pts[1].u, pts[2].u);
+  const u1 = Math.max(pts[0].u, pts[1].u, pts[2].u);
+  const slabs = Math.max(1, Math.ceil((u1 - u0) / WALL_SLAB_M));
+  for (let s = 0; s < slabs; s++) {
+    const lo = u0 + ((u1 - u0) * s) / slabs;
+    const hi = u0 + ((u1 - u0) * (s + 1)) / slabs;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let vSum = 0;
+    let n = 0;
+    const take = (v: number, y: number) => {
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      vSum += v;
+      n++;
+    };
+    for (let i = 0; i < 3; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % 3];
+      if (p.u >= lo - 1e-6 && p.u <= hi + 1e-6) take(p.v, p.y);
+      for (const cut of [lo, hi]) {
+        if ((p.u - cut) * (q.u - cut) < 0) {
+          const t = (cut - p.u) / (q.u - p.u);
+          take(p.v + (q.v - p.v) * t, p.y + (q.y - p.y) * t);
+        }
+      }
+    }
+    if (!n) continue;
+    const v = vSum / n;
+    push(
+      from.x + ux * lo - uz * v, from.z + uz * lo + ux * v,
+      from.x + ux * hi - uz * v, from.z + uz * hi + ux * v,
+      minY, maxY
+    );
+  }
+}
+
 async function buildHongKongWorld(
   scene: THREE.Scene,
   onProgress?: (pct: number, stageAr: string) => void
@@ -584,13 +654,18 @@ async function buildHongKongWorld(
     const isSidewalkOrCurb = /sidewalk|pavement|curb|kerb|plaza/i.test(nodeName);
     const isBridgeOrRoad = /bridge|road|asphalt|deck|ramp|highway|overpass|street|tunnel|junction/i.test(nodeName) && !isRoadMark;
     const isProp = /prop_/i.test(nodeName) && !isBridgeOrRoad && !isBarrier && !isChevronStrip && !isRoadMark;
-    const isGlass = /glass|window/i.test(nodeName);
+    const nameGlass = /glass|window/i.test(nodeName);
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     mats.forEach((m) => {
       if (!m) return;
       sharedMaterials.add(m);
       const std = m as THREE.MeshStandardMaterial;
+      // The GLB's node names are generic ("unit_*", "prop_*"); only the material tells what a surface is.
+      const isAsphalt = HK_ASPHALT_MATERIALS.has(m.name);
+      const isPaving = isSidewalkOrCurb || HK_PAVING_MATERIALS.has(m.name);
+      const isGlass = nameGlass || HK_GLASS_MATERIALS.has(m.name);
+      const isRoad = isBridgeOrRoad || isAsphalt;
       const isCoarseAniso = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches) ? 4 : 8;
       for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.emissiveMap]) {
         if (!tex) continue;
@@ -603,7 +678,7 @@ async function buildHongKongWorld(
       }
       // Preserve doubleSided flag from the original Hong Kong GLB so thin facades, signs,
       // and bridge undersides never disappear when viewed from reverse angles.
-      if (std.side !== THREE.DoubleSide && (isBridgeOrRoad || isBarrier || isChevronStrip || isRoadMark || std.transparent || std.alphaTest > 0)) {
+      if (std.side !== THREE.DoubleSide && (isRoad || isBarrier || isChevronStrip || isRoadMark || std.transparent || std.alphaTest > 0)) {
         std.side = THREE.DoubleSide;
       }
       if (isRoadMark) {
@@ -635,7 +710,7 @@ async function buildHongKongWorld(
         std.emissive.setHex(0x000000);
         std.emissiveIntensity = 0;
         std.needsUpdate = true;
-      } else if (isSidewalkOrCurb) {
+      } else if (isPaving) {
         std.roughness = Math.max(0.84, Math.min(0.96, std.roughness || 0.89));
         std.metalness = 0.02;
         std.envMapIntensity = 0.48;
@@ -647,7 +722,7 @@ async function buildHongKongWorld(
           std.color.setHex(0x3e5468);
         }
         std.envMapIntensity = 0.98;
-      } else if (isBridgeOrRoad) {
+      } else if (isRoad) {
         // Realistic matte mineral asphalt by day; wet sheen & puddles drive reflections in rain
         const baseRough = Math.max(0.78, Math.min(0.95, std.roughness || 0.88));
         std.roughness = baseRough;
@@ -770,10 +845,7 @@ async function buildHongKongWorld(
         const minY = Math.min(va.y, vb.y, vc.y);
         const maxY = Math.max(va.y, vb.y, vc.y);
         if (maxY - minY < 0.22) continue;
-        // Index every horizontal edge with real span so corners & pillars have zero gaps.
-        pushWallSeg(va.x, va.z, vb.x, vb.z, minY, maxY);
-        pushWallSeg(vb.x, vb.z, vc.x, vc.z, minY, maxY);
-        pushWallSeg(vc.x, vc.z, va.x, va.z, minY, maxY);
+        pushWallTriangle(va, vb, vc, pushWallSeg);
       }
     });
   }
@@ -804,7 +876,8 @@ async function buildHongKongWorld(
           const o = sid * 6;
           // Proper vertical separation: prevents cars under a bridge from colliding with upper parapets,
           // and cars on a bridge deck from colliding with lower-road walls, while catching tall vans/buses.
-          if (wallSegs[o + 5] < yBottom + 0.12 || wallSegs[o + 4] > yBottom + 2.85) continue;
+          // Anything lower than WALL_STEP_HEIGHT is a kerb the wheels can mount, not a wall.
+          if (wallSegs[o + 5] < yBottom + WALL_STEP_HEIGHT || wallSegs[o + 4] > yBottom + 2.85) continue;
           const ax = wallSegs[o], az = wallSegs[o + 1];
           const dx = wallSegs[o + 2] - ax, dz = wallSegs[o + 3] - az;
           const l2 = dx * dx + dz * dz;

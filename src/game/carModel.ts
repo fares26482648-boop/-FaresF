@@ -1418,6 +1418,17 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
         addBusPlan(part, false, true, key === 'L' ? -1 : 1);
       }
     }
+  } else if (url.includes('2024_ford_f-150_raptor_r')) {
+    // The asset's wheel nodes are "Raptor:Ani_Wheel_FL82_294" (and "Ani_Disc_Scale_FR7_299" for the front
+    // right), so the generic wheel_fl lookup never found them and the authored wheels stayed frozen.
+    rawPlans.push(
+      ...planMultiPartWheelPartsByQuadrant(
+        carScene,
+        (node) => /Ani_(?:Wheel|Disc_Scale)_(?:FL|FR|BL|BR)\d*_\d+$/i.test(node.name),
+        undefined,
+        (node) => /Ani_Wheel_Caliper_(?:FL|FR|BL|BR)\d*_\d+$/i.test(node.name)
+      )
+    );
   } else if (isSingleMeshBakedWheels) {
     carScene.traverse((child) => {
       const m = child as THREE.Mesh;
@@ -6618,7 +6629,8 @@ export function attachCarModel(
           console.warn('Cockpit eye-point fit skipped:', err);
         }
         try {
-          carveWheelArches(root, wheels, disposableGeos);
+          // The Raptor ships with real wheel wells; carving would only deform its authored body and suspension.
+          if (spec.id !== 'ford_f150_raptor_2024') carveWheelArches(root, wheels, disposableGeos);
         } catch (err) {
           console.warn('Wheel arch clearance pass skipped:', err);
         }

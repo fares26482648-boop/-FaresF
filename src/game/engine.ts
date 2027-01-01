@@ -750,6 +750,8 @@ export class FaresRacingEngine {
   private camSlopePitch = 0;
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
+  /** Eased chase-camera distance factor while a building is between the car and the camera. */
+  private camOcclusionT = 1;
   /** Optional mild mobile steering assist (0 = pure physics, 1 = gentle stabilization). */
   private steerAssist = 0.25;
   private physics = new VehiclePhysicsSolver(getVehiclePhysicsConfig(CARS_CATALOG[0]));
@@ -7847,20 +7849,25 @@ export class FaresRacingEngine {
       targetCamY = this.visualRideY + smoothAirY + camLift + slopeCamOffset;
       targetCamZ = pz + cch * d - csh * latOffset;
       // Lightweight building-occlusion pullback so the chase camera never clips inside facades.
+      // The pull-in is eased: jumping between fixed steps made the car change size abruptly on screen.
       if (this.city?.wallHit) {
-        const rayFloorY = this.visualRideY + 0.5;
-        for (const t of [0.55, 0.80, 1.0]) {
+        // The camera rides above bonnet height, so low rails and bollards must not pull it in.
+        const rayFloorY = this.visualRideY + 1.0;
+        let clearT = 1;
+        for (let i = 4; i <= 10; i++) {
+          const t = i / 10;
           const testX = px + (targetCamX - px) * t;
           const testZ = pz + (targetCamZ - pz) * t;
-          const hit = this.city.wallHit(testX, testZ, 0.65, rayFloorY, px, pz);
-          if (hit) {
-            const safeT = Math.max(0.38, t - 0.14);
-            targetCamX = px + (targetCamX - px) * safeT;
-            targetCamZ = pz + (targetCamZ - pz) * safeT;
-            targetCamY += 0.35 * (1 - safeT);
+          if (this.city.wallHit(testX, testZ, 0.65, rayFloorY, px, pz)) {
+            clearT = Math.max(0.38, t - 0.12);
             break;
           }
         }
+        // Pull in quickly so facades never clip, ease back out slowly.
+        this.camOcclusionT = THREE.MathUtils.damp(this.camOcclusionT, clearT, clearT < this.camOcclusionT ? 14 : 2.5, dt);
+        targetCamX = px + (targetCamX - px) * this.camOcclusionT;
+        targetCamZ = pz + (targetCamZ - pz) * this.camOcclusionT;
+        targetCamY += 0.35 * (1 - this.camOcclusionT);
       }
       lookX = px - csh * lookAhead + cch * (apexOffset - latOffset * 1.4);
       lookY =
