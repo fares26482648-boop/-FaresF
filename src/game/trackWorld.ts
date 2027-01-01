@@ -12,6 +12,7 @@ import {
 import { configureSafeGltfTextures } from './safeGltfLoader';
 import { addWindSway, createGrassTuftGeometry, createHighwayTerrainGeometry, highwayHeight } from './highwayTerrain';
 import { addGroundVariation } from './detail';
+import { addWindowLights, createStreetscape, type StreetSpot } from './cityDetail';
 import { createTerrainNormalMap } from './textures';
 import { palmBillboardGeometry, palmBillboardMaterial, setPalmDaylight } from './palmTree';
 
@@ -1297,6 +1298,8 @@ async function buildExtremeCityWorld(
   };
 
   let buildingsGroup: THREE.Object3D | null = null;
+  const cityNight = { value: 0 };
+  const windowMats = new Set<THREE.MeshStandardMaterial>();
   let lastWetness = 0;
   let lastRoadTime = 0;
   let lastTintR = 1;
@@ -1342,6 +1345,7 @@ async function buildExtremeCityWorld(
       const isSidewalkMat = /sidewalk|pavimento/i.test(matName);
       const isGrassMat = /grass|natural/i.test(matName);
       const isWindowGlass = /glass|window|vitrine/i.test(matName);
+      if (inBuildings && !isRoadMat && !isSidewalkMat && !isGrassMat && std.map) windowMats.add(std);
       if (isRoadMat) {
         isAsphaltMesh = true;
         const baseRough = Math.max(0.78, Math.min(0.95, std.roughness || 0.88));
@@ -1552,7 +1556,7 @@ async function buildExtremeCityWorld(
     }
   }
 
-  const wallSeen = new Uint32Array(Math.max(1, wallSegs.length / 6));
+  let wallSeen = new Uint32Array(Math.max(1, wallSegs.length / 6));
   const boxSeen = new Uint32Array(Math.max(1, buildingBoxes.length));
   let wallStamp = 0;
   const wallHit: NonNullable<TrackWorld['wallHit']> = (x, z, r, yBottom, prevX, prevZ) => {
@@ -1734,6 +1738,77 @@ async function buildExtremeCityWorld(
     return bestY;
   };
 
+  windowMats.forEach((mat) => addWindowLights(mat, cityNight));
+
+  // ---- Lamp posts and palms on the sidewalks beside the race loop ----
+  const lampSpots: StreetSpot[] = [];
+  const palmSpots: StreetSpot[] = [];
+  {
+    const loop = createMapWaypoints('extreme_city');
+    const probe = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const from = new THREE.Vector3();
+    const surfaceAt = (x: number, z: number, y: number) => {
+      const bucket = surfaceGrid.get(surfaceKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
+      if (!bucket) return null;
+      from.set(x, y + 6, z);
+      probe.set(from, down);
+      probe.far = 14;
+      const hit = probe.intersectObjects(bucket, false)[0];
+      if (!hit) return null;
+      const material = (hit.object as THREE.Mesh).material;
+      const name = (Array.isArray(material) ? material[hit.face?.materialIndex ?? 0] : material)?.name ?? '';
+      return { y: hit.point.y, name };
+    };
+    let travelled = 0;
+    let slot = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 0.1) continue;
+      const dx = (b.x - a.x) / len;
+      const dz = (b.z - a.z) / len;
+      for (; travelled < len; travelled += 17) {
+        const cx = a.x + dx * travelled;
+        const cz = a.z + dz * travelled;
+        const isLamp = slot++ % 2 === 0;
+        for (const side of [-1, 1]) {
+          const nx = -dz * side;
+          const nz = dx * side;
+          let seenRoad = false;
+          for (let off = 6; off < 34; off += 0.75) {
+            const here = surfaceAt(cx + nx * off, cz + nz * off, a.y ?? 0);
+            if (!here) continue;
+            if (/street|crossing|tarmac/i.test(here.name)) {
+              seenRoad = true;
+            } else if (seenRoad && /sidewalk|pavimento/i.test(here.name)) {
+              // Step in from the kerb, and only where the pole is still on the sidewalk.
+              const x = cx + nx * (off + 1.2);
+              const z = cz + nz * (off + 1.2);
+              const inner = surfaceAt(x, z, a.y ?? 0);
+              if (inner && /sidewalk|pavimento/i.test(inner.name)) {
+                (isLamp ? lampSpots : palmSpots).push({ x, y: inner.y, z, toRoadX: -nx, toRoadZ: -nz });
+              }
+              break;
+            }
+          }
+        }
+      }
+      travelled -= len;
+    }
+    // Poles and trunks are solid.
+    for (const spot of [...lampSpots, ...palmSpots]) {
+      const h = 0.22;
+      const top = spot.y + 6;
+      pushWallSeg(spot.x - h, spot.z - h, spot.x + h, spot.z - h, spot.y, top);
+      pushWallSeg(spot.x + h, spot.z - h, spot.x + h, spot.z + h, spot.y, top);
+      pushWallSeg(spot.x + h, spot.z + h, spot.x - h, spot.z + h, spot.y, top);
+      pushWallSeg(spot.x - h, spot.z + h, spot.x - h, spot.z - h, spot.y, top);
+    }
+    wallSeen = new Uint32Array(Math.max(1, wallSegs.length / 6));
+  }
+
   const rawWaypoints = createMapWaypoints('extreme_city');
   const waypoints = rawWaypoints.map((wp) => {
     const approxY = wp.y ?? 0;
@@ -1779,6 +1854,8 @@ async function buildExtremeCityWorld(
   } catch (err) {
     console.warn('Extreme City static mesh merge skipped:', err);
   }
+  const streetscape = createStreetscape(root, lampSpots, palmSpots);
+  root.userData.streetscape = { lamps: lampSpots.length, palms: palmSpots.length };
   root.updateMatrixWorld(true);
   root.traverse((obj) => {
     obj.matrixAutoUpdate = false;
@@ -1822,6 +1899,9 @@ async function buildExtremeCityWorld(
       lastTintR = tr;
       lastTintG = tg;
       lastTintB = tb;
+      cityNight.value = nb;
+      streetscape.setNight(Math.max(nb, gb * 0.4));
+      setPalmDaylight(1 - nb * 0.8 - gb * 0.15);
       skirtMat.color.setRGB(0.18 * tr, 0.21 * tg, 0.24 * tb);
       for (let i = 0; i < cityTintMats.length; i++) {
         const entry = cityTintMats[i];
@@ -1892,6 +1972,7 @@ async function buildExtremeCityWorld(
         }
         m.dispose();
       });
+      streetscape.dispose();
       diffuseTextures.clear();
       surfaceGrid.clear();
       wallHash.clear();

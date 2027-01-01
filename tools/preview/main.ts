@@ -44,11 +44,14 @@ async function run() {
       high: { pos: [a.x, (a.y ?? 0) + 60, a.z], look: ahead },
       wet: { pos: eye, look: ahead, wet: 0.85 },
       night: { pos: eye, look: ahead, night: true },
+      side: { pos: [a.x, (a.y ?? 0) + 9, a.z + 6], look: [b.x, (b.y ?? 0) + 4, b.z - 30] },
+      sideNight: { pos: [a.x, (a.y ?? 0) + 9, a.z + 6], look: [b.x, (b.y ?? 0) + 4, b.z - 30], night: true },
     });
   }
   // The game's own sky and horizon, so their shaders are compiled and checked too.
   const skySystem = new SkyCloudSystem(scene, 0.5);
   const horizon = new HorizonRidge(scene);
+  console.log('streetscape', JSON.stringify(scene.getObjectByName('ExtremeCityRaceWorld')?.userData.streetscape ?? null));
   const stats: Record<string, { calls: number; triangles: number }> = {};
 
   (window as any).__show = (name: string) => {
