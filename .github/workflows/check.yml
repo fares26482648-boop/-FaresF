@@ -1,0 +1,45 @@
+name: Check pull request
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Validate TypeScript
+        run: npm run lint
+      - name: Build
+        run: npx vite build --base=./
+      - name: Install the screenshot browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Screenshot the highway after and before this change
+        run: |
+          shoot() {
+            (cd "$1" && exec npx vite --port "$2" --strictPort) &
+            server=$!
+            for i in $(seq 60); do curl -sf "http://localhost:$2/" >/dev/null && break; sleep 1; done
+            node tools/preview/shoot.mjs "http://localhost:$2/tools/preview/index.html" "$3" || echo "preview failed for $1"
+            kill $server
+          }
+          shoot . 3000 "$PWD/shots/after"
+          git worktree add ../base "origin/${{ github.base_ref }}"
+          cp -r tools ../base/
+          ln -s "$PWD/node_modules" ../base/node_modules
+          shoot ../base 3001 "$PWD/shots/before"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: highway-screenshots
+          path: shots
