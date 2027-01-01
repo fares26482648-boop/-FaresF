@@ -4493,7 +4493,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
 
     // Distant sculpted desert mountain ridges with smooth stratified rock shading (replaces flat low-poly cones)
     const buildOrganicRidgeGeo = (radius: number, height: number, segs: number, baseCol: [number, number, number], crestCol: [number, number, number], seedOff: number) => {
-      const geo = new THREE.ConeGeometry(radius, height, segs, 6);
+      const rocky = !isHongKong;
+      const geo = new THREE.ConeGeometry(radius, height, rocky ? segs * 2 : segs, rocky ? 14 : 6);
       const pos = geo.getAttribute('position');
       const colors = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
@@ -4506,8 +4507,19 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         vz *= erosion * flare;
         vy -= (1 - hNorm) * Math.abs(Math.sin(ang * 4 + seedOff)) * height * 0.12;
         if (hNorm > 0.78) vy *= 0.82 + Math.cos(ang * 3 + seedOff) * 0.12; // Natural eroded ridge peak, not sharp cone tip
+        // Gullies and rock shelves; the angle-only inputs keep the cone's seam closed.
+        let shade = 1;
+        if (rocky && hNorm < 0.97) {
+          const gully = Math.sin(ang * 13 + hNorm * 9 + seedOff) * Math.sin(ang * 7 - hNorm * 17);
+          const crag = Math.sin(ang * 23 + hNorm * 31) * Math.sin(hNorm * 23 + ang * 3);
+          const push = 1 + (gully * 0.13 + crag * 0.08) * (1 - hNorm * 0.5);
+          vx *= push;
+          vz *= push;
+          vy += crag * height * 0.035;
+          shade = 1 + gully * 0.16 + crag * 0.1;
+        }
         pos.setXYZ(i, vx, vy, vz);
-        const strata = 0.92 + 0.08 * Math.sin(hNorm * 18 + ang * 2);
+        const strata = (0.92 + 0.08 * Math.sin(hNorm * 18 + ang * 2)) * shade;
         colors[i * 3] = (baseCol[0] * (1 - hNorm) + crestCol[0] * hNorm) * strata;
         colors[i * 3 + 1] = (baseCol[1] * (1 - hNorm) + crestCol[1] * hNorm) * strata;
         colors[i * 3 + 2] = (baseCol[2] * (1 - hNorm) + crestCol[2] * hNorm) * strata;
@@ -4600,7 +4612,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a7d6c, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.35 });
     const bushGeo = createGrassTuftGeometry(isCoarsePhone ? 16 : 30);
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x8c8a55, vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.32 });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0xc2b26e, vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.32 });
     addWindSway(bushMat, windTime);
     hongKongSharedGeometries.push(rockGeo, bushGeo);
     hongKongSharedMaterials.add(rockMat);
@@ -4608,7 +4620,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const propStep = 95;
     const propCap = Math.ceil((roadEnd - roadStart) / propStep) * 2;
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, Math.max(1, propCap));
-    const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, Math.max(1, propCap));
+    const tuftsPerStep = isHongKong ? 1 : isCoarsePhone ? 4 : 8;
+    const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, Math.max(1, propCap * tuftsPerStep));
     let rkIdx = 0;
     let bshIdx = 0;
     for (let px = roadStart + 30; px < roadEnd - 30; px += propStep) {
@@ -4621,9 +4634,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
           propDummy.updateMatrix();
           rockInst.setMatrixAt(rkIdx++, propDummy.matrix);
         }
-        if (rRand() < 0.65 && bshIdx < propCap) {
-          const bs = 0.8 + rRand() * 1.4;
-          propDummy.position.set(px + (rRand() - 0.5) * 45, -0.12, side * (fenceZOffset + 3.0 + rRand() * 24));
+        for (let t = 0; t < tuftsPerStep; t++) {
+          if (rRand() >= 0.65) continue;
+          const bs = 0.7 + rRand() * 1.3;
+          propDummy.position.set(px + (rRand() - 0.5) * 95, -0.12, side * (fenceZOffset + 1.0 + rRand() * 26));
           propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
           propDummy.scale.set(bs, bs * (0.75 + rRand() * 0.5), bs);
           propDummy.updateMatrix();
@@ -4827,7 +4841,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const lampOn = Math.max(nb, gb * 0.55);
       lampLensMaterial.emissiveIntensity = 0.10 + lampOn * 2.4;
       lampPoolMaterial.opacity = lampOn * 0.24;
-      setPalmDaylight(1 - nb * 0.78 - gb * 0.15);
+      setPalmDaylight(1 - nb * 0.86 - gb * 0.15);
       barrierReflectorMaterial.emissiveIntensity = 0.04 + nb * 1.1;
       markingMaterial.emissiveIntensity = lampOn * 0.24;
       yellowMaterial.emissiveIntensity = lampOn * 0.28;
