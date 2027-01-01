@@ -10,6 +10,10 @@ import {
   type RaceMapId,
 } from './raceMaps';
 import { configureSafeGltfTextures } from './safeGltfLoader';
+import { addWindSway, createGrassTuftGeometry, createHighwayTerrainGeometry, highwayHeight } from './highwayTerrain';
+import { addGroundVariation } from './detail';
+import { createTerrainNormalMap } from './textures';
+import { palmBillboardGeometry, palmBillboardMaterial, setPalmDaylight } from './palmTree';
 
 interface FuelStationZone { x: number; z: number; radius: number; nameAr: string }
 interface CheckpointZone { id: string; x: number; z: number; speedLimit: number; nameAr: string }
@@ -1948,6 +1952,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     ? null
     : attachAsphaltRealismShader(asphaltMaterial, true);
   let highwayRoadTime = 0;
+  const windTime = { value: 0 };
   // Procedural PBR asphalt: 1024x1024 on desktop, lightweight 512x512 albedo/rough + 256x256 normal on phones
   const aSize = isCoarsePhoneEarly ? 512 : 1024;
   const nSize = isCoarsePhoneEarly ? 256 : 1024;
@@ -2450,10 +2455,10 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     const secEntry = getSectionGroup(section, centerX);
     const secGroup = secEntry.group;
     // On Hong Kong keep ground only on the urban land side so Victoria Harbour water is never buried under dirt.
-    const groundGeometry = isHongKong
-      ? new THREE.PlaneGeometry(actualLength + 20, 526)
-      : new THREE.PlaneGeometry(actualLength + 20, 900);
-    addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, isHongKong ? 187.3 : 0, groundGeometries, true, secGroup);
+    if (isHongKong) {
+      const groundGeometry = new THREE.PlaneGeometry(actualLength + 20, 526);
+      addPlaneSection(groundGeometry, groundMaterial, centerX, -0.12, 187.3, groundGeometries, true, secGroup);
+    }
 
     // Continuous dark under-seam foundation prevents any hairline sky/ground gap between road sections
     const seamBedGeo = new THREE.PlaneGeometry(actualLength + 2.5, (roadHalfWidth + shoulderWidth) * 2 + 1.2);
@@ -3164,6 +3169,35 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
   let hkWaterTex: THREE.CanvasTexture | null = null;
   let hkWaterNormalTex: THREE.DataTexture | null = null;
   let hkBeaconTimer = 0;
+
+  let terrainFlatHalf = 60;
+  if (!isHongKong) {
+    const footprint = new THREE.Box3();
+    for (const b of buildingInstances) {
+      footprint.setFromObject(b.group);
+      if (!footprint.isEmpty()) {
+        terrainFlatHalf = Math.max(terrainFlatHalf, Math.abs(footprint.min.z) + 12, Math.abs(footprint.max.z) + 12);
+      }
+    }
+    // One shared geometry: its height field repeats exactly once per road section.
+    const terrainGeo = createHighwayTerrainGeometry(sectionLength, terrainFlatHalf, 700, isCoarsePhone);
+    groundGeometries.push(terrainGeo);
+    groundMaterial.vertexColors = true;
+    groundTexture.repeat.set(1, 1);
+    const terrainNormal = createTerrainNormalMap(defaultTexAniso);
+    terrainNormal.repeat.set(0.8, 0.8);
+    groundMaterial.normalMap = terrainNormal;
+    groundMaterial.normalScale.set(0.45, 0.45);
+    hkManagedTextures.push(terrainNormal);
+    addGroundVariation(groundMaterial, 0.3);
+    for (let section = 0; section < sectionCount; section++) {
+      const centerX = roadStart + section * sectionLength + sectionLength / 2;
+      const terrain = new THREE.Mesh(terrainGeo, groundMaterial);
+      terrain.position.set(centerX, -0.12, 0);
+      terrain.receiveShadow = true;
+      getSectionGroup(section, centerX).group.add(terrain);
+    }
+  }
 
   if (isHongKong) {
 
@@ -4326,6 +4360,29 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     // Rich roadside scenery along the 80 km straight racing highway (instanced, zero collision changes):
     // 1) Reflective green highway distance/speed signs every 500 m
     // 2) Perimeter highway fence posts & top rail behind the guardrails
+    // Split a road-long InstancedMesh into one per section, so hidden and off-screen sections cost nothing.
+    const addBySection = (source: THREE.InstancedMesh) => {
+      const buckets = new Map<number, number[]>();
+      const matrix = new THREE.Matrix4();
+      for (let i = 0; i < source.count; i++) {
+        source.getMatrixAt(i, matrix);
+        const section = THREE.MathUtils.clamp(Math.floor((matrix.elements[12] - roadStart) / sectionLength), 0, sectionCount - 1);
+        const bucket = buckets.get(section);
+        if (bucket) bucket.push(i);
+        else buckets.set(section, [i]);
+      }
+      buckets.forEach((ids, section) => {
+        const part = new THREE.InstancedMesh(source.geometry, source.material, ids.length);
+        ids.forEach((id, n) => {
+          source.getMatrixAt(id, matrix);
+          part.setMatrixAt(n, matrix);
+        });
+        part.computeBoundingSphere();
+        getSectionGroup(section, roadStart + section * sectionLength + sectionLength / 2).group.add(part);
+      });
+      source.dispose();
+    };
+
     // 3) Distant desert/mountain ridge silhouettes flanking both horizons for strong depth & speed sense
     const signCanvas = document.createElement('canvas');
     signCanvas.width = 512;
@@ -4393,11 +4450,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
     signBoardInst.count = sIdx;
     signPoleInst.count = spIdx;
-    signBoardInst.computeBoundingSphere();
-    signPoleInst.computeBoundingSphere();
-    signBoardInst.frustumCulled = false;
-    signPoleInst.frustumCulled = false;
-    root.add(signBoardInst, signPoleInst);
+    addBySection(signBoardInst);
+    addBySection(signPoleInst);
 
     // Secondary outer steel fence framing the corridor behind the guardrails
     const fencePostGeo = new THREE.BoxGeometry(0.14, 2.3, 0.14);
@@ -4427,11 +4481,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
     fencePostInst.count = fIdx;
     fenceRailInst.count = fIdx;
-    fencePostInst.computeBoundingSphere();
-    fenceRailInst.computeBoundingSphere();
-    fencePostInst.frustumCulled = false;
-    fenceRailInst.frustumCulled = false;
-    root.add(fencePostInst, fenceRailInst);
+    addBySection(fencePostInst);
+    addBySection(fenceRailInst);
 
     // Distant sculpted desert mountain ridges with smooth stratified rock shading (replaces flat low-poly cones)
     const buildOrganicRidgeGeo = (radius: number, height: number, segs: number, baseCol: [number, number, number], crestCol: [number, number, number], seedOff: number) => {
@@ -4484,6 +4535,11 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         const sY = 0.65 + rRand() * 1.35;
         const sZ = 0.75 + rRand() * 0.85;
         propDummy.position.set(rx + (rRand() - 0.5) * 140, 24 * sY - 16, side * (360 + rRand() * 240));
+        if (!isHongKong) {
+          // Seat the mountain on the terrain so hills never swallow it.
+          const phase = (((propDummy.position.x - roadStart) % sectionLength) + sectionLength) % sectionLength;
+          propDummy.position.y += highwayHeight(phase, propDummy.position.z, terrainFlatHalf, sectionLength) * 0.8;
+        }
         propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
         propDummy.scale.set(sX, sY, sZ);
         propDummy.updateMatrix();
@@ -4491,9 +4547,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
     }
     ridgeInst.count = rIdx;
-    ridgeInst.computeBoundingSphere();
-    ridgeInst.frustumCulled = false;
-    root.add(ridgeInst);
+    addBySection(ridgeInst);
 
     // Second far atmospheric mountain ridge layer for deep horizon parallax
     const farRidgeGeo = buildOrganicRidgeGeo(290, 215, 20, [0.42, 0.46, 0.52], [0.56, 0.60, 0.66], 3.7);
@@ -4524,9 +4578,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       }
     }
     farRidgeInst.count = frIdx;
-    farRidgeInst.computeBoundingSphere();
-    farRidgeInst.frustumCulled = false;
-    root.add(farRidgeInst);
+    addBySection(farRidgeInst);
 
     // Shoulder desert weathered boulders & organic scrub tufts (smooth displaced normals, zero low-poly cones)
     const rockGeo = new THREE.IcosahedronGeometry(1.35, 1);
@@ -4540,17 +4592,9 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       rockGeo.computeVertexNormals();
     }
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a7d6c, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.35 });
-    const bushGeo = new THREE.IcosahedronGeometry(0.95, 1);
-    {
-      const bp = bushGeo.getAttribute('position');
-      for (let i = 0; i < bp.count; i++) {
-        const vx = bp.getX(i), vy = bp.getY(i), vz = bp.getZ(i);
-        const d = 1 + Math.sin(vx * 3.1 + vy * 2.4) * 0.25 + Math.cos(vz * 3.4) * 0.18;
-        bp.setXYZ(i, vx * d * 1.12, Math.max(-0.35, vy * 0.72 * d), vz * d * 1.08);
-      }
-      bushGeo.computeVertexNormals();
-    }
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x526444, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.32 });
+    const bushGeo = createGrassTuftGeometry(isCoarsePhone ? 16 : 30);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x8c8a55, vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.32 });
+    addWindSway(bushMat, windTime);
     hongKongSharedGeometries.push(rockGeo, bushGeo);
     hongKongSharedMaterials.add(rockMat);
     hongKongSharedMaterials.add(bushMat);
@@ -4572,7 +4616,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         }
         if (rRand() < 0.65 && bshIdx < propCap) {
           const bs = 0.8 + rRand() * 1.4;
-          propDummy.position.set(px + (rRand() - 0.5) * 45, bs * 0.62, side * (fenceZOffset + 3.0 + rRand() * 24));
+          propDummy.position.set(px + (rRand() - 0.5) * 45, -0.12, side * (fenceZOffset + 3.0 + rRand() * 24));
           propDummy.rotation.set(0, rRand() * Math.PI * 2, 0);
           propDummy.scale.set(bs, bs * (0.75 + rRand() * 0.5), bs);
           propDummy.updateMatrix();
@@ -4582,11 +4626,36 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
     rockInst.count = rkIdx;
     bushInst.count = bshIdx;
-    rockInst.computeBoundingSphere();
-    bushInst.computeBoundingSphere();
-    rockInst.frustumCulled = false;
-    bushInst.frustumCulled = false;
-    root.add(rockInst, bushInst);
+    addBySection(rockInst);
+    addBySection(bushInst);
+
+    // Date palm groves (the existing photo billboard), scattered in clusters on the straight highway
+    if (!isHongKong) {
+      const grove = isCoarsePhone ? 4 : 7;
+      const groveStep = 260;
+      const palmCap = Math.ceil((roadEnd - roadStart) / groveStep) * 2 * grove;
+      const palmInst = new THREE.InstancedMesh(palmBillboardGeometry(), palmBillboardMaterial(), palmCap);
+      let pIdx = 0;
+      for (let gx = roadStart + 90; gx < roadEnd - 90; gx += groveStep) {
+        for (const side of [-1, 1]) {
+          if (rRand() < 0.4) continue;
+          const groveZ = terrainFlatHalf + 6 + rRand() * 50;
+          for (let n = 0; n < grove && pIdx < palmCap; n++) {
+            const x = gx + (rRand() - 0.5) * 60;
+            const z = side * (groveZ + (rRand() - 0.5) * 34);
+            const scale = 0.65 + rRand() * 0.6;
+            const ground = highwayHeight((((x - roadStart) % sectionLength) + sectionLength) % sectionLength, z, terrainFlatHalf, sectionLength);
+            propDummy.position.set(x, ground - 0.3, z);
+            propDummy.rotation.set(0, 0, 0);
+            propDummy.scale.setScalar(scale);
+            propDummy.updateMatrix();
+            palmInst.setMatrixAt(pIdx++, propDummy.matrix);
+          }
+        }
+      }
+      palmInst.count = pIdx;
+      addBySection(palmInst);
+    }
 
     // Reflective roadside distance delineator posts every 120 m for intense speed perception
     const kmPostGeo = new THREE.BoxGeometry(0.16, 1.35, 0.24);
@@ -4617,11 +4686,8 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
     }
     kmPostInst.count = kIdx;
     kmCapInst.count = kIdx;
-    kmPostInst.computeBoundingSphere();
-    kmCapInst.computeBoundingSphere();
-    kmPostInst.frustumCulled = false;
-    kmCapInst.frustumCulled = false;
-    root.add(kmPostInst, kmCapInst);
+    addBySection(kmPostInst);
+    addBySection(kmCapInst);
   }
 
   let lastBuildingPlayerX = roadStart + 65;
@@ -4754,6 +4820,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
       const lampOn = Math.max(nb, gb * 0.55);
       lampLensMaterial.emissiveIntensity = 0.10 + lampOn * 2.4;
       lampPoolMaterial.opacity = lampOn * 0.24;
+      setPalmDaylight(1 - nb * 0.78 - gb * 0.15);
       barrierReflectorMaterial.emissiveIntensity = 0.04 + nb * 1.1;
       markingMaterial.emissiveIntensity = lampOn * 0.24;
       yellowMaterial.emissiveIntensity = lampOn * 0.28;
@@ -4825,6 +4892,7 @@ export async function buildTrackWorld(scene: THREE.Scene, mapId: RaceMapId, onPr
         }
       }
       highwayRoadTime += dt;
+      windTime.value = highwayRoadTime;
       const w = Math.max(0, Math.min(1, wetness));
       if (asphaltShaderUniforms) {
         asphaltShaderUniforms.uWet.value = w;
