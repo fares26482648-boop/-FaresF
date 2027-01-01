@@ -821,12 +821,14 @@ const PER_CAR_PHYSICS_OVERRIDES: Record<string, VehiclePhysicsConfig> = {
     yawInertiaKgM2: 6100,
     rollInertiaKgM2: 1380,
     pitchInertiaKgM2: 5900,
-    engineType: 'v6_tt',
+    // The 2024 Raptor R uses a supercharged 5.2L V8, not a twin-turbo V6.
+    // Match the physics drivetrain to the catalog engine so torque delivery and RPM response agree.
+    engineType: 'v8_sc',
     maxTorqueNm: 868,
     maxPowerKw: 537,
     idleRpm: 720,
-    redlineRpm: 6400,
-    torqueCurve: TORQUE_CURVES.v6_tt,
+    redlineRpm: 7000,
+    torqueCurve: TORQUE_CURVES.v8_sc,
     gearRatios: [4.71, 3.14, 2.10, 1.67, 1.29, 1.0, 0.84, 0.67],
     reverseGearRatio: 3.30,
     finalDriveRatio: 4.10,
