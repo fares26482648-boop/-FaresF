@@ -877,11 +877,13 @@ const PER_CAR_PHYSICS_OVERRIDES: Record<string, VehiclePhysicsConfig> = {
     handbrakeTorqueRearNm: 5000,
     brakeBiasFront: 0.62,
     brakeThermalCapacity: 1.15,
-    steeringRatio: 17.2,
-    steeringLimitLowRad: 38 * DEG,
-    steeringLimitHighRad: 11.5 * DEG,
-    steeringSpeedHalfMs: 30,
-    ackermannFactor: 0.88,
+    // Pickup steering: moderate low-speed lock, progressively reduced at road speed.
+    // Ackermann keeps the inside front tire at a tighter angle during parking/slow turns.
+    steeringRatio: 16.2,
+    steeringLimitLowRad: 35 * DEG,
+    steeringLimitHighRad: 9.5 * DEG,
+    steeringSpeedHalfMs: 27,
+    ackermannFactor: 0.92,
     dragCoefficient: 0.48,
     frontalAreaM2: 3.35,
     downforceCoefficient: 0.02,
