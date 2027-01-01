@@ -1,0 +1,66 @@
+{
+  "desktop": {
+    "errors": [],
+    "logs": [
+      "streetscape {\"lamps\":115,\"palms\":112}"
+    ],
+    "views": {
+      "road": {
+        "calls": 82,
+        "triangles": 66203
+      },
+      "high": {
+        "calls": 82,
+        "triangles": 66203
+      },
+      "wet": {
+        "calls": 82,
+        "triangles": 66203
+      },
+      "night": {
+        "calls": 83,
+        "triangles": 66433
+      },
+      "side": {
+        "calls": 92,
+        "triangles": 71121
+      },
+      "sideNight": {
+        "calls": 93,
+        "triangles": 71351
+      }
+    }
+  },
+  "phone": {
+    "errors": [],
+    "logs": [
+      "streetscape {\"lamps\":115,\"palms\":112}"
+    ],
+    "views": {
+      "road": {
+        "calls": 89,
+        "triangles": 68273
+      },
+      "high": {
+        "calls": 89,
+        "triangles": 66987
+      },
+      "wet": {
+        "calls": 89,
+        "triangles": 68273
+      },
+      "night": {
+        "calls": 90,
+        "triangles": 68503
+      },
+      "side": {
+        "calls": 100,
+        "triangles": 75067
+      },
+      "sideNight": {
+        "calls": 101,
+        "triangles": 75297
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "desktop": {
+    "errors": [],
+    "logs": [
+      "streetscape null"
+    ],
+    "views": {
+      "road": {
+        "calls": 152,
+        "triangles": 707530
+      },
+      "side": {
+        "calls": 106,
+        "triangles": 527772
+      },
+      "wet": {
+        "calls": 170,
+        "triangles": 776028
+      },
+      "night": {
+        "calls": 152,
+        "triangles": 707530
+      },
+      "fog": {
+        "calls": 145,
+        "triangles": 703146
+      }
+    }
+  },
+  "phone": {
+    "errors": [],
+    "logs": [
+      "streetscape null"
+    ],
+    "views": {
+      "road": {
+        "calls": 81,
+        "triangles": 306864
+      },
+      "side": {
+        "calls": 94,
+        "triangles": 334576
+      },
+      "wet": {
+        "calls": 78,
+        "triangles": 297720
+      },
+      "night": {
+        "calls": 81,
+        "triangles": 306864
+      },
+      "fog": {
+        "calls": 74,
+        "triangles": 302480
+      }
+    }
+  }
+}
