@@ -2334,6 +2334,7 @@ function hardenAndCloneGlbMaterial(
 
   // Hero cars: plain glTF standard materials are upgraded to physical ones so paint, glass, rims, trim,
   // canopy cloth, and chrome get real automotive clearcoat / sheen without altering any texture or shape.
+  const isFordRaptorSpec = specId === 'ford_f150_raptor_r_2024';
   const isMeganeSpec = specId === 'renault_megane_grand_tour_2009';
   const isAstonSpec = specId === 'aston_martin_vantage_gte_2018';
   const isAmbulanceSpec = specId === 'ford_e450_ambulance_2003';
@@ -2342,6 +2343,7 @@ function hardenAndCloneGlbMaterial(
     const lname = (srcMat.name || '').toLowerCase();
     const shouldUpgradePhysical =
       !lightweight &&
+      !isFordRaptorSpec &&
       srcMat.type === 'MeshStandardMaterial' &&
       (/paint|carosserie|body|exterior|color|coat|main|glass|windshield|window|rim|caliper|calliper|chrome|alum|steel|mirror|exhaust|carbon|ambulance|plastic_gloss|cloth|red_glass|material_11|material_16|material_21|^misc$|^light$/i.test(
         lname
@@ -2357,6 +2359,16 @@ function hardenAndCloneGlbMaterial(
   })();
   clonedMap.set(localKey, mat);
   const trackDisposable = () => disposableMats.push(mat);
+
+  // The Raptor GLB already contains authored PBR materials. Keep their exact
+  // colors, texture maps, alpha settings, and surface parameters instead of
+  // applying the generic vehicle-material calibration below.
+  if (isFordRaptorSpec && preserveOriginalMaterials) {
+    trackDisposable();
+    const isAuthoredOverlay = Boolean(mat.transparent) ||
+      /glass|windshield|window|badge|grill|alpha|add|glow|break|nozwrite/i.test(rawName);
+    return { mat, isTransparentOverlay: isAuthoredOverlay };
+  }
 
   if (!(mat instanceof THREE.MeshStandardMaterial)) {
     if (lightweight && preserveOriginalMaterials && !isPotentialTailOrGlassTail) {
