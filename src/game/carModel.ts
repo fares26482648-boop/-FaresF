@@ -1220,13 +1220,10 @@ function getPreprocessedCarTemplate(url: string, gltf: GLTF, spec: CarSpec): Pre
 
   // Normalize orientation, length, centering, and grounding once
   const rotY = getModelRotationY(url);
-  // The Ford F-150 Raptor GLB contains nested FBX/Sketchfab axis-conversion
-  // transforms whose net result leaves the vehicle rolled 90 degrees.
-  // Counter-rotate the model root once before bounds normalization so the
-  // chassis is upright and wheel/ground alignment is calculated in vehicle space.
-  const rotX = url.includes('2024_ford_f-150_raptor_r') ? Math.PI / 2 : 0;
+  // Keep the Ford GLB's authored vertical axis unchanged. A previous X-axis
+  // compensation tipped the truck onto its front; only correct its heading.
   carScene.position.set(0, 0, 0);
-  carScene.rotation.set(rotX, rotY, 0);
+  carScene.rotation.set(0, rotY, 0);
   carScene.scale.setScalar(1);
   carScene.updateMatrixWorld(true);
 
