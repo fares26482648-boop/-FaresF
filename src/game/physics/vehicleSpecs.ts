@@ -426,8 +426,23 @@ function buildFallbackConfig(spec: CarSpec): VehiclePhysicsConfig {
   });
 }
 
+/** Global pace: stronger pull and a higher top end for every car. Set both to 1 to undo. */
+const POWER_BOOST = 1.25;
+const DRAG_SCALE = 0.8;
+
 /** Resolve the physics config for a car spec and its garage upgrades. */
 export function getVehiclePhysicsConfig(spec: CarSpec, upgrades?: CarUpgrades): VehiclePhysicsConfig {
+  const config = resolvePhysicsConfig(spec, upgrades);
+  return {
+    ...config,
+    maxTorqueNm: config.maxTorqueNm * POWER_BOOST,
+    maxPowerKw: config.maxPowerKw * POWER_BOOST,
+    dragCoefficient: config.dragCoefficient * DRAG_SCALE,
+    refTopSpeedMs: config.refTopSpeedMs * 1.1,
+  };
+}
+
+function resolvePhysicsConfig(spec: CarSpec, upgrades?: CarUpgrades): VehiclePhysicsConfig {
   let base = PER_CAR_PHYSICS_OVERRIDES[spec.id];
   if (!base) {
     if (spec.id === 'tuktuk_taxi') {

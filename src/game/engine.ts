@@ -4284,10 +4284,10 @@ export class FaresRacingEngine {
     this.city?.resetSampleCache?.();
 
     const rawDt = Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001);
-    const clampedDt = Math.min(rawDt, 0.036);
+    const clampedDt = Math.min(rawDt, 0.05);
     // Responsive smoothing filters jitter while keeping steering and motion crisp.
     this.smoothDt += (clampedDt - this.smoothDt) * 0.52;
-    const dt = Math.min(this.smoothDt, 0.036);
+    const dt = Math.min(this.smoothDt, 0.05);
     this.lastFrameMs = nowMs;
     this.elapsedSec += dt;
     this.frameCounter++;
