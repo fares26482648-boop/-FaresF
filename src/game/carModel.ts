@@ -498,6 +498,8 @@ export function getCarTargetLength(spec: CarSpec): number {
 }
 
 function getModelRotationY(url: string): number {
+  // The Ford Raptor asset faces the opposite longitudinal direction from the game vehicle convention.
+  if (url.includes('2024_ford_f-150_raptor_r')) return Math.PI;
   if (url.includes('2009_renault_megane_grand_tour')) return Math.PI;
   if (url.includes('2003_ford_e-450_ambulance')) return Math.PI;
   if (url.includes('2017_lotus_exige_cup_380')) return Math.PI;
