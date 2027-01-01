@@ -3,7 +3,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check:
@@ -41,11 +41,3 @@ jobs:
         with:
           name: highway-screenshots
           path: shots
-      - name: Temporary - publish screenshots to a side branch for review
-        run: |
-          cp -r shots /tmp/shots
-          cd /tmp/shots
-          git init -q && git checkout -qb claude/highway-shots
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Preview screenshots"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" claude/highway-shots
