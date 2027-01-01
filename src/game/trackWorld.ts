@@ -77,7 +77,7 @@ function attachAsphaltRealismShader(
     uWet: { value: 0 },
     uTime: { value: 0 },
   };
-  mat.customProgramCacheKey = () => `asphalt-realism-v4-${isHighway ? 'hw' : 'hk'}`;
+  mat.customProgramCacheKey = () => `asphalt-realism-v5-${isHighway ? 'hw' : 'hk'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = uniforms.uWet;
     shader.uniforms.uTime = uniforms.uTime;
@@ -239,6 +239,7 @@ if (uWet > 0.04) {
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
+vec2 asphCoatSlope = vec2(0.0);
 if (asphNearFade > 0.01) {
   // Subtle distance-faded aggregate micro-tilt on dry road; calm liquid ripples inside standing puddles
   vec2 dryMicroSlope = vec2(
@@ -262,10 +263,16 @@ if (asphNearFade > 0.01) {
   vec2 totalAsphSlope = dryMicroSlope + puddleSlope;
   vec3 asphPerturbV = (viewMatrix * vec4(-totalAsphSlope.x, 0.0, -totalAsphSlope.y, 0.0)).xyz;
   normal = normalize(normal + asphPerturbV);
-  #ifdef USE_CLEARCOAT
-    clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(-puddleSlope.x * 1.25, 0.0, -puddleSlope.y * 1.25, 0.0)).xyz);
-  #endif
+  asphCoatSlope = puddleSlope * 1.25;
 }`
+      )
+      // clearcoatNormal is only declared after the base normal chunks, so perturb it there.
+      .replace(
+        '#include <clearcoat_normal_fragment_maps>',
+        `#include <clearcoat_normal_fragment_maps>
+#ifdef USE_CLEARCOAT
+  clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(-asphCoatSlope.x, 0.0, -asphCoatSlope.y, 0.0)).xyz);
+#endif`
       );
   };
   mat.needsUpdate = true;
