@@ -579,8 +579,13 @@ export function buildDetailedCar(
     })
   );
   const wheels: WheelAssembly[] = [];
-  for (const side of [-1, 1] as const) {
-    for (const isFront of [true, false]) {
+  // Keep render-wheel indices aligned with VehiclePhysicsSolver's wheel layout:
+  // front-left, front-right, rear-left, rear-right. The previous side-first
+  // iteration produced front-left, rear-left, front-right, rear-right, so
+  // Ackermann steering and per-wheel suspension/spin could be applied to the
+  // wrong visible wheels.
+  for (const isFront of [true, false]) {
+    for (const side of [-1, 1] as const) {
       const zLocal = isFront ? wf : wr;
       const xLocal = side * (halfW - 0.16);
 
