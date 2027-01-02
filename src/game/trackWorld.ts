@@ -72,13 +72,14 @@ interface AsphaltRealismUniforms {
  */
 function attachAsphaltRealismShader(
   mat: THREE.MeshStandardMaterial,
-  isHighway: boolean
+  isHighway: boolean,
+  glintStrength = 1
 ): AsphaltRealismUniforms {
   const uniforms: AsphaltRealismUniforms = {
     uWet: { value: 0 },
     uTime: { value: 0 },
   };
-  mat.customProgramCacheKey = () => `asphalt-realism-v5-${isHighway ? 'hw' : 'hk'}`;
+  mat.customProgramCacheKey = () => `asphalt-realism-v5-${isHighway ? 'hw' : 'hk'}-${glintStrength}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = uniforms.uWet;
     shader.uniforms.uTime = uniforms.uTime;
@@ -168,7 +169,8 @@ float asphCrack = max(
   smoothstep(0.011, 0.0020, crackFieldB) * 0.75
 ) * crackMask;
 // Subtle crushed-quartz mineral sparkle on sunlit/wet close-range road grain
-float asphGlint = smoothstep(0.968, 0.999, asphHash(floor(vAsphWorldPos.xz * 22.0))) * asphNearFade;
+// City tarmac is very dark, so full-strength quartz glints read as white dots there.
+float asphGlint = smoothstep(0.968, 0.999, asphHash(floor(vAsphWorldPos.xz * 22.0))) * asphNearFade * ${glintStrength.toFixed(2)};
 float asphTrackWear = 0.0;
 float asphJoint = 0.0;
 ${isHighway ? `
@@ -729,7 +731,7 @@ async function buildHongKongWorld(
         std.metalness = Math.min(std.metalness || 0.02, 0.03);
         std.envMapIntensity = 0.72;
         if (!roadMats.some((r) => r.mat === std)) {
-          const uniforms = attachAsphaltRealismShader(std, false);
+          const uniforms = attachAsphaltRealismShader(std, false, 0.12);
           roadMats.push({ mat: std, baseRough, baseEnv: 0.72, uniforms });
         }
       } else {
