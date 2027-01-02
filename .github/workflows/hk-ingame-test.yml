@@ -1,0 +1,37 @@
+name: HK in-game test (temporary)
+on:
+  push:
+    branches: [ci/hk-ingame-test]
+permissions:
+  contents: write
+jobs:
+  drive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install && npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Drive (after and before)
+        run: |
+          git worktree add ../base origin/main
+          cp -r tools/drivetest ../base/tools/
+          cp -r node_modules ../base/
+          run() {
+            (cd "$1" && exec npx vite --port "$2" --strictPort) &
+            server=$!
+            for i in $(seq 60); do curl -sf "http://localhost:$2/" >/dev/null && break; sleep 1; done
+            node tools/drivetest/run.mjs "http://localhost:$2" "$3" || echo "run failed $1"
+            kill $server
+          }
+          run . 3000 "$PWD/results/after"
+          run ../base 3001 "$PWD/results/before"
+      - name: Publish results to a temporary branch
+        if: always()
+        run: |
+          cd results
+          git init -q -b ci/hk-ingame-results
+          git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "In-game test results"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci/hk-ingame-results
