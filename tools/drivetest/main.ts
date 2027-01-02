@@ -103,7 +103,7 @@ async function run() {
   w.__shot = (name: string) => {
     e.photoMode = false;
     const [tod, rest] = name.includes('@') ? name.split('@') : ['0.32', name];
-    e.dayPhase = Number(tod); e.updateDayNightCycle(e.dayPhase, true); name = rest;
+    e.elapsedSec = ((Number(tod) - 0.32 + 1) % 1) * 720; e.dayPhase = Number(tod); e.lastDayCyclePhase = -1; name = rest;
     if (name === 'start') { reset(); return frame(); }
     if (name === 'driving') { reset(); input({ gas: true }); idle(4); return frame(); }
     if (name === 'turning') { reset(); input({ gas: true }); idle(2); input({ gas: true, left: true }); idle(0.6); return frame(); }
