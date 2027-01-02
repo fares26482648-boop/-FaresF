@@ -1,0 +1,497 @@
+{
+  "desktop": {
+    "errors": [],
+    "tests": {
+      "load": {
+        "loadMs": 1195,
+        "map": "hongkong",
+        "waypoints": 221,
+        "assetMissing": false
+      },
+      "standing": {
+        "drift": 0,
+        "yRange": 0,
+        "pose": {
+          "x": -0.6,
+          "y": -0.02,
+          "z": -1.2,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "wheels": [
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          }
+        ]
+      },
+      "forwardReverse": {
+        "start": {
+          "x": -0.6,
+          "y": -0.01,
+          "z": -1.2,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "afterGas3s": {
+          "x": 32.37,
+          "y": -0.02,
+          "z": -0.93,
+          "heading": -1.58,
+          "kmh": 74.59,
+          "ground": 0
+        },
+        "brake3s": {
+          "x": 58.8,
+          "y": -0.02,
+          "z": -0.7,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "brake6s": {
+          "x": 41.08,
+          "y": -0.02,
+          "z": -0.85,
+          "heading": -1.58,
+          "kmh": 29.86,
+          "ground": 0
+        },
+        "reverseVf": -8.29,
+        "wheelsMoving": [
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.31,
+            "radius": 1,
+            "spinX": -3.97,
+            "steerY": 0
+          },
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.31,
+            "radius": 1,
+            "spinX": -3.97,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.13,
+            "radius": 0.82,
+            "spinX": -2.97,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.13,
+            "radius": 0.82,
+            "spinX": -2.97,
+            "steerY": 0
+          }
+        ]
+      },
+      "turns": [
+        {
+          "dir": "left",
+          "headingChange": 0.18,
+          "wheels": [
+            0.16,
+            0.15,
+            0,
+            0
+          ],
+          "steerAfterRelease": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "dir": "right",
+          "headingChange": -0.18,
+          "wheels": [
+            -0.15,
+            -0.16,
+            0,
+            0
+          ],
+          "steerAfterRelease": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "highSpeedBrake": {
+        "secondsToTop": 4.43,
+        "topKmh": 100.17,
+        "brakeSeconds": 3.28,
+        "brakeDistance": 46.21
+      },
+      "lapTight": {
+        "completed": true,
+        "seconds": 241.95,
+        "distance": 2432,
+        "lastWp": 0,
+        "eventCount": 1,
+        "stuckCount": 0,
+        "maxYJump": 0.06,
+        "noGroundFrames": 0,
+        "maxGapCarToGround": 0.07,
+        "camMin": 11.66,
+        "camMax": 12.31,
+        "camMaxStepChange": 0.01,
+        "carHealth": 95.61826407736179,
+        "events": [
+          {
+            "t": 135.87,
+            "wp": 119,
+            "x": -177.89,
+            "y": -30.02,
+            "z": -503.74,
+            "lostKmh": 7.7
+          }
+        ]
+      },
+      "lap": {
+        "completed": true,
+        "seconds": 176.12,
+        "distance": 2431,
+        "lastWp": 0,
+        "eventCount": 4,
+        "stuckCount": 0,
+        "maxYJump": 0.06,
+        "noGroundFrames": 0,
+        "maxGapCarToGround": 0.07,
+        "camMin": 11.68,
+        "camMax": 12.3,
+        "camMaxStepChange": 0.01,
+        "carHealth": 77.55192525852662,
+        "events": [
+          {
+            "t": 88.08,
+            "wp": 105,
+            "x": -61.72,
+            "y": -30.13,
+            "z": -531.21,
+            "lostKmh": 28
+          },
+          {
+            "t": 95.7,
+            "wp": 113,
+            "x": -150.09,
+            "y": -30.02,
+            "z": -529.75,
+            "lostKmh": 12.04
+          },
+          {
+            "t": 99.57,
+            "wp": 119,
+            "x": -177.95,
+            "y": -30.02,
+            "z": -504.17,
+            "lostKmh": 30.84
+          },
+          {
+            "t": 99.58,
+            "wp": 119,
+            "x": -177.9,
+            "y": -30.02,
+            "z": -504.11,
+            "lostKmh": 5.63
+          }
+        ]
+      }
+    },
+    "render": {
+      "start": {
+        "calls": 1094,
+        "triangles": 959848,
+        "textures": 128,
+        "geometries": 546
+      },
+      "driving": {
+        "calls": 973,
+        "triangles": 917804,
+        "textures": 129,
+        "geometries": 547
+      },
+      "turning": {
+        "calls": 1068,
+        "triangles": 936360,
+        "textures": 129,
+        "geometries": 565
+      },
+      "side": {
+        "calls": 1242,
+        "triangles": 975594,
+        "textures": 142,
+        "geometries": 868
+      },
+      "front": {
+        "calls": 821,
+        "triangles": 863566,
+        "textures": 146,
+        "geometries": 1005
+      },
+      "rear": {
+        "calls": 1197,
+        "triangles": 989864,
+        "textures": 146,
+        "geometries": 1006
+      },
+      "wp25": {
+        "calls": 769,
+        "triangles": 873352,
+        "textures": 146,
+        "geometries": 1006
+      },
+      "wp55": {
+        "calls": 1089,
+        "triangles": 912552,
+        "textures": 146,
+        "geometries": 1101
+      },
+      "wp80": {
+        "calls": 870,
+        "triangles": 881272,
+        "textures": 146,
+        "geometries": 1102
+      },
+      "0.5@start": {
+        "calls": 1088,
+        "triangles": 959716,
+        "textures": 146,
+        "geometries": 1102
+      },
+      "0.5@wp55": {
+        "calls": 1081,
+        "triangles": 912416,
+        "textures": 146,
+        "geometries": 1102
+      },
+      "0.9@start": {
+        "calls": 1095,
+        "triangles": 959850,
+        "textures": 146,
+        "geometries": 1102
+      },
+      "0.9@wp55": {
+        "calls": 1088,
+        "triangles": 912550,
+        "textures": 146,
+        "geometries": 1102
+      }
+    }
+  },
+  "phone": {
+    "errors": [],
+    "tests": {
+      "load": {
+        "loadMs": 914,
+        "map": "hongkong",
+        "waypoints": 221,
+        "assetMissing": false
+      },
+      "standing": {
+        "drift": 0,
+        "yRange": 0,
+        "pose": {
+          "x": -0.6,
+          "y": -0.02,
+          "z": -1.2,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "wheels": [
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.02,
+            "radius": 0.71,
+            "spinX": 0,
+            "steerY": 0
+          }
+        ]
+      },
+      "forwardReverse": {
+        "start": {
+          "x": -0.6,
+          "y": -0.01,
+          "z": -1.2,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "afterGas3s": {
+          "x": 32.37,
+          "y": -0.02,
+          "z": -0.93,
+          "heading": -1.58,
+          "kmh": 74.59,
+          "ground": 0
+        },
+        "brake3s": {
+          "x": 58.8,
+          "y": -0.02,
+          "z": -0.7,
+          "heading": -1.58,
+          "kmh": 0,
+          "ground": 0
+        },
+        "brake6s": {
+          "x": 41.08,
+          "y": -0.02,
+          "z": -0.85,
+          "heading": -1.58,
+          "kmh": 29.86,
+          "ground": 0
+        },
+        "reverseVf": -8.29,
+        "wheelsMoving": [
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.31,
+            "radius": 1,
+            "spinX": -3.97,
+            "steerY": 0
+          },
+          {
+            "front": true,
+            "meshes": 4,
+            "gapToGround": -0.31,
+            "radius": 1,
+            "spinX": -3.97,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.13,
+            "radius": 0.82,
+            "spinX": -2.97,
+            "steerY": 0
+          },
+          {
+            "front": false,
+            "meshes": 4,
+            "gapToGround": -0.13,
+            "radius": 0.82,
+            "spinX": -2.97,
+            "steerY": 0
+          }
+        ]
+      }
+    },
+    "render": {
+      "start": {
+        "calls": 1132,
+        "triangles": 968252,
+        "textures": 129,
+        "geometries": 565
+      },
+      "driving": {
+        "calls": 1029,
+        "triangles": 932926,
+        "textures": 130,
+        "geometries": 568
+      }
+    }
+  },
+  "app": {
+    "errors": [
+      "Failed to load resource: net::ERR_FAILED",
+      "[2027-01-02T06:03:56.821Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfull",
+      "Failed to load resource: net::ERR_FAILED",
+      "Please check your Firebase configuration.",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED",
+      "Failed to load resource: net::ERR_FAILED"
+    ],
+    "entered": true
+  }
+}
