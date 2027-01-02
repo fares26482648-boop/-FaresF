@@ -191,6 +191,10 @@ function buildCarWithoutSceneLighting(
 // Full day/night cycle: 12 real-time minutes per in-game day, starting in daylight.
 const DAY_CYCLE_SECONDS = 720;
 const DAY_CYCLE_START_PHASE = 0.32;
+const HK_BOUNCE_FILL = 3.6;
+const HK_EXPOSURE_LIFT = 1.18;
+const HK_NIGHT_GLOW_SKY = new THREE.Color(0xb9a48a);
+const HK_NIGHT_GLOW_GROUND = new THREE.Color(0x6e563f);
 
 interface GearboxProfile {
   ratios: readonly number[];
@@ -750,6 +754,8 @@ export class FaresRacingEngine {
   private camSlopePitch = 0;
   private camPitchFiltered = 0;
   private steerInputFiltered = 0;
+  /** Eased chase-camera distance factor while a building is between the car and the camera. */
+  private camOcclusionT = 1;
   /** Optional mild mobile steering assist (0 = pure physics, 1 = gentle stabilization). */
   private steerAssist = 0.25;
   private physics = new VehiclePhysicsSolver(getVehiclePhysicsConfig(CARS_CATALOG[0]));
@@ -2289,6 +2295,15 @@ export class FaresRacingEngine {
     const showroomFill = this.showroomMode ? 0.82 : 1.0;
     // Calm balanced fill keeps cars true-to-color in day & readable at night without washing out dark tones
     this.hemiLight.intensity = ((0.78 * db + 0.68 * gb + 0.50 * nb) * overcastFill + flashBoost * 0.9) * showroomFill;
+    // Hong Kong's streets sit in the shade of its towers: without bounce light the road, facades and car
+    // crush to black. Lift the sky/ground fill there only; other maps keep their lighting.
+    const hkStreet = this.city?.mapId === 'hongkong' && !this.showroomMode;
+    if (hkStreet) {
+      this.hemiLight.intensity *= HK_BOUNCE_FILL * (1 + nb * 1.8);
+      // After dark the fill comes from street lamps and signs, not from the navy sky.
+      this.hemiLight.color.lerp(HK_NIGHT_GLOW_SKY, nb * 0.7);
+      this.hemiLight.groundColor.lerp(HK_NIGHT_GLOW_GROUND, nb * 0.7);
+    }
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
     if (this.rainIntensity > 0.01) {
@@ -2382,7 +2397,7 @@ export class FaresRacingEngine {
     const mobileExpBoost = isMobEnv ? 1.02 : 1.0;
     const qualityExposure = (this.settings.quality === 'extreme' ? 0.93 : this.settings.quality === 'ultra' ? 0.92 : this.settings.quality === 'high' ? 0.91 : 0.90) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.98 * db + 1.01 * gb + 1.06 * nb) * (this.showroomMode ? 0.98 : 1.0);
+      qualityExposure * (0.98 * db + 1.01 * gb + 1.06 * nb) * (this.showroomMode ? 0.98 : 1.0) * (hkStreet ? HK_EXPOSURE_LIFT : 1);
 
     if (
       this.city &&
@@ -7847,20 +7862,25 @@ export class FaresRacingEngine {
       targetCamY = this.visualRideY + smoothAirY + camLift + slopeCamOffset;
       targetCamZ = pz + cch * d - csh * latOffset;
       // Lightweight building-occlusion pullback so the chase camera never clips inside facades.
+      // The pull-in is eased: jumping between fixed steps made the car change size abruptly on screen.
       if (this.city?.wallHit) {
-        const rayFloorY = this.visualRideY + 0.5;
-        for (const t of [0.55, 0.80, 1.0]) {
+        // The camera rides above bonnet height, so low rails and bollards must not pull it in.
+        const rayFloorY = this.visualRideY + 1.0;
+        let clearT = 1;
+        for (let i = 4; i <= 10; i++) {
+          const t = i / 10;
           const testX = px + (targetCamX - px) * t;
           const testZ = pz + (targetCamZ - pz) * t;
-          const hit = this.city.wallHit(testX, testZ, 0.65, rayFloorY, px, pz);
-          if (hit) {
-            const safeT = Math.max(0.38, t - 0.14);
-            targetCamX = px + (targetCamX - px) * safeT;
-            targetCamZ = pz + (targetCamZ - pz) * safeT;
-            targetCamY += 0.35 * (1 - safeT);
+          if (this.city.wallHit(testX, testZ, 0.65, rayFloorY, px, pz)) {
+            clearT = Math.max(0.38, t - 0.12);
             break;
           }
         }
+        // Pull in quickly so facades never clip, ease back out slowly.
+        this.camOcclusionT = THREE.MathUtils.damp(this.camOcclusionT, clearT, clearT < this.camOcclusionT ? 14 : 2.5, dt);
+        targetCamX = px + (targetCamX - px) * this.camOcclusionT;
+        targetCamZ = pz + (targetCamZ - pz) * this.camOcclusionT;
+        targetCamY += 0.35 * (1 - this.camOcclusionT);
       }
       lookX = px - csh * lookAhead + cch * (apexOffset - latOffset * 1.4);
       lookY =
