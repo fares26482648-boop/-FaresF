@@ -4783,25 +4783,35 @@ export class FaresRacingEngine {
       dt
     );
 
-    // Populate per-wheel surface type & ground height offset for the physics solver
-    const pWheelsPhys = this.playerCar.wheels;
-    const wheelCountPhys = Math.min(6, Math.max(1, pWheelsPhys.length));
+    // Sample the actual road height and surface beneath every physics wheel.
+    // The old path always supplied a zero height offset, so the tire/suspension
+    // solver never received per-wheel bumps, camber or small bridge/ramp height changes.
+    const wheelCountPhys = Math.min(6, this.physics.wheelCount);
     const cosHPhys = Math.cos(this.heading);
     const sinHPhys = Math.sin(this.heading);
-    const nearSurfaceEdge = initRoadDist >= 9.8 && initRoadDist <= 21.5;
     const baseSurf: SurfaceType = initRoadDist > 20 ? 'sand' : initRoadDist > 14.5 ? 'gravel' : initRoadDist > 10.5 ? 'curb' : wetness > 0.14 ? 'wet' : 'asphalt';
+    const centerRoadY = this.visualRideY;
     for (let wi = 0; wi < wheelCountPhys; wi++) {
-      let wd = initRoadDist;
-      const w = pWheelsPhys[wi];
-      if (nearSurfaceEdge && this.city) {
-        const wxP = px + (w.xLocal * cosHPhys + w.zLocal * sinHPhys) * CAR_SCALE;
-        const wzP = pz + (-w.xLocal * sinHPhys + w.zLocal * cosHPhys) * CAR_SCALE;
-        const ws = this.city.getRoadSurfaceAt(wxP, wzP, 30, this.visualRideY);
-        wd = ws ? ws.distance : 99;
-      }
+      const layout = this.physics.wheelLayouts[wi];
+      // Physics wheel coordinates are in metres: +X is right, +Z is rear.
+      const wxP = px + layout.xM * cosHPhys + layout.zM * sinHPhys;
+      const wzP = pz - layout.xM * sinHPhys + layout.zM * cosHPhys;
+      const wheelSurface = this.city?.getRoadSurfaceAt(wxP, wzP, 30, centerRoadY) ?? null;
+      const wd = wheelSurface ? wheelSurface.distance : 99;
       const wSurf: SurfaceType = wd > 20 ? 'sand' : wd > 14.5 ? 'gravel' : wd > 10.5 ? 'curb' : wetness > 0.14 ? 'wet' : 'asphalt';
       this._physWheelSurfaces[wi] = wSurf;
-      this._physWheelOffsets[wi] = 0;
+
+      // Remove the smooth road plane already represented by the chassis slope.
+      // Only the residual local height becomes suspension travel, preventing
+      // a sloped but perfectly smooth road from being treated as a series of bumps.
+      const expectedPlaneY = -layout.zM * sinSlopePitch + layout.xM * sinSlopeRoll;
+      const measuredHeightDelta =
+        wheelSurface && wheelSurface.distance <= 1.35 ? wheelSurface.y - centerRoadY : expectedPlaneY;
+      this._physWheelOffsets[wi] = THREE.MathUtils.clamp(
+        measuredHeightDelta - expectedPlaneY,
+        -0.35,
+        0.35
+      );
     }
 
     // Compute throttle including cruise control & speed/turbo boost envelopes

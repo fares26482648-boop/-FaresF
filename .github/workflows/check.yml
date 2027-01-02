@@ -19,6 +19,8 @@ jobs:
       - run: npm install
       - name: Validate TypeScript
         run: npm run lint
+      - name: Run vehicle and map regression tests
+        run: npm test
       - name: Build
         run: npx vite build --base=./
       - name: Install the screenshot browser
