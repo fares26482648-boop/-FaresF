@@ -2299,7 +2299,7 @@ export class FaresRacingEngine {
     // crush to black. Lift the sky/ground fill there only; other maps keep their lighting.
     const hkStreet = this.city?.mapId === 'hongkong' && !this.showroomMode;
     if (hkStreet) {
-      this.hemiLight.intensity *= HK_BOUNCE_FILL;
+      this.hemiLight.intensity *= HK_BOUNCE_FILL * (1 + nb * 1.8);
       // After dark the fill comes from street lamps and signs, not from the navy sky.
       this.hemiLight.color.lerp(HK_NIGHT_GLOW_SKY, nb * 0.7);
       this.hemiLight.groundColor.lerp(HK_NIGHT_GLOW_GROUND, nb * 0.7);
