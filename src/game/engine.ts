@@ -191,6 +191,7 @@ function buildCarWithoutSceneLighting(
 // Full day/night cycle: 12 real-time minutes per in-game day, starting in daylight.
 const DAY_CYCLE_SECONDS = 720;
 const DAY_CYCLE_START_PHASE = 0.32;
+const HK_BOUNCE_FILL = 2.8;
 
 interface GearboxProfile {
   ratios: readonly number[];
@@ -2291,6 +2292,9 @@ export class FaresRacingEngine {
     const showroomFill = this.showroomMode ? 0.82 : 1.0;
     // Calm balanced fill keeps cars true-to-color in day & readable at night without washing out dark tones
     this.hemiLight.intensity = ((0.78 * db + 0.68 * gb + 0.50 * nb) * overcastFill + flashBoost * 0.9) * showroomFill;
+    // Hong Kong's streets sit in the shade of its towers: without bounce light the road, facades and car
+    // crush to black. Lift the sky/ground fill there only; other maps keep their lighting.
+    if (this.city?.mapId === 'hongkong' && !this.showroomMode) this.hemiLight.intensity *= HK_BOUNCE_FILL;
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
     if (this.rainIntensity > 0.01) {
