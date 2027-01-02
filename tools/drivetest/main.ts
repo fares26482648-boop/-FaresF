@@ -102,6 +102,8 @@ async function run() {
   w.__names = Object.keys(tests);
   w.__shot = (name: string) => {
     e.photoMode = false;
+    const [tod, rest] = name.includes('@') ? name.split('@') : ['0.32', name];
+    e.dayPhase = Number(tod); name = rest;
     if (name === 'start') { reset(); return frame(); }
     if (name === 'driving') { reset(); input({ gas: true }); idle(4); return frame(); }
     if (name === 'turning') { reset(); input({ gas: true }); idle(2); input({ gas: true, left: true }); idle(0.6); return frame(); }

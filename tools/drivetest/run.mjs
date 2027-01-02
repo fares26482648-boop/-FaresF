@@ -4,7 +4,7 @@ const [base, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const report = {};
-const shots = ['start', 'driving', 'turning', 'side', 'front', 'rear', 'wp25', 'wp55', 'wp80'];
+const shots = ['start', 'driving', 'turning', 'side', 'front', 'rear', 'wp25', 'wp55', 'wp80', '0.5@start', '0.5@wp55', '0.9@start', '0.9@wp55'];
 async function open(viewport, url) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   // Never touch the real cloud database from a test run.
