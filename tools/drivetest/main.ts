@@ -51,7 +51,7 @@ async function run() {
     },
     forwardReverse: () => {
       reset(); const a = pose(); input({ gas: true }); idle(3); const fwd = pose(); const wh = wheels();
-      input({ brake: true }); idle(3); const stopped = pose(); idle(3); const rev = pose();
+      input({ brake: true }); idle(3); const stopped = pose(); input({}); idle(0.5); input({ brake: true }); idle(3); const rev = pose();
       return { start: a, afterGas3s: fwd, brake3s: stopped, brake6s: rev, reverseVf: r2(e.vf), wheelsMoving: wh };
     },
     turns: () => ['left', 'right'].map((dir) => {
@@ -66,7 +66,8 @@ async function run() {
       while (e.vf > 0.5 && m < 900) { step(); m++; }
       return { secondsToTop: r2(n / 60), topKmh: top, brakeSeconds: r2(m / 60), brakeDistance: r2(Math.hypot(car().x - a.x, car().z - a.z)) };
     },
-    lap: () => {
+    lapTight: () => (tests as any).lap(5, 0.25, 35),
+    lap: (lookBase = 7, lookV = 0.55, cruise = 50) => {
       reset();
       const pts = e.city.waypoints; let idx = 0;
       const events: any[] = []; let maxYJump = 0, noGround = 0, maxGap = 0, camMin = 1e9, camMax = 0, camJump = 0, stuck = 0, dist = 0;
@@ -75,10 +76,10 @@ async function run() {
         const p = car();
         for (let k = 0; k < 6; k++) { const n = pts[(idx + 1) % pts.length]; if (Math.hypot(n.x - p.x, n.z - p.z) < Math.hypot(pts[idx].x - p.x, pts[idx].z - p.z)) idx = (idx + 1) % pts.length; }
         let t = idx, acc = 0;
-        const look = 7 + speed() * 0.55;
+        const look = lookBase + speed() * lookV;
         while (acc < look) { const a = pts[t], b = pts[(t + 1) % pts.length]; acc += Math.hypot(b.x - a.x, b.z - a.z); t = (t + 1) % pts.length; }
         const err = wrap(Math.atan2(-(pts[t].x - p.x), -(pts[t].z - p.z)) - e.heading);
-        const target = Math.abs(err) > 0.5 ? 18 : Math.abs(err) > 0.2 ? 30 : 50;
+        const target = Math.abs(err) > 0.5 ? 18 : Math.abs(err) > 0.2 ? Math.min(30, cruise) : cruise;
         input({ gas: speed() * 3.6 < target, brake: speed() * 3.6 > target + 12 && e.vf > 3, wheelAngle: THREE.MathUtils.clamp(-err * 2, -1, 1) * 62, wheelDragging: true });
         step();
         const q = car(); const v = speed(); dist += q.distanceTo(prevP);
