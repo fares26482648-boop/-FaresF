@@ -191,7 +191,10 @@ function buildCarWithoutSceneLighting(
 // Full day/night cycle: 12 real-time minutes per in-game day, starting in daylight.
 const DAY_CYCLE_SECONDS = 720;
 const DAY_CYCLE_START_PHASE = 0.32;
-const HK_BOUNCE_FILL = 2.8;
+const HK_BOUNCE_FILL = 3.6;
+const HK_EXPOSURE_LIFT = 1.18;
+const HK_NIGHT_GLOW_SKY = new THREE.Color(0xb9a48a);
+const HK_NIGHT_GLOW_GROUND = new THREE.Color(0x6e563f);
 
 interface GearboxProfile {
   ratios: readonly number[];
@@ -2294,7 +2297,13 @@ export class FaresRacingEngine {
     this.hemiLight.intensity = ((0.78 * db + 0.68 * gb + 0.50 * nb) * overcastFill + flashBoost * 0.9) * showroomFill;
     // Hong Kong's streets sit in the shade of its towers: without bounce light the road, facades and car
     // crush to black. Lift the sky/ground fill there only; other maps keep their lighting.
-    if (this.city?.mapId === 'hongkong' && !this.showroomMode) this.hemiLight.intensity *= HK_BOUNCE_FILL;
+    const hkStreet = this.city?.mapId === 'hongkong' && !this.showroomMode;
+    if (hkStreet) {
+      this.hemiLight.intensity *= HK_BOUNCE_FILL;
+      // After dark the fill comes from street lamps and signs, not from the navy sky.
+      this.hemiLight.color.lerp(HK_NIGHT_GLOW_SKY, nb * 0.7);
+      this.hemiLight.groundColor.lerp(HK_NIGHT_GLOW_GROUND, nb * 0.7);
+    }
 
     setMixed(this.sunLight.color, this._cDaySun, this._cGoldSun, this._cNightSun);
     if (this.rainIntensity > 0.01) {
@@ -2388,7 +2397,7 @@ export class FaresRacingEngine {
     const mobileExpBoost = isMobEnv ? 1.02 : 1.0;
     const qualityExposure = (this.settings.quality === 'extreme' ? 0.93 : this.settings.quality === 'ultra' ? 0.92 : this.settings.quality === 'high' ? 0.91 : 0.90) * mobileExpBoost;
     this.renderer.toneMappingExposure =
-      qualityExposure * (0.98 * db + 1.01 * gb + 1.06 * nb) * (this.showroomMode ? 0.98 : 1.0);
+      qualityExposure * (0.98 * db + 1.01 * gb + 1.06 * nb) * (this.showroomMode ? 0.98 : 1.0) * (hkStreet ? HK_EXPOSURE_LIFT : 1);
 
     if (
       this.city &&
